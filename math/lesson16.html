@@ -423,7 +423,7 @@
 
       <section class="card" id="parentCard">
         <div class="step-head"><span class="stepnum" style="background:var(--purple)">挖</span><h2>深挖二 · 说理卡（家长评判）</h2><span class="chip" id="parentChip">尚未评判</span></div>
-        <p><strong>用自己的话解释：弧度制为什么要用「弧长 ÷ 半径」来定义角的大小？</strong>写下来交给家长评判。评判不阻塞主线，但没评判或评判需订正时，本课掌握档位封顶，不记「独立掌握」。</p>
+        <p><strong>用自己的话解释：弧度制为什么要用「弧长 ÷ 半径」来定义角的大小？</strong>写下来交给家长评判。评判不阻塞主线，但没评判或评判需订正时，本课档位不能转「暂时掌握」。</p>
         <textarea id="parentText" placeholder="写下你的解释：比如，为什么弧长除以半径之后，得到数跟圆的大小无关……"></textarea>
         <div class="inrow">
           <span class="small">家长评判：</span>
@@ -498,7 +498,7 @@ function defaultState() {
     predict: { choice: null, locked: false, correct: false },
     growth: { fp: GROWTH_FP, done: [false, false, false, false], landings: [null, null, null, null], failed: 0 },
     explore: { a: { done: false, tries: 0 }, b: { done: false, tries: 0 }, c: { done: false, tries: 0 } },
-    key: { fp: KEY_FP, seg1: false, done: false, grade: null, hints: [], tries: 0, completedAt: null,
+    key: { fp: KEY_FP, seg1: false, done: false, grade: null, hints: [], tries: 0, wrong: 0, completedAt: null,
            variant: { done: false, tries: 0 } },
     judge: judge,
     transfer: { l: '', s: '', m: '', checked: { l: false, s: false, m: false } },
@@ -970,6 +970,15 @@ function renderExplore() {
 }
 
 /* ================= STEP 4 key step ================= */
+/* 档位词表（四级口径）：未过／提示后完成／待延迟复测／暂时掌握。
+   baseGrade 返回关键步在首次完成瞬间定格的基础档位（待延迟复测 或 提示后完成）。
+   旧档存量 grade 只作显示词表映射、存档值本身不改、不回滚：
+   旧「独立完成」按原定格保留 → 待延迟复测；旧「讲解后完成」→ 提示后完成。 */
+function baseGrade(k) {
+  if (!k || !k.done) return null;
+  if (k.grade === '待延迟复测' || k.grade === '独立完成') return '待延迟复测';
+  return '提示后完成';
+}
 function useHint(n) {
   if (state.key.done) return;
   if (state.key.hints.indexOf(n) < 0) state.key.hints.push(n);
@@ -985,6 +994,7 @@ $('keySeg1Btn').addEventListener('click', function () {
     state.key.seg1 = true; save();
     showFb($('keySeg1Fb'), 'ok', '<strong>段一过：2 个整圈。</strong>360×2＝720≤750，360×3＝1080 就超了，所以整圈数是 2。段二已解锁。');
   } else {
+    state.key.wrong = (state.key.wrong || 0) + 1;
     save();
     showFb($('keySeg1Fb'), 'no', '不对。用 360 去包 750：几个 360 加起来不超过 750、又最接近？拿 750÷360 看商的整数部分。');
   }
@@ -996,12 +1006,18 @@ $('keySeg2Btn').addEventListener('click', function () {
   if (rest === KEY_ANS.rest && quad === KEY_ANS.quad) {
     state.key.done = true;
     state.key.completedAt = Date.now();
-    /* 档位在首次完成瞬间定格 */
-    state.key.grade = state.key.hints.indexOf(3) >= 0 ? '讲解后完成'
-      : state.key.hints.length > 0 ? '提示后完成' : '独立完成';
+    state.key.wrong = state.key.wrong || 0;
+    /* 档位在首次完成瞬间定格：提示级次与两段答错总数同时计入——
+       一次过且零提示零答错 → 待延迟复测；答错 ≥1 次或用过任一级提示 → 提示后完成，不得记最高档 */
+    state.key.grade = (state.key.hints.length === 0 && state.key.wrong === 0) ? '待延迟复测' : '提示后完成';
     save();
-    showFb($('keySeg2Fb'), 'ok', '<strong>关键步完成，档位定格为「' + state.key.grade + '」。</strong>750＝360×2＋30，余角 30° 落在 0°～90°，终边在第一象限。');
+    showFb($('keySeg2Fb'), 'ok', state.key.grade === '待延迟复测'
+      ? '<strong>关键步完成，档位定格为「待延迟复测」。</strong>一次过、零提示、零答错。750＝360×2＋30，余角 30° 落在 0°～90°，终边在第一象限。双复测都通过、家长评判也通过后，转「暂时掌握」。'
+      : '<strong>关键步完成，档位定格为「提示后完成」。</strong>本次完成有过答错 ' + state.key.wrong + ' 次' +
+        (state.key.hints.length ? '，用过提示 ' + state.key.hints.join('、') + ' 级' : '，未用提示') +
+        '——答错 ≥1 次或用过提示即不记「待延迟复测」。750＝360×2＋30，余角 30° 落在 0°～90°，终边在第一象限。');
   } else {
+    state.key.wrong = (state.key.wrong || 0) + 1;
     save();
     var msg = '不对。';
     if (rest !== KEY_ANS.rest) msg += '余角＝750－360×2，再算一次；';
@@ -1043,7 +1059,7 @@ function renderKey() {
   $('keyQuadSel').disabled = !k.seg1 || k.done;
   $('keySeg2Btn').disabled = !k.seg1 || k.done;
   if (k.seg1) showFb($('keySeg1Fb'), 'ok', '<strong>段一已过：</strong>750° 包含 2 个整圈。');
-  if (k.done) showFb($('keySeg2Fb'), 'ok', '<strong>关键步已完成，档位定格：' + esc(k.grade) + '。</strong>750＝360×2＋30，终边在第一象限。');
+  if (k.done) showFb($('keySeg2Fb'), 'ok', '<strong>关键步已完成，定格档位：' + esc(baseGrade(k)) + '。</strong>750＝360×2＋30，终边在第一象限。当前掌握档位见「今日总结」。');
   /* variant */
   var readyAt = variantReadyAt(), now = Date.now();
   var open = k.done && (testMode || (readyAt && now >= readyAt));
@@ -1201,8 +1217,8 @@ var v = state.parent.verdict, chip = $('parentChip');
 chip.textContent = v === 'pass'? '评判：通过': v === 'revise'? '评判：需订正': '尚未评判';
 chip.className = 'chip ' + (v === 'pass'? 'done': v === 'revise'? '': '');
 var fb = $('parentFb');
-if (v === 'pass') showFb(fb, 'ok', '家长评判：<strong>通过</strong>。说理达标，掌握档位不再被说理卡封顶。');
-else if (v === 'revise') showFb(fb, 'no', '家长评判：<strong>需订正</strong>。重写后再评判；订正前本课掌握档位封顶，不记独立掌握。');
+if (v === 'pass') showFb(fb, 'ok', '家长评判：<strong>通过</strong>。说理达标，转「暂时掌握」所需的评判条件已满足。');
+else if (v === 'revise') showFb(fb, 'no', '家长评判：<strong>需订正</strong>。重写后再评判；订正并通过前，本课档位不能转「暂时掌握」。');
 else hideFb(fb);
 }
 
@@ -1227,12 +1243,24 @@ if (Date.now() >= due || testMode) return { s: 'due', text: '已到期，待完�
 return { s: 'wait', text: '未到期，' + fmtDate(due) + ' 到期'};
 }
 function mastery() {
-if (!state.key.done) return '关键步尚未完成，暂无档位。';
-var g = state.key.grade;
-if (g!== '独立完成') return '关键步档位（首次完成瞬间定格）：' + g + '。';
-if (state.parent.verdict === 'pass') return '独立掌握：关键步独立完成，且说理卡家长评判通过。';
-if (state.parent.verdict === 'revise') return '关键步独立完成，但说理卡评判需订正——掌握档位封顶为「待订正」，订正并通过后记独立掌握。';
-return '关键步独立完成，但说理卡尚未评判——掌握档位封顶为「待评判」，家长评判通过后记独立掌握。';
+if (!state.key.done) return '未过：关键步尚未完成，暂无档位。';
+var base = baseGrade(state.key);
+if (base === '提示后完成') {
+var why = [];
+if (state.key.hints.length) why.push('用过提示 ' + state.key.hints.join('、') + ' 级');
+if (typeof state.key.wrong === 'number' && state.key.wrong > 0) why.push('答错 ' + state.key.wrong + ' 次');
+return '提示后完成：关键步已完成' + (why.length? '，但首次完成时' + why.join('、'): '') +
+'，未达到一次过且零提示零答错，档位在首次完成瞬间定格于此。';
+}
+var missing = [];
+if (!state.retest.day.done) missing.push('隔日复测');
+if (!state.retest.week.done) missing.push('隔周复测');
+if (state.parent.verdict !== 'pass') missing.push('家长评判通过');
+if (missing.length === 0)
+return '暂时掌握：关键步定格「待延迟复测」，双复测均已通过，说理卡家长评判通过。';
+return '待延迟复测：关键步已定格于此档；还差' + missing.join('、') +
+'，全部满足后转「暂时掌握」。' +
+(state.parent.verdict === 'revise'? '说理卡当前评判为需订正，先订正再重新评判。': '');
 }
 function weakPoints() {
 var w = [];
@@ -1244,10 +1272,16 @@ if (state.explore.b.tries > 1)
 w.push('抓图探二：同终边角集合 α＋360°·k 里 k 的取值还要练——成员减去 α 必须正好是 360° 的整数倍。');
 if (state.explore.c.tries > 1)
 w.push('抓图探三：弧长公式 l＝|α|·r 代入不稳，α 必须是弧度数。');
-if (state.key.done && state.key.grade === '提示后完成')
+if (state.key.done && baseGrade(state.key) === '提示后完成') {
+if (state.key.hints.indexOf(3) >= 0)
+w.push('关键步看过完整解答（提示三）：方法本身还没内化，隔日复测前先自己默推一遍 750° 的拆法。');
+else if (state.key.hints.length)
 w.push('关键步用了提示：拆整圈的方法已会但还不熟，靠变式与双复测巩固。');
-if (state.key.done && state.key.grade === '讲解后完成')
-w.push('关键步看过完整解答：方法本身还没内化，隔日复测前先自己默推一遍 750° 的拆法。');
+else if ((state.key.wrong || 0) > 0)
+w.push('关键步有答错记录（共 ' + state.key.wrong + ' 次）：方法会了但还不稳，靠变式与双复测巩固，复测时争取一次过。');
+else
+w.push('关键步定格为「提示后完成」：拆整圈的方法还要靠变式与双复测巩固。');
+}
 JUDGE.forEach(function (j) {
 var st = state.judge[j.id];
 if (st.firstOk === false) w.push('辨界「' + j.tagName + '」首次判断错误：' + j.why);
@@ -1271,7 +1305,7 @@ return [
 ['预测', p.locked? (p.correct? '已锁定，猜中（第一象限）': '已锁定，未猜中（答案第一象限）'): '未锁定'],
 ['生长', '落点 ' + g.done.filter(Boolean).length + '/4' + (g.failed? '，落空 ' + g.failed + ' 次': '')],
 ['抓图', '完成 ' + [e.a, e.b, e.c].filter(function (x) { return x.done;}).length + '/3（尝试 ' + (e.a.tries + e.b.tries + e.c.tries) + ' 次）'],
-['关键步', k.done? '已完成，档位定格：' + k.grade + '（尝试 ' + k.tries + ' 次' + (k.hints.length? '，用过提示 ' + k.hints.join('、') + ' 级': '，未用提示') + '）': (k.seg1? '段一已过，段二进行中': '未完成')],
+['关键步', k.done? '已完成，定格档位：' + baseGrade(k) + '（尝试 ' + k.tries + ' 次' + (typeof k.wrong === 'number'? '，答错 ' + k.wrong + ' 次': '') + (k.hints.length? '，用过提示 ' + k.hints.join('、') + ' 级': '，未用提示') + '）': (k.seg1? '段一已过，段二进行中': '未完成')],
 ['关键步变式', k.variant.done? '已通过（尝试 ' + k.variant.tries + ' 次）': '未通过' + (k.done? '': '（关键步完成后经 10 分钟冷却开放）')],
 ['辨界', '完成 ' + jSolved + '/4，首次判断答对 ' + jFirst + '/4，总尝试 ' + jTries + ' 次'],
 ['迁移', transferOk()? '三空当前填值全部正确': '未全部通过（以当前填值实时判定）'],

@@ -136,11 +136,11 @@ textarea{width:100%;min-height:90px;border:1px solid var(--line);border-radius:8
 <div class="station">
 <p><strong>段 1：</strong>先求 cos α = <input type="text" id="k1" inputmode="text" autocomplete="off"/></p>
 <div class="row"><button type="button" class="primary" id="k1btn">提交段 1</button>
-<button type="button" id="hintBtn">提示（<span id="hintLvl">未用</span>）</button></div>
+<button type="button" id="hintBtn">提示（<span id="hintLvl">未用</span>）</button><span class="small" id="hintNote"></span></div>
 <div class="fb" id="k1fb"></div><div id="hintBox" class="small"></div>
 </div>
 <div class="station" id="kStage2" style="opacity:.5">
-<p><strong>段 2：</strong>sin(π + α) = <input type="text" id="k2a" autocomplete="off"/> ；cos(−α) = <input type="text" id="k2b" autocomplete="off"/></p>
+<p><strong>段 2：</strong>sin(π + α) = <input type="text" id="k2a" autocomplete="off" disabled/> ；cos(−α) = <input type="text" id="k2b" autocomplete="off" disabled/></p>
 <div class="row"><button type="button" class="primary" id="k2btn" disabled>提交段 2</button></div>
 <div class="fb" id="k2fb"></div>
 </div>
@@ -184,7 +184,7 @@ textarea{width:100%;min-height:90px;border:1px solid var(--line);border-radius:8
 <button type="button" id="judgeOk">家长评判：通过</button>
 <button type="button" id="judgeFix">家长评判：需订正</button>
 </div>
-<div id="judgeFb" class="small">状态：尚未评判。评判不阻塞主线；通过后本课档位封顶为「独立掌握」需以评判通过为准。</div>
+<div id="judgeFb" class="small">状态：尚未评判。评判不阻塞主线；本课最终记「暂时掌握」需家长评判通过并完成延迟复测。</div>
 </section>
 
 <!-- ===== 今日总结 ===== -->
@@ -253,7 +253,9 @@ function unlocked(n){if(testMode)return true;
 if(n===1)return true; if(n===2)return state.pred.done; if(n===3)return state.grow.landed.length>=4;
 if(n===4)return state.grab.g3; if(n===5)return state.key.s2; if(n===6)return Object.keys(state.bounds).length>=4 && Object.values(state.bounds).every(Boolean); return true}
 function refreshGates(){[2,3,4,5,6].forEach(function(n){$("s"+n).classList.toggle("locked",!unlocked(n))});
-$("k2btn").disabled=!(state.key.s1||testMode); $("kStage2").style.opacity=state.key.s1||testMode?"1":".5";
+var s2lock=!state.key.s1;
+$("k2btn").disabled=s2lock; $("k2a").disabled=s2lock; $("k2b").disabled=s2lock; $("kStage2").style.opacity=s2lock?".5":"1";
+syncHint();
 renderSummary()}
 
 /* ---------- 预测 ---------- */
@@ -302,16 +304,23 @@ function eqFrac(s,target){var v=parseFrac(s);return v!==null&&Math.abs(v-target)
 var HINTS=["一级提示（方向）：先用同角平方关系 sin²α + cos²α = 1 求 |cos α|，再由象限定号。",
 "二级提示（方法）：α 在第二象限，cos 为负，取负根；段 2 把 π + α 看成关于原点的对称点、−α 看成关于 x 轴的对称点，读坐标即得。",
 "三级提示（完整）：cos α = −√(1 − 9/25) = −4/5；sin(π + α) = −sin α = −3/5；cos(−α) = cos α = −4/5。"];
-$("hintBtn").addEventListener("click",function(){if(state.key.hints>=3)return;state.key.hints++;save();
+function hint3Open(){return state.key.s1||state.attempts.key>0}
+function syncHint(){var b=$("hintBtn");if(!b)return;
+if(state.key.hints>=3){b.disabled=true;$("hintNote").textContent="三级提示已全部用完。";return}
+if(state.key.hints===2&&!hint3Open()){b.disabled=true;$("hintNote").textContent="三级提示（完整解答）先提交一次段一后开放。";return}
+b.disabled=false;$("hintNote").textContent=state.key.hints===2?"三级提示（完整解答）已开放——用过后档位记「提示后完成」。":""}
+$("hintBtn").addEventListener("click",function(){if(state.key.hints>=3)return;
+if(state.key.hints===2&&!hint3Open()){syncHint();return}
+state.key.hints++;save();
 $("hintBox").innerHTML=HINTS.slice(0,state.key.hints).map(function(h){return "<p>"+h+"</p>"}).join("");
-$("hintLvl").textContent="已用 "+state.key.hints+" 级";renderSummary()});
+$("hintLvl").textContent="已用 "+state.key.hints+" 级";syncHint();renderSummary()});
 $("k1btn").addEventListener("click",function(){state.attempts.key++;
 if(eqFrac($("k1").value,-4/5)){state.key.s1=true;save();$("k1fb").innerHTML='<span style="color:var(--ok)">✓ 段 1 通过：cos α = −4/5（平方关系求绝对值，第二象限定负号）。</span>'}
 else{state.key.wrong++;save();$("k1fb").innerHTML='<span style="color:var(--bad)">不对。检查：平方关系求出的绝对值对吗？第二象限 cos 的符号定对了吗？</span>'}
 refreshGates()});
-$("k2btn").addEventListener("click",function(){if(!state.key.s1&&!testMode)return;state.attempts.key++;
+$("k2btn").addEventListener("click",function(){if(!state.key.s1)return;state.attempts.key++;
 var a=eqFrac($("k2a").value,-3/5),b=eqFrac($("k2b").value,-4/5);
-if(a&&b){state.key.s2=true;if(!state.key.grade){state.key.grade=state.key.hints>0?"提示后完成":(state.key.wrong>0?"订正后完成":"独立掌握");state.key.doneDate=todayStr();state.variant.availAt=Date.now()+10*60*1000}
+if(a&&b){state.key.s2=true;if(!state.key.grade){state.key.grade=(state.key.hints>0||state.key.wrong>0)?"提示后完成":"待延迟复测";state.key.doneDate=todayStr();state.variant.availAt=Date.now()+10*60*1000}
 save();$("k2fb").innerHTML='<span style="color:var(--ok)">✓ 关键步完成，档位已定格：'+state.key.grade+'。</span>';$("variantBox").style.display="block";tickCd()}
 else{state.key.wrong++;save();$("k2fb").innerHTML='<span style="color:var(--bad)">有空不对：'+(a?"":"sin(π + α) 想想原点对称后纵坐标怎么变；")+(b?"":"cos(−α) 想想 x 轴对称后横坐标怎么变。")+"</span>"}
 refreshGates()});
@@ -368,7 +377,7 @@ if(state.judge==="fix")w.push("书面表达评判需订正");
 return w}
 function reportText(){var w=weakPoints();
 return ["日期："+todayStr(),
-"关键步档位（定格）："+(state.key.grade||"未定格"),
+"关键步档位（定格）："+(state.key.grade||"未过"),
 "关键步尝试次数："+state.attempts.key+"；辨界尝试："+state.attempts.bound+"；迁移尝试："+state.attempts.transfer+"（结果与次数分开统计）",
 "变式重验："+(state.variant.done?"已通过":"未通过")+"（尝试 "+state.variant.attempts+" 次）",
 "隔日复测："+retestStatus(1),
@@ -376,7 +385,7 @@ return ["日期："+todayStr(),
 "家长评判："+(state.judge==="pass"?"通过":state.judge==="fix"?"评判需订正":"尚未评判"),
 "弱项点名："+(w.length?w.join("；"):"无——本课主线全通")].join("\n")}
 function renderSummary(){var w=weakPoints();
-$("ledger").innerHTML="<p>账本：预测 "+(state.pred.done?"✓":"未完成")+"｜对称链落点 "+state.grow.landed.length+"/4｜抓图 "+(state.grab.g3?"✓ 三探全通":"进行中")+"｜关键步档位（定格）：<strong>"+(state.key.grade||"未定格")+"</strong>｜辨界 "+Object.keys(state.bounds).length+"/4｜迁移 "+(state.transfer.passed?"✓ 通过":"未通过")+"</p>"+
+$("ledger").innerHTML="<p>账本：预测 "+(state.pred.done?"✓":"未完成")+"｜对称链落点 "+state.grow.landed.length+"/4｜抓图 "+(state.grab.g3?"✓ 三探全通":"进行中")+"｜关键步档位（定格）：<strong>"+(state.key.grade||"未过")+"</strong>｜辨界 "+Object.keys(state.bounds).length+"/4｜迁移 "+(state.transfer.passed?"✓ 通过":"未通过")+"</p>"+
 "<p>双复测（各自独立）：隔日复测——"+retestStatus(1)+"；隔周复测——"+retestStatus(7)+"。</p>"+
 "<p>家长评判："+(state.judge==="pass"?"通过":state.judge==="fix"?"评判需订正":"尚未评判")+"。</p>"+
 "<p>弱项点名："+(w.length?w.join("；"):"无——本课主线全通")+"</p>"+(state.historyNote?'<p class="small">'+state.historyNote+"</p>":"")}

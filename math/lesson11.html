@@ -70,6 +70,8 @@ svg.graph{width:100%;height:auto;display:block;background:var(--soft);border-rad
 .row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
 .choices{display:flex;gap:8px;flex-wrap:wrap}
 .choices button.sel{border-color:var(--blue);background:var(--chip);font-weight:600}
+button.sel{border-color:var(--blue);background:var(--chip);font-weight:600}
+button.small:disabled{opacity:.55;cursor:not-allowed}
 .fb{font-size:14px;margin-top:8px;min-height:1.4em}
 .fb.ok{color:var(--ok)} .fb.bad{color:var(--bad)} .fb.warn{color:var(--warn)}
 .hintbox{background:var(--soft);border-radius:10px;padding:10px 14px;margin-top:10px;font-size:14px;display:none}
@@ -120,7 +122,7 @@ code{background:var(--soft);padding:1px 6px;border-radius:6px;font-size:.92em}
 
   <nav class="pills" id="pills" aria-label="步骤"></nav>
   <main id="panels"></main>
-  <footer class="buildstamp">build 2026-12-01 · wave3</footer>
+  <footer class="buildstamp">build 2026-12-01 · wave4-pilot</footer>
 </div>
 
 <div class="drawerWrap" id="drawerWrap">
@@ -171,7 +173,8 @@ function blankState(){
     s3:{aDom:"",aRng:"",bDom:"",bRng:"",aDomIn:null,aRngIn:null,bDomIn:null,bRngIn:null,aOk:false,bOk:false,probeA:0,j1:null,j2:null},
     key:{ fp:KEY_FP, stage:0, v1:"", v2:"", done:false, tier:null, hint:0, hintShown:0,
           wrong:0, solSeen:false, varMode:false, varDone:false, varV1:"", varV2:"",
-          cooldownUntil:0, firstDoneAt:null, history:[] },
+          cooldownUntil:0, firstDoneAt:null, history:[],
+          level:"scaffold", levelLocked:null, varLevel:null, varLevelLocked:null },
     s5:{a:null,b:null,c:null, va:0, vb:0, vc:4},
     s6:{g2:"", left:"", done:false, shift:2, abs:null, absWhy:null},
     deep:{ ws:{done:false}, trio:{q1:"",q2:"",q3:"",q3b:"",r1:null,r2:null,r3:null,done:false,v:2},
@@ -193,6 +196,13 @@ function loadState(){
       b.deep.trio.q3=""; b.deep.trio.q3b=""; b.deep.trio.r3=null;
       b.deep.trio.done = !!(b.deep.trio.r1 && b.deep.trio.r2 && b.deep.trio.r3);
       b.deep.trio.v=2;
+    }
+    /* 分层契约试点：旧存档无层标记字段时补默认——层级按脚手架档显示，不回滚既有成绩 */
+    if(b.key){
+      if(b.key.level!=="bare"&&b.key.level!=="scaffold") b.key.level="scaffold";
+      if(b.key.levelLocked===undefined) b.key.levelLocked=null;
+      if(b.key.varLevel===undefined) b.key.varLevel=null;
+      if(b.key.varLevelLocked===undefined) b.key.varLevelLocked=null;
     }
     return b;
   }catch(e){ return blankState(); }
@@ -240,10 +250,12 @@ function makeScales(w,h,pad){
            y:function(y){return pad+(YMAX-y)/(YMAX-YMIN)*ih;},
            _w:w, _h:h, _pad:pad };
 }
-function gridSVG(sc,w,h,pad){
+function gridSVG(sc,w,h,pad,bare){
   var s="";
-  for(var gx=XMIN; gx<=XMAX; gx++){ s+='<line x1="'+sc.x(gx)+'" y1="'+pad+'" x2="'+sc.x(gx)+'" y2="'+(h-pad)+'" stroke="var(--line)" stroke-width="0.5"/>'; }
-  for(var gy=YMIN; gy<=YMAX; gy++){ s+='<line x1="'+pad+'" y1="'+sc.y(gy)+'" x2="'+(w-pad)+'" y2="'+sc.y(gy)+'" stroke="var(--line)" stroke-width="0.5"/>'; }
+  if(!bare){
+    for(var gx=XMIN; gx<=XMAX; gx++){ s+='<line x1="'+sc.x(gx)+'" y1="'+pad+'" x2="'+sc.x(gx)+'" y2="'+(h-pad)+'" stroke="var(--line)" stroke-width="0.5"/>'; }
+    for(var gy=YMIN; gy<=YMAX; gy++){ s+='<line x1="'+pad+'" y1="'+sc.y(gy)+'" x2="'+(w-pad)+'" y2="'+sc.y(gy)+'" stroke="var(--line)" stroke-width="0.5"/>'; }
+  }
   s+='<line x1="'+sc.x(XMIN)+'" y1="'+sc.y(0)+'" x2="'+sc.x(XMAX)+'" y2="'+sc.y(0)+'" stroke="var(--muted)" stroke-width="1.2"/>';
   s+='<line x1="'+sc.x(0)+'" y1="'+sc.y(YMIN)+'" x2="'+sc.x(0)+'" y2="'+sc.y(YMAX)+'" stroke="var(--muted)" stroke-width="1.2"/>';
   /* 刻度数字：大图逐格标、小图隔格标；x 刻度在轴下方、y 刻度在轴左侧，与 x/y 轴名错开不重叠，负号完整落在绘图区内 */
@@ -339,9 +351,9 @@ function choiceRow(container, options, current, onPick){
 }
 function fbLine(parent, txt, cls){ var f=el("div","fb "+(cls||"")); f.textContent=txt; parent.appendChild(f); return f; }
 function graphCard(parent, inner, w, h){ var d=el("div"); d.innerHTML=svgOpen(w||560,h||400)+inner+"</svg>"; parent.appendChild(d); return d; }
-function baseGraph(pts,color,width,dash){
+function baseGraph(pts,color,width,dash,bare){
   var w=560,h=400,pad=52, sc=makeScales(w,h,pad);
-  var s=gridSVG(sc,w,h,pad);
+  var s=gridSVG(sc,w,h,pad,bare);
   s+='<polyline points="'+polyPts(sc,pts)+'" fill="none" stroke="'+color+'" stroke-width="'+(width||3)+'"'+(dash?' stroke-dasharray="7 5"':'')+' stroke-linejoin="round" stroke-linecap="round"/>';
   return {s:s, sc:sc};
 }
@@ -512,6 +524,31 @@ var KEY_HINTS=[
   "二级提示·方法：先在图上找到横坐标对应的那个点，再读它的纵坐标——找点、读数，两步分开做。最大值同理：先找最高点，再读它的纵坐标。",
   "三级提示·完整解答：沿 y 轴找到图象穿过它的位置；最高点出现在图象最左端附近。仍然自己读出数值。"
 ];
+/* 裸图档提示：收紧为回忆锚点式——一级只给回忆锚点，二级只给方法名，三级仍为完整解答（门控不变） */
+var KEY_HINTS_BARE=[
+  "一级提示·回忆锚点：先看图象与 y 轴的交点，再看图象的最高点——数值都得自己从图上读出来。",
+  "二级提示·方法名：「定位—读数」读图法。本档只给方法名，不展开步骤。",
+  KEY_HINTS[2]
+];
+function lvlName(l){ return l==="bare"?"裸图":"脚手架"; }
+/* 画布契约档位开关：首次提交前可自由切换，提交后定格（locked 时禁用并标注） */
+function renderLevelSwitch(parent,opts){
+  var wrap=el("div"); wrap.style.margin="12px 0 4px";
+  var row=el("div","row");
+  row.appendChild(el("span",null,opts.title));
+  ["scaffold","bare"].forEach(function(lv){
+    var b=el("button","small"+(opts.value===lv?" sel":""), lv==="scaffold"?"脚手架档":"裸图档");
+    b.type="button"; b.disabled=!!opts.locked;
+    b.addEventListener("click",function(){ if(!opts.locked) opts.onPick(lv); });
+    row.appendChild(b);
+  });
+  if(opts.locked) row.appendChild(el("span","badge warn","已定格："+lvlName(opts.value)+"档"));
+  wrap.appendChild(row);
+  wrap.appendChild(el("p","note", opts.locked
+    ? "档位已在首次提交时定格，本次作答不可再切换；账本按「档位@层级」记录（如「暂时掌握@裸图」）。"
+    : "脚手架档：完整网格＋关键点坐标标注＋三级提示全套。裸图档：画布只留坐标轴与刻度、不标坐标，提示收紧为回忆锚点式。首次提交前可自由切换，提交后定格，并记入账本（如「暂时掌握@裸图」）。"));
+  parent.appendChild(wrap);
+}
 function keyTierCompute(){
   /* 档位在首次完成瞬间定格：无提示无答错 → 待延迟复测；用过提示或答错 → 提示后完成 */
   if(state.key.hint>0 || state.key.wrong>0) return "提示后完成";
@@ -521,12 +558,23 @@ function renderKey(p){
   var c=el("section","card");
   c.appendChild(el("h2",null,"第 4 步 · 关键步（独立作答）：新图象，自己读"));
   c.appendChild(el("p","note","一条没见过的折线（过 (−2,3)、(0,−1)、(3,2)、(5,2)，定义域 [−2,5]）。分两段答：段 1 没过，段 2 锁定。题面编号 keyF1 · 已绑定"));
-  var varMode = state.key.done && !state.key.varDone && state.key.varMode && (testMode || cooldownActive()===false);
-  var pts = varMode? KEY_VAR : KEY_PTS;
-  var g=baseGraph(pts,"var(--blue)"); g.s+=dotsSVG(g.sc,pts,"var(--blue)");
-  pts.forEach(function(pt){ var dy=(pt[0]===0&&pt[1]<0)?22:-10; g.s+=labelSVG(g.sc,pt[0],pt[1],"("+pt[0]+", "+pt[1]+")","var(--blue)","middle",dy); });
-  graphCard(c,g.s);
   var K=state.key;
+  var varMode = K.done && !K.varDone && K.varMode && (testMode || cooldownActive()===false);
+  var pts = varMode? KEY_VAR : KEY_PTS;
+  /* 本次作答的生效层级：已定格取定格值，未定格取当前选择；变式默认沿用上次档位 */
+  var effLvl = varMode ? (K.varLevelLocked||K.varLevel||K.levelLocked||K.level||"scaffold")
+                       : (K.levelLocked||K.level||"scaffold");
+  var bare = effLvl==="bare";
+  if(!K.done){
+    renderLevelSwitch(c,{ title:"关键步画布档位：", value:effLvl, locked:!!K.levelLocked,
+      onPick:function(lv){ K.level=lv; saveState(); renderAll(); } });
+  } else if(varMode && !K.varDone){
+    renderLevelSwitch(c,{ title:"变式重验画布档位：", value:effLvl, locked:!!K.varLevelLocked,
+      onPick:function(lv){ K.varLevel=lv; saveState(); renderAll(); } });
+  }
+  var g=baseGraph(pts,"var(--blue)",3,false,bare); g.s+=dotsSVG(g.sc,pts,"var(--blue)");
+  if(!bare){ pts.forEach(function(pt){ var dy=(pt[0]===0&&pt[1]<0)?22:-10; g.s+=labelSVG(g.sc,pt[0],pt[1],"("+pt[0]+", "+pt[1]+")","var(--blue)","middle",dy); }); }
+  graphCard(c,g.s);
   if(keyMsg){ fbLine(c,keyMsg.txt,keyMsg.cls); keyMsg=null; }
   if(!K.done){
     /* 段1 */
@@ -536,6 +584,7 @@ function renderKey(p){
     var b1=el("button","primary","提交段 1"); b1.type="button";
     b1.addEventListener("click",function(){
       K.v1=i1.value;
+      if(!K.levelLocked) K.levelLocked=K.level||"scaffold";   /* 首次提交：本次作答档位定格 */
       if(num(i1.value)===-1){ K.stage=1; fbKey(c,"段 1 正确：f(0)＝−1。段 2 已解锁。","ok"); }
       else { K.wrong++; fbKey(c,"段 1 不对。再看图象穿过 y 轴的那个点。","bad"); }
       saveState(); renderAll();
@@ -548,6 +597,7 @@ function renderKey(p){
     var b2=el("button","primary","提交段 2"); b2.type="button"; b2.disabled = K.stage<1;
     b2.addEventListener("click",function(){
       K.v2=i2.value;
+      if(!K.levelLocked) K.levelLocked=K.level||"scaffold";   /* 首次提交：本次作答档位定格 */
       if(num(i2.value)===3){
         K.done=true; K.firstDoneAt=todayStr();
         K.tier=keyTierCompute();               /* 定格瞬间 */
@@ -562,16 +612,16 @@ function renderKey(p){
     hbtn.disabled = K.hintShown>=3;
     hbtn.addEventListener("click",function(){ K.hintShown++; K.hint=Math.max(K.hint,K.hintShown); saveState(); renderAll(); });
     hb.appendChild(hbtn);
-    for(var lv=0; lv<K.hintShown; lv++){ var box=el("div","hintbox show", KEY_HINTS[lv]); hb.appendChild(box); }
+    for(var lv=0; lv<K.hintShown; lv++){ var box=el("div","hintbox show", (bare?KEY_HINTS_BARE:KEY_HINTS)[lv]); hb.appendChild(box); }
     if(K.hintShown>0) hb.appendChild(el("p","note","已用提示 "+K.hintShown+" 级，会计入档位判定。"));
   } else if(!K.varDone){
-    fbLine(c,"关键步已通过：f(0)＝−1，最大值 3（在 x＝−2 处取得）。当前档位："+K.tier+"（已定格）。","ok");
+    fbLine(c,"关键步已通过：f(0)＝−1，最大值 3（在 x＝−2 处取得）。当前档位："+effTier()+"（已定格）。","ok");
     var cd=cooldownActive();
     if(cd>0 && !testMode){
       fbLine(c,"变式重验冷却中：还剩 "+fmtClock(cd)+"。冷却结束后再用新图象重验一次，档位才可能升为「暂时掌握」。（测试模式豁免；隔日／隔周复测不受冷却影响。）","warn");
     } else if(!varMode){
       var vb=el("button","primary","开始变式重验（新折线）"); vb.type="button";
-      vb.addEventListener("click",function(){ K.varMode=true; saveState(); renderAll(); });
+      vb.addEventListener("click",function(){ K.varMode=true; if(!K.varLevel) K.varLevel=K.levelLocked||K.level||"scaffold"; saveState(); renderAll(); });
       c.appendChild(vb);
     } else {
       c.appendChild(el("h3",null,"变式重验：新折线过 (−3,1)、(0,2)、(2,−2)、(4,−2)"));
@@ -581,6 +631,7 @@ function renderKey(p){
       var vb2=el("button","primary","提交变式"); vb2.type="button";
       vb2.addEventListener("click",function(){
         K.varV1=vi1.value; K.varV2=vi2.value;
+        if(!K.varLevelLocked) K.varLevelLocked=K.varLevel||K.levelLocked||"scaffold";   /* 变式首次提交：其档位定格 */
         if(num(vi1.value)===2 && num(vi2.value)===-2){
           K.varDone=true; K.tier="暂时掌握"; saveState(); renderAll();
         } else { saveState(); fbKey(c,"变式还没对：f(0) 读 y 轴交点，最小值读最低点纵坐标。","bad"); renderAll(); }
@@ -595,7 +646,7 @@ function renderKey(p){
       c.appendChild(el("div","hintbox show","完整解答：图象在 x＝0 处穿过 y 轴于 (0,−1)，故 f(0)＝−1；图象最高点为左端点 (−2,3)，故最大值 3 在 x＝−2 处取得。（看解答已记入提示总计 3 级，但档位按首次完成瞬间定格，不回降。）"));
     }
   } else {
-    fbLine(c,"关键步与变式重验均已通过：档位「暂时掌握」已定格。隔日、隔周再独立过一次，才算真正掌握。","ok");
+    fbLine(c,"关键步与变式重验均已通过：档位「"+effTier()+"」已定格。隔日、隔周再独立过一次，才算真正掌握。","ok");
     var sb2=el("button","small", K.solSeen?"完整解答已展开":"查看完整解答"); sb2.type="button";
     sb2.addEventListener("click",function(){ if(!K.solSeen){ K.solSeen=true; K.hint=Math.max(K.hint,3); saveState(); } renderAll(); });
     c.appendChild(sb2);
@@ -889,8 +940,12 @@ function renderDeep(p){
 /* ============ 今日总结 ============ */
 function effTier(){
   var t=state.key.tier;
-  if(t==="暂时掌握" && state.deep.parent.verdict!=="pass") return "待延迟复测（家长评判未通过，封顶）";
-  return t||"未过";
+  if(!t) return "未过";
+  var base=t;
+  if(t==="暂时掌握" && state.deep.parent.verdict!=="pass") base="待延迟复测（家长评判未通过，封顶）";
+  /* 层标记：变式已通过取变式定格层级，否则取关键步定格层级；旧存档无层标记按脚手架档 */
+  var lk = state.key.varDone ? state.key.varLevelLocked : state.key.levelLocked;
+  return base+"@"+lvlName(lk);
 }
 function renderSum(p){
   var c=el("section","card");

@@ -550,7 +550,7 @@
               <div class="sub">第 5 步 · 辨界题（同屏比较）</div>
               <h2>一个 3 在括号里，一个 3 在括号外</h2>
               <p style="margin-top:0;">同一坐标系里：<b style="color:var(--curve);">甲 y = (x−3)²</b>（橙红）与 <b style="color:var(--blue);">乙 y = x² + 3</b>（青绿），深蓝色实线是原图 y = x²。
-                 用竖尺固定 x、比两条曲线相对原图的纵向落差；用横尺固定 y、比横向落差。判断时要用追踪点（顶点）的位置作证据，不能只看图象长得像不像。</p>
+                 用竖尺固定 x（竖尺可拖范围 x ∈ [−5, 6]）、比两条曲线相对原图的纵向落差；用横尺固定 y、比横向落差。判断时要用追踪点（顶点）的位置作证据，不能只看图象长得像不像。</p>
               <h3>甲的顶点（点标或下方选）</h3>
               <div class="opts two" id="bound-a-opts"></div>
               <h3 style="margin-top:12px;">乙的顶点（点标或下方选）</h3>
@@ -834,6 +834,9 @@
         verify:   { hitA:false, hitB:false, picked:[], rule:null, done:false, wrongs:0, trio:{ a:null, b:null, c:null } },
         key:      { p1:{ val:null, wrongs:0, done:false, swap:0 }, p2:{ val:null, wrongs:0, done:false, swap:0 },
                     hintLevel:0, done:false, started:false, doneDate:null, doneAtMs:null, retestDue:null,
+                    /* 档位定格：第二段首次完成那一刻冻结的提示级次与两段答错数；keyTier 只读定格值，
+                       完成后再看完整解答只记账（hintLevel 记 3 供总计），不再回头降档 */
+                    hintLevelAtDone:null, p1WrongsAtDone:null, p2WrongsAtDone:null,
                     retestStatus:{ d1:null, d7:null }, variantsUsed:[], retest:null, retestLog:[], fp:FP_KEY, updated:false },
         boundary: { a:null, b:null, wrongs:0, hintLevel:0, done:false, mode:'concrete', trap:null, trapH:3,
                     markA:null, markB:null, fp:FP_BOUND, updated:false },
@@ -897,6 +900,7 @@
           f.key.p1 = { val:null, wrongs:0, done:false, swap:0 };
           f.key.p2 = { val:null, wrongs:0, done:false, swap:0 };
           f.key.done = false; f.key.hintLevel = 0; f.key.doneDate = null; f.key.retestDue = null;
+          f.key.hintLevelAtDone = null; f.key.p1WrongsAtDone = null; f.key.p2WrongsAtDone = null;
           f.key.retestStatus = { d1:null, d7:null }; f.key.retest = null; f.key.updated = true;
         }
         f.key.fp = FP_KEY;
@@ -951,9 +955,13 @@
     function keyTier(){
       const k = S.key;
       if(!k.done) return '未过';
+      /* 档位判定读定格值：完成那一刻的提示级次与答错数；旧档未定格时回落读当前值（不回滚已落盘的 hintLevel） */
+      const hl = (k.hintLevelAtDone != null) ? k.hintLevelAtDone : k.hintLevel;
+      const w1 = (k.p1WrongsAtDone != null) ? k.p1WrongsAtDone : k.p1.wrongs;
+      const w2 = (k.p2WrongsAtDone != null) ? k.p2WrongsAtDone : k.p2.wrongs;
       let base;
       if(k.retestStatus && k.retestStatus.d1 === 'pass' && k.retestStatus.d7 === 'pass') base = '暂时掌握';
-      else if(k.hintLevel === 0 && k.p1.wrongs === 0 && k.p2.wrongs === 0) base = '待延迟复测';
+      else if(hl === 0 && w1 === 0 && w2 === 0) base = '待延迟复测';
       else base = '提示后完成';
       // 家长判「还没说清」＝当前档位降一档
       if(S.explain.parent === 'revise'){
@@ -2213,10 +2221,17 @@
       }
       const answered = TRIO_DEFS.filter(d => S.verify.trio[d.key]).length;
       if(answered === 3){
+        /* 汇总时把最后一题的逐题反馈一并显示：每题选错都有单独逐题行，不被汇总文案盖掉 */
+        let lastLine = '';
+        if(trioLastKey && S.verify.trio[trioLastKey]){
+          const dl = TRIO_DEFS.find(x => x.key === trioLastKey);
+          const lastRight = S.verify.trio[trioLastKey] === dl.correct;
+          lastLine = TRIO_FB[trioLastKey][lastRight ? 'ok' : 'no'] + '<br />';
+        }
         feedback($('trio-feedback'), right === 3 ? 'ok' : 'info',
-          right === 3
+          lastLine + (right === 3
             ? '三题都读对了：就这张 h = 2、k = 1 的图——顶点在 (2, 1)、对称轴是直线 x = 2、与 x 轴没有交点（整条曲线都在 x 轴上方）。同一张图，顶点、对称轴、交点是三种读法。'
-            : '三题都答了，其中 ' + right + ' 题对。再对着图看：顶点是最低点；对称轴是穿过顶点的竖线；交点数看曲线碰 x 轴几回。选错的改一下就好——三题结果会记入今日总结。');
+            : '三题都答了，其中 ' + right + ' 题对。再对着图看：顶点是最低点；对称轴是穿过顶点的竖线；交点数看曲线碰 x 轴几回。选错的改一下就好——三题结果会记入今日总结。'));
       } else if(trioLastKey && S.verify.trio[trioLastKey]){
         const d = TRIO_DEFS.find(x => x.key === trioLastKey);
         const isRight = S.verify.trio[trioLastKey] === d.correct;
@@ -2323,6 +2338,13 @@
         S.key.p2.done = true;
         S.key.p2.val = yv;
         S.key.done = true;
+        /* 档位定格：首次完成这一刻冻结提示级次与两段答错数，必须赶在下面 refresh() 把 hintLevel 记 3 之前；
+           之后看完整解答只影响总计记账，不再改档位 */
+        if(S.key.hintLevelAtDone == null){
+          S.key.hintLevelAtDone = S.key.hintLevel;
+          S.key.p1WrongsAtDone = S.key.p1.wrongs;
+          S.key.p2WrongsAtDone = S.key.p2.wrongs;
+        }
         if(!S.key.doneDate){
           S.key.doneDate = todayISO();
           S.key.doneAtMs = Date.now();   /* 变式重验冷却起点：自完成时刻起算 */
@@ -2532,23 +2554,24 @@
       const svg = $('g-bound'), { u, ox, oy } = gBound.view;
       const X = x => ox + x * u, Y = y => oy - y * u;
       svg.appendChild(svgEl('line', { x1: X(rulerX), y1: 6, x2: X(rulerX), y2: gBound.H - 6, stroke: 'var(--accent)', 'stroke-width': 2.6, class: 'ruler-v', style: 'cursor:ew-resize;' }));
+      /* 横尺整行线条与解析落差段先画，位于两徽章下层，绝不横穿徽章文字 */
+      svg.appendChild(svgEl('line', { x1: 6, y1: Y(rulerY), x2: gBound.W - 6, y2: Y(rulerY), stroke: 'var(--warn)', 'stroke-width': 2.6, class: 'ruler-h', style: 'cursor:ns-resize;' }));
+      const ana = (S.boundary.mode !== 'abstract') ? analyticRoots(rulerY, boundBranch) : null;
+      if(ana && ana.o != null && ana.a != null){
+        svg.appendChild(svgEl('line', { x1: X(ana.o), y1: Y(rulerY), x2: X(ana.a), y2: Y(rulerY), stroke: 'var(--warn)', 'stroke-width': 3 }));
+      }
       svg.appendChild(svgEl('rect', { x: X(rulerX) - 40, y: 6, width: 80, height: 24, rx: 7, fill: 'var(--accent)', class: 'ruler-v' }));
       svg.appendChild(svgEl('text', { x: X(rulerX), y: 22.5, 'text-anchor': 'middle', 'font-size': 12, 'font-weight': 700, fill: '#fff', class: 'ruler-v' }, '竖尺 x=' + fmtQ(rulerX)));
-      svg.appendChild(svgEl('line', { x1: 6, y1: Y(rulerY), x2: gBound.W - 6, y2: Y(rulerY), stroke: 'var(--warn)', 'stroke-width': 2.6, class: 'ruler-h', style: 'cursor:ns-resize;' }));
-      /* 双尺徽章避让：横尺徽章默认贴右端；若与竖尺徽章（顶部、随 rulerX 移动）矩形相交，横尺徽章改贴左端 */
+      /* 双尺徽章避让（带边距的接近判定）：横尺徽章默认贴右端；纵向与竖尺徽章交叠、且竖尺徽章右缘距横尺徽章左缘 ≤ 24 单位时，横尺徽章改贴左端 */
       let hBadgeX = gBound.W - 92;
       const vBadgeX = X(rulerX) - 40, hBadgeY = Y(rulerY) - 12;
-      if(vBadgeX < hBadgeX + 86 && vBadgeX + 80 > hBadgeX && 6 < hBadgeY + 24 && 30 > hBadgeY) hBadgeX = 6;
+      if(6 < hBadgeY + 24 && 30 > hBadgeY && vBadgeX < hBadgeX + 86 && hBadgeX - (vBadgeX + 80) <= 24) hBadgeX = 6;
       svg.appendChild(svgEl('rect', { x: hBadgeX, y: hBadgeY, width: 86, height: 24, rx: 7, fill: 'var(--warn)', class: 'ruler-h' }));
       svg.appendChild(svgEl('text', { x: hBadgeX + 43, y: Y(rulerY) + 4.5, 'text-anchor': 'middle', 'font-size': 12, 'font-weight': 700, fill: '#fff', class: 'ruler-h' }, '横尺 y=' + fmtQ(rulerY)));
       for(const [fn, col] of [[C.orig, 'var(--orig)'], [C.A, 'var(--curve)'], [C.B, 'var(--teal)']]){
         svg.appendChild(svgEl('circle', { cx: X(rulerX), cy: Y(fn(rulerX)), r: 5, fill: col, stroke: 'var(--card)', 'stroke-width': 2 }));
       }
-      const ana = (S.boundary.mode !== 'abstract') ? analyticRoots(rulerY, boundBranch) : null;
       if(ana){
-        if(ana.o != null && ana.a != null){
-          svg.appendChild(svgEl('line', { x1: X(ana.o), y1: Y(rulerY), x2: X(ana.a), y2: Y(rulerY), stroke: 'var(--warn)', 'stroke-width': 3 }));
-        }
         for(const [xv, col] of [[ana.o, 'var(--orig)'], [ana.a, 'var(--curve)'], [ana.b, 'var(--teal)']]){
           if(xv != null) svg.appendChild(svgEl('circle', { cx: X(xv), cy: Y(rulerY), r: 6, fill: col, stroke: 'var(--card)', 'stroke-width': 2.2 }));
         }

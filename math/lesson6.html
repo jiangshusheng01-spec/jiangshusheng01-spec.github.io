@@ -1195,6 +1195,15 @@
        探针激活谓词 probeLive()：两组记录都校验通过（或测试模式）——
        滑杆守卫、画布拖动、判题开放全部只认这一个谓词。
        ================================================================ */
+    /* 抓图画布视图开关：false = 按当前记录组画对应底数的曲线；
+       true = 一图多探视图（y=2ˣ + 水平线）。切换记录组时必须回到组视图，
+       否则在测试模式下 probeLive() 恒真、画布会永远停在 y=2ˣ 上，
+       与所选记录组对不上（评测实测缺陷 2）。两组都校验通过后自动切到探视图。 */
+    let capShowProbe = false;
+    /* 关键步即时反馈的暂存（不入存档）：renderKey 会整段重建控制台，
+       反馈若只写进当次 DOM 就会被重建冲掉（评测实测缺陷 1：答错无任何反馈）。
+       反馈先存这里、由 keyConsoleHTML 在重建时原样带出，直到该段判对为止。 */
+    let keyFb = {};
     const CAP_GROUPS = [
       { n: 1, a: 2,   pt: 1, v: 2,   dir: 'up',   label: '记录组一 · a = 2' },
       { n: 2, a: 1/3, pt: 1, v: 1/3, dir: 'down', label: '记录组二 · a = 1/3' }
@@ -1204,18 +1213,24 @@
     function drawCap(){
       const c = S.cap;
       const grp = CAP_GROUPS[c.sel - 1];
-      const inProbe = probeLive();
+      /* 探视图只在 capShowProbe 打开时画；记录组视图永远跟随当前所选组，
+         切换记录组即同步换成对应底数的曲线与点标 */
+      const inProbe = probeLive() && capShowProbe;
       const curves = [], points = [], hlines = [];
       if (inProbe) {
         curves.push({ fn: (x) => Math.pow(2, x), color: cssVar('--orig'), label: 'y=2ˣ', labelX: 2.7 });
         const sol = Math.log(S.probe.c) / Math.log(2);
         hlines.push({ c: S.probe.c, color: cssVar('--curve'), label: 'y = c = ' + fmt(S.probe.c), hit: true });
         points.push({ x: sol, y: S.probe.c, color: cssVar('--curve'), label: '交点 x ≈ ' + fmt(sol), dy: -14 });
-        points.push({ x: 0, y: 1, color: cssVar('--accent'), label: '定点 (0, 1)', dy: 20 });
+        /* 定点坐标是记录组第一空的答案：两组都校验通过后才标，未通过前只画点不标坐标 */
+        points.push({ x: 0, y: 1, color: cssVar('--accent'), label: S.cap.done ? '定点 (0, 1)' : undefined, dy: 20 });
       } else {
         curves.push({ fn: (x) => Math.pow(grp.a, x), color: cssVar('--orig'), label: 'y=' + baseSup(grp.a) + 'ˣ', labelX: grp.a > 1 ? 2.4 : -3.6 });
-        points.push({ x: 0, y: 1, color: cssVar('--accent'), label: '定点 (0, 1)', dy: -12 });
-        points.push({ x: 1, y: grp.a, color: cssVar('--orig'), label: '(1, ' + fmtVal(grp.a) + ')' });
+        /* 泄题防护：定点纵坐标与 x=1 处的值正是本组前两空的答案，
+           本组校验通过前只画点、不标坐标；通过后才把坐标标签渲染出来 */
+        const grpDone = capGroupDone(grp.n);
+        points.push({ x: 0, y: 1, color: cssVar('--accent'), label: grpDone ? '定点 (0, 1)' : undefined, dy: -12 });
+        points.push({ x: 1, y: grp.a, color: cssVar('--orig'), label: grpDone ? '(1, ' + fmtVal(grp.a) + ')' : undefined });
       }
       const g = renderGraph({ el: 'cap-graph', xmin: -4, xmax: 4, ymin: -1, ymax: 9, curves: curves, points: points, hlines: hlines });
       $('cap-legend').innerHTML = inProbe
@@ -1223,9 +1238,11 @@
         : '<span><span class="sw" style="border-color:var(--orig);"></span>当前组曲线 y = ' + baseSup(grp.a) + 'ˣ</span>';
       $('cap-caption').innerHTML = inProbe
         ? '一图多探：橙红水平线 y = c 与 y = 2ˣ 的<b>交点横坐标，就是方程 2ˣ = c 的解</b>。现在 c = ' + fmt(S.probe.c) + '，解 x ≈ ' + fmt(Math.log(S.probe.c) / Math.log(2)) + '。拖一拖这条线（或用下方滑杆），看解怎么跟着动；c 只要是正数，就总有恰好一个交点。'
-        : (grp.a > 1
-          ? '记录组一：a = 2 &gt; 1，曲线从左到右一路上升。在图上找定点、找 x = 1 处的点，读完填到右边。'
-          : '记录组二：a = 1/3，0 &lt; a &lt; 1，曲线从左到右一路下降——和组一正好镜像。在图上读同样的三样东西。');
+        : (capGroupDone(grp.n)
+          ? (grp.a > 1
+            ? '记录组一已校验通过：a = 2 &gt; 1，曲线从左到右一路上升，定点 (0, 1)、x = 1 处的值 2 都已标在图上。'
+            : '记录组二已校验通过：a = 1/3，0 &lt; a &lt; 1，曲线从左到右一路下降，定点 (0, 1)、x = 1 处的值 1/3 都已标在图上。')
+          : '画布已换上本组的曲线 y = ' + baseSup(grp.a) + 'ˣ（底数 a = ' + fmtVal(grp.a) + ' 是已知条件）。在图上读三样：定点、x = 1 处的点、从左往右的升降方向——点的坐标与方向结论要等本组校验通过后才标出来，先自己对着坐标轴读。');
       /* 水平线直接拖动：监听挂在持久容器 #cap-graph 上（重渲染只换内部 SVG，
          捕获不丢）；起始判定与滑杆守卫同一谓词 probeLive */
       if (g) capGeom = g;
@@ -1241,14 +1258,14 @@
           return capGeom.invY(py);
         };
         host.addEventListener('pointerdown', (ev) => {
-          if (!probeLive() || !capGeom) return;
+          if (!probeLive() || !capShowProbe || !capGeom) return;
           const y = yOf(ev);
           if (y === null || Math.abs(y - S.probe.c) > 0.9) return;
           dragging = true;
           try { host.setPointerCapture(ev.pointerId); } catch (e) {}
         });
         host.addEventListener('pointermove', (ev) => {
-          if (!dragging || !probeLive()) return;
+          if (!dragging || !probeLive() || !capShowProbe) return;
           const y = yOf(ev);
           if (y === null) return;
           const cval = Math.max(0.5, Math.min(8, Math.round(y * 10) / 10));
@@ -1269,7 +1286,7 @@
         b.type = 'button';
         b.className = 'tabbtn' + (c.sel === grp.n ? ' sel' : '');
         b.innerHTML = esc(grp.label) + '<span class="tdot' + (capGroupDone(grp.n) ? ' ok' : '') + '"></span>';
-        b.addEventListener('click', () => { c.sel = grp.n; save(); drawCap(); renderCap(); });
+        b.addEventListener('click', () => { c.sel = grp.n; capShowProbe = false; save(); drawCap(); renderCap(); });
         tabs.appendChild(b);
       });
       const grp = CAP_GROUPS[c.sel - 1];
@@ -1308,6 +1325,7 @@
           if (ptOk && vOk && dirOk) {
             if (c.sel === 1) S.cap.r1done = true; else S.cap.r2done = true;
             S.cap.done = S.cap.r1done && S.cap.r2done;
+            capShowProbe = !!S.cap.done; /* 两组都通过：画布切到一图多探视图；只过一组时仍停在本组视图看已标出的坐标 */
             fb.className = 'feedback show ok';
             fb.textContent = '本组全对：定点 (0, 1)、x = 1 处的值 ' + fmtVal(grp.v) + '、方向' + (grp.dir === 'up' ? '上升' : '下降') + '。' +
               (S.cap.done ? '两组都读完了——下方一图多探已开放。' : '切到另一组继续。');
@@ -1361,9 +1379,9 @@
         judge('j2', '判断二：「方程 2ˣ = −2 有解。」', false);
       if (live) {
         const sl = $('probe-slider');
-        sl.addEventListener('input', () => { p.c = parseFloat(sl.value); save(); drawCap(); renderProbe(); });
-        $('probe-minus').addEventListener('click', () => { p.c = Math.max(0.5, Math.round((p.c - 0.5) * 10) / 10); save(); drawCap(); renderProbe(); });
-        $('probe-plus').addEventListener('click', () => { p.c = Math.min(8, Math.round((p.c + 0.5) * 10) / 10); save(); drawCap(); renderProbe(); });
+        sl.addEventListener('input', () => { capShowProbe = true; p.c = parseFloat(sl.value); save(); drawCap(); renderProbe(); });
+        $('probe-minus').addEventListener('click', () => { capShowProbe = true; p.c = Math.max(0.5, Math.round((p.c - 0.5) * 10) / 10); save(); drawCap(); renderProbe(); });
+        $('probe-plus').addEventListener('click', () => { capShowProbe = true; p.c = Math.min(8, Math.round((p.c + 0.5) * 10) / 10); save(); drawCap(); renderProbe(); });
         block.querySelectorAll('[data-probe]').forEach((b) => {
           b.addEventListener('click', () => {
             const parts = b.getAttribute('data-probe').split('|');
@@ -1412,13 +1430,14 @@
     };
     function keyConsoleHTML(st, def, pre){
       const seg2locked = !st.seg1ok && !st.done;
+      const fb1 = keyFb[pre + '-fb1'] || null, fb2 = keyFb[pre + '-fb2'] || null;
       let html = '<h3 style="margin-bottom:6px;">' + def.title + '</h3>' +
         '<p style="margin:4px 0 12px;">' + def.story + '</p>';
       html += '<div class="slot"><div class="slot-head"><span class="slot-name">' + def.seg1Name + '</span></div>' +
         '<div class="coord-inputs"><span>' + def.seg1Label + '</span>' +
         '<input type="text" inputmode="decimal" aria-label="新横坐标" id="' + pre + '-seg1" value="' + esc(st.seg1) + '" ' + (st.done ? 'disabled' : '') + ' /></div>' +
         '<div style="margin-top:10px;"><button class="btn" id="' + pre + '-check1" type="button" ' + (st.done ? 'disabled' : '') + '>判段 1</button></div>' +
-        '<div class="feedback" id="' + pre + '-fb1"></div></div>';
+        '<div class="feedback' + (fb1 ? ' show ' + fb1.cls : '') + '" id="' + pre + '-fb1">' + (fb1 ? esc(fb1.txt) : '') + '</div></div>';
       if (seg2locked) {
         html += '<div class="seg-lock">段 2 还锁着：先把段 1 的新横坐标判对，这里才打开。两段分开判，是因为横坐标只由左右平移决定——先把它单独定死。</div>';
       } else {
@@ -1426,7 +1445,7 @@
           '<div class="coord-inputs"><span>' + def.seg2Label + '</span>' +
           '<input type="text" inputmode="decimal" aria-label="新纵坐标" id="' + pre + '-seg2" value="' + esc(st.seg2) + '" ' + (st.done ? 'disabled' : '') + ' /></div>' +
           '<div style="margin-top:10px;"><button class="btn" id="' + pre + '-check2" type="button" ' + (st.done ? 'disabled' : '') + '>判段 2</button></div>' +
-          '<div class="feedback" id="' + pre + '-fb2"></div></div>';
+          '<div class="feedback' + (fb2 ? ' show ' + fb2.cls : '') + '" id="' + pre + '-fb2">' + (fb2 ? esc(fb2.txt) : '') + '</div></div>';
       }
       /* 提示区：逐级展开，一次只升一级 */
       html += '<div class="hintbox">' +
@@ -1468,34 +1487,33 @@
       if (seg2 && !st.done) seg2.addEventListener('input', () => { st.seg2 = seg2.value; save(); });
       const check1 = $(pre + '-check1');
       if (check1) check1.addEventListener('click', () => {
-        const fb = $(pre + '-fb1');
-        if (String(st.seg1).trim() === '') { fb.className = 'feedback show no'; fb.textContent = '先填新横坐标。'; return; }
+        /* 反馈先写入 keyFb 再重渲染：重建后的 DOM 原样带出红框反馈，
+           不会被 renderKey 冲掉（与本章抓图等步的即时反馈同一口径） */
+        if (String(st.seg1).trim() === '') { keyFb[pre + '-fb1'] = { cls: 'no', txt: '段 1 还没填：先填新横坐标再判。' }; renderKey(); return; }
         if (eq(parseVal(st.seg1), def.ans1)) {
           st.seg1ok = true;
-          fb.className = 'feedback show ok'; fb.textContent = '段 1 对了。段 2 已打开。';
+          keyFb[pre + '-fb1'] = { cls: 'ok', txt: '段 1 对了。段 2 已打开。' };
           save(); renderKey();
         } else {
           st.wrong1++;
-          fb.className = 'feedback show no';
-          fb.textContent = '段 1 还不对（已答错 ' + st.wrong1 + ' 次）。只想横向：图象向右走，横坐标是变大还是变小？变的量是多少？';
+          keyFb[pre + '-fb1'] = { cls: 'no', txt: '段 1（新横坐标）还不对（已答错 ' + st.wrong1 + ' 次）。错在横坐标这一段：只想横向——图象左右平移时，横坐标是变大还是变小、变的量只和左右位移有关，和上下移动无关；对着原来的横坐标再想一遍。' };
           save(); renderKey();
         }
       });
       const check2 = $(pre + '-check2');
       if (check2) check2.addEventListener('click', () => {
-        const fb = $(pre + '-fb2');
-        if (String(st.seg2).trim() === '') { fb.className = 'feedback show no'; fb.textContent = '先填新纵坐标。'; return; }
+        if (String(st.seg2).trim() === '') { keyFb[pre + '-fb2'] = { cls: 'no', txt: '段 2 还没填：先填新纵坐标再判。' }; renderKey(); return; }
         if (eq(parseVal(st.seg2), def.ans2)) {
           st.done = true;
           st.doneAtMs = Date.now();
           st.doneDate = todayStr();
           /* 档位在首次完成瞬间定格 */
           st.frozen = { hint: st.hint, wrong: st.wrong1 + st.wrong2 };
-          save(); if (onDone) onDone();
+          keyFb[pre + '-fb2'] = { cls: 'ok', txt: '段 2 对了。' };
+          save(); if (onDone) onDone(); else renderKey();
         } else {
           st.wrong2++;
-          fb.className = 'feedback show no';
-          fb.textContent = '段 2 还不对（已答错 ' + st.wrong2 + ' 次）。只想纵向：图象向上走，纵坐标加上几？';
+          keyFb[pre + '-fb2'] = { cls: 'no', txt: '段 2（新纵坐标）还不对（已答错 ' + st.wrong2 + ' 次）。错在纵坐标这一段：只想纵向——图象上下平移时，纵坐标怎么变、变的量只和上下位移有关，和左右移动无关；对着原来的纵坐标再想一遍。' };
           save(); renderKey();
         }
       });
@@ -1561,6 +1579,10 @@
        结论：x>0 底大图高、x<0 恰相反；陷阱：丙在 x=−1 处值最大 ≠ 丙增长最快。
        ================================================================ */
     function drawBound(){
+      /* 泄题防护：x=±1 处六个点的坐标正是下面六个读数空的答案，
+         高低顺序正是两道判断的结论——校验通过前只画点、不标坐标，
+         图注也只给已知条件（曲线是谁、虚线在哪）；通过后才渲染坐标与顺序结论 */
+      const bd = !!S.bound.done;
       renderGraph({ el: 'bound-graph', xmin: -3.5, xmax: 3.5, ymin: -1, ymax: 10,
         curves: [
           { fn: (x) => Math.pow(3, x), color: cssVar('--teal'), label: '乙 y=3ˣ', labelX: 2.2 },
@@ -1569,14 +1591,16 @@
         ],
         points: [
           { x: 0, y: 1, color: cssVar('--accent'), label: '三线同过 (0, 1)', dy: -14 },
-          { x: 1, y: 3, color: cssVar('--teal'), label: '(1, 3)' },
-          { x: 1, y: 2, color: cssVar('--curve'), label: '(1, 2)', dy: 20 },
-          { x: -1, y: 2, color: cssVar('--target'), label: '(−1, 2)', dy: -12 },
-          { x: -1, y: 1/2, color: cssVar('--curve'), label: '(−1, 1/2)', dy: 20 },
-          { x: -1, y: 1/3, color: cssVar('--teal'), label: '(−1, 1/3)', dy: 34 }
+          { x: 1, y: 3, color: cssVar('--teal'), label: bd ? '(1, 3)' : undefined },
+          { x: 1, y: 2, color: cssVar('--curve'), label: bd ? '(1, 2)' : undefined, dy: 20 },
+          { x: -1, y: 2, color: cssVar('--target'), label: bd ? '(−1, 2)' : undefined, dy: -12 },
+          { x: -1, y: 1/2, color: cssVar('--curve'), label: bd ? '(−1, 1/2)' : undefined, dy: 20 },
+          { x: -1, y: 1/3, color: cssVar('--teal'), label: bd ? '(−1, 1/3)' : undefined, dy: 34 }
         ],
         vlines: [{ x: 1, color: cssVar('--pred') }, { x: -1, color: cssVar('--pred') }] });
-      $('bound-caption').innerHTML = '沿着灰色虚线 x = 1 看：从上到下是乙、甲、丙；沿 x = −1 看：顺序整个翻过来，丙跑到最上面。<b>同一批底数，左右两边的高低顺序正好相反。</b>';
+      $('bound-caption').innerHTML = bd
+        ? '校验通过，对照解析：沿着灰色虚线 x = 1 看，从上到下是乙、甲、丙；沿 x = −1 看，顺序整个翻过来，丙跑到最上面。<b>同一批底数，左右两边的高低顺序正好相反。</b>'
+        : '三条曲线都在图上（谁是谁看图例与曲线标签，都是已知条件），两条灰色虚线是 x = 1 与 x = −1。先沿虚线把六个值一个个读出来填到右边，再做两道判断——左右两边的高低顺序作答前不公布，靠你自己读。';
     }
     function renderBound(){
       const b = S.bound;
@@ -1621,7 +1645,7 @@
                    b.q1 === true && b.q2 === false;
         b.checked = true;
         if (ok) b.done = true;
-        save(); renderBound(); renderChips(); renderBoundNav();
+        save(); drawBound(); renderBound(); renderChips(); renderBoundNav();
       };
       renderBoundNav();
     }
@@ -1784,10 +1808,12 @@ const t = S.deep.trio;
 const live = trioLive();
 renderGraph({ el: 'trio-graph', xmin: -3, xmax: 5, ymin: -1, ymax: 11,
 curves: [{ fn: (x) => Math.pow(3, x - t.h), color: cssVar('--orig'), label: 'y=3^(x' + (t.h > 0? '−' + fmt(t.h): t.h < 0? '+' + fmt(-t.h): '') + ')', labelX: 3.6}],
-points: live? [{ x: 1, y: 1, color: cssVar('--accent'), label: '(1, 1)'}]: []});
+points: live? [{ x: 1, y: 1, color: cssVar('--accent'), label: t.ans.q1? '(1, 1)': undefined}]: []});
 $('trio-lock-note').textContent = live? '已复位锁定在题目图象 y = 3^(x−1)，三题开放中': '未锁定：h = ' + fmt(t.h) + '，先复位并锁定';
 $('trio-caption').innerHTML = live
-? '画布已锁定在题目图象 y = 3<sup>x−1</sup>：它由 y = 3ˣ 右移 1 得到，原来的定点 (0, 1) 跟着搬到了 (1, 1)。三题都在这张图上读。'
+? (t.ans.q1
+  ? '画布已锁定在题目图象 y = 3<sup>x−1</sup>：它由 y = 3ˣ 右移 1 得到，原来的定点 (0, 1) 跟着搬到了 (1, 1)。三题都在这张图上读。'
+  : '画布已锁定在题目图象 y = 3<sup>x−1</sup>（已知条件：它由 y = 3ˣ 平移得到）。三题都在这张图上读——定点坐标是题一的答案，答对后才标到图上，先自己推。')
 : '画布现在画的是 y = 3<sup>x−' + fmt(t.h) + '</sup>，不是题目图象。拖滑杆只是看热闹——按「复位并锁定」回到 h = 1，三题才开放；锁定后滑杆冻结，画布与判题永远是同一条曲线。';
 }
 function renderTrio(){
@@ -2126,6 +2152,7 @@ return;
 if (testMode) setTestMode(false);
 try { localStorage.removeItem(LS_KEY);} catch (e) {}
 S = defaultState();
+keyFb = {}; capShowProbe = false;
 save();
 resetArmed = false;
 btn.textContent = '清空本课存档重来';
@@ -2139,6 +2166,7 @@ if (st) go(st.screen);
 
 /* ---------- 初始化 ---------- */
 load();
+capShowProbe = !!(S.cap.r1done && S.cap.r2done); /* 旧档两组已通过：进抓图步直接是探视图；未通过时永远是组视图 */
 wire();
 go('screen-home');
 if (TEST_OPEN_MODE) setTestMode(true); /* 测评期：打开页面即自动进入测试模式（开关呈开、横幅显示、步骤与控制台同步解锁）；关闭时仍按快照逐字节还原 */

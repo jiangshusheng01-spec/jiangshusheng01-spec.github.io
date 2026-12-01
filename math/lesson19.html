@@ -206,7 +206,7 @@ th{background:var(--chip)}
 <div class="fb" id="grabMmFb"></div>
 
 <h3>探 4 · 读奇偶性</h3>
-<p>看左边的淡色延伸段：图象关于<strong>原点</strong>对称（例如 (−π/2, −1) 与 (π/2, 1) 正是关于原点中心对称的一对点）。所以 y = sin x 是：</p>
+<p>看左边的淡色延伸段：它与右边主段是同一条曲线向左的延伸。观察整条曲线相对于 y 轴与原点的位置关系，判断 y = sin x 是：</p>
 <div class="choices" id="grabOddChoices">
 <button type="button" data-v="odd">奇函数</button>
 <button type="button" data-v="even">偶函数</button>
@@ -535,6 +535,15 @@ return {draw:draw, setTheta:setTheta, getTheta:function(){return o.theta;}, paus
 function linkedReadout(theta){
 return "θ = "+angLabel(theta)+"，P 的纵坐标 <span class='c-sin'>sin θ = "+sinLabel(theta)+"</span> —— 右边紫色追踪点正落在 (θ, sin θ) 上。";
 }
+/* 生长步专用状态行：某站的 sin 数值是该站坐标确认题的答案，落点并提交确认之前不渲染；
+只有当前 θ 停在「已钉下」的站点上时，才显示那一站的数值。 */
+function growReadoutText(theta){
+for(var i=0;i<STATIONS.length;i++){
+var st=STATIONS[i];
+if(Math.abs(theta-st.a)<=0.09 && state.grow.landed[st.k]) return linkedReadout(theta);
+}
+return "θ = "+angLabel(theta)+"，P 的纵坐标 <span class='c-sin'>sin θ = ?</span> —— 这一站的数值先自己判断，到位落点并确认坐标后才显示。";
+}
 
 /* ---------- 矩形坐标绘图（抓图/关键步/变式/迁移用） ---------- */
 function plotSetup(svg, xr, yr){
@@ -630,7 +639,7 @@ enabled:function(){ return unlocked(1); },
 scene:function(){ return {landed:state.grow.landed}; },
 onDraw:function(t){
 var ti=growTargetIdx();
-document.getElementById("growReadout").innerHTML=linkedReadout(t)+(ti>=0?" 当前目标站点：x = "+STATIONS[ti].label+"，到位后点「落点」。":" 五站已全落。");
+document.getElementById("growReadout").innerHTML=growReadoutText(t)+(ti>=0?" 当前目标站点：x = "+STATIONS[ti].label+"，到位后点「落点」，确认坐标后才显示这一站的 sin x 数值。":" 五站已全落。");
 var land=document.getElementById("growLand");
 if(ti>=0) land.disabled=Math.abs(t-STATIONS[ti].a)>0.09;
 },
@@ -938,12 +947,24 @@ if(state.retest[which].done) return {txt:"已完成 ✓", due:false, done:true};
 if(Date.now()>=dueAt || testMode) return {txt:"已到期，待完成"+(testMode?"（测试模式可提前演练）":""), due:true};
 return {txt:"未到期（到期日 "+new Date(dueAt).toLocaleDateString("zh-CN")+"）", due:false};
 }
+/* 隔周复测图：只给曲线与水平线 y = −1/2，交点不标坐标——两解的数值由学生自己读图填写 */
+function drawRetestWeek(){
+var svg=document.getElementById("plotRtWeek"); if(!svg) return;
+var c=plotSetup(svg, [-0.35,6.65], [-1.45,1.45]);
+var s='<path d="'+curvePath(Math.sin,0,2*Math.PI,c.X,c.Y)+'" fill="none" stroke="#2563eb" stroke-width="3"/>';
+s+='<line x1="'+c.X(0)+'" y1="'+c.Y(-0.5)+'" x2="'+c.X(2*Math.PI)+'" y2="'+c.Y(-0.5)+'" stroke="#ea580c" stroke-width="2.2"/>';
+s+=badgeR(c,2*Math.PI,-0.5,-120,34,"y = −1/2","#ea580c");
+s+=dotR(c,7*Math.PI/6,-0.5,"#7c3aed",6)+dotR(c,11*Math.PI/6,-0.5,"#7c3aed",6);
+s+='<text x="'+c.X(Math.PI)+'" y="'+(c.Y(1.32))+'" font-size="14" fill="#2563eb" text-anchor="middle" font-weight="600">y = sin x，x ∈ [0, 2π]</text>';
+svg.innerHTML+=s;
+}
 function renderRetest(){
 var d=retestStatus("day"), w=retestStatus("week");
 document.getElementById("retestDay").innerHTML="<p><strong>隔日复测</strong>："+d.txt+"</p>"+(d.due&&!d.done?
 '<p>y = sin x 在 [0, 2π] 上的最小值 −1 在 x = <input class="txt" id="rtDayAns" type="text"> 取得 <button type="button" id="rtDayBtn">提交隔日复测</button></p><div class="fb" id="rtDayFb"></div>':"");
 document.getElementById("retestWeek").innerHTML="<p><strong>隔周复测</strong>："+w.txt+"</p>"+(w.due&&!w.done?
-'<p>方程 sin x = −1/2 在 [0, 2π] 内的两个解是 7π/6 与 11π/6，较小的一个是 <input class="txt" id="rtWeekAns" type="text"> <button type="button" id="rtWeekBtn">提交隔周复测</button></p><div class="fb" id="rtWeekFb"></div>':"");
+'<p>方程 sin x = −1/2 在 [0, 2π] 内有两个解，就是下图中水平线 y = −1/2 与正弦曲线的两个交点的横坐标。自己读图填出两个解：较小的解 x₁ = <input class="txt" id="rtWeekAns1" type="text" placeholder="含 π 的精确式"> ，较大的解 x₂ = <input class="txt" id="rtWeekAns2" type="text" placeholder="含 π 的精确式"> <button type="button" id="rtWeekBtn">提交隔周复测</button></p><svg class="plot" id="plotRtWeek" viewBox="0 0 640 400" role="img" aria-label="隔周复测：正弦曲线与水平线 y 等于负二分之一的交点"></svg><div class="fb" id="rtWeekFb"></div>':"");
+drawRetestWeek();
 var db=document.getElementById("rtDayBtn");
 if(db) db.addEventListener("click",function(){
 if(piEq(document.getElementById("rtDayAns").value, 3*Math.PI/2)){ state.retest.day.done=true; save(); renderSummary();}
@@ -951,8 +972,10 @@ else fb("rtDayFb",false,"再想想：最低点在下半个周期，是 [0, 2π] 
 });
 var wb=document.getElementById("rtWeekBtn");
 if(wb) wb.addEventListener("click",function(){
-if(piEq(document.getElementById("rtWeekAns").value, 7*Math.PI/6)){ state.retest.week.done=true; save(); renderSummary();}
-else fb("rtWeekFb",false,"再想想：两个解一个在第三象限、一个在第四象限，较小的是第三象限的那个。");
+var ok1=piEq(document.getElementById("rtWeekAns1").value, 7*Math.PI/6);
+var ok2=piEq(document.getElementById("rtWeekAns2").value, 11*Math.PI/6);
+if(ok1&&ok2){ state.retest.week.done=true; save(); renderSummary();}
+else fb("rtWeekFb",false,"还没全对（较小解 "+(ok1?"✓":"✗")+"、较大解 "+(ok2?"✓":"✗")+"）。答后提示：两个交点都在下半周期，一个在第三象限、一个在第四象限，两点关于 x = 3π/2 对称；先定出 sin 等于 −1/2 的参考角，再按象限读出两个交点的横坐标。");
 });
 }
 

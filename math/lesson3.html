@@ -818,7 +818,7 @@
         key:  blankKey(FP_KEY),
         retest: blankKey(FP_KEY_V),
         bound:{ fp: FP_BOUND, ans: {}, wrongs: {}, done: false },
-        mig:  { fp: FP_MIG, a: '', h: '', k: '', verified: false, shown: false, done: false, abs: null },
+        mig:  { fp: FP_MIG, a: '', h: '', k: '', verified: false, shown: false, stale: false, done: false, abs: null },
         deep: {
           create: { a: 1, h: 0, k: 0, done: false },
           interval: { m: -1, seen: {}, done: false },
@@ -1756,14 +1756,23 @@
         if (document.activeElement !== inp) inp.value = m[kk];
       });
       const fb = $('mig-fb');
+      /* 画布旁说明由当前重合状态驱动：只有 verified 时才说「完全重合」；
+         参数一改（verified 撤下）说明立即切换，不许残留重合文案。 */
       if (m.verified) {
         fb.className = 'feedback show ok';
         fb.innerHTML = '重合了！你写的 y = −2(x+2)² + 3 与目标图象完全重合。h = −2 别写错符号：顶点横坐标是 −2，式子里是 (x − (−2)) = (x + 2)。';
         $('mig-caption').textContent = '橙红的「你写的」与紫色目标完全重合。若再改任何一个参数，横幅会撤下，需要重新验证。';
+      } else if (m.stale) {
+        fb.className = 'feedback'; fb.innerHTML = '';
+        $('mig-caption').textContent = '参数已经改动，你写的图象不再与目标重合——之前的验证结果已失效。改好后重新点「验证重合」。';
       } else if (m.shown) {
         fb.className = 'feedback show no';
         fb.textContent = '还没有重合。对着图检查：顶点位置对不对（h、k），开口方向和宽窄对不对（a 的符号与大小，用点 (0, −5) 验）。改完再验证。';
-      } else { fb.className = 'feedback'; fb.innerHTML = ''; }
+        $('mig-caption').textContent = '橙红的「你写的」还没有和紫色目标重合——对照顶点 (−2, 3) 与点 (0, −5) 检查 a、h、k，改完再验证。';
+      } else {
+        fb.className = 'feedback'; fb.innerHTML = '';
+        $('mig-caption').textContent = '目标图象开口向下，比 y = x² 窄还是宽？可以拿点 (0, −5) 离顶点的距离想一想。';
+      }
       $('mig-abs-wrap').style.display = m.verified ? '' : 'none';
       /* 抽象迁移题 */
       const box = $('mig-abs-opts');
@@ -1800,14 +1809,15 @@
       ['a', 'h', 'k'].forEach((kk) => {
         $('mig-' + kk).addEventListener('input', (ev) => {
           S.mig[kk] = ev.target.value;
-          if (S.mig.verified) { /* 通过后改任一参数：成功横幅立即撤下，待重新验证 */
-            S.mig.verified = false; S.mig.shown = false; S.mig.done = false;
+          if (S.mig.verified) { /* 通过后改任一参数：成功横幅立即撤下，待重新验证；说明文案同步切到未重合 */
+            S.mig.verified = false; S.mig.shown = false; S.mig.done = false; S.mig.stale = true;
           }
           save(); renderMig();
         });
       });
       $('mig-verify').addEventListener('click', () => {
         S.mig.shown = true;
+        S.mig.stale = false;
         S.mig.verified = migMatch();
         if (S.mig.verified && S.mig.abs === 'mul') S.mig.done = true;
         save(); renderMig(); renderChips();
@@ -2068,14 +2078,14 @@
       const k = S.key;
       if (!k.done || !k.doneDate) return '<p class="sub">关键步通过后，这里会给出隔日、隔周两次复测的到期日。</p>';
       const due1 = addDays(k.doneDate, 1), due7 = addDays(k.doneDate, 7), now = todayStr();
-      const r = S.retest;
+      /* 隔日/隔周复测只显示各自的到期状态，与变式重验是否通过无关：
+         即时变式不能替代延迟复测，变式通过只影响关键步档位行。 */
       const line = (label, due) => {
-        if (r.done) return '<p>' + label + '（到期 ' + due + '）：<span class="badge good">已由变式重验完成</span></p>';
-        if (now >= due) return '<p>' + label + '（到期 ' + due + '）：<span class="badge warn">已到期，请尽快做变式重验</span></p>';
-        return '<p>' + label + '：<span class="badge info">' + due + ' 到期</span></p>';
+        if (now >= due) return '<p>' + label + '（到期 ' + due + '）：<span class="badge warn">已到期，待复测</span></p>';
+        return '<p>' + label + '：<span class="badge info">' + due + ' 到期，待复测</span></p>';
       };
       return line('隔日复测', due1) + line('隔周复测', due7) +
-        '<p class="sub">变式重验在第 4 步页面里（通过关键步 10 分钟后开放，倒计时在那边显示）。</p>';
+        '<p class="sub">这两次是延迟复测，到期后回到第 4 步重做关键步来完成；第 4 步的变式重验是即时练习，不能替代这两次复测。</p>';
     }
     function weakPoints(){
       const w = [];

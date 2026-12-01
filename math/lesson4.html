@@ -440,7 +440,7 @@
         <div class="card">
           <div class="sub">第 4 步 · 关键步（新情境，独立完成第一步才算掌握）</div>
           <h2>给一般式求顶点：先定对称轴，再定顶点纵坐标</h2>
-          <p>新情境，只给一般式 <span class="num" style="color:var(--curve); font-weight:700;">y = 2x² − 8x + 3</span>，求它的顶点。
+          <p>新情境，只给一般式 <span class="num" style="color:var(--curve); font-weight:700;">y = −2x² + 12x − 13</span>，求它的顶点。
              分两段走：<b>段 1</b> 先求对称轴（用 <span class="num">x = −b/2a</span>，或配方读出来）；<b>段 2</b> 再求顶点纵坐标
              （把轴的 x 代回原式，或读配方的常数项）。段 1 没过，段 2 锁着。图象先藏起来，两段都对了才现形验证。</p>
         </div>
@@ -448,7 +448,7 @@
           <div class="canvas-col">
             <div class="graphbox" id="key-graph"></div>
             <div class="legend">
-              <span id="key-legend-new" style="display:none;"><span class="sw" style="border-color:var(--curve);"></span>y = 2x² − 8x + 3</span>
+              <span id="key-legend-new" style="display:none;"><span class="sw" style="border-color:var(--curve);"></span>y = −2x² + 12x − 13</span>
             </div>
             <div class="caption" id="key-caption">图象先藏起来——两段都算对了，它和顶点一起出现，对照你的答案。</div>
           </div>
@@ -693,7 +693,7 @@
 
     /* ---------- 题面指纹 ---------- */
     const FP_PRED  = 'pred4|y=x^2-4x+3|ans-axis2-y-1-roots2';
-    const FP_KEY   = 'key4|y=2x^2-8x+3|vertex(2,-5)|ans-axis2-y-5';
+    const FP_KEY   = 'key4|y=-2x^2+12x-13|axis3|v5';
     const FP_KEY_V = 'key4v|y=3x^2+6x+1|vertex(-1,-2)|ans-axis-1-y-2';
     const FP_BOUND = 'bound4|jia-x2+4x+1-yi-x2-4x+1-bing--x2+4x+1|c-all1|axis-2-2-2|vy-3-3-5';
     const FP_MIG   = 'mig4|vertex(1,-4)|thru(0,-3)|ans-a1-b-2-c-3';
@@ -709,6 +709,34 @@
       return String(r);
     }
     function fmtSigned(n){ const v = fmt(n); return (n > 0 ? '+' + v : v); }
+    /* 有理数精确还原（连分数）：页面里的参数都是简单有理数，还原不出才退回 */
+    function fracOf(x){
+      if (!isFinite(x)) return null;
+      const sign = x < 0 ? -1 : 1;
+      x = Math.abs(x);
+      let h1 = 1, h2 = 0, k1 = 0, k2 = 1, b = x;
+      for (let i = 0; i < 32; i++) {
+        const a = Math.floor(b);
+        const h = a * h1 + h2, k = a * k1 + k2;
+        if (k > 10000) break;
+        h2 = h1; h1 = h; k2 = k1; k1 = k;
+        if (Math.abs(x - h1 / k1) < 1e-10) return { num: sign * h1, den: k1 };
+        b = 1 / (b - a);
+        if (!isFinite(b)) break;
+      }
+      if (k1 && Math.abs(x - h1 / k1) < 1e-9) return { num: sign * h1, den: k1 };
+      return null;
+    }
+    /* 精确显示：能用整数/两位小数精确表示就用小数，否则用分数；再不行才标 ≈ */
+    function fmtExact(n){
+      if (n === null || n === undefined || isNaN(n)) return '—';
+      if (Math.abs(n - Math.round(n)) < 1e-9) return fmt(n);
+      const r2 = Math.round(n * 100) / 100;
+      if (Math.abs(r2 - n) < 1e-9) return fmt(n);
+      const f = fracOf(n);
+      if (f) return (f.num < 0 ? '−' : '') + Math.abs(f.num) + '/' + f.den;
+      return '≈' + fmt(n);
+    }
     /* 解析输入：支持整数、小数、分数 1/2、负号 */
     function parseVal(s){
       if (s === null || s === undefined) return NaN;
@@ -734,12 +762,12 @@
     function fmtA(a){
       if (eq(a, 1)) return '';
       if (eq(a, -1)) return '−';
-      return fmt(a).replace('-', '−');
+      return fmtExact(a);
     }
     function exprStr(a, h, k){
       let s = 'y = ' + fmtA(a);
-      s += (eq(h, 0) ? 'x' : '(x' + (h > 0 ? '−' + fmt(h) : '+' + fmt(-h)) + ')') + '²';
-      if (!eq(k, 0)) s += (k > 0 ? ' + ' + fmt(k) : ' − ' + fmt(-k));
+      s += (eq(h, 0) ? 'x' : '(x' + (h > 0 ? '−' + fmtExact(h) : '+' + fmtExact(-h)) + ')') + '²';
+      if (!eq(k, 0)) s += (k > 0 ? ' + ' + fmtExact(k) : ' − ' + fmtExact(-k));
       return s;
     }
     /* 一般式 ⇄ 顶点式换算（解析写死口径，全部读数都走这里） */
@@ -753,9 +781,9 @@
     }
     function genStr(a, b, c){
       let s = 'y = ';
-      s += eq(a, 1) ? 'x²' : eq(a, -1) ? '−x²' : fmt(a).replace('-', '−') + 'x²';
-      if (!eq(b, 0)) s += (b > 0 ? ' + ' : ' − ') + (eq(Math.abs(b), 1) ? 'x' : fmt(Math.abs(b)) + 'x');
-      if (!eq(c, 0)) s += (c > 0 ? ' + ' : ' − ') + fmt(Math.abs(c));
+      s += eq(a, 1) ? 'x²' : eq(a, -1) ? '−x²' : fmtExact(a) + 'x²';
+      if (!eq(b, 0)) s += (b > 0 ? ' + ' : ' − ') + (eq(Math.abs(b), 1) ? 'x' : fmtExact(Math.abs(b)) + 'x');
+      if (!eq(c, 0)) s += (c > 0 ? ' + ' : ' − ') + fmtExact(Math.abs(c));
       return s;
     }
     /* 交点式：有实根才存在；返回 {r1, r2} 或 null */
@@ -766,18 +794,62 @@
       const s = Math.sqrt(Math.max(0, d));
       return { r1: h - s, r2: h + s };
     }
+    /* √d 的精确化简：d = p/q（既约）→ √(pq)/q，再把 pq 分解成完全平方 × 无平方因子。
+       返回 {cn, cd, m}，表示 (cn/cd)·√m；m = 1 时就是有理数 cn/cd。还原失败返回 null。 */
+    function sqrtPart(d){
+      const f = fracOf(d);
+      if (!f) return null;
+      let n = Math.abs(f.num) * f.den, s = 1, m = n;
+      for (let i = 2; i * i <= m; i++) {
+        while (m % (i * i) === 0) { m /= (i * i); s *= i; }
+      }
+      let cn = s, cd = f.den;
+      const g0 = gcd(cn, cd); cn /= g0; cd /= g0;
+      return { cn: cn, cd: cd, m: m };
+    }
+    function gcd(x, y){ while (y) { const t = x % y; x = y; y = t; } return x || 1; }
+    function sqrtStr(sp){
+      if (sp.m === 1) return fmtExact(sp.cn / sp.cd);
+      if (sp.cd === 1) return sp.cn === 1 ? '√' + sp.m : sp.cn + '√' + sp.m;
+      return sp.cn === 1 ? '√' + sp.m + '/' + sp.cd : sp.cn + '√' + sp.m + '/' + sp.cd;
+    }
+    /* 一个根 root = h + sign·√d 的因式 (x − root)：根为有理数时先合并成单个数；
+       无理数时逐项展开成 x ∓ h ∓ √d 的精确写法 */
+    function factorRootTerm(h, sign, sp){
+      if (sp && sp.m === 1) {
+        const root = h + sign * (sp.cn / sp.cd);
+        return '(x' + (root > 0 ? '−' + fmtExact(root) : root < 0 ? '+' + fmtExact(-root) : '') + ')';
+      }
+      let s = 'x';
+      if (!eq(h, 0)) s += (h > 0 ? '−' + fmtExact(h) : '+' + fmtExact(-h));
+      if (sp && sp.cn !== 0) s += (sign > 0 ? '−' : '+') + sqrtStr(sp);
+      return '(' + s + ')';
+    }
     function factorStr(a, h, k){
       const r = rootsOf(a, h, k);
       if (!r) return '与 x 轴没有交点，交点式不存在';
-      const term = (root) => '(x' + (root > 0 ? '−' + fmt(root) : root < 0 ? '+' + fmt(-root) : '') + ')';
-      if (eq(r.r1, r.r2)) return 'y = ' + fmtA(a) + term(r.r1) + '²（两根相等）';
-      return 'y = ' + fmtA(a) + term(r.r1) + term(r.r2);
+      const d = -k / a;
+      const sp = d > 1e-12 ? sqrtPart(d) : { cn: 0, cd: 1, m: 1 };
+      if (!sp) { /* 极端情况才退回小数：必须带 ≈ 并注明是近似值，绝不冒充精确 */
+        const term = (root) => '(x' + (root > 0 ? '−' + fmt(root) : root < 0 ? '+' + fmt(-root) : '') + ')';
+        return 'y ≈ ' + fmtA(a) + term(r.r1) + term(r.r2) + '（根的小数是近似值）';
+      }
+      if (eq(r.r1, r.r2)) return 'y = ' + fmtA(a) + factorRootTerm(h, 1, sp) + '²（两根相等）';
+      return 'y = ' + fmtA(a) + factorRootTerm(h, -1, sp) + factorRootTerm(h, 1, sp);
+    }
+    /* 图上根的坐标徽章：恰好是 0.5 的倍数时是精确读数，否则标 ≈ */
+    function rootPtLabel(r){
+      const exact = Math.abs(r * 2 - Math.round(r * 2)) < 1e-9;
+      return '(' + (exact ? fmt(r) : '≈' + fmt(r)) + ', 0)';
     }
     /* 三式并排 HTML（一般式 / 顶点式 / 交点式），a,h,k 口径 */
     function threeFormsHTML(a, h, k){
       const g = vertexToGen(a, h, k);
       const cell = (name, txt) => '<div class="cell"><span class="cl">' + name + '</span><span class="cv num" style="font-size:17px;">' + esc(txt) + '</span></div>';
-      return '<div class="chain">' + cell('一般式', genStr(a, g.b, g.c)) + cell('顶点式', exprStr(a, h, k).replace('y = ', '')) + cell('交点式', factorStr(a, h, k).replace('y = ', '')) + '</div>';
+      const fac = factorStr(a, h, k);
+      let out = '<div class="chain">' + cell('一般式', genStr(a, g.b, g.c)) + cell('顶点式', exprStr(a, h, k).replace('y = ', '')) + cell('交点式', fac.replace('y = ', '')) + '</div>';
+      if (fac.indexOf('√') !== -1) out += '<p class="slot-note">交点式里的根用根式写出，是精确值——和顶点式严格相等，不是小数近似。</p>';
+      return out;
     }
 
     /* ---------- 默认存档 ---------- */
@@ -1194,13 +1266,16 @@
         const lit = g.step > i;
         const isNext = g.step === i;
         const blocked = st.task === 1 && !g.t1 || st.task === 2 && !g.t2;
+        /* 防泄答：被落点任务挡住的当前格，表达式与说明（含结论）在答对前一律不展示 */
+        const showBody = lit || (isNext && !blocked);
         html += '<button type="button" class="cell" data-grow-step="' + i + '" ' +
           ((isNext && !blocked) ? '' : 'disabled') +
           ' style="text-align:left; cursor:' + (isNext && !blocked ? 'pointer' : 'default') + '; opacity:' + (lit || isNext ? '1' : '.5') + ';' +
           (lit ? ' border-color:var(--accent); background:var(--accent-soft);' : isNext ? ' border-color:var(--target);' : '') + '">' +
           '<span class="cl">' + esc(st.title) + (lit ? ' ✓' : isNext ? (blocked ? '（先答下面的落点任务）' : '（点我点亮）') : '') + '</span>' +
-          '<span class="cv num" style="font-size:19px;">' + (lit || isNext ? esc(st.expr) : '···') + '</span>' +
-          ((lit || isNext) ? '<span class="cl" style="color:var(--ink); font-size:14px;">' + esc(st.note) + '</span>' : '') +
+          '<span class="cv num" style="font-size:19px;">' + (showBody ? esc(st.expr) : '···') + '</span>' +
+          (showBody ? '<span class="cl" style="color:var(--ink); font-size:14px;">' + esc(st.note) + '</span>'
+                    : (isNext && blocked) ? '<span class="cl" style="color:var(--ink); font-size:14px;">这一格的内容先藏着——答对落点任务后揭示。</span>' : '') +
           '</button>';
         if (i < GROW_STEPS.length - 1) html += '<span class="arr" style="align-self:center; transform:rotate(90deg);">→</span>';
       });
@@ -1255,8 +1330,8 @@
         });
       });
       const tasks = [
-        { done: g.t1, text: '落点任务一：配方时括号内要加的数是 <b>4</b>（一次项系数一半的平方）。' },
-        { done: g.t2, text: '落点任务二：整理后常数项最终是 <b>−5</b>，即顶点纵坐标。' }
+        { done: g.t1, text: g.t1 ? '落点任务一：配方时括号内要加的数是 <b>4</b>（一次项系数一半的平方）。' : '落点任务一：配方时括号内要加的数是几？（在链里答，答对才揭示）' },
+        { done: g.t2, text: g.t2 ? '落点任务二：整理后常数项最终是 <b>−5</b>，即顶点纵坐标。' : '落点任务二：整理后常数项最终是几？（在链里答，答对才揭示）' }
       ];
       $('grow-tasks').innerHTML = tasks.map((t) =>
         '<li class="' + (t.done ? 'done' : '') + '"><span class="box">' + (t.done ? '✓' : '') + '</span><span>' + t.text + '</span></li>').join('');
@@ -1296,7 +1371,7 @@
         ],
         vlines: [{ x: v.h, color: cssVar('--pred') }],
         points: [
-          { x: v.h, y: v.k, color: cssVar('--curve'), label: '顶点 (' + fmt(v.h) + ', ' + fmt(v.k) + ')' },
+          { x: v.h, y: v.k, color: cssVar('--curve'), label: '顶点 (' + fmtExact(v.h) + ', ' + fmtExact(v.k) + ')' },
           { x: 0, y: c.c, color: cssVar('--orig'), label: '与 y 轴交点 (0, ' + fmt(c.c) + ')', dy: 18 }
         ] });
       const t = capTarget();
@@ -1443,8 +1518,8 @@
       const pts = [{ x: p.h, y: p.k, color: cssVar('--orig'), label: '顶点 (' + fmt(p.h) + ', ' + fmt(p.k) + ')' }];
       const r = rootsOf(p.a, p.h, p.k);
       if (r) {
-        pts.push({ x: r.r1, y: 0, color: cssVar('--curve'), label: '(' + fmt(r.r1) + ', 0)' });
-        if (!eq(r.r1, r.r2)) pts.push({ x: r.r2, y: 0, color: cssVar('--curve'), label: '(' + fmt(r.r2) + ', 0)', dy: 18 });
+        pts.push({ x: r.r1, y: 0, color: cssVar('--curve'), label: rootPtLabel(r.r1) });
+        if (!eq(r.r1, r.r2)) pts.push({ x: r.r2, y: 0, color: cssVar('--curve'), label: rootPtLabel(r.r2), dy: 18 });
       }
       renderGraph({ el: 'probe-graph', xmin: -4, xmax: 7, ymin: -6, ymax: 10,
         curves: [{ a: p.a, h: p.h, k: p.k, color: cssVar('--orig'), label: genStr(p.a, vertexToGen(p.a, p.h, p.k).b, vertexToGen(p.a, p.h, p.k).c), labelX: p.h - 3 }],
@@ -1582,21 +1657,22 @@
     }
 
     /* ================================================================
-       第 4 步 · 关键步（两段式）：指纹 key4|y=2x^2-8x+3|vertex(2,-5)|ans-axis2-y-5
-       段1 对称轴 x = 2；段2 顶点纵坐标 −5 → 顶点 (2, −5)
+       第 4 步 · 关键步（两段式）：指纹 key4|y=-2x^2+12x-13|axis3|v5
+       新情境（与生长步的 y=2x²−8x+3 不同函数：开口向下、系数全换）：
+       段1 对称轴 x = 3；段2 顶点纵坐标 5 → 顶点 (3, 5)。测的是迁移，不是记忆。
        档位在首次完成瞬间定格 frozen={hint, wrong}；档位判定只读定格值。
        提示三级逐级展开：二级只给方法（配方步骤或公式），不给解出值与一步算式；
        完整解答仅通过后可见，看完记 3 级只进提示总计、不碰档位。
        ================================================================ */
     const KEY_DEF = {
-      expr: 'y = 2x² − 8x + 3', midAns: 2, yAns: -5, vertex: '(2, −5)',
+      expr: 'y = −2x² + 12x − 13', midAns: 3, yAns: 5, vertex: '(3, 5)',
       seg1Head: '段 1 · 先求对称轴', seg1Label: '对称轴 x ＝',
       seg2Head: '段 2 · 再求顶点纵坐标', seg2Label: '顶点纵坐标 ＝',
-      seg1Wrong: '还不对。检查两点：公式是 x = −b/2a，b 前面有个负号；这里 b = −8，别把符号弄丢。也可以配方：提 2 后括号里凑 (x−?)²，那个 ? 就是轴。',
-      seg2Wrong: '还不对。把段 1 的轴 x = 2 代回原式算 y：2x² − 8x + 3 在 x = 2 处的值；或者看配方最后的常数项。',
-      hint1: '方向：求顶点分两步——先定对称轴（顶点就在轴上），再求轴上那一点的纵坐标。段 1 先只管轴。',
+      seg1Wrong: '还不对。检查两点：公式是 x = −b/2a，b 前面有个负号；这里 a = −2、b = 12，公式里本身的负号和 a 的负号别算漏一个。也可以配方：提 −2 后括号里凑 (x−?)²，那个 ? 就是轴。',
+      seg2Wrong: '还不对。把段 1 的轴 x = 3 代回原式算 y：−2x² + 12x − 13 在 x = 3 处的值，逐项算；或者看配方最后的常数项。',
+      hint1: '方向：求顶点分两步——先定对称轴（顶点就在轴上），再求轴上那一点的纵坐标。段 1 先只管轴。这次开口向下、a 是负数，套公式时符号格外小心。',
       hint2: '方法（只给方法，不给数）：法一，公式法——对称轴 x = −b/2a，先认准这个式子里 a、b 各是几，再套公式；法二，配方法——提 a、括号内加减「一次项系数一半的平方」、整理常数，写成 a(x−h)²+k 后 h 就是轴。段 2 把轴的 x 代回原式求 y，或直接读配方的 k。',
-      solution: '段 1：x = −b/2a = −(−8)/(2×2) = 2（或配方：2(x−2)²−5，轴 x = 2）。段 2：把 x = 2 代回：2×4 − 16 + 3 = −5（即配方常数项）。顶点是 (2, −5)。'
+      solution: '段 1：x = −b/2a = −12/(2×(−2)) = 3（或配方：−2(x−3)²+5，轴 x = 3）。段 2：把 x = 3 代回：−2×9 + 36 − 13 = 5（即配方常数项）。顶点是 (3, 5)。'
     };
     const RETEST_DEF = {
       expr: 'y = 3x² + 6x + 1', midAns: -1, yAns: -2, vertex: '(−1, −2)',
@@ -1632,14 +1708,14 @@
       const k = S.key;
       const curves = [], points = [];
       if (k.done) {
-        curves.push({ a: 2, h: 2, k: -5, color: cssVar('--curve'), label: 'y=2x²−8x+3', labelX: 4.2 });
-        points.push({ x: 2, y: -5, color: cssVar('--curve'), label: '顶点 (2, −5)' });
+        curves.push({ a: -2, h: 3, k: 5, color: cssVar('--curve'), label: 'y=−2x²+12x−13', labelX: 4.6 });
+        points.push({ x: 3, y: 5, color: cssVar('--curve'), label: '顶点 (3, 5)' });
       }
       renderGraph({ el: 'key-graph', xmin: -2, xmax: 6, ymin: -8, ymax: 10, curves: curves, points: points,
-        vlines: k.done ? [{ x: 2, color: cssVar('--pred') }] : [] });
+        vlines: k.done ? [{ x: 3, color: cssVar('--pred') }] : [] });
       $('key-legend-new').style.display = k.done ? '' : 'none';
       $('key-caption').innerHTML = k.done
-        ? '图象出现了，对照你的答案：对称轴 x = 2，顶点 <b>(2, −5)</b>。和第 2 步配方链配出的结果一模一样——公式法与配方法殊途同归。'
+        ? '图象出现了，对照你的答案：对称轴 x = 3，顶点 <b>(3, 5)</b>。配方得 −2(x−3)² + 5，读出的正是这个顶点——公式法与配方法殊途同归。'
         : '图象先藏起来——两段都算对了，它和顶点一起出现，对照你的答案。';
     }
     function keyConsoleHTML(k, def, prefix){
@@ -1985,8 +2061,8 @@
         curves.push({ a: a, h: c.h, k: c.k, color: cssVar('--curve'), label: genStr(a, vertexToGen(a, c.h, c.k).b, vertexToGen(a, c.h, c.k).c), labelX: c.h - 3 });
         const r = rootsOf(a, c.h, c.k);
         if (r) {
-          points.push({ x: r.r1, y: 0, color: cssVar('--orig'), label: '(' + fmt(r.r1) + ', 0)' });
-          if (!eq(r.r1, r.r2)) points.push({ x: r.r2, y: 0, color: cssVar('--orig'), label: '(' + fmt(r.r2) + ', 0)', dy: 18 });
+          points.push({ x: r.r1, y: 0, color: cssVar('--orig'), label: rootPtLabel(r.r1) });
+          if (!eq(r.r1, r.r2)) points.push({ x: r.r2, y: 0, color: cssVar('--orig'), label: rootPtLabel(r.r2), dy: 18 });
         }
       }
       points.push({ x: c.x1, y: 0, color: cssVar('--target'), label: '把手交点 (' + fmt(c.x1) + ', 0)', dy: -16 });
@@ -1994,7 +2070,7 @@
         vlines: [{ x: c.h, color: cssVar('--pred') }] });
       $('deep-caption').innerHTML = a === null
         ? '现在 a 定不出来：顶点压在 x 轴上（k = 0），或把手交点正落在顶点正下方/上方（x₁ = h）。把 k 拖离 0 试试。'
-        : '当前 a = ' + fmt(a) + '（由顶点与把手交点定出）。另一个交点关于对称轴与把手交点对称。';
+        : '当前 a = ' + fmtExact(a) + '（由顶点与把手交点定出）。另一个交点关于对称轴与把手交点对称。';
     }
     function wsSlot(name, keyName, val, min, max){
       return '<div class="slot"><div class="slot-head"><span class="slot-name">' + name + '</span>' +
@@ -2018,9 +2094,9 @@
       }
       const exists = a !== null && rootsOf(a, c.h, c.k) !== null;
       const cons = [
-        { ok: a !== null, text: 'a 能由顶点与把手交点定出来（当前 ' + (a === null ? '定不出' : 'a = ' + fmt(a)) + '）' },
+        { ok: a !== null, text: 'a 能由顶点与把手交点定出来（当前 ' + (a === null ? '定不出' : 'a = ' + fmtExact(a)) + '）' },
         { ok: exists, text: '交点式存在（曲线与 x 轴有交点）' },
-        { ok: exists && !eq(c.x1, 2 * c.h - c.x1), text: '另一个交点 x₂ = 2h − x₁ = ' + (a === null ? '—' : fmt(2 * c.h - c.x1)) + '（与把手交点关于轴对称）' }
+        { ok: exists && !eq(c.x1, 2 * c.h - c.x1), text: '另一个交点 x₂ = 2h − x₁ = ' + (a === null ? '—' : fmtExact(2 * c.h - c.x1)) + '（与把手交点关于轴对称）' }
       ];
       html += '<h3 style="margin-top:14px;">约束（实时打勾）</h3><ul class="tasks">' +
         cons.map((x) => '<li class="' + (x.ok ? 'done' : '') + '"><span class="box">' + (x.ok ? '✓' : '') + '</span><span>' + esc(x.text) + '</span></li>').join('') + '</ul>';
@@ -2063,8 +2139,8 @@
       const v = genToVertex(d.a, d.b, d.c);
       return [
         { ok: eq(d.c, 3), text: '过 (0, 3)：与 y 轴交点纵坐标 c = 3（当前 c = ' + fmt(d.c) + '）' },
-        { ok: eq(v.h, 1), text: '对称轴 x = 1：−b/2a = 1（当前轴 x = ' + fmt(v.h) + '）' },
-        { ok: eq(v.k, -1), text: '顶点纵坐标 −1（当前 ' + fmt(v.k) + '）' }
+        { ok: eq(v.h, 1), text: '对称轴 x = 1：−b/2a = 1（当前轴 x = ' + fmtExact(v.h) + '）' },
+        { ok: eq(v.k, -1), text: '顶点纵坐标 −1（当前 ' + fmtExact(v.k) + '）' }
       ];
     }
     function drawDeep2(){
@@ -2074,10 +2150,10 @@
         curves: [{ a: d.a, h: v.h, k: v.k, color: cssVar('--curve'), label: genStr(d.a, d.b, d.c), labelX: v.h - 3 }],
         vlines: [{ x: v.h, color: cssVar('--pred') }, { x: 1, color: cssVar('--warn') }],
         points: [
-          { x: v.h, y: v.k, color: cssVar('--curve'), label: '顶点 (' + fmt(v.h) + ', ' + fmt(v.k) + ')' },
+          { x: v.h, y: v.k, color: cssVar('--curve'), label: '顶点 (' + fmtExact(v.h) + ', ' + fmtExact(v.k) + ')' },
           { x: 0, y: d.c, color: cssVar('--orig'), label: '(0, ' + fmt(d.c) + ')', dy: 18 }
         ] });
-      $('deep2-caption').innerHTML = '目标：过 (0, 3)、轴 x = 1（金虚线）、顶点纵坐标 −1。当前顶点 (' + fmt(v.h) + ', ' + fmt(v.k) + ')。';
+      $('deep2-caption').innerHTML = '目标：过 (0, 3)、轴 x = 1（金虚线）、顶点纵坐标 −1。当前顶点 (' + fmtExact(v.h) + ', ' + fmtExact(v.k) + ')。';
     }
     function d2Slot(name, keyName, val, min, max, step, note){
       return '<div class="slot"><div class="slot-head"><span class="slot-name">' + name + '</span>' +
@@ -2254,10 +2330,9 @@
       const k = S.key;
       if (!k.done || !k.doneDate) return '<p class="sub">关键步通过后，这里会给出隔日、隔周两次复测的到期日。</p>';
       const due1 = addDays(k.doneDate, 1), due7 = addDays(k.doneDate, 7), now = todayStr();
-      const r = S.retest;
+      /* 两行只显示各自的到期状态，与变式重验是否通过无关（变式通过只影响关键步档位行） */
       const line = (label, due) => {
-        if (r.done) return '<p>' + label + '（到期 ' + due + '）：<span class="badge good">已由变式重验完成</span></p>';
-        if (now >= due) return '<p>' + label + '（到期 ' + due + '）：<span class="badge warn">已到期，请尽快做变式重验</span></p>';
+        if (now >= due) return '<p>' + label + '（到期 ' + due + '）：<span class="badge warn">已到期</span></p>';
         return '<p>' + label + '：<span class="badge info">' + due + ' 到期</span></p>';
       };
       return line('隔日复测', due1) + line('隔周复测', due7) +
@@ -2324,11 +2399,11 @@
         ],
         vlines: [{ x: v.h, color: cssVar('--pred') }],
         points: [
-          { x: v.h, y: v.k, color: cssVar('--curve'), label: '顶点 (' + fmt(v.h) + ', ' + fmt(v.k) + ')' },
+          { x: v.h, y: v.k, color: cssVar('--curve'), label: '顶点 (' + fmtExact(v.h) + ', ' + fmtExact(v.k) + ')' },
           { x: 0, y: EX.c, color: cssVar('--orig'), label: '(0, ' + fmt(EX.c) + ')', dy: 18 }
         ] });
-      $('explore-read').innerHTML = '当前 <b>' + esc(genStr(EX.a, EX.b, EX.c)) + '</b>：对称轴 x = ' + fmt(v.h) +
-        '，顶点 (' + fmt(v.h) + ', ' + fmt(v.k) + ')，与 y 轴交于 (0, ' + fmt(EX.c) + ')。';
+      $('explore-read').innerHTML = '当前 <b>' + esc(genStr(EX.a, EX.b, EX.c)) + '</b>：对称轴 x = ' + fmtExact(v.h) +
+        '，顶点 (' + fmtExact(v.h) + ', ' + fmtExact(v.k) + ')，与 y 轴交于 (0, ' + fmt(EX.c) + ')。';
     }
     function renderExplore(){
       const v = genToVertex(EX.a, EX.b, EX.c);

@@ -97,6 +97,7 @@ input[type=range]{width:100%;min-height:44px;accent-color:var(--blue)}
 .grid2{display:grid;grid-template-columns:1fr;gap:14px}
 @media(min-width:720px){.grid2{grid-template-columns:1fr 1fr}}
 .mini{font-size:13px;color:var(--muted)}
+.buildstamp{text-align:center;color:var(--muted);font-size:12px;margin:22px 0 0;letter-spacing:.02em}
 code{background:var(--soft);padding:1px 6px;border-radius:6px;font-size:.92em}
 </style>
 </head>
@@ -119,6 +120,7 @@ code{background:var(--soft);padding:1px 6px;border-radius:6px;font-size:.92em}
 
   <nav class="pills" id="pills" aria-label="步骤"></nav>
   <main id="panels"></main>
+  <footer class="buildstamp">build 2026-12-01 · wave3</footer>
 </div>
 
 <div class="drawerWrap" id="drawerWrap">
@@ -235,7 +237,8 @@ function svgOpen(w,h){ return '<svg class="graph" viewBox="0 0 '+w+' '+h+'" role
 function makeScales(w,h,pad){
   var iw=w-pad*2, ih=h-pad*2;
   return { x:function(x){return pad+(x-XMIN)/(XMAX-XMIN)*iw;},
-           y:function(y){return pad+(YMAX-y)/(YMAX-YMIN)*ih;} };
+           y:function(y){return pad+(YMAX-y)/(YMAX-YMIN)*ih;},
+           _w:w, _h:h, _pad:pad };
 }
 function gridSVG(sc,w,h,pad){
   var s="";
@@ -243,8 +246,14 @@ function gridSVG(sc,w,h,pad){
   for(var gy=YMIN; gy<=YMAX; gy++){ s+='<line x1="'+pad+'" y1="'+sc.y(gy)+'" x2="'+(w-pad)+'" y2="'+sc.y(gy)+'" stroke="var(--line)" stroke-width="0.5"/>'; }
   s+='<line x1="'+sc.x(XMIN)+'" y1="'+sc.y(0)+'" x2="'+sc.x(XMAX)+'" y2="'+sc.y(0)+'" stroke="var(--muted)" stroke-width="1.2"/>';
   s+='<line x1="'+sc.x(0)+'" y1="'+sc.y(YMIN)+'" x2="'+sc.x(0)+'" y2="'+sc.y(YMAX)+'" stroke="var(--muted)" stroke-width="1.2"/>';
-  s+='<text x="'+(w-pad-4)+'" y="'+(sc.y(0)-6)+'" font-size="12" fill="var(--muted)" text-anchor="end">x</text>';
-  s+='<text x="'+(sc.x(0)+6)+'" y="'+(pad+12)+'" font-size="12" fill="var(--muted)">y</text>';
+  /* 刻度数字：大图逐格标、小图隔格标；x 刻度在轴下方、y 刻度在轴左侧，与 x/y 轴名错开不重叠，负号完整落在绘图区内 */
+  var tstep = w<420?2:1;
+  for(var tx=XMIN; tx<=XMAX; tx+=tstep){ if(tx===0) continue;
+    s+='<text x="'+sc.x(tx)+'" y="'+(sc.y(0)+16)+'" font-size="10.5" fill="var(--muted)" text-anchor="middle">'+tx+'</text>'; }
+  for(var ty=YMIN; ty<=YMAX; ty+=tstep){ if(ty===0) continue;
+    s+='<text x="'+(sc.x(0)-7)+'" y="'+(sc.y(ty)+3.5)+'" font-size="10.5" fill="var(--muted)" text-anchor="end">'+ty+'</text>'; }
+  s+='<text x="'+(w-pad-4)+'" y="'+(sc.y(0)-8)+'" font-size="12" fill="var(--muted)" text-anchor="end">x</text>';
+  s+='<text x="'+(sc.x(0)+8)+'" y="'+(pad+12)+'" font-size="12" fill="var(--muted)">y</text>';
   s+='<text x="'+(sc.x(0)-8)+'" y="'+(sc.y(0)+16)+'" font-size="11" fill="var(--muted)" text-anchor="end">O</text>';
   return s;
 }
@@ -253,7 +262,11 @@ function dotsSVG(sc,pts,color,r){
   return pts.map(function(p){ return '<circle cx="'+sc.x(p[0])+'" cy="'+sc.y(p[1])+'" r="'+(r||4.5)+'" fill="'+color+'"/>'; }).join("");
 }
 function labelSVG(sc,x,y,txt,color,anchor,dy){
-  return '<text x="'+sc.x(x)+'" y="'+(sc.y(y)+(dy||-10))+'" font-size="12.5" font-weight="600" fill="'+(color||"var(--ink)")+'" text-anchor="'+(anchor||"middle")+'">'+txt+'</text>';
+  var px=sc.x(x), py=sc.y(y)+(dy||-10);
+  /* 避让钳制：标签锚点始终留在画布内边距之内，峰顶与左右端点标签不被画布边缘截断 */
+  if(sc._w) px=Math.max(26, Math.min(sc._w-26, px));
+  if(sc._h) py=Math.max(14, Math.min(sc._h-6, py));
+  return '<text x="'+px+'" y="'+py+'" font-size="12.5" font-weight="600" fill="'+(color||"var(--ink)")+'" text-anchor="'+(anchor||"middle")+'">'+txt+'</text>';
 }
 /* 在折线上按 x 插值求 y（x 超出返回 null） */
 function interp(pts,x){
@@ -279,7 +292,7 @@ var STEPS=[
   {id:"s1", name:"1 · 预测"},
   {id:"s2", name:"2 · 生长"},
   {id:"s3", name:"3 · 抓图"},
-  {id:"key", name:"4 · 关键步"},
+  {id:"key", name:"4 · 关键步（独立作答）"},
   {id:"s5", name:"5 · 辨界"},
   {id:"s6", name:"6 · 迁移"},
   {id:"deep", name:"深挖层"},
@@ -327,7 +340,7 @@ function choiceRow(container, options, current, onPick){
 function fbLine(parent, txt, cls){ var f=el("div","fb "+(cls||"")); f.textContent=txt; parent.appendChild(f); return f; }
 function graphCard(parent, inner, w, h){ var d=el("div"); d.innerHTML=svgOpen(w||560,h||400)+inner+"</svg>"; parent.appendChild(d); return d; }
 function baseGraph(pts,color,width,dash){
-  var w=560,h=400,pad=36, sc=makeScales(w,h,pad);
+  var w=560,h=400,pad=52, sc=makeScales(w,h,pad);
   var s=gridSVG(sc,w,h,pad);
   s+='<polyline points="'+polyPts(sc,pts)+'" fill="none" stroke="'+color+'" stroke-width="'+(width||3)+'"'+(dash?' stroke-dasharray="7 5"':'')+' stroke-linejoin="round" stroke-linecap="round"/>';
   return {s:s, sc:sc};
@@ -347,7 +360,7 @@ function renderS1(p){
     function(v){ if(!locked){ state.s1.b=v; saveState(); renderAll(); }});
   c.appendChild(el("h3",null,"③ 下面这张「圆」的图象，是不是某个函数的图象？"));
   (function(){
-    var w=300,h=240,pad=30,sc=makeScales(w,h,pad);
+    var w=300,h=240,pad=46,sc=makeScales(w,h,pad);
     var s=gridSVG(sc,w,h,pad);
     s+='<circle cx="'+sc.x(0)+'" cy="'+sc.y(0)+'" r="'+(sc.x(2)-sc.x(0))+'" fill="none" stroke="var(--purple)" stroke-width="3"/>';
     s+=labelSVG(sc,0,2.6,"圆 x²+y²=4","var(--purple)");
@@ -365,8 +378,8 @@ function renderS1(p){
   } else {
     var g=baseGraph(PRED_PTS,"var(--blue)");
     g.s+=dotsSVG(g.sc,[[2,1],[0,2]],"var(--orange)",6);
-    g.s+=labelSVG(g.sc,2,1,"(2, 1) → f(2)=1","var(--orange)");
-    g.s+=labelSVG(g.sc,0,2,"(0, 2) → 与 y 轴交于 2","var(--orange)","start");
+    g.s+=labelSVG(g.sc,2,1,"(2, 1) → f(2)=1","var(--orange)","middle",24);
+    g.s+=labelSVG(g.sc,0,2,"(0, 2) → 与 y 轴交于 2","var(--orange)","start",-14);
     g.s+='<polyline points="'+polyPts(g.sc,PRED_PTS)+'" fill="none" stroke="var(--pred)" stroke-width="2" stroke-dasharray="2 6"/>';
     graphCard(c,g.s);
     fbLine(c,"揭示完毕：f(2)＝1，你猜的是 "+state.s1.a+"；与 y 轴交点纵坐标＝2，你猜的是 "+state.s1.b+"。", (state.s1.a===1&&state.s1.b===2)?"ok":"warn");
@@ -397,7 +410,7 @@ function renderS2(p){
   var shownPts=GROW_PTS.slice(0,state.s2.shown);
   var g=baseGraph(shownPts.length>1?shownPts:(shownPts.length?[shownPts[0],shownPts[0]]:[]),"var(--blue)");
   if(shownPts.length){ g.s+=dotsSVG(g.sc,shownPts,"var(--blue)",6);
-    shownPts.forEach(function(pt){ g.s+=labelSVG(g.sc,pt[0],pt[1],"("+pt[0]+", "+pt[1]+")","var(--blue)"); }); }
+    shownPts.forEach(function(pt){ g.s+=labelSVG(g.sc,pt[0],pt[1],"("+pt[0]+", "+pt[1]+")","var(--blue)","middle",pt[1]<0?22:-10); }); }
   graphCard(c,g.s);
   if(state.s2.shown>0) fbLine(c,"同一 x 不会出两个 y：每个输入只落一个点，竖着看永远只有一个。","ok");
   c.appendChild(el("h3",null,"落点小任务（亲手落点才打勾）"));
@@ -447,7 +460,7 @@ function renderS3(p){
   if(state.s3.aDom||state.s3.aRng) fbLine(c, state.s3.aOk?"甲读对了：定义域 [−3,4]，值域 [−2,3]。":"甲还没全对：看最左、最右端点的横坐标定定义域；看最高、最低点的纵坐标定值域。", state.s3.aOk?"ok":"warn");
   c.appendChild(el("h3",null,"曲线乙（换一组端点与极值点，再读一遍）"));
   (function(){
-    var w=560,h=400,pad=36,sc=makeScales(w,h,pad);
+    var w=560,h=400,pad=52,sc=makeScales(w,h,pad);
     var s=gridSVG(sc,w,h,pad);
     var path="M "+sc.x(CAP_B[0][0])+" "+sc.y(CAP_B[0][1]);
     for(var i=1;i<CAP_B.length;i++){ var px=(CAP_B[i-1][0]+CAP_B[i][0])/2;
@@ -495,9 +508,9 @@ function renderS3(p){
 
 /* ============ 第 4 步 · 关键步（两段式） ============ */
 var KEY_HINTS=[
-  "一级提示：f(0) 看图象与 y 轴的交点；最大值看图象的最高点。",
-  "二级提示（只给方法）：先在图上找到横坐标对应的那个点，再读它的纵坐标——找点、读数，两步分开做。最大值同理：先找最高点，再读它的纵坐标。",
-  "三级提示：沿 y 轴找到图象穿过它的位置；最高点出现在图象最左端附近。仍然自己读出数值。"
+  "一级提示·方向：f(0) 看图象与 y 轴的交点；最大值看图象的最高点。",
+  "二级提示·方法：先在图上找到横坐标对应的那个点，再读它的纵坐标——找点、读数，两步分开做。最大值同理：先找最高点，再读它的纵坐标。",
+  "三级提示·完整解答：沿 y 轴找到图象穿过它的位置；最高点出现在图象最左端附近。仍然自己读出数值。"
 ];
 function keyTierCompute(){
   /* 档位在首次完成瞬间定格：无提示无答错 → 待延迟复测；用过提示或答错 → 提示后完成 */
@@ -506,7 +519,7 @@ function keyTierCompute(){
 }
 function renderKey(p){
   var c=el("section","card");
-  c.appendChild(el("h2",null,"第 4 步 · 关键步：新图象，自己读"));
+  c.appendChild(el("h2",null,"第 4 步 · 关键步（独立作答）：新图象，自己读"));
   c.appendChild(el("p","note","一条没见过的折线（过 (−2,3)、(0,−1)、(3,2)、(5,2)，定义域 [−2,5]）。分两段答：段 1 没过，段 2 锁定。题面编号 keyF1 · 已绑定"));
   var varMode = state.key.done && !state.key.varDone && state.key.varMode && (testMode || cooldownActive()===false);
   var pts = varMode? KEY_VAR : KEY_PTS;
@@ -599,15 +612,17 @@ function cooldownActive(){
 
 /* ============ 第 5 步 · 辨界：垂直线检验 ============ */
 function boundarySVG(kind, a){
-  var w=360,h=300,pad=30,sc=makeScales(w,h,pad);
+  var w=360,h=300,pad=46,sc=makeScales(w,h,pad);
   var s=gridSVG(sc,w,h,pad), color, path="";
   if(kind==="a"){ color="var(--orange)";
-    var pts=[]; for(var x=-3;x<=3.001;x+=0.25) pts.push([x,x*x>YMAX?YMAX:x*x]);
-    s+='<polyline points="'+polyPts(sc,pts)+'" fill="none" stroke="'+color+'" stroke-width="3"/>';
+    /* 只取 y<=5.76 的真实弧段（x∈[-2.4,2.4]）：曲线以圆头自然收尾，不再被顶边钳成平段 */
+    var pts=[]; for(var x=-2.4;x<=2.401;x+=0.2) pts.push([x,x*x]);
+    s+='<polyline points="'+polyPts(sc,pts)+'" fill="none" stroke="'+color+'" stroke-width="3" stroke-linecap="round"/>';
+    s+='<text x="'+sc.x(0)+'" y="'+sc.y(5.5)+'" font-size="12" font-weight="600" fill="'+color+'" text-anchor="middle">y＝x²</text>';
   } else if(kind==="b"){ color="var(--teal)";
     s+='<circle cx="'+sc.x(0)+'" cy="'+sc.y(0)+'" r="'+(sc.x(2)-sc.x(0))+'" fill="none" stroke="'+color+'" stroke-width="3"/>';
   } else { color="var(--purple)";
-    var pts2=[]; for(var y=-3;y<=3.001;y+=0.25) pts2.push([y*y>XMAX?XMAX:y*y,y]);
+    var pts2=[]; for(var y=-2.4;y<=2.401;y+=0.2) pts2.push([y*y,y]);
     s+='<polyline points="'+polyPts(sc,pts2)+'" fill="none" stroke="'+color+'" stroke-width="3"/>';
   }
   s+='<line x1="'+sc.x(a)+'" y1="'+sc.y(YMIN)+'" x2="'+sc.x(a)+'" y2="'+sc.y(YMAX)+'" stroke="var(--ink)" stroke-width="1.6" stroke-dasharray="6 4"/>';
@@ -616,6 +631,7 @@ function boundarySVG(kind, a){
   if(kind==="a"){ if(Math.abs(a)<=3){ n=1; dots=[[a,a*a]]; } }
   if(kind==="b"){ if(Math.abs(a)<2){ var yy=Math.sqrt(4-a*a); n=2; dots=[[a,yy],[a,-yy]]; } else if(Math.abs(a)===2){ n=1; dots=[[a,0]]; } }
   if(kind==="c"){ if(a>0&&a<=6){ var y2=Math.sqrt(a); n=2; dots=[[a,y2],[a,-y2]]; } else if(a===0){ n=1; dots=[[0,0]]; } }
+  dots=dots.filter(function(d){ return d[0]>=XMIN&&d[0]<=XMAX&&d[1]>=YMIN&&d[1]<=YMAX; });
   s+=dotsSVG(sc,dots,"var(--bad)",5);
   return {svg:s, n:n};
 }
@@ -682,16 +698,21 @@ function renderS6(p){
     c.appendChild(el("p","note","下面两空盲填：g 的图象先不画出来，只能用平移规则想——向右平移 "+shift+"，每个点的横坐标加 "+shift+"、纵坐标不变。提交通过后，才会把 g 画出来与你核对。"));
   } else {
     /* 核对图：横轴范围随平移量扩展，保证 g 右端不越界、左右端点标注不被截断 */
-    var lo=-3, hi=Math.max(6, 5+shift+1), w2=560, h2=400, pad2=40;
+    var lo=-3, hi=Math.max(6, 5+shift+1), w2=560, h2=400, pad2=52;
     var sc2={ x:function(x){return pad2+(x-lo)/(hi-lo)*(w2-pad2*2);},
-              y:function(y){return pad2+(YMAX-y)/(YMAX-YMIN)*(h2-pad2*2);} };
+              y:function(y){return pad2+(YMAX-y)/(YMAX-YMIN)*(h2-pad2*2);},
+              _w:w2, _h:h2, _pad:pad2 };
     var s2="";
     for(var gx2=lo; gx2<=hi; gx2++) s2+='<line x1="'+sc2.x(gx2)+'" y1="'+pad2+'" x2="'+sc2.x(gx2)+'" y2="'+(h2-pad2)+'" stroke="var(--line)" stroke-width="0.5"/>';
     for(var gy2=YMIN; gy2<=YMAX; gy2++) s2+='<line x1="'+pad2+'" y1="'+sc2.y(gy2)+'" x2="'+(w2-pad2)+'" y2="'+sc2.y(gy2)+'" stroke="var(--line)" stroke-width="0.5"/>';
     s2+='<line x1="'+sc2.x(lo)+'" y1="'+sc2.y(0)+'" x2="'+sc2.x(hi)+'" y2="'+sc2.y(0)+'" stroke="var(--muted)" stroke-width="1.2"/>';
     s2+='<line x1="'+sc2.x(0)+'" y1="'+sc2.y(YMIN)+'" x2="'+sc2.x(0)+'" y2="'+sc2.y(YMAX)+'" stroke="var(--muted)" stroke-width="1.2"/>';
-    s2+='<text x="'+(w2-pad2-4)+'" y="'+(sc2.y(0)-6)+'" font-size="12" fill="var(--muted)" text-anchor="end">x</text>';
-    s2+='<text x="'+(sc2.x(0)+6)+'" y="'+(pad2+12)+'" font-size="12" fill="var(--muted)">y</text>';
+    for(var tx2=lo; tx2<=hi; tx2++){ if(tx2===0) continue;
+      s2+='<text x="'+sc2.x(tx2)+'" y="'+(sc2.y(0)+16)+'" font-size="10.5" fill="var(--muted)" text-anchor="middle">'+tx2+'</text>'; }
+    for(var ty2=YMIN; ty2<=YMAX; ty2++){ if(ty2===0) continue;
+      s2+='<text x="'+(sc2.x(0)-7)+'" y="'+(sc2.y(ty2)+3.5)+'" font-size="10.5" fill="var(--muted)" text-anchor="end">'+ty2+'</text>'; }
+    s2+='<text x="'+(w2-pad2-4)+'" y="'+(sc2.y(0)-8)+'" font-size="12" fill="var(--muted)" text-anchor="end">x</text>';
+    s2+='<text x="'+(sc2.x(0)+8)+'" y="'+(pad2+12)+'" font-size="12" fill="var(--muted)">y</text>';
     s2+='<polyline points="'+polyPts(sc2,KEY_PTS)+'" fill="none" stroke="var(--blue)" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>';
     s2+=labelSVG(sc2,3,3.6,"f（原图象）","var(--blue)");
     s2+='<polyline points="'+polyPts(sc2,shifted)+'" fill="none" stroke="var(--orange)" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>';
@@ -768,7 +789,7 @@ function renderDeep(p){
         function move(e2){
           var r=svg.getBoundingClientRect();
           var mx=(e2.clientX-r.left)/r.width*560, my=(e2.clientY-r.top)/r.height*400;
-          var pad=36, iw=560-pad*2, ih=400-pad*2;
+          var pad=52, iw=560-pad*2, ih=400-pad*2;
           var gx=Math.round(XMIN+(mx-pad)/iw*(XMAX-XMIN));
           var gy=Math.round(YMAX-(my-pad)/ih*(YMAX-YMIN));
           gx=Math.max(XMIN,Math.min(XMAX,gx)); gy=Math.max(YMIN,Math.min(YMAX,gy));
@@ -800,7 +821,7 @@ function renderDeep(p){
   c.appendChild(el("h3",null,"② 一图多读：停在这条图象上读三题"));
   c.appendChild(el("p","note","出题前画布已复位锁定为给定图象（不可改动），逐题即时反馈、逐题入账。"));
   var g2=baseGraph(TRIO_PTS,"var(--blue)"); g2.s+=dotsSVG(g2.sc,TRIO_PTS,"var(--blue)");
-  TRIO_PTS.forEach(function(pt){ g2.s+=labelSVG(g2.sc,pt[0],pt[1],"("+pt[0]+", "+pt[1]+")","var(--blue)"); });
+  TRIO_PTS.forEach(function(pt){ g2.s+=labelSVG(g2.sc,pt[0],pt[1],"("+pt[0]+", "+pt[1]+")","var(--blue)","middle",pt[1]<=0?22:-10); });
   graphCard(c,g2.s);
   var T=state.deep.trio;
   function trioQ(label, key, want, hint){

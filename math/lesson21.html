@@ -333,6 +333,7 @@ th{background:var(--chip)}
 <p><button class="primary" id="copyReport" type="button">复制今日报告</button></p>
 <div class="fb" id="copyFb"></div>
 </section>
+<p class="small" style="text-align:center;margin-top:18px">build 2026-12-01 · wave3</p>
 </main>
 
 <div id="drawerWrap">
@@ -922,17 +923,54 @@ workBench.read(); save(); renderSummary();
 function readLesson(key){
 try{ var raw=localStorage.getItem(key); if(!raw) return null; return JSON.parse(raw); }catch(e){ return null; }
 }
-function parentTxt(v){
-if(v==="pass") return " · 家长评判：通过";
-if(v==="redo"||v==="revise"||v==="fix") return " · 家长评判：需订正";
-return " · 家长评判：尚未评判";
+/* 逐课明细口径（与指数对数章章末课第 10 课总览一致）：每课一行明细——已完成步数
+   （分母 6＝各课主线实际步数）、关键步档位、家长评判、变式重验、延迟复测状态。
+   档位一律在渲染时按各课与自身账本相同的升档链实时计算，不读定格缓存值充数；
+   读不到存档的课才如实显示「未在本设备学过」。 */
+function parentSeg(v){
+if(v==="pass") return "家长评判：通过";
+if(v==="redo"||v==="revise"||v==="fix") return "家长评判：需订正";
+return "家长评判：尚未评判";
 }
-function stdSteps(p){ /* 第 2、4、5 课同系嵌套存档口径（pred/grow/grab/key/bian/mig） */
+function fmtDay(ms){ var d=new Date(ms); return (d.getMonth()+1)+"月"+d.getDate()+"日"; }
+function retestSeg(baseMs, dayDone, weekDone){ /* 以关键步首次完成时刻为起点的双复测状态 */
+if(!baseMs) return null;
+function one(label, days, done){
+if(done) return label+"已完成 ✓";
+var due=baseMs+days*24*3600*1000;
+return Date.now()>=due? label+"已到期 · 待完成（"+fmtDay(due)+"）" : label+fmtDay(due)+"到期";
+}
+return "延迟复测："+one("隔日",1,dayDone)+"、"+one("隔周",7,weekDone);
+}
+function retestSeg18(doneDate){ /* 第三课复测只按日期起算（doneDate 为 YYYY-MM-DD），口径同其自身 retestStatus */
+if(!doneDate) return null;
+function addStr(str, days){ var d=new Date(str+"T12:00:00"); if(isNaN(d.getTime())) return null; d.setDate(d.getDate()+days);
+return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0"); }
+var now=new Date(), t=now.getFullYear()+"-"+String(now.getMonth()+1).padStart(2,"0")+"-"+String(now.getDate()).padStart(2,"0");
+function one(label, days){ var due=addStr(doneDate, days); if(!due) return null;
+return t<due? label+"未到期（到期日 "+due+"）" : label+"已到期 · 待完成（到期日 "+due+"）"; }
+var a=one("隔日",1), b=one("隔周",7);
+return (a&&b)? "延迟复测："+a+"、"+b : null;
+}
+/* 同模板课（第 2、4、5 课）的实时档位链，与各课自身 keyGrade() 完全一致：
+   定格基础档 → 双复测都完成升「暂时掌握」→ 家长评判未通过则封顶回落 */
+function chainTier(keyDone, frozen, retest, parentVerdict){
+if(!keyDone) return null;
+var g=frozen||"待延迟复测";
+if(retest && retest.day && retest.day.done && retest.week && retest.week.done) g="暂时掌握";
+if(parentVerdict!=="pass" && g==="暂时掌握") g="待延迟复测（家长评判未通过，封顶）";
+return g;
+}
+function stdInfo(p){ /* 第 2、4、5 课同系嵌套存档口径（pred/grow/grab/key/bian/mig） */
 if(!p || typeof p!=="object" || !p.pred || !p.key) return null;
 var n=[!!p.pred.done, !!(p.grow&&p.grow.done), !!(p.grab&&p.grab.done), !!p.key.done, !!(p.bian&&p.bian.done), !!(p.mig&&p.mig.done)].filter(Boolean).length;
-return {n:n, total:6, tier:(p.key.gradeFrozen||null), parent:(p.deep&&p.deep.parent)?p.deep.parent.verdict:null};
+var pv=(p.deep&&p.deep.parent)?p.deep.parent.verdict:null;
+return {n:n, total:6, keyDone:!!p.key.done,
+tier:chainTier(!!p.key.done, p.key.gradeFrozen, p.retest, pv),
+parent:pv, variant:!!(p.key.variant&&p.key.variant.done),
+retest:retestSeg(p.key.firstPassAt, !!(p.retest&&p.retest.day&&p.retest.day.done), !!(p.retest&&p.retest.week&&p.retest.week.done))};
 }
-function l16Steps(p){ /* 第一课自有存档口径（predict/growth/explore/key/judge/transfer） */
+function l16Info(p){ /* 第一课自有存档口径（predict/growth/explore/key/judge/transfer/parent/retest） */
 if(!p || typeof p!=="object" || !p.predict || !p.key) return null;
 var judgeOk=false;
 if(p.judge){ var ks=Object.keys(p.judge); judgeOk = ks.length>0 && ks.every(function(k){ return p.judge[k] && p.judge[k].solved; }); }
@@ -942,37 +980,66 @@ var n=[!!p.predict.locked,
 !!(p.growth && p.growth.done && p.growth.done.every(Boolean)),
 !!(p.explore && p.explore.a && p.explore.a.done && p.explore.b && p.explore.b.done && p.explore.c && p.explore.c.done),
 !!p.key.done, judgeOk, trOk].filter(Boolean).length;
-return {n:n, total:6, tier:(p.key.grade||null), parent:p.parent?p.parent.verdict:null};
+/* 档位按第一课自身 mastery() 的链实时算：定格基础档（旧词表「独立完成」映射待延迟复测）；
+   「提示后完成」止于此档；基础档为待延迟复测时，双复测齐且家长评判通过才升「暂时掌握」 */
+var tier=null;
+if(p.key.done){
+var base=(p.key.grade==="待延迟复测"||p.key.grade==="独立完成")? "待延迟复测" : "提示后完成";
+if(base==="提示后完成") tier="提示后完成";
+else if(p.retest && p.retest.day && p.retest.day.done && p.retest.week && p.retest.week.done && p.parent && p.parent.verdict==="pass") tier="暂时掌握";
+else tier="待延迟复测";
 }
-function l18Steps(p){ /* 第三课自有存档口径（pred/grow.landed/grab.g1-3/key.s1+s2/bounds/transfer） */
+return {n:n, total:6, keyDone:!!p.key.done, tier:tier,
+parent:p.parent?p.parent.verdict:null, variant:!!(p.key.variant&&p.key.variant.done),
+retest:retestSeg(p.mainlineCompletedAt, !!(p.retest&&p.retest.day&&p.retest.day.done), !!(p.retest&&p.retest.week&&p.retest.week.done))};
+}
+function l18Info(p){ /* 第三课自有存档口径（pred/grow.landed/grab.g1-3/key.s1+s2/bounds/transfer/judge） */
 if(!p || typeof p!=="object" || !p.pred || !p.key) return null;
+var bKeys=Object.keys(p.bounds||{});
+var boundsOk = bKeys.length>=4 && bKeys.every(function(k){ return !!p.bounds[k]; });
+var keyDone=!!(p.key.s1 && p.key.s2);
 var n=[!!p.pred.done,
 !!(p.grow && p.grow.landed && p.grow.landed.length>=4),
 !!(p.grab && p.grab.g1 && p.grab.g2 && p.grab.g3),
-!!(p.key.s1 && p.key.s2),
-Object.keys(p.bounds||{}).length>=4,
+keyDone, boundsOk,
 !!(p.transfer && p.transfer.passed)].filter(Boolean).length;
-var pv = typeof p.judge==="string"? p.judge : null;
-return {n:n, total:6, tier:(p.key.grade||null), parent:pv};
+/* 第三课档位在其自身账本即为完成瞬间定格的 key.grade，无后续升档字段可读，按定格值如实显示 */
+return {n:n, total:6, keyDone:keyDone, tier:keyDone?(p.key.grade||null):null,
+parent:(typeof p.judge==="string"? p.judge : null), variant:!!(p.variant&&p.variant.done),
+retest:retestSeg18(p.key.doneDate)};
 }
 function overviewData(){
 var rows=[];
 function row(name, info){
 if(!info) return {name:name, html:'<span class="badge none">未在本设备学过</span>'};
 var status, cls;
-if(info.n>=info.total && info.parent!=="pass"){ status="主线已完成 · 待家长评判"; cls="todo"; }
-else if(info.n>=info.total){ status="已完成"; cls="done"; }
+if(info.n>=info.total && info.parent==="pass"){ status="已完成"; cls="done"; }
+else if(info.n>=info.total && info.parent){ status="主线已完成 · 评判需订正"; cls="todo"; }
+else if(info.n>=info.total){ status="主线已完成 · 待家长评判"; cls="todo"; }
+else if(info.keyDone){ status="关键步已完成"; cls="todo"; }
+else if(info.n===0){ status="未开始"; cls="none"; }
 else { status="进行中"; cls="todo"; }
-var extra="完成 "+info.n+" / "+info.total+" 步 · 关键步档位："+(info.tier||"未过")+parentTxt(info.parent);
-return {name:name, html:'<span class="badge '+cls+'">'+status+'</span> <span class="small">'+extra+'</span>'};
+var segs=["完成 "+info.n+" / "+info.total+" 步"];
+segs.push(info.keyDone? "关键步档位："+(info.tier||"未过") : "关键步未完成");
+if(info.keyDone){
+segs.push(parentSeg(info.parent));
+segs.push("变式重验："+(info.variant?"已通过":"未做"));
+if(info.retest) segs.push(info.retest);
 }
-rows.push(row("第一课 任意角与弧度制", l16Steps(readLesson("math-lesson16-v1"))));
-rows.push(row("第二课 三角函数的概念", stdSteps(readLesson("math-lesson17-v1"))));
-rows.push(row("第三课 诱导公式", l18Steps(readLesson("math-lesson18-v1"))));
-rows.push(row("第四课 正弦函数的图象与性质", stdSteps(readLesson("math-lesson19-v1"))));
-rows.push(row("第五课 y=Asin(ωx+φ) 的图象变换", stdSteps(readLesson("math-lesson20-v1"))));
+return {name:name, html:'<span class="badge '+cls+'">'+status+'</span> <span class="small">'+segs.join(" · ")+'</span>'};
+}
+rows.push(row("第一课 任意角与弧度制", l16Info(readLesson("math-lesson16-v1"))));
+rows.push(row("第二课 三角函数的概念", stdInfo(readLesson("math-lesson17-v1"))));
+rows.push(row("第三课 诱导公式", l18Info(readLesson("math-lesson18-v1"))));
+rows.push(row("第四课 正弦函数的图象与性质", stdInfo(readLesson("math-lesson19-v1"))));
+rows.push(row("第五课 y=Asin(ωx+φ) 的图象变换", stdInfo(readLesson("math-lesson20-v1"))));
 var ownN=[state.pred.done,state.grow.done,state.grab.done,state.key.done,state.bian.done,state.mig.done].filter(Boolean).length;
-rows.push(row("章末综合 图象定参与模型应用（本课）", {n:ownN, total:6, tier:state.key.gradeFrozen, parent:state.deep.parent.verdict}));
+/* 本课行档位与今日总结账本同源：渲染时直接走 keyGrade() 的升档链实时计算，
+   不读 key.gradeFrozen 定格缓存——双复测与家长评判一变，总览立即与账本一致 */
+rows.push(row("章末综合 图象定参与模型应用（本课）", {n:ownN, total:6, keyDone:state.key.done,
+tier:state.key.done? keyGrade() : null, parent:state.deep.parent.verdict,
+variant:!!state.key.variant.done,
+retest:retestSeg(state.key.firstPassAt, state.retest.day.done, state.retest.week.done)}));
 return rows;
 }
 function renderOverview(){

@@ -246,6 +246,7 @@
       .tabbtn.sel{ border-color:var(--accent); background:var(--accent-soft); font-weight:600; }
       .tabbtn .tdot{ display:inline-block; width:10px; height:10px; border-radius:50%; background:var(--line); margin-left:8px; vertical-align:middle; }
       .tabbtn .tdot.ok{ background:var(--good); }
+      .buildstamp{ text-align:center; font-size:12px; color:var(--muted); padding:0 14px 26px; letter-spacing:.4px; }
     </style>
   </head>
   <body>
@@ -668,6 +669,8 @@
 
     </main>
 
+    <footer class="buildstamp">build 2026-12-01 · wave3</footer>
+
     <script>
     'use strict';
     /* ================================================================
@@ -974,43 +977,46 @@
       if (!el) return null;
       const W = cfg.w || 640, H = cfg.h || 460;
       const xmin = cfg.xmin, xmax = cfg.xmax, ymin = cfg.ymin, ymax = cfg.ymax;
-      const X = (x) => (x - xmin) / (xmax - xmin) * W;
-      const Y = (y) => H - (y - ymin) / (ymax - ymin) * H;
+      /* 绘图区内边距：四边留白专给刻度数字（含负号）与点/曲线标签，
+         边缘刻度、峰顶与右端标签不再被 SVG 边界截半 */
+      const PL = 38, PR = 52, PT = 24, PB = 34;
+      const X = (x) => PL + (x - xmin) / (xmax - xmin) * (W - PL - PR);
+      const Y = (y) => (H - PB) - (y - ymin) / (ymax - ymin) * (H - PT - PB);
       const svg = svgEl('svg', { viewBox: '0 0 ' + W + ' ' + H, role: 'img' });
       const cs = getComputedStyle(document.documentElement);
       const colLine = cs.getPropertyValue('--line2').trim() || '#dde8e5';
       const colAxis = cs.getPropertyValue('--muted').trim() || '#5a6d69';
       /* 网格 */
       for (let gx = Math.ceil(xmin); gx <= Math.floor(xmax); gx++) {
-        svg.appendChild(svgEl('line', { x1: X(gx), y1: 0, x2: X(gx), y2: H, stroke: colLine, 'stroke-width': 1 }));
+        svg.appendChild(svgEl('line', { x1: X(gx), y1: PT, x2: X(gx), y2: H - PB, stroke: colLine, 'stroke-width': 1 }));
         if (gx !== 0) {
           const t = svgEl('text', { x: X(gx), y: Y(0) + 16, 'text-anchor': 'middle', 'font-size': 12, fill: colAxis });
           t.textContent = gx; svg.appendChild(t);
         }
       }
       for (let gy = Math.ceil(ymin); gy <= Math.floor(ymax); gy++) {
-        svg.appendChild(svgEl('line', { x1: 0, y1: Y(gy), x2: W, y2: Y(gy), stroke: colLine, 'stroke-width': 1 }));
+        svg.appendChild(svgEl('line', { x1: PL, y1: Y(gy), x2: W - PR, y2: Y(gy), stroke: colLine, 'stroke-width': 1 }));
         if (gy !== 0) {
           const t = svgEl('text', { x: X(0) - 8, y: Y(gy) + 4, 'text-anchor': 'end', 'font-size': 12, fill: colAxis });
           t.textContent = gy; svg.appendChild(t);
         }
       }
       /* 坐标轴 */
-      svg.appendChild(svgEl('line', { x1: 0, y1: Y(0), x2: W, y2: Y(0), stroke: colAxis, 'stroke-width': 1.6 }));
-      svg.appendChild(svgEl('line', { x1: X(0), y1: 0, x2: X(0), y2: H, stroke: colAxis, 'stroke-width': 1.6 }));
+      svg.appendChild(svgEl('line', { x1: PL, y1: Y(0), x2: W - PR, y2: Y(0), stroke: colAxis, 'stroke-width': 1.6 }));
+      svg.appendChild(svgEl('line', { x1: X(0), y1: PT, x2: X(0), y2: H - PB, stroke: colAxis, 'stroke-width': 1.6 }));
       const ot = svgEl('text', { x: X(0) - 8, y: Y(0) + 16, 'text-anchor': 'end', 'font-size': 12, fill: colAxis });
       ot.textContent = 'O'; svg.appendChild(ot);
       /* 竖直虚线 */
       (cfg.vlines || []).forEach((v) => {
-        svg.appendChild(svgEl('line', { x1: X(v.x), y1: 0, x2: X(v.x), y2: H, stroke: v.color, 'stroke-width': 1.6, 'stroke-dasharray': '6 5' }));
+        svg.appendChild(svgEl('line', { x1: X(v.x), y1: PT, x2: X(v.x), y2: H - PB, stroke: v.color, 'stroke-width': 1.6, 'stroke-dasharray': '6 5' }));
       });
       const labelJobs = []; /* {x,y,text,color,anchor} 像素坐标，之后统一避让 */
       /* 水平线（线先画，标签进避让队列） */
       (cfg.hlines || []).forEach((hl) => {
-        svg.appendChild(svgEl('line', { x1: 0, y1: Y(hl.c), x2: W, y2: Y(hl.c), stroke: hl.color, 'stroke-width': hl.width || 2,
+        svg.appendChild(svgEl('line', { x1: PL, y1: Y(hl.c), x2: W - PR, y2: Y(hl.c), stroke: hl.color, 'stroke-width': hl.width || 2,
           'stroke-dasharray': hl.dash ? '7 5' : 'none' }));
         if (hl.hit) {
-          svg.appendChild(svgEl('line', { x1: 0, y1: Y(hl.c), x2: W, y2: Y(hl.c), stroke: 'transparent', 'stroke-width': 26,
+          svg.appendChild(svgEl('line', { x1: PL, y1: Y(hl.c), x2: W - PR, y2: Y(hl.c), stroke: 'transparent', 'stroke-width': 26,
             'data-dragline': '1', style: 'cursor:ns-resize;' }));
         }
         if (hl.label) labelJobs.push({ x: W - 6, y: Y(hl.c) - 8, text: hl.label, color: hl.color, anchor: 'end' });
@@ -1048,8 +1054,17 @@
         const sameSide = Math.abs(prev.x - cur.x) < 150;
         if (sameSide && cur.y - prev.y < 19) cur.y = prev.y + 19;
       }
+      /* 标签落位：按锚点方向预估文字宽度再钳制——start 锚点靠右时整段左移，
+         右括号、末尾数字不再被画布右缘截掉；end 锚点同理护左缘 */
+      const estTextW = (s) => { let w = 0; for (const ch of String(s)) w += (ch.charCodeAt(0) > 255 ? 14.5 : 8.6); return w; };
       labelJobs.forEach((j) => {
-        const t = svgEl('text', { x: Math.max(4, Math.min(W - 4, j.x)), y: Math.max(14, Math.min(H - 4, j.y)), 'text-anchor': j.anchor,
+        const wEst = estTextW(j.text);
+        let minX = 4, maxX = W - 4;
+        if (j.anchor === 'start') maxX = W - 4 - wEst;
+        else if (j.anchor === 'end') minX = 4 + wEst;
+        else { minX = 4 + wEst / 2; maxX = W - 4 - wEst / 2; }
+        if (maxX < minX) maxX = minX;
+        const t = svgEl('text', { x: Math.max(minX, Math.min(maxX, j.x)), y: Math.max(15, Math.min(H - 5, j.y)), 'text-anchor': j.anchor,
           'font-size': 14, 'font-weight': 700, fill: j.color, 'paint-order': 'stroke', stroke: 'rgba(255,255,255,.75)', 'stroke-width': 3 });
         t.textContent = j.text;
         svg.appendChild(t);
@@ -1057,7 +1072,7 @@
       el.innerHTML = '';
       el.appendChild(svg);
       return { svg: svg, X: X, Y: Y, W: W, H: H,
-               invY: (py) => ymin + (H - py) / H * (ymax - ymin) };
+               invY: (py) => ymin + (H - PB - py) / (H - PT - PB) * (ymax - ymin) };
     }
     function cssVar(name){ return getComputedStyle(document.documentElement).getPropertyValue(name).trim(); }
 
@@ -1411,12 +1426,12 @@
        通过后 10 分钟真冷却（倒计时，测试模式豁免；隔日/隔周复测不受影响）。
        ================================================================ */
     const KEY_DEF = {
-      title: '关键步：追踪点跟着图象走',
+      title: '关键步（独立作答）：追踪点跟着图象走',
       story: '原图象 y = 2ˣ 上有一个追踪点 (3, 8)。现在把整个图象向右平移 1、再向上平移 3，得到新函数 y = 2<sup>x−1</sup> + 3。追踪点跟着图象一起走——它的新坐标是？',
       seg1Name: '段 1 · 先定新横坐标', seg1Label: '新横坐标 x′ =', ans1: 4,
       seg2Name: '段 2 · 再定新纵坐标', seg2Label: '新纵坐标 y′ =', ans2: 11,
-      hint1: '提示一：平移是整个图象一起搬家，图象上的每个点都走同样的路。横坐标只看左右方向的移动，和上下移动无关。',
-      hint2: '提示二（只给方法）：横坐标 = 原横坐标 + 横向位移（向右为正、向左为负）；纵坐标 = 原纵坐标 + 纵向位移（向上为正、向下为负）。把 (3, 8) 和这次的位移对号入座，两段分别算。',
+      hint1: '平移是整个图象一起搬家，图象上的每个点都走同样的路。横坐标只看左右方向的移动，和上下移动无关。',
+      hint2: '横坐标 = 原横坐标 + 横向位移（向右为正、向左为负）；纵坐标 = 原纵坐标 + 纵向位移（向上为正、向下为负）。把 (3, 8) 和这次的位移对号入座，两段分别算。',
       solution: '完整解答：向右平移 1 → 横坐标 3 + 1 = 4；向上平移 3 → 纵坐标 8 + 3 = 11。新坐标 (4, 11)。验算：把 x = 4 代入新函数，2<sup>4−1</sup> + 3 = 8 + 3 = 11 ✓。'
     };
     const RETEST_DEF = {
@@ -1424,8 +1439,8 @@
       story: '换底数、换方向：原图象 y = 3ˣ 上的追踪点 (1, 3)，图象向左平移 1、再向下平移 2，得到新函数 y = 3<sup>x+1</sup> − 2。追踪点的新坐标是？',
       seg1Name: '段 1 · 先定新横坐标', seg1Label: '新横坐标 x′ =', ans1: 0,
       seg2Name: '段 2 · 再定新纵坐标', seg2Label: '新纵坐标 y′ =', ans2: 1,
-      hint1: '提示一：还是同一条规则——图象怎么搬，点就怎么搬。这次的方向和关键步正好相反，位移的符号别想当然。',
-      hint2: '提示二（只给方法）：先从表达式读位移：x+1 对应向左（h = −1），常数项 −2 对应向下（k = −2）；再套 (x, y) → (x + h, y + k)，两段分别算。',
+      hint1: '还是同一条规则——图象怎么搬，点就怎么搬。这次的方向和关键步正好相反，位移的符号别想当然。',
+      hint2: '先从表达式读位移：x+1 对应向左（h = −1），常数项 −2 对应向下（k = −2）；再套 (x, y) → (x + h, y + k)，两段分别算。',
       solution: '完整解答：h = −1 → 横坐标 1 + (−1) = 0；k = −2 → 纵坐标 3 + (−2) = 1。新坐标 (0, 1)。验算：x = 0 代入新函数，3<sup>0+1</sup> − 2 = 3 − 2 = 1 ✓。'
     };
     function keyConsoleHTML(st, def, pre){
@@ -1447,14 +1462,15 @@
           '<div style="margin-top:10px;"><button class="btn" id="' + pre + '-check2" type="button" ' + (st.done ? 'disabled' : '') + '>判段 2</button></div>' +
           '<div class="feedback' + (fb2 ? ' show ' + fb2.cls : '') + '" id="' + pre + '-fb2">' + (fb2 ? esc(fb2.txt) : '') + '</div></div>';
       }
-      /* 提示区：逐级展开，一次只升一级 */
+      /* 提示区：逐级展开，一次只升一级；命名全平台统一：一级提示·方向／二级提示·方法／三级提示·完整解答 */
       html += '<div class="hintbox">' +
-        (st.done ? '' : '<button class="btn" id="' + pre + '-hint" type="button">我卡住了，给一级提示</button>') +
-        '<div class="hintlvl l1' + (st.hint >= 1 ? ' show' : '') + '"><span class="tag">一级</span>' + def.hint1 + '</div>' +
-        '<div class="hintlvl l2' + (st.hint >= 2 ? ' show' : '') + '"><span class="tag">二级</span>' + def.hint2 + '</div>' +
-        '<div class="solution' + (st.done ? ' show' : '') + '"><span class="tag">解答</span>' + def.solution +
+        (st.done ? '' : '<button class="btn" id="' + pre + '-hint" type="button">' +
+          (st.hint === 0 ? '我卡住了：一级提示·方向' : st.hint === 1 ? '再看：二级提示·方法' : '提示已全部展开') + '</button>') +
+        '<div class="hintlvl l1' + (st.hint >= 1 ? ' show' : '') + '"><span class="tag">一级提示·方向</span>' + def.hint1 + '</div>' +
+        '<div class="hintlvl l2' + (st.hint >= 2 ? ' show' : '') + '"><span class="tag">二级提示·方法</span>' + def.hint2 + '</div>' +
+        '<div class="solution' + (st.done ? ' show' : '') + '"><span class="tag">三级提示·完整解答</span>' + def.solution +
         (st.done && !st.solViewed ? '<div style="margin-top:8px;"><button class="btn small" id="' + pre + '-solview" type="button">我看完了（记入提示总计）</button></div>' : '') +
-        (st.solViewed ? '<div class="sub" style="margin-top:6px;">已记入提示总计（看解答记 3 级）——只影响总计统计，不改已经定格的档位。</div>' : '') +
+        (st.solViewed ? '<div class="sub" style="margin-top:6px;">已记入提示总计（看三级提示·完整解答记 3 级）——只影响总计统计，不改已经定格的档位。</div>' : '') +
         '</div></div>';
       if (st.done) {
         const b = keyBasis(st);
@@ -1968,7 +1984,7 @@ $('sum-ledger').innerHTML = ledgerRows().map((r) => '<tr><th>' + esc(r[0]) + '</
 const tier = keyTier();
 $('sum-key-tier').innerHTML = '<p>关键步当前档位：<span class="badge ' + tier.cls + '">' + tier.tier + '</span></p>' +
 '<p class="sub">四级口径：未过／提示后完成／待延迟复测（独立通过、等复测）／暂时掌握（变式重验独立通过）。' +
-'档位按关键步首次完成瞬间定格的提示级次与答错数判定；通过后再看完整解答只记入提示总计（当前总计 ' + hintStat(S.key) + ' 级），不降档。</p>';
+'档位按关键步首次完成瞬间定格的提示级次与答错数判定；通过后再看三级提示·完整解答只记入提示总计（当前总计 ' + hintStat(S.key) + ' 级），不降档。</p>';
 $('sum-retest').innerHTML = '<h3>双复测提醒</h3>' + retestReminders();
 $('sum-weak').innerHTML = weakPoints().map((t) => '<p style="margin:6px 0;">· ' + esc(t) + '</p>').join('');
 }

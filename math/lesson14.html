@@ -329,6 +329,7 @@ th{background:var(--chip)}
 <p><button class="primary" id="copyReport" type="button">复制今日报告</button></p>
 <div class="fb" id="copyFb"></div>
 </section>
+<p class="small" style="text-align:center;margin-top:18px">build 2026-12-01 · wave3</p>
 </main>
 
 <div id="drawerWrap">
@@ -360,7 +361,7 @@ grow:{station:-1,visited:{},landA:false,landB:false,done:false},
 grab:{aOk:false,bOk:false,j1:null,j2:null,c: -2,done:false,tries:0},
 key:{fp:KEY_FP,s1ok:false,done:false,hints:0,hint1:false,hint2:false,solSeen:false,gradeFrozen:null,firstPassAt:0,
 variant:{done:false,tries:0},cooldownUntil:0,history:[]},
-bian:{a:null,b:null,c:null,d:null,done:false},
+bian:{a:null,b:null,c:null,d:null,done:false,wrong:{a:false,b:false,c:false,d:false}},
 mig:{shift:1,ans:"",passed:false,abs:null,reason:null,done:false,tries:0},
 deep:{bis:{a:0,b:3,steps:0,mid:null,done:false},
 multi:{reset:false,q1:false,q2:false,q3:false,done:false},
@@ -372,6 +373,7 @@ function loadState(){
 try{var raw=localStorage.getItem(STORE_KEY); if(!raw) return JSON.parse(JSON.stringify(DEF));
 var s=JSON.parse(raw); var d=JSON.parse(JSON.stringify(DEF));
 for(var k in d){ if(s[k]===undefined) s[k]=d[k];}
+if(s.bian&&!s.bian.wrong) s.bian.wrong={a:false,b:false,c:false,d:false}; /* 旧存档补齐辨界错答记录字段 */
 /* 指纹校验：题目变了，旧关键步成绩转历史 */
 if(s.key && s.key.fp!==KEY_FP){ s.key.history=(s.key.history||[]).concat([{fp:s.key.fp,at:Date.now(),note:"题面指纹变更，旧绩转历史"}]);
 var nk=JSON.parse(JSON.stringify(DEF.key)); nk.history=s.key.history; s.key=nk;}
@@ -680,12 +682,15 @@ var BIAN_TXT={a:"甲错：零点是数 3，不是点 (3,0)；(3,0) 是交点，3
 b:"乙对：方程 f(x)=0 的根与 f 的零点是同一批数。",
 c:"丙对：零点就是交点的横坐标；没有交点，就没有零点。",
 d:"丁对：连续曲线从 f(0)=−1（轴下）到 f(2)=3（轴上），途中必穿过 x 轴，(0,2) 内必有零点——这就是零点存在定理。"};
+/* 弱项点名标签：与上面四条一一对应，点名时只取实际判错的那几条 */
+var BIAN_WEAK={a:"甲（零点是数不是点）",b:"乙（方程的根就是函数的零点）",c:"丙（无交点就没有零点）",d:"丁（零点存在定理：连续＋端点异号）"};
 document.querySelectorAll("[data-bian]").forEach(function(wrap){
 var k=wrap.getAttribute("data-bian");
 wrap.querySelectorAll("button").forEach(function(b){ b.addEventListener("click",function(){
 wrap.querySelectorAll("button").forEach(function(x){x.classList.remove("sel")}); b.classList.add("sel");
 var v=b.getAttribute("data-v"); state.bian[k]=v;
 var ok = v===BIAN_OK[k];
+if(!ok){ if(!state.bian.wrong) state.bian.wrong={a:false,b:false,c:false,d:false}; state.bian.wrong[k]=true; } /* 错哪道记哪道，改对后不销账 */
 fb("bianFb", ok, BIAN_TXT[k]+(ok?"":"（这条判错了，再对照定义想想。）"));
 if(["a","b","c","d"].every(function(x){return state.bian[x]===BIAN_OK[x]})){
 state.bian.done=true; document.getElementById("bianNote").style.display="";
@@ -879,7 +884,11 @@ if(state.grab.tries>=4&&!state.grab.done) weak.push("抓图反复出错（已尝
 if(state.key.hints>=2) weak.push("关键步用到二级提示：平移后读根的方法还不熟，最终结果与尝试过程分开看——结果已过，方法需靠复测巩固");
 if(state.key.variant.tries>1) weak.push("变式重验尝试 "+state.key.variant.tries+" 次：换图后读零点还不稳");
 if(state.mig.tries>=2) weak.push("迁移盲填尝试 "+state.mig.tries+" 次：平移量与根的变化量对应关系要再练");
-if(!state.bian.done&&(state.bian.a!==null||state.bian.b!==null)) weak.push("辨界未全对：重点回看「零点是数不是点」");
+/* 辨界点名严格按实际错题生成：错答记录（错哪道记哪道）∪ 当前仍选错的条目；从未判错的条目不得被点名 */
+var bianWrong=["a","b","c","d"].filter(function(k){
+return (state.bian.wrong&&state.bian.wrong[k])||(state.bian[k]!==null&&state.bian[k]!==BIAN_OK[k]);
+});
+if(bianWrong.length) weak.push("辨界判错："+bianWrong.map(function(k){return BIAN_WEAK[k];}).join("、")+"——回看第 5 步边界小结里对应的一条");
 document.getElementById("weakLine").textContent = weak.length? weak.join("；")+"。": "暂无明显弱项（各项尝试次数都低）。注：弱项按尝试次数点名，与最终是否通过分开记录。";
 }
 document.getElementById("copyReport").addEventListener("click",function(){

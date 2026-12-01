@@ -270,6 +270,7 @@
       .divider{ height:1px; background:var(--line2); margin:14px 0; }
       .vertex-read{ text-align:center; font-size:14px; color:var(--muted); margin-top:6px; }
       .vertex-read b{ color:var(--curve); }
+      .build-stamp{ text-align:center; font-size:12px; color:var(--muted); padding:20px 0 2px; }
     </style>
   </head>
   <body>
@@ -813,6 +814,7 @@
         </div>
       </section>
 
+      <footer class="build-stamp">build 2026-12-01 · wave3</footer>
     </main>
 
     <!-- 本章目录抽屉：专题04 跨课导航（相对链接，同目录互跳） -->
@@ -932,12 +934,14 @@
         if(!f.deep.matchPairs) f.deep.matchPairs = {};
         /* ---- v3.1 题面指纹比对：不符 → 清零待重做，旧成绩转历史计数 ---- */
         const rawKey = (s && s.key) || {}, rawB = (s && s.boundary) || {}, rawT = (s && s.transfer) || {};
+        let resetDirty = false;   /* 任一指纹重置命中即置真，函数末尾统一把重置后状态写回 localStorage */
         if((rawKey.done || (rawKey.p1 && rawKey.p1.done)) && rawKey.fp !== FP_KEY){
           if(rawKey.done) f.history.count++;
           f.key.p1 = { val:null, wrongs:0, done:false, swap:0 };
           f.key.p2 = { choice:null, wrongs:0, done:false };
           f.key.done = false; f.key.hintLevel = 0; f.key.doneDate = null; f.key.retestDue = null;
           f.key.retestStatus = { d1:null, d7:null }; f.key.retest = null; f.key.updated = true;
+          resetDirty = true;
         }
         f.key.fp = FP_KEY;
         // 变式池逐道比对：retestLog 每条须带对应变式指纹
@@ -951,13 +955,15 @@
             f.key.retestLog = kept;
             f.key.variantsUsed = f.key.variantsUsed.filter(id => kept.some(r => r.id === id));
             f.key.updated = true;
+            resetDirty = true;
           }
         }
-        if(f.key.retest && FP_VAR[f.key.retest.id] && f.key.retest.fp !== FP_VAR[f.key.retest.id]){ f.key.retest = null; f.key.updated = true; }
+        if(f.key.retest && FP_VAR[f.key.retest.id] && f.key.retest.fp !== FP_VAR[f.key.retest.id]){ f.key.retest = null; f.key.updated = true; resetDirty = true; }
         if(rawB.done && rawB.fp !== FP_BOUND){
           f.history.count++;
           f.boundary.a = null; f.boundary.b = null; f.boundary.trap = null; f.boundary.done = false;
           f.boundary.wrongs = 0; f.boundary.hintLevel = 0; f.boundary.markA = null; f.boundary.markB = null; f.boundary.updated = true;
+          resetDirty = true;
         }
         f.boundary.fp = FP_BOUND;
         if(rawT.done){
@@ -967,6 +973,7 @@
             f.transfer.done = false; f.transfer.tries = 0; f.transfer.wrongs = 0; f.transfer.hintLevel = 0;
             f.transfer.lastMiss = null; f.transfer.lastStudent = null; f.transfer.pins = [];
             f.transfer.passedOnce = false; f.transfer.modifiedPending = false; f.transfer.updated = true;
+            resetDirty = true;
           } else {
             f.transfer.targetIndex = validIdx;
           }
@@ -982,8 +989,13 @@
           let hasPair = false;
           for(let i = 0; i < pts.length; i++) for(let j = i + 1; j < pts.length; j++) if(gy(pts[i]) === gy(pts[j])) hasPair = true;
           const hasLeft = pts.some(x => x < 3), hasRight = pts.some(x => x > 3);
-          if(!(hasVertex && hasPair && hasLeft && hasRight)){ f.grow.connected = false; f.grow.done = false; }
+          if(!(hasVertex && hasPair && hasLeft && hasRight)){ f.grow.connected = false; f.grow.done = false; resetDirty = true; }
         }
+        /* 指纹/标准重置必须同步落盘：只改内存会出现「清屏不清档」——直读 localStorage 的总览与报告仍会把待重做算成已完成。
+           写回的是重置后的完整状态（done=false、fp 已回写新指纹、doneDate/retestDue 等定格字段已清）；
+           旧成绩已在上方按既有机制计入 history 保留，此处不删任何历史记录。loadState 在测试模式快照之前运行，
+           故此处直写 localStorage，不走会被测试模式拦截的 save()。 */
+        if(resetDirty){ try{ localStorage.setItem(LS_KEY, JSON.stringify(f)); }catch(e){} }
         return f;
       }catch(e){ return f; }
     }

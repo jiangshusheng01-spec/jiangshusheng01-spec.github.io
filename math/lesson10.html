@@ -250,6 +250,7 @@
       .qblock{ border:1px solid var(--line2); border-radius:12px; padding:14px; margin-bottom:12px; background:var(--card); }
       .qblock .qhead{ font-weight:600; margin-bottom:8px; }
       .seg-lock{ font-size:14px; color:var(--muted); background:var(--card2); border:1px dashed var(--line); border-radius:10px; padding:10px 12px; }
+      .buildstamp{ text-align:center; font-size:12px; color:var(--muted); padding:2px 14px 30px; }
     </style>
   </head>
   <body>
@@ -408,7 +409,7 @@
       <!-- ================= 第 4 步 · 关键步 ================= -->
       <section class="screen" id="screen-key">
         <div class="card">
-          <div class="sub">第 4 步 · 关键步（无提示新情境，独立完成第一步才算掌握）</div>
+          <div class="sub">第 4 步 · 关键步（独立作答）</div>
           <h2>用模型算 t = 6 的数量：先算翻倍的倍数，再乘初始量</h2>
           <p>把模型当计算器用：求 <span class="num">y = 3·2<sup>t/2</sup></span> 在 <span class="num">t = 6</span> 时的值。
              分两段算：<b>段 1</b> 先单独算指数部分 <span class="num">2<sup>6/2</sup></span>——它表示「数量变成了原来的几倍」；
@@ -633,6 +634,8 @@
       </section>
 
     </main>
+
+    <footer class="buildstamp">build 2026-12-01 · wave3</footer>
 
     <script>
     'use strict';
@@ -904,6 +907,7 @@
              seglines:[{x1,y1,x2,y2,color,dash}]}
        ================================================================ */
     const SVGNS = 'http://www.w3.org/2000/svg';
+    let renderGraphSeq = 0;
     function svgEl(tag, attrs){
       const e = document.createElementNS(SVGNS, tag);
       for (const k in attrs) e.setAttribute(k, attrs[k]);
@@ -915,31 +919,41 @@
       const W = cfg.w || 640, H = cfg.h || 460;
       const xmin = cfg.xmin, xmax = cfg.xmax, ymin = cfg.ymin, ymax = cfg.ymax;
       const gxStep = cfg.gxStep || 1, gyStep = cfg.gyStep || 1;
-      const X = (x) => (x - xmin) / (xmax - xmin) * W;
-      const Y = (y) => H - (y - ymin) / (ymax - ymin) * H;
+      /* 绘图区内边距：四边留白放刻度数字（含负号）与边缘标签，刻度不再被画布边缘裁切 */
+      const padL = 50, padR = 18, padT = 22, padB = 34;
+      const plotW = W - padL - padR, plotH = H - padT - padB;
+      const plotR = W - padR, plotB = H - padB;
+      const X = (x) => padL + (x - xmin) / (xmax - xmin) * plotW;
+      const Y = (y) => padT + (ymax - y) / (ymax - ymin) * plotH;
       const svg = svgEl('svg', { viewBox: '0 0 ' + W + ' ' + H, role: 'img' });
+      const clipId = 'plotclip-' + (++renderGraphSeq);
+      const defs = svgEl('defs', {});
+      const clip = svgEl('clipPath', { id: clipId });
+      clip.appendChild(svgEl('rect', { x: padL, y: padT, width: plotW, height: plotH }));
+      defs.appendChild(clip);
+      svg.appendChild(defs);
       const cs = getComputedStyle(document.documentElement);
       const colLine = cs.getPropertyValue('--line2').trim() || '#dde8e5';
       const colAxis = cs.getPropertyValue('--muted').trim() || '#5a6d69';
       /* 网格 */
       for (let gx = Math.ceil(xmin / gxStep) * gxStep; gx <= Math.floor(xmax); gx += gxStep) {
-        svg.appendChild(svgEl('line', { x1: X(gx), y1: 0, x2: X(gx), y2: H, stroke: colLine, 'stroke-width': 1 }));
+        svg.appendChild(svgEl('line', { x1: X(gx), y1: padT, x2: X(gx), y2: plotB, stroke: colLine, 'stroke-width': 1 }));
         if (gx !== 0) {
-          const t = svgEl('text', { x: X(gx), y: Y(0) + 16, 'text-anchor': 'middle', 'font-size': 12, fill: colAxis });
+          const t = svgEl('text', { x: X(gx), y: Math.min(Y(0) + 17, H - 8), 'text-anchor': 'middle', 'font-size': 12, fill: colAxis });
           t.textContent = gx; svg.appendChild(t);
         }
       }
       for (let gy = Math.ceil(ymin / gyStep) * gyStep; gy <= Math.floor(ymax); gy += gyStep) {
-        svg.appendChild(svgEl('line', { x1: 0, y1: Y(gy), x2: W, y2: Y(gy), stroke: colLine, 'stroke-width': 1 }));
+        svg.appendChild(svgEl('line', { x1: padL, y1: Y(gy), x2: plotR, y2: Y(gy), stroke: colLine, 'stroke-width': 1 }));
         if (gy !== 0) {
           const t = svgEl('text', { x: X(0) - 8, y: Y(gy) + 4, 'text-anchor': 'end', 'font-size': 12, fill: colAxis });
           t.textContent = gy; svg.appendChild(t);
         }
       }
       /* 坐标轴 */
-      svg.appendChild(svgEl('line', { x1: 0, y1: Y(0), x2: W, y2: Y(0), stroke: colAxis, 'stroke-width': 1.6 }));
-      svg.appendChild(svgEl('line', { x1: X(0), y1: 0, x2: X(0), y2: H, stroke: colAxis, 'stroke-width': 1.6 }));
-      const ot = svgEl('text', { x: X(0) - 8, y: Y(0) + 16, 'text-anchor': 'end', 'font-size': 12, fill: colAxis });
+      svg.appendChild(svgEl('line', { x1: padL, y1: Y(0), x2: plotR, y2: Y(0), stroke: colAxis, 'stroke-width': 1.6 }));
+      svg.appendChild(svgEl('line', { x1: X(0), y1: padT, x2: X(0), y2: plotB, stroke: colAxis, 'stroke-width': 1.6 }));
+      const ot = svgEl('text', { x: X(0) - 8, y: Math.min(Y(0) + 17, H - 8), 'text-anchor': 'end', 'font-size': 12, fill: colAxis });
       ot.textContent = 'O'; svg.appendChild(ot);
       const labelJobs = []; /* {x,y,text,color,anchor} 像素坐标，之后做避让 */
       /* 任意线段 */
@@ -950,14 +964,14 @@
       });
       /* 竖直虚线 */
       (cfg.vlines || []).forEach((v) => {
-        svg.appendChild(svgEl('line', { x1: X(v.x), y1: 0, x2: X(v.x), y2: H, stroke: v.color, 'stroke-width': v.width || 1.6, 'stroke-dasharray': '6 5' }));
-        if (v.label) labelJobs.push({ x: X(v.x) + 6, y: 16, text: v.label, color: v.color, anchor: 'start' });
+        svg.appendChild(svgEl('line', { x1: X(v.x), y1: padT, x2: X(v.x), y2: plotB, stroke: v.color, 'stroke-width': v.width || 1.6, 'stroke-dasharray': '6 5' }));
+        if (v.label) labelJobs.push({ x: X(v.x) + 6, y: padT + 14, text: v.label, color: v.color, anchor: 'start' });
       });
       /* 水平线 */
       (cfg.hlines || []).forEach((hl) => {
-        svg.appendChild(svgEl('line', { x1: 0, y1: Y(hl.c), x2: W, y2: Y(hl.c), stroke: hl.color, 'stroke-width': 2,
+        svg.appendChild(svgEl('line', { x1: padL, y1: Y(hl.c), x2: plotR, y2: Y(hl.c), stroke: hl.color, 'stroke-width': 2,
           'stroke-dasharray': hl.dash ? '7 5' : 'none' }));
-        if (hl.label) labelJobs.push({ x: W - 6, y: Y(hl.c) - 8, text: hl.label, color: hl.color, anchor: 'end' });
+        if (hl.label) labelJobs.push({ x: plotR - 6, y: Y(hl.c) - 8, text: hl.label, color: hl.color, anchor: 'end' });
       });
       /* 函数曲线：fn 在无定义处返回 NaN → 路径断开另起 */
       (cfg.curves || []).forEach((cv) => {
@@ -973,13 +987,13 @@
           pen = true;
         }
         if (d) svg.appendChild(svgEl('path', { d: d, fill: 'none', stroke: cv.color, 'stroke-width': cv.width || 3,
-          'stroke-dasharray': cv.dash ? '8 6' : 'none', 'stroke-linecap': 'round' }));
+          'stroke-dasharray': cv.dash ? '8 6' : 'none', 'stroke-linecap': 'round', 'clip-path': 'url(#' + clipId + ')' }));
         if (cv.label) {
           const lx = (cv.labelX !== undefined ? cv.labelX : xmax - 1.5);
           let ly = (cv.labelY !== undefined ? cv.labelY : cv.fn(lx));
           if (typeof ly === 'number' && isFinite(ly)) {
             ly = Math.max(ymin + 0.4 * gyStep, Math.min(ymax - 0.4 * gyStep, ly));
-            if (X(lx) > W - 170) labelJobs.push({ x: W - 6, y: Y(ly), text: cv.label, color: cv.color, anchor: 'end' });
+            if (X(lx) > plotR - 170) labelJobs.push({ x: plotR - 6, y: Y(ly), text: cv.label, color: cv.color, anchor: 'end' });
             else labelJobs.push({ x: X(lx) + 8, y: Y(ly), text: cv.label, color: cv.color, anchor: 'start' });
           }
         }
@@ -992,19 +1006,27 @@
           svg.appendChild(svgEl('circle', { cx: X(p.x), cy: Y(p.y), r: 6.5, fill: p.color, stroke: '#fff', 'stroke-width': 2 }));
         }
         if (p.label) {
-          if (X(p.x) > W - 170) labelJobs.push({ x: X(p.x) - 11, y: Y(p.y) + (p.dy || -10), text: p.label, color: p.color, anchor: 'end' });
+          if (X(p.x) > plotR - 170) labelJobs.push({ x: X(p.x) - 11, y: Y(p.y) + (p.dy || -10), text: p.label, color: p.color, anchor: 'end' });
           else labelJobs.push({ x: X(p.x) + 11, y: Y(p.y) + (p.dy || -10), text: p.label, color: p.color, anchor: 'start' });
         }
       });
-      /* 标签避让：按 y 排序后逐个保证最小纵向间距 19px，横向同侧才互相避让 */
+      /* 标签避让：按估算文字宽度算横向占位，横向真重叠的标签纵向至少错开 21px，多轮推挤到不再重叠 */
+      const estW = (txt) => { let w = 0; for (const ch of String(txt)) w += (ch.charCodeAt(0) > 255 ? 14.5 : 8.5); return w; };
+      const jobSpan = (j) => { const w = estW(j.text); return j.anchor === 'end' ? [j.x - w, j.x] : (j.anchor === 'middle' ? [j.x - w / 2, j.x + w / 2] : [j.x, j.x + w]); };
       labelJobs.sort((a, b) => a.y - b.y);
-      for (let i = 1; i < labelJobs.length; i++) {
-        const prev = labelJobs[i - 1], cur = labelJobs[i];
-        const sameSide = Math.abs(prev.x - cur.x) < 150;
-        if (sameSide && cur.y - prev.y < 19) cur.y = prev.y + 19;
+      for (let pass = 0; pass < 5; pass++) {
+        let moved = false;
+        for (let i = 1; i < labelJobs.length; i++) {
+          const prev = labelJobs[i - 1], cur = labelJobs[i];
+          const ps = jobSpan(prev), cs = jobSpan(cur);
+          const hOverlap = cs[0] < ps[1] + 4 && ps[0] < cs[1] + 4;
+          if (hOverlap && cur.y - prev.y < 21) { cur.y = prev.y + 21; moved = true; }
+        }
+        if (!moved) break;
+        labelJobs.sort((a, b) => a.y - b.y);
       }
       labelJobs.forEach((j) => {
-        const t = svgEl('text', { x: j.x, y: Math.max(14, Math.min(H - 4, j.y)), 'text-anchor': j.anchor,
+        const t = svgEl('text', { x: Math.max(2, Math.min(W - 2, j.x)), y: Math.max(15, Math.min(H - 6, j.y)), 'text-anchor': j.anchor,
           'font-size': 14, 'font-weight': 700, fill: j.color, 'paint-order': 'stroke', stroke: 'rgba(255,255,255,.75)', 'stroke-width': 3 });
         t.textContent = j.text;
         svg.appendChild(t);
@@ -1332,11 +1354,11 @@
       /* 提示 */
       h += '<div class="hintbox"><button class="btn" id="' + prefix + '-stuck" type="button">我卡住了</button>' +
            '<span class="sub" style="margin-left:8px;">提示逐级展开（已展开到第 ' + k.hint + ' 级）</span>';
-      h += '<div class="hintlvl l1' + (k.hint >= 1 ? ' show' : '') + '"><span class="tag">提示一 · 方向</span>' + esc(def.hint1) + '</div>';
-      h += '<div class="hintlvl l2' + (k.hint >= 2 ? ' show' : '') + '"><span class="tag">提示二 · 方法</span>' + esc(def.hint2) + '</div>';
+      h += '<div class="hintlvl l1' + (k.hint >= 1 ? ' show' : '') + '"><span class="tag">一级提示·方向</span>' + esc(def.hint1) + '</div>';
+      h += '<div class="hintlvl l2' + (k.hint >= 2 ? ' show' : '') + '"><span class="tag">二级提示·方法</span>' + esc(def.hint2) + '</div>';
       h += '<button class="btn small ghost" id="' + prefix + '-sol-btn" type="button" style="margin-top:8px;" ' + (k.done ? '' : 'disabled') + '>' +
-           (k.solViewed ? '完整解答已展开' : (k.done ? '展开完整解答' : '完整解答（通过后可见）')) + '</button>';
-      h += '<div class="solution' + (k.solViewed && k.done ? ' show' : '') + '"><span class="tag">完整解答</span>' + esc(def.solution) + '</div></div>';
+           (k.solViewed ? '三级提示已展开' : (k.done ? '展开三级提示·完整解答' : '三级提示·完整解答（通过后可见）')) + '</button>';
+      h += '<div class="solution' + (k.solViewed && k.done ? ' show' : '') + '"><span class="tag">三级提示·完整解答</span>' + esc(def.solution) + '</div></div>';
       if (k.done) {
         const b = keyBasis(k);
         h += '<div class="feedback show ok">已完成。' + (b.hint === 0 && b.wrong === 0
@@ -1948,7 +1970,7 @@
       const tier = keyTier();
       $('sum-key-tier').innerHTML = '<p>关键步当前档位：<span class="badge ' + tier.cls + '">' + tier.tier + '</span></p>' +
         '<p class="sub">四级口径：未过／提示后完成／待延迟复测（独立通过、等复测）／暂时掌握（变式重验独立通过）。' +
-        '档位按关键步首次完成瞬间定格的提示级次与答错数判定；通过后再看完整解答只记入提示总计（当前总计 ' + hintStat(S.key) + ' 级），不降档。</p>';
+        '档位按关键步首次完成瞬间定格的提示级次与答错数判定；通过后再看三级提示（完整解答）只记入提示总计（当前总计 ' + hintStat(S.key) + ' 级），不降档。</p>';
       $('sum-retest').innerHTML = '<h3>双复测提醒</h3>' + retestReminders();
       $('sum-weak').innerHTML = weakPoints().map((t) => '<p>· ' + esc(t) + '</p>').join('');
     }

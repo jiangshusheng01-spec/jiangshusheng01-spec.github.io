@@ -244,6 +244,7 @@
       .qblock{ border:1px solid var(--line2); border-radius:12px; padding:14px; margin-bottom:12px; background:var(--card); }
       .qblock .qhead{ font-weight:600; margin-bottom:8px; }
       .seg-lock{ font-size:14px; color:var(--muted); background:var(--card2); border:1px dashed var(--line); border-radius:10px; padding:10px 12px; }
+      .build-stamp{ text-align:center; font-size:12px; color:var(--muted); padding:2px 14px 30px; letter-spacing:.4px; }
     </style>
   </head>
   <body>
@@ -437,7 +438,7 @@
       <!-- ================= 第 4 步 · 关键步 ================= -->
       <section class="screen" id="screen-key">
         <div class="card">
-          <div class="sub">第 4 步 · 关键步（新情境，独立完成第一步才算掌握）</div>
+          <div class="sub">第 4 步 · 关键步（独立作答）</div>
           <h2>图象平移，追踪点跟着平移：先定横坐标，再定纵坐标</h2>
           <p>新情境：原图象 <span class="num" style="color:var(--orig); font-weight:700;">y = log₂x</span> 上有一个追踪点
              <span class="num">(8, 3)</span>。新函数是 <span class="num" style="color:var(--curve); font-weight:700;">y = log₂(x − 2) + 1</span>：
@@ -663,6 +664,7 @@
       </section>
 
     </main>
+    <footer class="build-stamp">build 2026-12-01 · wave3</footer>
 
     <script>
     'use strict';
@@ -954,54 +956,73 @@
       for (const k in attrs) e.setAttribute(k, attrs[k]);
       return e;
     }
+    /* 画布内边距（模板统一）：绘图区四周留白，刻度数字（含负号）、点标签、
+       峰顶与右端刻度都完整落在 viewBox 内，不再贴边截半。
+       探针拖动的像素换算共用同一组常量（见 probeWire）。 */
+    const GRAPH_W = 640, GRAPH_H = 460;
+    const PAD_L = 42, PAD_R = 28, PAD_T = 28, PAD_B = 36;
+    let graphSeq = 0;
     function renderGraph(cfg){
       const el = typeof cfg.el === 'string' ? $(cfg.el) : cfg.el;
       if (!el) return null;
-      const W = cfg.w || 640, H = cfg.h || 460;
+      const W = cfg.w || GRAPH_W, H = cfg.h || GRAPH_H;
       const xmin = cfg.xmin, xmax = cfg.xmax, ymin = cfg.ymin, ymax = cfg.ymax;
-      const X = (x) => (x - xmin) / (xmax - xmin) * W;
-      const Y = (y) => H - (y - ymin) / (ymax - ymin) * H;
+      const plotL = PAD_L, plotR = W - PAD_R, plotT = PAD_T, plotB = H - PAD_B;
+      const plotW = plotR - plotL, plotH = plotB - plotT;
+      const X = (x) => plotL + (x - xmin) / (xmax - xmin) * plotW;
+      const Y = (y) => plotT + (ymax - y) / (ymax - ymin) * plotH;
       const svg = svgEl('svg', { viewBox: '0 0 ' + W + ' ' + H, role: 'img' });
+      /* 曲线/线段层裁剪到绘图区：曲线在绘图区边界处收住，描边不被画布外缘截半 */
+      const clipId = 'plotclip-' + (++graphSeq);
+      const defs = svgEl('defs', {});
+      const clip = svgEl('clipPath', { id: clipId });
+      clip.appendChild(svgEl('rect', { x: plotL, y: plotT, width: plotW, height: plotH }));
+      defs.appendChild(clip);
+      svg.appendChild(defs);
+      const curveLayer = svgEl('g', { 'clip-path': 'url(#' + clipId + ')' });
       const cs = getComputedStyle(document.documentElement);
       const colLine = cs.getPropertyValue('--line2').trim() || '#dde8e5';
       const colAxis = cs.getPropertyValue('--muted').trim() || '#5a6d69';
-      /* 网格 */
+      /* 网格（只铺绘图区；刻度数字落在四周留白里，带负号的也完整显示） */
+      const yTickX = Math.max(30, X(0) - 9); /* 纵轴刻度右对齐终点：给「−4」这类数字留足宽度 */
       for (let gx = Math.ceil(xmin); gx <= Math.floor(xmax); gx++) {
-        svg.appendChild(svgEl('line', { x1: X(gx), y1: 0, x2: X(gx), y2: H, stroke: colLine, 'stroke-width': 1 }));
+        svg.appendChild(svgEl('line', { x1: X(gx), y1: plotT, x2: X(gx), y2: plotB, stroke: colLine, 'stroke-width': 1 }));
         if (gx !== 0) {
-          const t = svgEl('text', { x: X(gx), y: Y(0) + 16, 'text-anchor': 'middle', 'font-size': 12, fill: colAxis });
+          const tx = Math.max(16, Math.min(W - 16, X(gx))); /* 左右两端刻度居中也不截半 */
+          const t = svgEl('text', { x: tx, y: Math.min(H - 6, Y(0) + 17), 'text-anchor': 'middle', 'font-size': 12, fill: colAxis });
           t.textContent = gx; svg.appendChild(t);
         }
       }
       for (let gy = Math.ceil(ymin); gy <= Math.floor(ymax); gy++) {
-        svg.appendChild(svgEl('line', { x1: 0, y1: Y(gy), x2: W, y2: Y(gy), stroke: colLine, 'stroke-width': 1 }));
+        svg.appendChild(svgEl('line', { x1: plotL, y1: Y(gy), x2: plotR, y2: Y(gy), stroke: colLine, 'stroke-width': 1 }));
         if (gy !== 0) {
-          const t = svgEl('text', { x: X(0) - 8, y: Y(gy) + 4, 'text-anchor': 'end', 'font-size': 12, fill: colAxis });
+          const t = svgEl('text', { x: yTickX, y: Math.max(plotT + 10, Math.min(plotB + 4, Y(gy) + 4)), 'text-anchor': 'end', 'font-size': 12, fill: colAxis });
           t.textContent = gy; svg.appendChild(t);
         }
       }
-      /* 坐标轴 */
-      svg.appendChild(svgEl('line', { x1: 0, y1: Y(0), x2: W, y2: Y(0), stroke: colAxis, 'stroke-width': 1.6 }));
-      svg.appendChild(svgEl('line', { x1: X(0), y1: 0, x2: X(0), y2: H, stroke: colAxis, 'stroke-width': 1.6 }));
-      const ot = svgEl('text', { x: X(0) - 8, y: Y(0) + 16, 'text-anchor': 'end', 'font-size': 12, fill: colAxis });
+      /* 坐标轴（只走绘图区） */
+      svg.appendChild(svgEl('line', { x1: plotL, y1: Y(0), x2: plotR, y2: Y(0), stroke: colAxis, 'stroke-width': 1.6 }));
+      svg.appendChild(svgEl('line', { x1: X(0), y1: plotT, x2: X(0), y2: plotB, stroke: colAxis, 'stroke-width': 1.6 }));
+      const ot = svgEl('text', { x: yTickX, y: Math.min(H - 6, Y(0) + 17), 'text-anchor': 'end', 'font-size': 12, fill: colAxis });
       ot.textContent = 'O'; svg.appendChild(ot);
+      svg.appendChild(curveLayer);
       const labelJobs = []; /* {x,y,text,color,anchor} 像素坐标，之后做避让 */
       /* 任意线段（如 y = x 对称轴） */
       (cfg.seglines || []).forEach((s) => {
-        svg.appendChild(svgEl('line', { x1: X(s.x1), y1: Y(s.y1), x2: X(s.x2), y2: Y(s.y2), stroke: s.color,
+        curveLayer.appendChild(svgEl('line', { x1: X(s.x1), y1: Y(s.y1), x2: X(s.x2), y2: Y(s.y2), stroke: s.color,
           'stroke-width': 1.6, 'stroke-dasharray': s.dash ? '6 5' : 'none' }));
-        if (s.label) labelJobs.push({ x: X(s.x2) - 6, y: Y(s.y2) - 8, text: s.label, color: s.color, anchor: 'end' });
+        if (s.label) labelJobs.push({ x: Math.min(plotR - 4, X(s.x2) - 6), y: Y(s.y2) - 8, text: s.label, color: s.color, anchor: 'end' });
       });
       /* 竖直虚线（渐近线、探针线等） */
       (cfg.vlines || []).forEach((v) => {
-        svg.appendChild(svgEl('line', { x1: X(v.x), y1: 0, x2: X(v.x), y2: H, stroke: v.color, 'stroke-width': v.width || 1.6, 'stroke-dasharray': '6 5' }));
-        if (v.label) labelJobs.push({ x: X(v.x) + 6, y: 16, text: v.label, color: v.color, anchor: 'start' });
+        curveLayer.appendChild(svgEl('line', { x1: X(v.x), y1: plotT, x2: X(v.x), y2: plotB, stroke: v.color, 'stroke-width': v.width || 1.6, 'stroke-dasharray': '6 5' }));
+        if (v.label) labelJobs.push({ x: X(v.x) + 6, y: plotT - 8, text: v.label, color: v.color, anchor: 'start' });
       });
       /* 水平线（先画线，标签最后统一画到上层） */
       (cfg.hlines || []).forEach((hl) => {
-        svg.appendChild(svgEl('line', { x1: 0, y1: Y(hl.c), x2: W, y2: Y(hl.c), stroke: hl.color, 'stroke-width': 2,
+        curveLayer.appendChild(svgEl('line', { x1: plotL, y1: Y(hl.c), x2: plotR, y2: Y(hl.c), stroke: hl.color, 'stroke-width': 2,
           'stroke-dasharray': hl.dash ? '7 5' : 'none' }));
-        if (hl.label) labelJobs.push({ x: W - 6, y: Y(hl.c) - 8, text: hl.label, color: hl.color, anchor: 'end' });
+        if (hl.label) labelJobs.push({ x: plotR - 4, y: Y(hl.c) - 8, text: hl.label, color: hl.color, anchor: 'end' });
       });
       /* 函数曲线：fn 在无定义处返回 NaN → 路径断开另起 */
       (cfg.curves || []).forEach((cv) => {
@@ -1016,15 +1037,15 @@
           d += (pen ? 'L' : 'M') + px.toFixed(1) + ' ' + py.toFixed(1);
           pen = true;
         }
-        if (d) svg.appendChild(svgEl('path', { d: d, fill: 'none', stroke: cv.color, 'stroke-width': cv.width || 3,
+        if (d) curveLayer.appendChild(svgEl('path', { d: d, fill: 'none', stroke: cv.color, 'stroke-width': cv.width || 3,
           'stroke-dasharray': cv.dash ? '8 6' : 'none', 'stroke-linecap': 'round' }));
         if (cv.label) {
           const lx = (cv.labelX !== undefined ? cv.labelX : xmax - 1.5);
           let ly = (cv.labelY !== undefined ? cv.labelY : cv.fn(lx));
           if (typeof ly === 'number' && isFinite(ly)) {
             ly = Math.max(ymin + 0.4, Math.min(ymax - 0.4, ly));
-            /* 靠右缘的曲线标签改右对齐，免得被画布裁掉 */
-            if (X(lx) > W - 170) labelJobs.push({ x: W - 6, y: Y(ly), text: cv.label, color: cv.color, anchor: 'end' });
+            /* 靠右缘的曲线标签改右对齐，收到绘图区内，免得被画布裁掉 */
+            if (X(lx) > plotR - 170) labelJobs.push({ x: plotR - 4, y: Y(ly), text: cv.label, color: cv.color, anchor: 'end' });
             else labelJobs.push({ x: X(lx) + 8, y: Y(ly), text: cv.label, color: cv.color, anchor: 'start' });
           }
         }
@@ -1037,20 +1058,38 @@
           svg.appendChild(svgEl('circle', { cx: X(p.x), cy: Y(p.y), r: 6.5, fill: p.color, stroke: '#fff', 'stroke-width': 2 }));
         }
         if (p.label) {
-          /* 靠右缘的点标签改右对齐，免得被画布裁掉 */
-          if (X(p.x) > W - 170) labelJobs.push({ x: X(p.x) - 11, y: Y(p.y) + (p.dy || -10), text: p.label, color: p.color, anchor: 'end' });
-          else labelJobs.push({ x: X(p.x) + 11, y: Y(p.y) + (p.dy || -10), text: p.label, color: p.color, anchor: 'start' });
+          /* 靠右缘的点标签改右对齐；靠顶/靠底时标签翻到点的另一侧，都不被画布裁掉 */
+          let dy = (p.dy !== undefined ? p.dy : -10);
+          const py = Y(p.y);
+          if (py + dy < plotT - 4) dy = 22;
+          else if (py + dy > plotB + 22) dy = -18;
+          if (X(p.x) > plotR - 170) labelJobs.push({ x: X(p.x) - 11, y: py + dy, text: p.label, color: p.color, anchor: 'end' });
+          else labelJobs.push({ x: X(p.x) + 11, y: py + dy, text: p.label, color: p.color, anchor: 'start' });
         }
       });
-      /* 标签避让：按 y 排序后逐个保证最小纵向间距 19px，横向同侧才互相避让 */
+      /* 标签避让：先按估算宽度把横坐标收回画布内（长标签不探出左右缘），
+         再按 y 排序逐个保证最小纵向间距 19px（横向同侧才互相避让），
+         最后自下而上回压，避让后也不探出下缘、上缘 */
+      const estW = (s) => { let w = 0; for (const ch of String(s)) w += (ch.charCodeAt(0) > 255 ? 14 : 8); return w; };
+      labelJobs.forEach((j) => {
+        const w = estW(j.text);
+        if (j.anchor === 'end') j.x = Math.max(w + 6, Math.min(W - 6, j.x));
+        else if (j.anchor === 'middle') j.x = Math.max(w / 2 + 6, Math.min(W - 6 - w / 2, j.x));
+        else j.x = Math.max(6, Math.min(W - 6 - w, j.x));
+      });
       labelJobs.sort((a, b) => a.y - b.y);
       for (let i = 1; i < labelJobs.length; i++) {
         const prev = labelJobs[i - 1], cur = labelJobs[i];
         const sameSide = Math.abs(prev.x - cur.x) < 150;
         if (sameSide && cur.y - prev.y < 19) cur.y = prev.y + 19;
       }
+      for (let i = labelJobs.length - 1; i >= 0; i--) {
+        const maxY = (i === labelJobs.length - 1) ? H - 8 : labelJobs[i + 1].y - 19;
+        if (labelJobs[i].y > maxY) labelJobs[i].y = maxY;
+        if (labelJobs[i].y < 16) labelJobs[i].y = 16;
+      }
       labelJobs.forEach((j) => {
-        const t = svgEl('text', { x: j.x, y: Math.max(14, Math.min(H - 4, j.y)), 'text-anchor': j.anchor,
+        const t = svgEl('text', { x: j.x, y: j.y, 'text-anchor': j.anchor,
           'font-size': 14, 'font-weight': 700, fill: j.color, 'paint-order': 'stroke', stroke: 'rgba(255,255,255,.75)', 'stroke-width': 3 });
         t.textContent = j.text;
         svg.appendChild(t);
@@ -1427,8 +1466,8 @@
         const svg = box.querySelector('svg');
         if (!svg) return null;
         const r = svg.getBoundingClientRect();
-        const xPix = (ev.clientX - r.left) / r.width * 640;
-        return -3 + (xPix / 640) * 12; /* xmin=-3, xmax=9 */
+        const xPix = (ev.clientX - r.left) / r.width * GRAPH_W;
+        return -3 + ((xPix - PAD_L) / (GRAPH_W - PAD_L - PAD_R)) * 12; /* xmin=-3, xmax=9，与 renderGraph 同一内边距 */
       };
       box.addEventListener('pointerdown', (ev) => {
         if (!probeLive()) return;
@@ -1528,11 +1567,11 @@
       /* 提示 */
       h += '<div class="hintbox"><button class="btn" id="' + prefix + '-stuck" type="button">我卡住了</button>' +
            '<span class="sub" style="margin-left:8px;">提示逐级展开（已展开到第 ' + k.hint + ' 级）</span>';
-      h += '<div class="hintlvl l1' + (k.hint >= 1 ? ' show' : '') + '"><span class="tag">提示一 · 方向</span>' + esc(def.hint1) + '</div>';
-      h += '<div class="hintlvl l2' + (k.hint >= 2 ? ' show' : '') + '"><span class="tag">提示二 · 方法</span>' + esc(def.hint2) + '</div>';
+      h += '<div class="hintlvl l1' + (k.hint >= 1 ? ' show' : '') + '"><span class="tag">一级提示·方向</span>' + esc(def.hint1) + '</div>';
+      h += '<div class="hintlvl l2' + (k.hint >= 2 ? ' show' : '') + '"><span class="tag">二级提示·方法</span>' + esc(def.hint2) + '</div>';
       h += '<button class="btn small ghost" id="' + prefix + '-sol-btn" type="button" style="margin-top:8px;" ' + (k.done ? '' : 'disabled') + '>' +
-           (k.solViewed ? '完整解答已展开' : (k.done ? '展开完整解答' : '完整解答（通过后可见）')) + '</button>';
-      h += '<div class="solution' + (k.solViewed && k.done ? ' show' : '') + '"><span class="tag">完整解答</span>' + esc(def.solution) + '</div></div>';
+           (k.solViewed ? '三级提示·完整解答已展开' : (k.done ? '展开三级提示·完整解答' : '三级提示·完整解答（通过后可见）')) + '</button>';
+      h += '<div class="solution' + (k.solViewed && k.done ? ' show' : '') + '"><span class="tag">三级提示·完整解答</span>' + esc(def.solution) + '</div></div>';
       if (k.done) {
         const b = keyBasis(k);
         h += '<div class="feedback show ok">已完成。' + (b.hint === 0 && b.wrong === 0

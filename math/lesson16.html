@@ -708,7 +708,7 @@ function makeCircle(wrap, opts) {
     } else { total = t; render(); if (opts.onSettle) opts.onSettle(total); }
   }
   /* drag: unwrap pointer angle into cumulative total */
-  var dragging = false, lastRaw = 0;
+  var dragging = false, lastRaw = 0, dragStart = 0, dragMoved = false;
   function ptrAngle(ev) {
     var r = svg.getBoundingClientRect();
     var x = (ev.clientX - r.left) / r.width * 340 - 170;
@@ -717,7 +717,7 @@ function makeCircle(wrap, opts) {
   }
   function onDown(ev) {
     if (!opts.draggable()) return;
-    dragging = true; lastRaw = ptrAngle(ev);
+    dragging = true; dragMoved = false; dragStart = total; lastRaw = ptrAngle(ev);
     svg.setPointerCapture(ev.pointerId); ev.preventDefault();
   }
   function onMove(ev) {
@@ -725,13 +725,16 @@ function makeCircle(wrap, opts) {
     var a = ptrAngle(ev);
     var delta = ((a - lastRaw + 540) % 360) - 180;
     total += delta; lastRaw = a; render();
+    if (Math.abs(total - dragStart) >= 1) dragMoved = true;
   }
   function onUp(ev) {
     if (!dragging) return;
     dragging = false;
     total = Math.round(total);
     render();
-    if (opts.onDrop) opts.onDrop(total);
+    /* 只有真正拖动过终边才算一次「放置」：原地按下松手（如点中圆点聚焦以便用方向键）不触发落点判定 */
+    if (dragMoved && opts.onDrop) opts.onDrop(total);
+    dragMoved = false;
   }
   [hEl, hitEl, termEl].forEach(function (el) {
     el.addEventListener('pointerdown', onDown);
@@ -871,6 +874,11 @@ function growthActiveIdx() {
   for (var i = 0; i < 4; i++) if (!state.growth.done[i]) return i;
   return -1;
 }
+/* 落空的唯一写入点在本函数内，且只有两个入口能到达：
+   ① 终边被真实拖动后松手（makeCircle 的 dragMoved 把关：原地按下松手不算放置）；
+   ② 点「就用当前位置落点」按钮显式提交。
+   初始化、set()、重渲染、恢复存档都不经过本函数，不产生任何计数。
+   正常模式下第 2 步未解锁时圆拖不动、unlocked(2) 也不放行，判定不会提前触发。 */
 function growthDrop(t) {
   if (!unlocked(2) || stepDone(2)) return;
   var i = growthActiveIdx(); if (i < 0) return;

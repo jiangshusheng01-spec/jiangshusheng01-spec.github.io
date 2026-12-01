@@ -921,29 +921,66 @@ refreshGates(); renderSummary(); keySync();
 testToggle.addEventListener("change",function(){ setTestMode(this.checked);});
 document.getElementById("testRow").addEventListener("click",function(e){ if(e.target!==testToggle){ e.preventDefault(); testToggle.checked=!testToggle.checked; setTestMode(testToggle.checked);}});
 
-/* ---------- 恢复 UI ---------- */
+/* ---------- 恢复 UI（整页重渲染） ---------- */
+/* 契约：restoreUI 是 state → DOM 的完整重渲染，产出与「用当前 state 全新加载页面」逐项一致的画面。
+   关闭测试模式时 setTestMode 先把快照写回 localStorage、再 loadState、再走这里，
+   因此测试期间的填空、选择、反馈、画布与滑杆状态不会残留，无需刷新。 */
+function clearFb(id){ var el=document.getElementById(id); el.className="fb"; el.innerHTML="";}
+function setChoiceSel(wrap, val){
+if(!wrap) return;
+wrap.querySelectorAll("button").forEach(function(b){ b.classList.toggle("sel", val!==null&&val!==undefined&&b.getAttribute("data-v")===String(val));});
+}
 function restoreUI(){
 drawPred(); drawGrow(); drawGrabA(); drawGrabB(); drawProbe(); drawKey(); drawVar(); drawBis(); drawMulti();
 document.getElementById("cSlider").value=state.grab.c;
+/* 第 1 步：揭图区、锁定按钮、选择高亮、反馈 */
 document.getElementById("predReveal").style.display=state.pred.locked?"":"none";
-document.getElementById("predLock").disabled=state.pred.locked;
+setChoiceSel(document.getElementById("predCountChoices"), state.pred.count);
+setChoiceSel(document.getElementById("predBigChoices"), state.pred.big);
+predReady();
 if(state.pred.locked){ document.getElementById("predFb").className="fb show ok"; document.getElementById("predFb").textContent="已锁定预测并揭图：零点 2 个，较大零点 3。";}
-if(state.grab.aOk) document.getElementById("grabATable").style.display="";
-if(state.bian.done) document.getElementById("bianNote").style.display="";
-if(state.key.hint1) document.getElementById("hint1Box").classList.add("show");
-if(state.key.hint2) document.getElementById("hint2Box").classList.add("show");
+else clearFb("predFb");
+/* 第 2 步：反馈与追踪点说明（未出发时回到初始文案；已出发由 drawGrow 写当前站） */
+clearFb("growFb");
+if(state.grow.station<0) document.getElementById("growInfo").textContent="追踪点还没出发。点「生长一步」开始。";
+/* 第 3 步：填空不入存档，一律清空；对照表、判断高亮、反馈按 state 重建 */
+["gA_z1","gA_z2","gA_r1","gA_r2","gB_count"].forEach(function(id){ document.getElementById(id).value="";});
+clearFb("grabAFb"); clearFb("grabBFb"); clearFb("probeFb");
+document.getElementById("grabATable").style.display=state.grab.aOk?"":"none";
+setChoiceSel(document.querySelector('[data-judge="j1"]'), state.grab.j1);
+setChoiceSel(document.querySelector('[data-judge="j2"]'), state.grab.j2);
+/* 第 4 步：填空清空；提示盒按 state 双向同步，完整解答盒回到隐藏（与全新加载一致） */
+["keyS1","keyS2","varS1","varS2"].forEach(function(id){ document.getElementById(id).value="";});
+clearFb("keyFb1"); clearFb("keyFb2"); clearFb("varFb");
+document.getElementById("hint1Box").classList.toggle("show", !!state.key.hint1);
+document.getElementById("hint2Box").classList.toggle("show", !!state.key.hint2);
+document.getElementById("solBox").classList.remove("show");
+/* 第 5 步：四条判断高亮、反馈、边界小结 */
+clearFb("bianFb");
+["a","b","c","d"].forEach(function(k){ setChoiceSel(document.querySelector('[data-bian="'+k+'"]'), state.bian[k]);});
+document.getElementById("bianNote").style.display=state.bian.done?"":"none";
+/* 第 6 步：平移量与盲填入档恢复；抽象迁移高亮与反馈重建；migFb 粘性标记清零后由 renderMig 按 state 派生 */
 document.getElementById("migShift").value=state.mig.shift;
 document.getElementById("migAns").value=state.mig.ans||"";
+setChoiceSel(document.getElementById("absChoices"), state.mig.abs);
+setChoiceSel(document.getElementById("absReason"), state.mig.reason);
+clearFb("absFb");
+document.getElementById("migFb").dataset.sticky="0";
+/* 深挖 ①：中点说明回到初始文案，左右半边按钮隐藏（中点线由 drawBis 按 state 画） */
+clearFb("bisFb");
+document.getElementById("bisMidInfo").textContent="点「取中点」，开始第一步。";
+document.getElementById("bisLeft").style.display="none"; document.getElementById("bisRight").style.display="none";
+/* 深挖 ②：填空清空；复位锁状态双向同步 */
+["mq1","mq2","mq3"].forEach(function(id){ document.getElementById(id).value="";});
+clearFb("multiFb");
+var mqWrap=document.getElementById("multiQs");
+if(state.deep.multi.reset){ document.getElementById("multiLockInfo").textContent="画布已复位并锁定在本图，三题可答。"; mqWrap.style.opacity=""; mqWrap.style.pointerEvents="";}
+else { document.getElementById("multiLockInfo").textContent="尚未复位，三题暂不可答。"; mqWrap.style.opacity=".5"; mqWrap.style.pointerEvents="none";}
+/* 深挖 ③：家长评判文本与结论 */
 document.getElementById("parentText").value=state.deep.parent.text||"";
-if(state.deep.parent.verdict) document.getElementById("parentInfo").textContent= state.deep.parent.verdict==="pass"?"已记录：家长判通过。":"已记录：家长判需订正。";
-if(state.deep.multi.reset){ document.getElementById("multiLockInfo").textContent="画布已复位并锁定在本图，三题可答。"; var q=document.getElementById("multiQs"); q.style.opacity=""; q.style.pointerEvents="";}
-/* 恢复选择题高亮 */
-restoreChoice("predCountChoices", state.pred.count); restoreChoice("predBigChoices", state.pred.big);
+document.getElementById("parentInfo").textContent= state.deep.parent.verdict==="pass"?"已记录：家长判通过。":(state.deep.parent.verdict==="redo"?"已记录：家长判需订正。":"");
+clearFb("copyFb");
 keySync(); renderMig(); refreshGates(); renderSummary();
-}
-function restoreChoice(id, val){
-if(val===null||val===undefined) return;
-document.getElementById(id).querySelectorAll("button").forEach(function(b){ if(b.getAttribute("data-v")==String(val)) b.classList.add("sel");});
 }
 restoreUI();
 if(TEST_OPEN_MODE){ testToggle.checked=true; setTestMode(true);}

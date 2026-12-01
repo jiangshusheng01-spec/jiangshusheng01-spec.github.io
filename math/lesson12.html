@@ -327,6 +327,7 @@ var KEY_FP = "keyF2|graph-extremum|min-2-at-x1";
 var TEST_OPEN_MODE = true;            /* 现行口径：打开页面即自动进入测试模式 */
 var TEST_PWD_DORMANT = null;          /* 休眠密码体系：正式使用前设回密码并改 TEST_OPEN_MODE=false 即恢复密码门 */
 var SNAP_KEY = "math-lesson12-v1::test-snapshot";
+var SUPPRESS_KEY = "math-lesson12-v1::no-auto-test"; /* 关闭测试模式后整页刷新时，跳过一次「打开即自动进入」 */
 
 function blankState(){
   return { fp: KEY_FP, history: [],
@@ -856,21 +857,58 @@ function exitTest(){
   S=blankState(); load(); S.testMode=false;
   $("testToggle").checked=false; $("testBanner").style.display="none";
   restoreUI(); refreshGates();
+  /* 强制整页重渲染：恢复快照后带抑制标记刷新一次，页面按恢复后的存档从零重建，
+     测试期填过的答案、反馈与画布状态不留任何残留（无需手动刷新）。
+     抑制标记只跳过刷新后这一次「打开即自动进入测试模式」，不改变开启行为；
+     若 sessionStorage 不可用则不刷新，靠 restoreUI 的完整重绘兜底。 */
+  var canReload=false;
+  try{ sessionStorage.setItem(SUPPRESS_KEY,"1"); canReload=sessionStorage.getItem(SUPPRESS_KEY)==="1"; }catch(e){}
+  if(canReload){ try{ location.reload(); }catch(e){} }
 }
 $("testToggle").addEventListener("change",function(){
   if($("testToggle").checked){ enterTest(); } else { exitTest(); }
 });
 function restoreUI(){
+  /* 完整重绘：把全部步骤的表单、反馈、画布与滑杆恢复到
+     「按当前（已还原）存档重新打开页面」时的状态，清掉测试期的一切输入与文案。 */
+  /* 单选：全部取消勾选（存档不保存原始选项，基线即未选） */
+  ["p1","p2","j1","j2","b3","abs1"].forEach(function(n){
+    var els=document.querySelectorAll('input[name="'+n+'"]');
+    for(var i=0;i<els.length;i++) els[i].checked=false;
+  });
+  /* 数字填空：全部清空；平移量回到页面默认值 2 */
+  ["gAdec1","gAdec2","gAinc1","gAinc2","gAmin","gBinc1","gBinc2","gBdec1","gBdec2","gBmax",
+   "kS1","kS2","vMax","vX","mX","mL","d2q1","d2q2"].forEach(function(id){ $(id).value=""; });
+  $("shiftN").value="2";
+  /* 下拉：全部回到未选 */
+  ["bQ1","bQ2","absWhy","d2q3","ord1","ord2","ord3","ord4","ordWhy"].forEach(function(id){ $(id).value=""; });
+  /* 反馈文案：全部清空并复位样式 */
+  ["fb1","fb2","fb3a","fb3b","fb3c","fb4a","fb4b","fb4v","fb5","fb6","fb6b",
+   "fbD1","fbD2a","fbD2b","fbD2c","fbD3","fbCopy"].forEach(function(id){
+    var e=$(id); e.textContent=""; e.className="fb";
+  });
+  /* 滑杆复位到左端 */
+  $("probeX").value="-3";
+  /* 工坊转折点、拖拽与落点临时状态复位 */
+  TP.x=-2; TP.y=-1; dragging=false; landTarget=null;
+  /* 显隐与禁用按还原后的存档重算（双向：测试期解锁的要重新锁回） */
+  $("kS2").disabled=!S.keyS1; $("btn4b").disabled=!S.keyS1;
+  $("hint3").disabled=!S.keyS2;
+  $("variantZone").style.display=S.keyS2?"":"none";
+  $("hb1").classList.toggle("show",S.hintLvl>=1);
+  $("hb2").classList.toggle("show",S.hintLvl>=2);
+  $("hb3").classList.toggle("show",!!S.sawSolution);
+  $("migBanner").style.display=S.mig?"":"none";
+  $("d2zone").style.display="none";
+  $("btnResetD2").textContent="复位画布并锁定出题";
+  if(cdTimer){ clearInterval(cdTimer); cdTimer=null; }
+  $("cooldownInfo").textContent="";
+  /* 画布与状态行按存档重绘 */
   drawC1(S.s1); drawC2(); syncChecks();
   $("stationInfo").textContent=WALK_TXT[S.walk]||WALK_TXT[0];
-  c3mode=S.gA&&!S.gB?"B":"A"; drawC3(c3mode); probeRender();
-  if(S.keyS1){ $("kS2").disabled=false; $("btn4b").disabled=false; }
-  if(S.keyS2){ $("variantZone").style.display=""; $("hint3").disabled=false; drawC4(); }
-  if(S.hintLvl>=1)$("hb1").classList.add("show");
-  if(S.hintLvl>=2)$("hb2").classList.add("show");
-  if(S.sawSolution)$("hb3").classList.add("show");
-  if(S.mig)$("migBanner").style.display="";
-  if(S.variant){ if(cdTimer)clearInterval(cdTimer); cdTimer=setInterval(cooldownText,1000); cooldownText(); }
+  c3mode="A"; drawC3("A"); probeRender();
+  drawC4();
+  if(S.variant){ cdTimer=setInterval(cooldownText,1000); cooldownText(); }
   drawC5(); drawD1(); dwChecks(); drawD2();
 }
 
@@ -886,7 +924,12 @@ if(S.sawSolution)$("hb3").classList.add("show");
 if(S.mig)$("migBanner").style.display="";
 if(S.variant){ cdTimer=setInterval(cooldownText,1000); cooldownText(); }
 refreshGates();
-if(TEST_OPEN_MODE){ enterTest(); }
+if(TEST_OPEN_MODE){
+  var suppressAuto=false;
+  try{ suppressAuto=sessionStorage.getItem(SUPPRESS_KEY)==="1";
+    if(suppressAuto) sessionStorage.removeItem(SUPPRESS_KEY); }catch(e){}
+  if(!suppressAuto) enterTest();
+}
 </script>
 </body>
 </html>

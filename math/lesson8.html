@@ -1543,18 +1543,23 @@
       if (k.frozen) return { hint: k.frozen.hint, wrong: k.frozen.wrong, frozen: true };
       return { hint: k.hint, wrong: k.wrong1 + k.wrong2, frozen: false };
     }
+    /* 档位只读定格值导出，任何后续步骤都不参与重算：
+       基础档由关键步定格字段（完成瞬间的提示级次＋两段答错数）唯一决定——
+       定格非独立即「提示后完成」，之后做变式、做迁移都改不了这一档。
+       「暂时掌握」只走既定升档链：关键步定格独立通过 ＋ 变式重验以其自身
+       定格值独立通过（复测证据）＋ 家长评判通过，三者缺一不可；
+       链未走完时停在「待延迟复测」。 */
     function keyTier(){
       const k = S.key;
       if (!k.done) return { tier: '未过', cls: 'mut' };
       const b = keyBasis(k);
-      const independent = b.hint === 0 && b.wrong === 0;
+      if (!(b.hint === 0 && b.wrong === 0)) return { tier: '提示后完成', cls: 'warn' };
       const r = S.retest;
       const rb = r.done ? keyBasis(r) : null;
       const retestIndependent = !!(r.done && rb.hint === 0 && rb.wrong === 0);
-      if (retestIndependent) return { tier: '暂时掌握', cls: 'good' };
-      if (independent) return { tier: '待延迟复测', cls: 'info' };
-      if (r.done) return { tier: '暂时掌握', cls: 'good' };
-      return { tier: '提示后完成', cls: 'warn' };
+      const parentPass = S.deep.parent.verdict === 'pass';
+      if (retestIndependent && parentPass) return { tier: '暂时掌握', cls: 'good' };
+      return { tier: '待延迟复测', cls: 'info' };
     }
     function drawKeyGraph(){
       const k = S.key;
@@ -2174,8 +2179,8 @@
         '<tr><th>' + esc(r[0]) + '</th><td>' + esc(r[1]) + '</td></tr>').join('');
       const tier = keyTier();
       $('sum-key-tier').innerHTML = '<p>关键步当前档位：<span class="badge ' + tier.cls + '">' + tier.tier + '</span></p>' +
-        '<p class="sub">四级口径：未过／提示后完成／待延迟复测（独立通过、等复测）／暂时掌握（变式重验独立通过）。' +
-        '档位按关键步首次完成瞬间定格的提示级次与答错数判定；通过后再看完整解答只记入提示总计（当前总计 ' + hintStat(S.key) + ' 级），不降档。</p>';
+        '<p class="sub">四级口径：未过／提示后完成／待延迟复测（独立通过、等复测）／暂时掌握（关键步与变式重验都以各自定格值独立通过、且家长评判通过）。' +
+        '档位只按关键步与变式各自完成瞬间定格的提示级次与答错数判定，迁移等后续步骤不参与重算，定格非独立后做完变式也不会升档；通过后再看完整解答只记入提示总计（当前总计 ' + hintStat(S.key) + ' 级），不降档。</p>';
       $('sum-retest').innerHTML = '<h3>双复测提醒</h3>' + retestReminders();
       $('sum-weak').innerHTML = weakPoints().map((t) => '<p>· ' + esc(t) + '</p>').join('');
     }

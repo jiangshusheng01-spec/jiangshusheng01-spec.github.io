@@ -483,7 +483,7 @@
               <span><span class="sw" style="border-color:var(--teal);"></span>乙 y=x²−4x+1</span>
               <span><span class="sw" style="border-color:var(--target);"></span>丙 y=−x²+4x+1</span>
             </div>
-            <div class="caption">三条的 c 都是 1（与 y 轴交点相同），但顶点一个在左下、一个在右下、一个在右上——c 相同，顶点完全可以不同。</div>
+            <div class="caption" id="bound-caption">三条曲线画在一起：它们与 y 轴交在哪里、顶点各在什么位置，逐题对着图读出来再判定——答案标注会随你答对逐个出现。</div>
           </div>
           <div class="console" id="bound-console"></div>
         </div>
@@ -847,7 +847,8 @@
       const g = vertexToGen(a, h, k);
       const cell = (name, txt) => '<div class="cell"><span class="cl">' + name + '</span><span class="cv num" style="font-size:17px;">' + esc(txt) + '</span></div>';
       const fac = factorStr(a, h, k);
-      let out = '<div class="chain">' + cell('一般式', genStr(a, g.b, g.c)) + cell('顶点式', exprStr(a, h, k).replace('y = ', '')) + cell('交点式', fac.replace('y = ', '')) + '</div>';
+      /* 三式一律带 y = 前缀（含工坊）：数值走 fmtExact/根式精确口径，a = −1/8 这类显示分数不显示 −0.12 */
+      let out = '<div class="chain">' + cell('一般式', genStr(a, g.b, g.c)) + cell('顶点式', exprStr(a, h, k)) + cell('交点式', fac) + '</div>';
       if (fac.indexOf('√') !== -1) out += '<p class="slot-note">交点式里的根用根式写出，是精确值——和顶点式严格相等，不是小数近似。</p>';
       return out;
     }
@@ -1515,11 +1516,19 @@
     function linkLive(){ return !!S.probe.revealed; }
     function drawProbe(){
       const p = S.probe;
-      const pts = [{ x: p.h, y: p.k, color: cssVar('--orig'), label: '顶点 (' + fmt(p.h) + ', ' + fmt(p.k) + ')' }];
+      /* 揭示门控同口径：预测 h、k 未展开前，图上只给圆点不标坐标；展开后才标顶点与根的坐标 */
+      const pts = [{ x: p.h, y: p.k, color: cssVar('--orig') }];
+      if (p.revealed) pts[0].label = '顶点 (' + fmt(p.h) + ', ' + fmt(p.k) + ')';
       const r = rootsOf(p.a, p.h, p.k);
       if (r) {
-        pts.push({ x: r.r1, y: 0, color: cssVar('--curve'), label: rootPtLabel(r.r1) });
-        if (!eq(r.r1, r.r2)) pts.push({ x: r.r2, y: 0, color: cssVar('--curve'), label: rootPtLabel(r.r2), dy: 18 });
+        const rp1 = { x: r.r1, y: 0, color: cssVar('--curve') };
+        if (p.revealed) rp1.label = rootPtLabel(r.r1);
+        pts.push(rp1);
+        if (!eq(r.r1, r.r2)) {
+          const rp2 = { x: r.r2, y: 0, color: cssVar('--curve'), dy: 18 };
+          if (p.revealed) rp2.label = rootPtLabel(r.r2);
+          pts.push(rp2);
+        }
       }
       renderGraph({ el: 'probe-graph', xmin: -4, xmax: 7, ymin: -6, ymax: 10,
         curves: [{ a: p.a, h: p.h, k: p.k, color: cssVar('--orig'), label: genStr(p.a, vertexToGen(p.a, p.h, p.k).b, vertexToGen(p.a, p.h, p.k).c), labelX: p.h - 3 }],
@@ -1565,7 +1574,9 @@
         html += '<div class="divider"></div><h3>判断题（入账）</h3>';
         LINK_QS.forEach((q) => {
           const picked = p.ans[q.id];
-          const right = picked === q.ans;
+          /* 记账口径：答对存 true（revalidateProbe 同一判定）。即时反馈必须用同一谓词，
+             不许拿存储值 true 去和选项值 't'/'f' 比——那会让答对也显示「再想想」。 */
+          const right = picked === true;
           html += '<div class="qblock"><div class="qhead">' + esc(q.title) + '</div><div class="opts two">';
           q.opts.forEach(([v, t], i) => {
             let cls = 'opt';
@@ -1670,8 +1681,8 @@
       seg2Head: '段 2 · 再求顶点纵坐标', seg2Label: '顶点纵坐标 ＝',
       seg1Wrong: '还不对。检查两点：公式是 x = −b/2a，b 前面有个负号；这里 a = −2、b = 12，公式里本身的负号和 a 的负号别算漏一个。也可以配方：提 −2 后括号里凑 (x−?)²，那个 ? 就是轴。',
       seg2Wrong: '还不对。把段 1 的轴 x = 3 代回原式算 y：−2x² + 12x − 13 在 x = 3 处的值，逐项算；或者看配方最后的常数项。',
-      hint1: '方向：求顶点分两步——先定对称轴（顶点就在轴上），再求轴上那一点的纵坐标。段 1 先只管轴。这次开口向下、a 是负数，套公式时符号格外小心。',
-      hint2: '方法（只给方法，不给数）：法一，公式法——对称轴 x = −b/2a，先认准这个式子里 a、b 各是几，再套公式；法二，配方法——提 a、括号内加减「一次项系数一半的平方」、整理常数，写成 a(x−h)²+k 后 h 就是轴。段 2 把轴的 x 代回原式求 y，或直接读配方的 k。',
+      hint1: '求顶点分两步——先定对称轴（顶点就在轴上），再求轴上那一点的纵坐标。段 1 先只管轴。这次开口向下、a 是负数，套公式时符号格外小心。',
+      hint2: '法一，公式法——对称轴 x = −b/2a，先认准这个式子里 a、b 各是几，再套公式；法二，配方法——提 a、括号内加减「一次项系数一半的平方」、整理常数，写成 a(x−h)²+k 后 h 就是轴。段 2 把轴的 x 代回原式求 y，或直接读配方的 k。（这一级只给方法，不给数。）',
       solution: '段 1：x = −b/2a = −12/(2×(−2)) = 3（或配方：−2(x−3)²+5，轴 x = 3）。段 2：把 x = 3 代回：−2×9 + 36 − 13 = 5（即配方常数项）。顶点是 (3, 5)。'
     };
     const RETEST_DEF = {
@@ -1680,8 +1691,8 @@
       seg2Head: '段 2 · 再求顶点纵坐标', seg2Label: '顶点纵坐标 ＝',
       seg1Wrong: '还不对。公式 x = −b/2a：这里 b = 6 是正的，轴应当落在 y 轴的哪一侧？负号别漏。',
       seg2Wrong: '还不对。把 x = −1 代回原式：3x² + 6x + 1 在 x = −1 处的值，逐项算，别跳步。',
-      hint1: '方向不变：先轴后点。段 1 只求对称轴，注意这组系数里 b 是正数。',
-      hint2: '方法（只给方法，不给数）：公式法 x = −b/2a，或配方法提 3 后在括号内配方；段 2 把轴代回原式求 y。',
+      hint1: '还是先轴后点，和关键步同一条路。段 1 只求对称轴，注意这组系数里 b 是正数。',
+      hint2: '公式法 x = −b/2a，或配方法提 3 后在括号内配方；段 2 把轴代回原式求 y。（只给方法，不给数。）',
       solution: '段 1：x = −6/(2×3) = −1。段 2：把 x = −1 代回：3 − 6 + 1 = −2。顶点是 (−1, −2)。'
     };
     /* 提示使用总计口径：看完完整解答记 3 级（仅统计，与档位解耦） */
@@ -1869,6 +1880,19 @@
         why: '错。甲乙丙 c 都是 1，顶点却是 (−2, −3)、(2, −3)、(2, 5)。c 只管与 y 轴的交点，顶点由 a、b、c 三者合起来定。' }
     ];
     function drawBound(){
+      /* 图注口径：作答前只标已知条件（曲线方程、轴线、点位圆点）；
+         顶点坐标、三线共点这类答案标注，随对应题目答对逐个出现，六题全对后图注才给结论。 */
+      const A = S.bound.ans;
+      const pts = [
+        { x: -2, y: -3, color: cssVar('--curve') },
+        { x: 2, y: -3, color: cssVar('--teal'), dy: 18 },
+        { x: 2, y: 5, color: cssVar('--target') },
+        { x: 0, y: 1, color: cssVar('--ink') }
+      ];
+      if (A.b1 === 'm2') pts[0].label = '甲顶点 (−2, −3)';
+      if (A.b2 === 'p2' && A.b4 === 'm3') pts[1].label = '乙顶点 (2, −3)';
+      if (A.b5 === 'p5') pts[2].label = '丙顶点 (2, 5)';
+      if (A.b3 === 'all1') pts[3].label = '(0, 1) 三线共点';
       renderGraph({ el: 'bound-graph', xmin: -6, xmax: 7, ymin: -6, ymax: 9,
         curves: [
           { a: 1, h: -2, k: -3, color: cssVar('--curve'), label: '甲 y=x²+4x+1', labelX: -4.6 },
@@ -1876,12 +1900,10 @@
           { a: -1, h: 2, k: 5, color: cssVar('--target'), label: '丙 y=−x²+4x+1', labelX: -1.2 }
         ],
         vlines: [{ x: -2, color: cssVar('--curve') }, { x: 2, color: cssVar('--pred') }],
-        points: [
-          { x: -2, y: -3, color: cssVar('--curve'), label: '甲顶点 (−2, −3)' },
-          { x: 2, y: -3, color: cssVar('--teal'), label: '乙顶点 (2, −3)', dy: 18 },
-          { x: 2, y: 5, color: cssVar('--target'), label: '丙顶点 (2, 5)' },
-          { x: 0, y: 1, color: cssVar('--ink'), label: '(0, 1) 三线共点' }
-        ] });
+        points: pts });
+      $('bound-caption').innerHTML = S.bound.done
+        ? '三条的 c 都是 1（与 y 轴交点相同），但顶点一个在左下、一个在右下、一个在右上——c 相同，顶点完全可以不同。'
+        : '三条曲线画在一起：它们与 y 轴交在哪里、顶点各在什么位置，逐题对着图读出来再判定——答案标注会随你答对逐个出现。';
     }
     function renderBound(){
       const box = $('bound-console');
@@ -1990,7 +2012,12 @@
       } else if (m.shown) {
         fb.className = 'feedback show no';
         fb.textContent = '还没全对：看上面三行，哪格 ✗ 改哪格，再验证。';
-      } else { fb.className = 'feedback'; fb.innerHTML = ''; }
+        $('mig-caption').textContent = '橙红是按你当前三格画出的曲线——和紫色目标对照着看，差在哪儿就改哪格，改完重新验证。';
+      } else {
+        fb.className = 'feedback'; fb.innerHTML = '';
+        /* 未验证（含通过后改了任一格、横幅已撤）：图注回到作答前口径，不许残留「完全重合」 */
+        $('mig-caption').textContent = '先盯住顶点 (1, −4)：顶点式的 h、k 已经写在式子里了，只差 a。再用点 (0, −3) 定 a。';
+      }
       $('mig-abs-wrap').style.display = m.verified ? '' : 'none';
       /* 抽象迁移：b = −2ah 的符号判断 */
       const box = $('mig-abs-opts');
@@ -2224,15 +2251,21 @@
     ];
     function drawTrio(){
       const tp = trioParams(); /* 显示与判题同源 */
+      /* 图注口径同一图多读三题：圆点常在，坐标标注随对应题答对才出现（t1 交点／t2 顶点／t3 两根） */
+      const A = S.deep.trio.ans;
+      const pts = [
+        { x: tp.h, y: tp.k, color: cssVar('--orig') },
+        { x: 0, y: -3, color: cssVar('--curve'), dy: -14 },
+        { x: -1, y: 0, color: cssVar('--teal') },
+        { x: 3, y: 0, color: cssVar('--teal'), dy: 18 }
+      ];
+      if (A.t2 === 'c') pts[0].label = '顶点 (1, −4)';
+      if (A.t1 === 'b') pts[1].label = '与 y 轴交点 (0, −3)';
+      if (A.t3 === 'a') { pts[2].label = '(−1, 0)'; pts[3].label = '(3, 0)'; }
       renderGraph({ el: 'trio-graph', xmin: -4, xmax: 6, ymin: -6, ymax: 6,
         curves: [{ a: tp.a, h: tp.h, k: tp.k, color: cssVar('--orig'), label: 'y=x²−2x−3', labelX: 3.4 }],
         vlines: [{ x: tp.h, color: cssVar('--pred') }],
-        points: [
-          { x: tp.h, y: tp.k, color: cssVar('--orig'), label: '顶点 (1, −4)' },
-          { x: 0, y: -3, color: cssVar('--curve'), label: '与 y 轴交点 (0, −3)', dy: -14 },
-          { x: -1, y: 0, color: cssVar('--teal'), label: '(−1, 0)' },
-          { x: 3, y: 0, color: cssVar('--teal'), label: '(3, 0)', dy: 18 }
-        ] });
+        points: pts });
     }
     function renderTrio(){
       const box = $('trio-console');

@@ -203,7 +203,7 @@ th{background:var(--chip)}
 <section class="card locked" id="sec4">
 <h2>第 4 步 · 关键步 <span class="tag key">独立掌握验证</span></h2>
 <div class="body">
-<p>不给提示先独立读图：下面紫色曲线是一个 y = A sin(ωx + φ) 的图象，只给图、不给式子。两段都要独立完成，段 1 未过，段 2 锁定。<span class="small">本题成绩已绑定题面（<span class="kbd" id="keyFpLabel"></span>），题面变更时旧绩自动转历史重做。</span></p>
+<p>不给提示先独立读图：下面紫色曲线是一个 y = A sin(ωx + φ) 的图象，只给图、不给式子。两段都要独立完成，段 1 未过，段 2 锁定。约定：<strong>A &gt; 0、ω &gt; 0、φ ∈ (−π, π]</strong>——这个口径内标准答案唯一；口径外的等价答案（与标准答案相差整周期）仍判对，并会提示归一。<span class="small">本题成绩已绑定题面（<span class="kbd" id="keyFpLabel"></span>），题面变更时旧绩自动转历史重做。</span></p>
 <svg class="plot" id="plotKey" viewBox="0 0 640 400" role="img" aria-label="关键步：由图定参"></svg>
 <h3>段 1 · 先定 A 与 ω</h3>
 <p>读最高点的纵坐标得 A = <input class="num" id="keyA" type="text"> ；读相邻最高点的间距得周期 T = <input class="txt" id="keyT" type="text" placeholder="含 π 的精确式"> ；再由 T = 2π/ω 得 ω = <input class="num" id="keyW" type="text"> 。</p>
@@ -402,6 +402,17 @@ if(!den) return null;
 return coef*Math.PI/den;
 }
 function piEq(str, target){ var v=parsePi(str); return v!==null && Math.abs(v-target)<0.02; }
+/* 相位等价判定：φ 按 2π 取模归一到 (−π, π] 后比较——相差 2π 整数倍的是同一相位（5π/3 与 −π/3 判等） */
+function normPhi(v){ var r=v%(2*Math.PI); if(r<=-Math.PI) r+=2*Math.PI; if(r>Math.PI) r-=2*Math.PI; return r; }
+function phiEq(str, target){ var v=parsePi(str); return v!==null && Math.abs(normPhi(v)-normPhi(target))<0.02; }
+/* 平移等价判定：方向＋平移量先换成带符号的「向右平移量」（右正、左负），再按周期 T 取模归一后与标准答案比较 */
+function signedShift(dir, amountStr){ var v=parsePi(amountStr); if(v===null) return null; return dir==="L"? -v : v; }
+function shiftEq(dir, amountStr, stdDir, stdAmount, T){
+var v=signedShift(dir, amountStr), s=signedShift(stdDir, stdAmount);
+if(v===null||s===null) return false;
+var d=(v-s)%T; if(d>T/2) d-=T; if(d<-T/2) d+=T;
+return Math.abs(d)<0.02;
+}
 /* 数字/分数解析：支持 2、0.5、1/2、3/2，也支持含 π 式 */
 function parseNumFrac(str){
 if(str===null||str===undefined) return null;
@@ -796,16 +807,19 @@ else fb("keyFb1",false,"还没全对（A "+(okA?"✓":"✗")+"、周期 T "+(okT
 save(); keySync(); refreshGates(); renderSummary();
 });
 document.getElementById("keyCheck2").addEventListener("click",function(){
-var okDir=state.key.dir==="R";
-var okShift=piEq(document.getElementById("keyShift").value, Math.PI/6);
-var okPhi=piEq(document.getElementById("keyPhi").value, -Math.PI/3);
-if(okDir&&okShift&&okPhi){
+var shiftStr=document.getElementById("keyShift").value;
+var phiStr=document.getElementById("keyPhi").value;
+/* 等价类判定：平移（方向＋量）按周期 T = π 取模换算，φ 按 2π 取模归一 */
+var okShift=state.key.dir!==null && shiftEq(state.key.dir, shiftStr, "R", Math.PI/6, Math.PI);
+var okPhi=phiEq(phiStr, -Math.PI/3);
+var stdLiteral = state.key.dir==="R" && piEq(shiftStr, Math.PI/6) && piEq(phiStr, -Math.PI/3);
+if(okShift&&okPhi){
 if(!state.key.done){
 state.key.done=true; state.key.firstPassAt=Date.now();
 state.key.gradeFrozen = state.key.hints>0? "提示后完成": "待延迟复测";
 }
-fb("keyFb2",true,"段 2 对：图象由 y = 2 sin 2x 向右平移 π/6，φ = −ω × 平移量 = −π/3，所以这条曲线是 y = 2 sin(2x − π/3)。关键步完成，档位已在完成瞬间定格为「"+state.key.gradeFrozen+"」。图上标注已亮起，可对照复核。");
-} else fb("keyFb2",false,"还没全对（方向 "+(okDir?"✓":"✗")+"、平移量 "+(okShift?"✓":"✗")+"、φ "+(okPhi?"✓":"✗")+"）。看上升过零点：y = 2 sin 2x 的起点在 0，这条曲线的起点在它右边还是左边、距离多少？再由 φ = −ω ×（向右平移量）换算 φ，别把平移量直接当 φ。");
+fb("keyFb2",true,"段 2 对：图象由 y = 2 sin 2x 向右平移 π/6，φ = −ω × 平移量 = −π/3，所以这条曲线是 y = 2 sin(2x − π/3)。"+(stdLiteral?"":"你填的答案与标准答案相差一个周期，是同一条曲线：平移量按周期 T = π 折算、φ 按 2π 折算后都与标准答案一致，按约定 φ ∈ (−π, π] 归一即得标准答案，判对。")+"关键步完成，档位已在完成瞬间定格为「"+state.key.gradeFrozen+"」。图上标注已亮起，可对照复核。");
+} else fb("keyFb2",false,"还没全对（平移（方向＋量） "+(okShift?"✓":"✗")+"、φ "+(okPhi?"✓":"✗")+"）。看上升过零点：y = 2 sin 2x 的起点在 0，这条曲线的起点在它右边还是左边、距离多少？再由 φ = −ω ×（向右平移量）换算 φ，别把平移量直接当 φ。（注：平移量按周期 T = π、φ 按 2π 相差整周期的等价答案同样判对。）");
 save(); drawKey(); drawVar(); keySync(); refreshGates(); renderSummary();
 });
 document.getElementById("hint1Btn").addEventListener("click",function(){
@@ -827,13 +841,16 @@ state.key.variant.tries++;
 var okA=numEq(document.getElementById("varA").value, 3);
 var okT=piEq(document.getElementById("varT").value, 4*Math.PI);
 var okW=numEq(document.getElementById("varW").value, 0.5);
-var okDir=state.key.variant.dir==="L";
-var okShift=piEq(document.getElementById("varShift").value, Math.PI/2);
-var okPhi=piEq(document.getElementById("varPhi").value, Math.PI/4);
-if(okA&&okT&&okW&&okDir&&okShift&&okPhi){
+/* 等价类判定（同关键步）：平移（方向＋量）按周期 T = 4π 取模换算，φ 按 2π 取模归一 */
+var varShiftStr=document.getElementById("varShift").value;
+var varPhiStr=document.getElementById("varPhi").value;
+var okShift=state.key.variant.dir!==null && shiftEq(state.key.variant.dir, varShiftStr, "L", Math.PI/2, 4*Math.PI);
+var okPhi=phiEq(varPhiStr, Math.PI/4);
+var varStdLiteral = state.key.variant.dir==="L" && piEq(varShiftStr, Math.PI/2) && piEq(varPhiStr, Math.PI/4);
+if(okA&&okT&&okW&&okShift&&okPhi){
 state.key.variant.done=true; state.key.cooldownUntil=Date.now()+10*60*1000;
-fb("varFb",true,"变式通过：A = 3，T = 4π，ω = 1/2；起点在 −π/2，即由 y = 3 sin(x/2) 向左平移 π/2，φ = −ω ×（向右平移量 −π/2）= +π/4，曲线是 y = 3 sin(x/2 + π/4)。同一套三读法，ω 小于 1 时照样成立。注意：变式通过不替代隔日/隔周延迟复测。");
-} else fb("varFb",false,"还没全对（A "+(okA?"✓":"✗")+"、T "+(okT?"✓":"✗")+"、ω "+(okW?"✓":"✗")+"、方向 "+(okDir?"✓":"✗")+"、平移量 "+(okShift?"✓":"✗")+"、φ "+(okPhi?"✓":"✗")+"）。这条曲线胖：一个周期要占 4π 那么宽；起点在原点左边，说明是左移；φ 仍按 φ = −ω ×（向右平移量）换算，向右平移量为负。");
+fb("varFb",true,"变式通过：A = 3，T = 4π，ω = 1/2；起点在 −π/2，即由 y = 3 sin(x/2) 向左平移 π/2，φ = −ω ×（向右平移量 −π/2）= +π/4，曲线是 y = 3 sin(x/2 + π/4)。"+(varStdLiteral?"":"你填的答案与标准答案相差一个周期，是同一条曲线：平移量按周期 T = 4π 折算、φ 按 2π 折算后都与标准答案一致，按约定 φ ∈ (−π, π] 归一即得标准答案，判对。")+"同一套三读法，ω 小于 1 时照样成立。注意：变式通过不替代隔日/隔周延迟复测。");
+} else fb("varFb",false,"还没全对（A "+(okA?"✓":"✗")+"、T "+(okT?"✓":"✗")+"、ω "+(okW?"✓":"✗")+"、平移（方向＋量） "+(okShift?"✓":"✗")+"、φ "+(okPhi?"✓":"✗")+"）。这条曲线胖：一个周期要占 4π 那么宽；起点在原点左边，说明是左移；φ 仍按 φ = −ω ×（向右平移量）换算，向右平移量为负。（注：平移量按周期 T = 4π、φ 按 2π 相差整周期的等价答案同样判对。）");
 save(); drawVar(); keySync(); renderSummary();
 });
 

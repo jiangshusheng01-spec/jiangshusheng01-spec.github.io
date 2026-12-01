@@ -101,6 +101,23 @@ input[type=range]{width:100%;min-height:44px;accent-color:var(--blue)}
 .mini{font-size:13px;color:var(--muted)}
 .buildstamp{text-align:center;color:var(--muted);font-size:12px;margin:22px 0 0;letter-spacing:.02em}
 code{background:var(--soft);padding:1px 6px;border-radius:6px;font-size:.92em}
+@media (max-width:560px){
+  .wrap{padding-top:10px}
+  h1{font-size:20px}
+  header.top{flex-wrap:nowrap}
+  header.top .ttl{min-width:0}
+  header.top .sub{font-size:13px;line-height:1.5}
+  #drawerBtn{padding:8px 10px;min-height:40px;font-size:14px;white-space:nowrap}
+  .pills{gap:6px;margin:10px 0 2px}
+  .pill{padding:5px 10px;min-height:36px;font-size:13px;gap:5px}
+  .testbar{padding:8px 12px}
+  .testbar .mini{font-size:12px;line-height:1.45}
+  .banner{padding:8px 12px;font-size:13px}
+  .card{padding:14px}
+  .card h3{margin:12px 0 4px}
+  .stickybar{padding:6px 12px}
+  .stickybar button{min-height:42px}
+}
 </style>
 </head>
 <body>
@@ -122,7 +139,7 @@ code{background:var(--soft);padding:1px 6px;border-radius:6px;font-size:.92em}
 
   <nav class="pills" id="pills" aria-label="步骤"></nav>
   <main id="panels"></main>
-  <footer class="buildstamp">build 2026-12-01 · wave4-pilot</footer>
+  <footer class="buildstamp">build 2026-12-01 · wave5-slim</footer>
 </div>
 
 <div class="drawerWrap" id="drawerWrap">
@@ -167,15 +184,20 @@ function fmtClock(sec){ var m=Math.floor(sec/60), s=sec%60; return m+" 分 "+Str
 /* ============ 存档 ============ */
 function blankState(){
   return {
-    v:1, cur:0,
+    v:2, cur:0,
     s1:{a:null,b:null,c:null,locked:false},
     s2:{shown:0,t0:false,t3:false},
     s3:{aDom:"",aRng:"",bDom:"",bRng:"",aDomIn:null,aRngIn:null,bDomIn:null,bRngIn:null,aOk:false,bOk:false,probeA:0,j1:null,j2:null},
+    hub:{probeA:0,scanMin:null,scanMax:null,vm2:false,vm1:false,v3:false,
+         domL:"",domR:"",rngL:"",rngR:"",rngOpen:null,domOk:false,domTried:false,
+         fm2:"",fm1:"",f3:"",valOk:false,valTried:false,
+         cVal:0,cSeen:[],nA:"",nB:"",nC:"",nD:"",cntOk:false,cntTried:false,
+         crit1:"",crit2:"",crit3:"",critOk:false,critTried:false,mono:null},
     key:{ fp:KEY_FP, stage:0, v1:"", v2:"", done:false, tier:null, hint:0, hintShown:0,
           wrong:0, solSeen:false, varMode:false, varDone:false, varV1:"", varV2:"",
           cooldownUntil:0, firstDoneAt:null, history:[],
           level:"scaffold", levelLocked:null, varLevel:null, varLevelLocked:null },
-    s5:{a:null,b:null,c:null, va:0, vb:0, vc:4},
+    s5:{a:null,b:null,c:null, va:0, vb:0, vc:4, sm1:null, sm2:null, sm3:null, sm4:null, fa:null},
     s6:{g2:"", left:"", done:false, shift:2, abs:null, absWhy:null},
     deep:{ ws:{done:false}, trio:{q1:"",q2:"",q3:"",q3b:"",r1:null,r2:null,r3:null,done:false,v:2},
            parent:{verdict:null} },
@@ -204,6 +226,10 @@ function loadState(){
       if(b.key.varLevel===undefined) b.key.varLevel=null;
       if(b.key.varLevelLocked===undefined) b.key.varLevelLocked=null;
     }
+    /* wave5：一图多问主站插入为第 4 步，旧存档当前步序号顺延一位 */
+    if(b.v<2){ if(typeof b.cur==="number" && b.cur>=3) b.cur+=1; b.v=2; }
+    /* 辨界补强新字段：旧存档补默认 */
+    if(b.s5){ ["sm1","sm2","sm3","sm4","fa"].forEach(function(k){ if(b.s5[k]===undefined) b.s5[k]=null; }); }
     return b;
   }catch(e){ return blankState(); }
 }
@@ -304,9 +330,10 @@ var STEPS=[
   {id:"s1", name:"1 · 预测"},
   {id:"s2", name:"2 · 生长"},
   {id:"s3", name:"3 · 抓图"},
-  {id:"key", name:"4 · 关键步（独立作答）"},
-  {id:"s5", name:"5 · 辨界"},
-  {id:"s6", name:"6 · 迁移"},
+  {id:"hub", name:"4 · 一图多问主站"},
+  {id:"key", name:"5 · 关键步（独立作答）"},
+  {id:"s5", name:"6 · 辨界"},
+  {id:"s6", name:"7 · 迁移"},
   {id:"deep", name:"深挖层"},
   {id:"sum", name:"今日总结"}
 ];
@@ -314,12 +341,14 @@ function stepDone(i){
   switch(i){
     case 0: return state.s1.locked;
     case 1: return state.s2.shown>=3 && state.s2.t0 && state.s2.t3;
-    case 2: return state.s3.aOk && state.s3.bOk && state.s3.j1!==null && state.s3.j2!==null;
-    case 3: return state.key.done;
-    case 4: return state.s5.a!==null && state.s5.b!==null && state.s5.c!==null;
-    case 5: return state.s6.done && state.s6.abs!==null;
-    case 6: return state.deep.ws.done && state.deep.trio.done;
-    case 7: return false;
+    case 2: return state.s3.aOk && state.s3.j1!==null && state.s3.j2!==null;
+    case 3: return hubDone();
+    case 4: return state.key.done;
+    case 5: return state.s5.a!==null && state.s5.b!==null && state.s5.c!==null
+      && state.s5.sm1!==null && state.s5.sm2!==null && state.s5.sm3!==null && state.s5.sm4!==null && state.s5.fa!==null;
+    case 6: return state.s6.done && state.s6.abs!==null;
+    case 7: return state.deep.ws.done && state.deep.trio.done;
+    case 8: return false;
   }
   return false;
 }
@@ -470,23 +499,6 @@ function renderS3(p){
   rangeInputRow(c,"甲的值域", state.s3.aRngIn, function(a,b){
     state.s3.aRng="["+a+","+b+"]"; state.s3._aRng=(a===-2&&b===3); state.s3.aOk=!!(state.s3._aDom&&state.s3._aRng); saveState(); renderAll(); });
   if(state.s3.aDom||state.s3.aRng) fbLine(c, state.s3.aOk?"甲读对了：定义域 [−3,4]，值域 [−2,3]。":"甲还没全对：看最左、最右端点的横坐标定定义域；看最高、最低点的纵坐标定值域。", state.s3.aOk?"ok":"warn");
-  c.appendChild(el("h3",null,"曲线乙（换一组端点与极值点，再读一遍）"));
-  (function(){
-    var w=560,h=400,pad=52,sc=makeScales(w,h,pad);
-    var s=gridSVG(sc,w,h,pad);
-    var path="M "+sc.x(CAP_B[0][0])+" "+sc.y(CAP_B[0][1]);
-    for(var i=1;i<CAP_B.length;i++){ var px=(CAP_B[i-1][0]+CAP_B[i][0])/2;
-      path+=" Q "+sc.x(px)+" "+sc.y(CAP_B[i-1][1])+", "+sc.x(CAP_B[i][0])+" "+sc.y(CAP_B[i][1]); }
-    s+='<path d="'+path+'" fill="none" stroke="var(--teal)" stroke-width="3"/>';
-    s+=dotsSVG(sc,CAP_B,"var(--teal)");
-    graphCard(c,s);
-  })();
-  rangeInputRow(c,"乙的定义域", state.s3.bDomIn, function(a,b){
-    state.s3.bDom="["+a+","+b+"]"; state.s3._bDom=(a===-4&&b===3); state.s3.bOk=!!(state.s3._bDom&&state.s3._bRng); saveState(); renderAll(); });
-  rangeInputRow(c,"乙的值域", state.s3.bRngIn, function(a,b){
-    state.s3.bRng="["+a+","+b+"]"; state.s3._bRng=(a===-3&&b===2); state.s3.bOk=!!(state.s3._bDom&&state.s3._bRng); saveState(); renderAll(); });
-  if(state.s3.bDom||state.s3.bRng) fbLine(c, state.s3.bOk?"乙读对了：定义域 [−4,3]，值域 [−3,2]。":"乙还没全对：端点定定义域，最高最低定值域。", state.s3.bOk?"ok":"warn");
-
   c.appendChild(el("h3",null,"一图多探：拖竖线 x＝a 扫过甲图"));
   c.appendChild(el("p","note","竖线与图象的交点，纵坐标就是 f(a)；a 超出定义域时没有交点，f(a) 不存在。"));
   var slider=el("input"); slider.type="range"; slider.min="-6"; slider.max="6"; slider.step="0.5"; slider.value=state.s3.probeA;
@@ -518,7 +530,224 @@ function renderS3(p){
   p.appendChild(c);
 }
 
-/* ============ 第 4 步 · 关键步（两段式） ============ */
+/* ============ 第 4 步 · 一图多问主站：分段函数真图 ============
+   图象（独立复算）：段一 [−4,−1) y＝x＋3，(−4,−1) 实心 → (−1,2) 空心；
+   段二 [−1,2] y＝−x−2，(−1,−1) 实心 → (2,−4) 实心；段三 [2,5] y＝x−6 → (5,−1) 实心。
+   x＝−1 处跳跃间断。定义域 [−4,5]，值域 [−4,2)；f(−2)＝1，f(−1)＝−1，f(3)＝−3。
+   f(x)＝c 解的个数：c<−4→0，c＝−4→1，−4<c<−1→2，c＝−1→3，−1<c<2→1，c≥2→0；临界 c＝−4、−1、2。
+   单调：递增 [−4,−1) 与 [2,5]；递减 [−1,2]。 */
+var HUB_SEGS=[[[-4,-1],[-1,2]],[[-1,-1],[2,-4]],[[2,-4],[5,-1]]];
+function hubF(x){
+  if(x<-4||x>5) return null;
+  if(x<-1) return x+3;
+  if(x<=2) return -x-2;
+  return x-6;
+}
+function hubRoots(c){
+  var xs=[];
+  var xa=c-3; if(xa>=-4&&xa<-1) xs.push(xa);
+  var xb=-2-c; if(xb>=-1&&xb<=2) xs.push(xb);
+  var xc=c+6; if(xc>=2&&xc<=5 && xs.indexOf(xc)<0) xs.push(xc);
+  return xs;
+}
+function hubBase(extra){
+  var w=560,h=400,pad=52, sc=makeScales(w,h,pad);
+  var s=gridSVG(sc,w,h,pad), B="var(--blue)";
+  HUB_SEGS.forEach(function(sg){
+    s+='<polyline points="'+polyPts(sc,sg)+'" fill="none" stroke="'+B+'" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>';
+  });
+  s+=dotsSVG(sc,[[-4,-1],[-1,-1],[2,-4],[5,-1]],B,5.5);
+  s+='<circle cx="'+sc.x(-1)+'" cy="'+sc.y(2)+'" r="5.5" fill="var(--card)" stroke="'+B+'" stroke-width="2.5"/>';
+  if(extra) s+=extra(sc);
+  return {s:s, sc:sc};
+}
+function hubDone(){
+  var H=state.hub;
+  return !!(H.domOk && H.valOk && H.cntOk && H.critOk && H.mono==="A");
+}
+function renderHub(p){
+  var H=state.hub;
+  var c=el("section","card");
+  c.appendChild(el("h2",null,"第 4 步 · 一图多问主站：一张分段函数图，问到底"));
+  c.appendChild(el("p","note","这是一条分段函数的图象：共三段，实心点是取得到的端点、空心点是取不到的端点，x＝−1 处图象跳了一次（跳跃间断）。本站五问全长在这一张图上——每问先在图上动手，再落答；没动手，输入框不开。"));
+  var scanDone = H.scanMin!==null && H.scanMin<=-4 && H.scanMax>=5;
+  /* —— 探针图（问一、问二、问四共用） —— */
+  var probeBox=el("div"); c.appendChild(probeBox);
+  var slider=el("input"); slider.type="range"; slider.min="-5"; slider.max="6"; slider.step="0.5"; slider.value=H.probeA;
+  slider.setAttribute("aria-label","探针位置 a");
+  c.appendChild(slider);
+  var probeFb=el("div","fb"); c.appendChild(probeFb);
+  function drawProbe(){
+    var a=parseFloat(slider.value);
+    var g=hubBase(function(sc){
+      var s='<line x1="'+sc.x(a)+'" y1="'+sc.y(YMIN)+'" x2="'+sc.x(a)+'" y2="'+sc.y(YMAX)+'" stroke="var(--purple)" stroke-width="2" stroke-dasharray="6 4"/>';
+      var yv=hubF(a);
+      if(yv!==null){
+        s+='<line x1="'+sc.x(0)+'" y1="'+sc.y(yv)+'" x2="'+sc.x(a)+'" y2="'+sc.y(yv)+'" stroke="var(--purple)" stroke-width="1.4" stroke-dasharray="3 4"/>';
+        s+=dotsSVG(sc,[[a,yv]],"var(--purple)",6.5);
+      }
+      return s;
+    });
+    probeBox.innerHTML=svgOpen(560,400)+g.s+"</svg>";
+    var yv=hubF(a);
+    probeFb.textContent = yv===null
+      ? "探针 a＝"+a+"：此处没有图象，f("+a+") 不存在。"
+      : "探针 a＝"+a+"：交点已标出——沿虚线自己读它的纵坐标。"+(a===-1?"注意 x＝−1 处有两个圈：空心点取不到，实心点才是 f(−1)。":"");
+  }
+  slider.addEventListener("input",function(){
+    var a=parseFloat(slider.value); H.probeA=a;
+    if(H.scanMin===null||a<H.scanMin) H.scanMin=a;
+    if(H.scanMax===null||a>H.scanMax) H.scanMax=a;
+    if(a===-2) H.vm2=true;
+    if(a===-1) H.vm1=true;
+    if(a===3) H.v3=true;
+    drawProbe();
+  });
+  slider.addEventListener("change",function(){ saveState(); renderAll(); });
+  drawProbe();
+
+  /* —— 问一 · 定义域与值域 —— */
+  c.appendChild(el("h3",null,"问一 · 定义域与值域（先扫全图，再落区间）"));
+  c.appendChild(el("p","note", scanDone
+    ? "探针已扫到图象两端，可以落答。"
+    : "先把探针拖到图象最左端、再拖到最右端，扫完输入框才开放。当前已扫范围："+(H.scanMin===null?"还没开始扫":"["+H.scanMin+", "+H.scanMax+"]")+"。"));
+  function hubRangeRow(label,kL,kR){
+    var row=el("div","row");
+    row.appendChild(el("span",null,label+" ["));
+    var i1=el("input"); i1.type="number"; i1.style.width="90px"; i1.value=H[kL]; i1.disabled=!scanDone; i1.setAttribute("aria-label",label+"左端");
+    var i2=el("input"); i2.type="number"; i2.style.width="90px"; i2.value=H[kR]; i2.disabled=!scanDone; i2.setAttribute("aria-label",label+"右端");
+    i1.addEventListener("input",function(){ H[kL]=i1.value; saveState(); });
+    i2.addEventListener("input",function(){ H[kR]=i2.value; saveState(); });
+    row.appendChild(i1); row.appendChild(el("span",null,","));
+    row.appendChild(i2);
+    if(kR==="domR") row.appendChild(el("span",null,"]"));
+    else row.appendChild(el("span",null, H.rngOpen==="open" ? ")" : (H.rngOpen==="closed" ? "]" : "] 或 )（由下一问定）")));
+    c.appendChild(row);
+  }
+  hubRangeRow("定义域","domL","domR");
+  hubRangeRow("值域","rngL","rngR");
+  c.appendChild(el("p",null,"值域的右端点，取得到吗？（图象最高处是空心点）"));
+  choiceRow(c,[{v:"closed",t:"取得到（右端点算在内）"},{v:"open",t:"取不到（右端点不算）"}], H.rngOpen,
+    function(v){ if(scanDone){ H.rngOpen=v; saveState(); renderAll(); } });
+  var qb1=el("button","primary","校验问一"); qb1.type="button"; qb1.disabled=!scanDone;
+  qb1.addEventListener("click",function(){
+    H.domTried=true;
+    H.domOk = num(H.domL)===-4 && num(H.domR)===5 && num(H.rngL)===-4 && num(H.rngR)===2 && H.rngOpen==="open";
+    saveState(); renderAll();
+  });
+  c.appendChild(qb1);
+  if(H.domOk) fbLine(c,"✓ 定义域 [−4,5]，值域 [−4,2)：最高处 y＝2 是空心点，差一点点，取不到。","ok");
+  else if(H.domTried) fbLine(c,"✗ 还不对：定义域看图象在 x 方向铺到的两端；值域看 y 方向铺到的两端——最高点是空心圆，2 取不到。","bad");
+
+  /* —— 问二 · 函数值 —— */
+  var locDone = H.vm2 && H.vm1 && H.v3;
+  c.appendChild(el("h3",null,"问二 · 函数值（探针定位到点，再读数落答）"));
+  c.appendChild(el("p","note", locDone
+    ? "三个点都定位过了，可以落答。"
+    : "把探针依次拖到 x＝−2、x＝−1、x＝3 各停一下（已定位："+((["−2","−1","3"].filter(function(t,i){ return [H.vm2,H.vm1,H.v3][i]; }).join("、"))||"无")+"），输入框才开放。"));
+  function hubValRow(label,key){
+    var row=el("div","row");
+    row.appendChild(el("span",null,label+" ＝"));
+    var i=el("input"); i.type="number"; i.style.width="100px"; i.value=H[key]; i.disabled=!locDone; i.setAttribute("aria-label",label);
+    i.addEventListener("input",function(){ H[key]=i.value; saveState(); });
+    row.appendChild(i); c.appendChild(row);
+  }
+  hubValRow("f(−2)","fm2");
+  hubValRow("f(−1)","fm1");
+  hubValRow("f(3)","f3");
+  var qb2=el("button","primary","校验问二"); qb2.type="button"; qb2.disabled=!locDone;
+  qb2.addEventListener("click",function(){
+    H.valTried=true;
+    H.valOk = num(H.fm2)===1 && num(H.fm1)===-1 && num(H.f3)===-3;
+    saveState(); renderAll();
+  });
+  c.appendChild(qb2);
+  if(H.valOk) fbLine(c,"✓ f(−2)＝1，f(−1)＝−1，f(3)＝−3。特别注意 f(−1)：取实心点的值，不是空心点的 2——跳跃点处函数值只认实心点。","ok");
+  else if(H.valTried) fbLine(c,"✗ 有读错的：x＝−1 处认实心点；其余两点把探针停准，沿虚线读纵坐标。","bad");
+
+  /* —— 问三 · f(x)＝c 解的个数 —— */
+  c.appendChild(el("h3",null,"问三 · 方程 f(x)＝c 的解的个数（拖水平线看交点生灭）"));
+  var cBox=el("div"); c.appendChild(cBox);
+  var cslider=el("input"); cslider.type="range"; cslider.min="-5"; cslider.max="3"; cslider.step="0.5"; cslider.value=H.cVal;
+  cslider.setAttribute("aria-label","水平线高度 c");
+  c.appendChild(cslider);
+  var cFb=el("div","fb"); c.appendChild(cFb);
+  function drawC(){
+    var cv=parseFloat(cslider.value);
+    var roots=hubRoots(cv);
+    var g=hubBase(function(sc){
+      var s='<line x1="'+sc.x(XMIN)+'" y1="'+sc.y(cv)+'" x2="'+sc.x(XMAX)+'" y2="'+sc.y(cv)+'" stroke="var(--orange)" stroke-width="2.2"/>';
+      s+=dotsSVG(sc,roots.map(function(x){return [x,cv];}),"var(--orange)",6.5);
+      return s;
+    });
+    cBox.innerHTML=svgOpen(560,400)+g.s+"</svg>";
+    cFb.textContent="水平线 y＝"+cv+"：数一数它与图象有几个交点——每个交点的横坐标就是方程的一个解。";
+  }
+  cslider.addEventListener("input",function(){
+    var cv=parseFloat(cslider.value); H.cVal=cv;
+    if(H.cSeen.indexOf(cv)<0) H.cSeen.push(cv);
+    drawC();
+  });
+  cslider.addEventListener("change",function(){ saveState(); renderAll(); });
+  drawC();
+  var dragDone = H.cSeen.length>=5;
+  c.appendChild(el("p","note", dragDone
+    ? "水平线已拖过 "+H.cSeen.length+" 个高度，可以落答。"
+    : "把水平线至少拖到 5 个不同的高度，看清交点个数怎么生灭（已拖 "+H.cSeen.length+" 个），输入框才开放。"));
+  function hubCntRow(label,key){
+    var row=el("div","row");
+    row.appendChild(el("span",null,label+" 的解的个数 ＝"));
+    var i=el("input"); i.type="number"; i.style.width="90px"; i.value=H[key]; i.disabled=!dragDone; i.setAttribute("aria-label",label+" 解的个数");
+    i.addEventListener("input",function(){ H[key]=i.value; saveState(); });
+    row.appendChild(i); c.appendChild(row);
+  }
+  hubCntRow("c＝−3 时 f(x)＝c","nA");
+  hubCntRow("c＝−1 时 f(x)＝c","nB");
+  hubCntRow("c＝0 时 f(x)＝c","nC");
+  hubCntRow("c＝2 时 f(x)＝c","nD");
+  var qb3=el("button","primary","校验个数"); qb3.type="button"; qb3.disabled=!dragDone;
+  qb3.addEventListener("click",function(){
+    H.cntTried=true;
+    H.cntOk = num(H.nA)===2 && num(H.nB)===3 && num(H.nC)===1 && num(H.nD)===0;
+    saveState(); renderAll();
+  });
+  c.appendChild(qb3);
+  if(H.cntOk) fbLine(c,"✓ c＝−3 时 2 个，c＝−1 时 3 个，c＝0 时 1 个，c＝2 时 0 个（c＝2 的水平线只碰到空心点，不算交点）。","ok");
+  else if(H.cntTried) fbLine(c,"✗ 有个数不对：把水平线拖到那个高度，一个一个数交点；两段在同一点相接只算一个，空心点不算。","bad");
+  c.appendChild(el("p",null,"解的个数会发生跳变的临界 c（从小到大填三个）："));
+  var critRow=el("div","row");
+  [["crit1","临界一"],["crit2","临界二"],["crit3","临界三"]].forEach(function(pair){
+    var i=el("input"); i.type="number"; i.style.width="90px"; i.value=H[pair[0]]; i.disabled=!dragDone; i.setAttribute("aria-label",pair[1]);
+    i.addEventListener("input",function(){ H[pair[0]]=i.value; saveState(); });
+    critRow.appendChild(i);
+  });
+  var qb4=el("button","small","校验临界 c"); qb4.type="button"; qb4.disabled=!dragDone;
+  qb4.addEventListener("click",function(){
+    H.critTried=true;
+    var arr=[num(H.crit1),num(H.crit2),num(H.crit3)].sort(function(a,b){return a-b;});
+    H.critOk = arr[0]===-4 && arr[1]===-1 && arr[2]===2;
+    saveState(); renderAll();
+  });
+  critRow.appendChild(qb4); c.appendChild(critRow);
+  if(H.critOk) fbLine(c,"✓ 临界值 −4、−1、2：c 越过它们，解的个数就跳变。c＝−1 时三段同时有交点，个数达到最多 3 个。","ok");
+  else if(H.critTried) fbLine(c,"✗ 还不对：把水平线从最下方慢慢往上拖，盯住交点个数在哪几个高度突然变多或变少——留意最低点高度、跳跃点高度与空心点高度。","bad");
+
+  /* —— 问四 · 单调区间 —— */
+  c.appendChild(el("h3",null,"问四 · 由图象写单调区间"));
+  c.appendChild(el("p","note", scanDone?"按段看升降，选出正确的一组。":"先完成问一的扫图，本问才开放。"));
+  choiceRow(c,[
+    {v:"A",t:"递增：[−4,−1) 与 [2,5]；递减：[−1,2]"},
+    {v:"B",t:"递增：[−1,2]；递减：[−4,−1) 与 [2,5]"},
+    {v:"C",t:"递增：[−4,5] 全程"},
+    {v:"D",t:"递增：[2,5]；递减：[−4,2]"}
+  ], H.mono, function(v){ if(scanDone){ H.mono=v; saveState(); renderAll(); } });
+  if(H.mono!==null) fbLine(c, H.mono==="A"
+    ? "✓ 正确：从左往右，第一段升、第二段降、第三段升。"
+    : "✗ 不对：从左往右逐段看升降——第一段升、第二段降、第三段升。", H.mono==="A"?"ok":"bad");
+  p.appendChild(c);
+}
+
+/* ============ 第 5 步 · 关键步（两段式） ============ */
 var KEY_HINTS=[
   "一级提示·方向：f(0) 看图象与 y 轴的交点；最大值看图象的最高点。",
   "二级提示·方法：先在图上找到横坐标对应的那个点，再读它的纵坐标——找点、读数，两步分开做。最大值同理：先找最高点，再读它的纵坐标。",
@@ -556,7 +785,7 @@ function keyTierCompute(){
 }
 function renderKey(p){
   var c=el("section","card");
-  c.appendChild(el("h2",null,"第 4 步 · 关键步（独立作答）：新图象，自己读"));
+  c.appendChild(el("h2",null,"第 5 步 · 关键步（独立作答）：新图象，自己读"));
   c.appendChild(el("p","note","一条没见过的折线（过 (−2,3)、(0,−1)、(3,2)、(5,2)，定义域 [−2,5]）。分两段答：段 1 没过，段 2 锁定。题面编号 keyF1 · 已绑定"));
   var K=state.key;
   var varMode = K.done && !K.varDone && K.varMode && (testMode || cooldownActive()===false);
@@ -661,7 +890,7 @@ function cooldownActive(){
   return left>0?left:0;
 }
 
-/* ============ 第 5 步 · 辨界：垂直线检验 ============ */
+/* ============ 第 6 步 · 辨界：垂直线检验 ============ */
 function boundarySVG(kind, a){
   var w=360,h=300,pad=46,sc=makeScales(w,h,pad);
   var s=gridSVG(sc,w,h,pad), color, path="";
@@ -688,7 +917,7 @@ function boundarySVG(kind, a){
 }
 function renderS5(p){
   var c=el("section","card");
-  c.appendChild(el("h2",null,"第 5 步 · 辨界：哪些图象是函数？"));
+  c.appendChild(el("h2",null,"第 6 步 · 辨界：哪些图象是函数？"));
   c.appendChild(el("p","note","判据只有一条：任意竖线与图象至多一个交点。拖竖线逐张验证，再下判断。陷阱提醒：图象过不过原点，与是不是函数无关。"));
   var items=[
     {k:"a", key:"a", name:"甲 · 抛物线 y＝x²", ans:true,  why:"任意竖线至多一个交点 → 是函数。"},
@@ -721,13 +950,88 @@ function renderS5(p){
       fbLine(c,(ok?"✓ ":"✗ ")+it.why, ok?"ok":"bad");
     }
   });
+
+  /* —— 辨界补强：同一函数判断（定义域与对应关系两个维度） —— */
+  c.appendChild(el("h3",null,"辨界补强：同一函数判断"));
+  c.appendChild(el("p","note","两个函数是同一函数，当且仅当定义域相同、对应关系相同，缺一不可。下面四组逐组判：先看图对照，再点选。"));
+  function miniGraph(draw){
+    var w=300,h=230,pad=40,sc=makeScales(w,h,pad);
+    return svgOpen(w,h)+gridSVG(sc,w,h,pad)+draw(sc)+"</svg>";
+  }
+  function sameQ(txt,key,ans,why){
+    c.appendChild(el("p",null,txt));
+    choiceRow(c,[{v:true,t:"是同一函数"},{v:false,t:"不是同一函数"}], state.s5[key],
+      function(v){ state.s5[key]=v; saveState(); renderAll(); });
+    if(state.s5[key]!==null){
+      var ok2 = state.s5[key]===ans;
+      fbLine(c,(ok2?"✓ ":"✗ ")+why, ok2?"ok":"bad");
+    }
+  }
+  /* 组一：同表达式、定义域不同（图象对照：整条抛物线 vs 右半条） */
+  (function(){
+    var box=el("div","grid2");
+    var d1=el("div"); d1.innerHTML=miniGraph(function(sc){
+      var pts=[]; for(var x=-2.4;x<=2.401;x+=0.2) pts.push([x,x*x]);
+      return '<polyline points="'+polyPts(sc,pts)+'" fill="none" stroke="var(--blue)" stroke-width="3" stroke-linecap="round"/>'
+        +labelSVG(sc,0,5.4,"f(x)＝x²，x∈R","var(--blue)");
+    });
+    var d2=el("div"); d2.innerHTML=miniGraph(function(sc){
+      var pts=[]; for(var x=0;x<=2.401;x+=0.2) pts.push([x,x*x]);
+      return '<polyline points="'+polyPts(sc,pts)+'" fill="none" stroke="var(--orange)" stroke-width="3" stroke-linecap="round"/>'
+        +dotsSVG(sc,[[0,0]],"var(--orange)",5)
+        +labelSVG(sc,1.4,5.4,"g(x)＝x²，x≥0","var(--orange)");
+    });
+    box.appendChild(d1); box.appendChild(d2); c.appendChild(box);
+  })();
+  sameQ("组一：f(x)＝x²（x∈R）与 g(x)＝x²（x≥0）","sm1",false,
+    "表达式一模一样，但 g 的定义域少了左半边——定义域不同，不是同一函数（看图：g 只有右半条）。");
+  sameQ("组二：f(x)＝x² 与 g(t)＝t²","sm2",true,
+    "自变量的字母换成 t 不影响任何东西：定义域都是 R、对应关系都是平方——是同一函数。");
+  /* 组三：y＝±√x 不是函数（图象对照：横置抛物线） */
+  (function(){
+    var d=el("div"); d.innerHTML=miniGraph(function(sc){
+      var pts=[]; for(var y=-2.4;y<=2.401;y+=0.2) pts.push([y*y,y]);
+      return '<polyline points="'+polyPts(sc,pts)+'" fill="none" stroke="var(--purple)" stroke-width="3" stroke-linecap="round"/>'
+        +labelSVG(sc,3.4,2.8,"y＝±√x（即 x＝y²）","var(--purple)");
+    });
+    c.appendChild(d);
+  })();
+  sameQ("组三：关系 y＝±√x 与函数 f(x)＝√x（x≥0）","sm3",false,
+    "y＝±√x 里一个 x 对应两个 y（＋√x 与 −√x），它根本不是函数，自然谈不上同一函数；图上竖线 x＝4 交于 (4,2)、(4,−2) 两点。");
+  /* 组四：x²＋y²＝4 不是函数（图象对照：整圆 vs 上半圆） */
+  (function(){
+    var box=el("div","grid2");
+    var d1=el("div"); d1.innerHTML=miniGraph(function(sc){
+      return '<circle cx="'+sc.x(0)+'" cy="'+sc.y(0)+'" r="'+(sc.x(2)-sc.x(0))+'" fill="none" stroke="var(--teal)" stroke-width="3"/>'
+        +labelSVG(sc,0,3.1,"x²＋y²＝4（整圆）","var(--teal)");
+    });
+    var d2=el("div"); d2.innerHTML=miniGraph(function(sc){
+      var pts=[]; for(var x=-2;x<=2.001;x+=0.1) pts.push([x,Math.sqrt(4-x*x)]);
+      return '<polyline points="'+polyPts(sc,pts)+'" fill="none" stroke="var(--orange)" stroke-width="3" stroke-linecap="round"/>'
+        +labelSVG(sc,0,3.1,"f(x)＝√(4−x²)（上半圆）","var(--orange)");
+    });
+    box.appendChild(d1); box.appendChild(d2); c.appendChild(box);
+  })();
+  sameQ("组四：x²＋y²＝4 与 f(x)＝√(4−x²)","sm4",false,
+    "x²＋y²＝4 是整圆、不是函数；√(4−x²) 只是上半圆。一个不是函数，一个丢了下半——不是同一函数。");
+  /* f(x) 与 f(a)：变量与常数 */
+  c.appendChild(el("h3",null,"f(x) 与 f(a)：变量与常数"));
+  c.appendChild(el("p",null,"同一个记号 f，f(x) 与 f(a) 的区别是？"));
+  choiceRow(c,[
+    {v:"var",t:"x 是变量，f(x) 随 x 变化；a 是取定的常数，f(a) 是 x＝a 时的函数值，是一个确定的数"},
+    {v:"same",t:"没有区别，两个字母可以互换"},
+    {v:"rev",t:"a 是变量、x 是常数"}
+  ], state.s5.fa, function(v){ state.s5.fa=v; saveState(); renderAll(); });
+  if(state.s5.fa!==null) fbLine(c, state.s5.fa==="var"
+    ? "✓ 正确：f(2)、f(a) 都是「某个输入的输出」，只是 f(a) 先把输入取定为 a。"
+    : "✗ 不对：f(x) 中的 x 是自变量；f(a) 中的 a 已取定，f(a) 就是一个数——该输入对应的输出。", state.s5.fa==="var"?"ok":"bad");
   p.appendChild(c);
 }
 
-/* ============ 第 6 步 · 迁移：平移 + 抽象 ============ */
+/* ============ 第 7 步 · 迁移：平移 + 抽象 ============ */
 function renderS6(p){
   var c=el("section","card");
-  c.appendChild(el("h2",null,"第 6 步 · 迁移：图象平移与 f(a) 的含义"));
+  c.appendChild(el("h2",null,"第 7 步 · 迁移：图象平移与 f(a) 的含义"));
   c.appendChild(el("p","note","仍用关键步那条折线。把它整体向右平移，得到新函数 g。先盲填，再验证。"));
   var shift=state.s6.shift;
   var g0=baseGraph(KEY_PTS,"var(--blue)");
@@ -953,10 +1257,11 @@ function renderSum(p){
   var rows=[
     ["1 · 预测", state.s1.locked?("已锁定揭示（f(2) 猜 "+state.s1.a+"／交点猜 "+state.s1.b+"／圆判断 "+(state.s1.c==="no"?"对":"错")+"）"):"未完成"],
     ["2 · 生长", stepDone(1)?"机器链三点落完，落点任务两项完成":"进行中（已落 "+state.s2.shown+"／3 点）"],
-    ["3 · 抓图", stepDone(2)?"甲、乙定义域值域读对，探针判断 2 题入账":"未完成"],
-    ["4 · 关键步", state.key.done?("已通过 · 档位（定格）："+effTier()+" · 提示总计 "+state.key.hint+" 级 · 变式 "+(state.key.varDone?"已通过":"未重验")):"未过"],
-    ["5 · 辨界", stepDone(4)?"三张判定完成（甲是／乙否／丙否）":"未完成"],
-    ["6 · 迁移", stepDone(5)?"平移盲填通过，抽象题已答":"未完成"],
+    ["3 · 抓图", stepDone(2)?"甲定义域值域读对，探针判断 2 题入账":"未完成"],
+    ["4 · 一图多问主站", hubDone()?"分段函数图五问全过（定义域值域／函数值／解的个数／临界 c／单调区间）":"进行中"],
+    ["5 · 关键步", state.key.done?("已通过 · 档位（定格）："+effTier()+" · 提示总计 "+state.key.hint+" 级 · 变式 "+(state.key.varDone?"已通过":"未重验")):"未过"],
+    ["6 · 辨界", stepDone(5)?"三张图象判定＋同一函数四组＋f(x)／f(a) 一题完成":"未完成"],
+    ["7 · 迁移", stepDone(6)?"平移盲填通过，抽象题已答":"未完成"],
     ["深挖 · 工坊", state.deep.ws.done?"由图定参三条约束达成":"未达成"],
     ["深挖 · 一图多读", state.deep.trio.done?"三题全对入账":"进行中"],
     ["深挖 · 家长评判", state.deep.parent.verdict==="pass"?"通过":(state.deep.parent.verdict==="fix"?"需订正":"未评判")]
@@ -972,9 +1277,16 @@ function renderSum(p){
   } else {
     c.appendChild(el("p","note","关键步通过后，这里会给出隔日（+1 天）与隔周（+7 天）两次复测的到期日。"));
   }
+  c.appendChild(el("h3",null,"学练对位卡 · 去纸书刷（《必刷题数学必修1》）"));
+  var alignUl=el("ul");
+  alignUl.appendChild(el("li",null,"一图多问主站（分段函数读图）→ 3.1 函数的概念及表示（P34–39）：由图求定义域、值域、函数值与方程 f(x)＝c 的解，同型题刷基础、刷提升。"));
+  alignUl.appendChild(el("li",null,"同一函数辨界（定义域＋对应关系双维度）→ 第 3.1 节综合训练（P40）· 刷能力。"));
+  c.appendChild(alignUl);
   c.appendChild(el("h3",null,"弱项点名"));
   var weak=[];
-  if(state.s1.locked && state.s1.c!=="no") weak.push("垂直线检验的直觉还没建立（预测里把圆判成了函数图象）——第 5 步多拖竖线。");
+  if(state.s1.locked && state.s1.c!=="no") weak.push("垂直线检验的直觉还没建立（预测里把圆判成了函数图象）——第 6 步多拖竖线。");
+  if(state.hub.cntTried && !state.hub.cntOk) weak.push("f(x)＝c 的解的个数数不稳：回到主站拖水平线，逐个高度数交点，接点只算一个、空心点不算。");
+  if(state.hub.valTried && !state.hub.valOk) weak.push("跳跃点处函数值读错：x＝−1 处只认实心点的值。");
   if(!state.s3.aOk) weak.push("定义域／值域读图不稳——先数端点横坐标、再数极值纵坐标。");
   if(state.key.hint>=2) weak.push("关键步用了 "+state.key.hint+" 级提示：读 f(a) 时「先找横坐标对应的点、再读纵坐标」两步要分开。");
   if(state.s5.b===true||state.s5.c===true) weak.push("辨界有误判：记住判据是竖线交点数，与过不过原点无关。");
@@ -997,7 +1309,7 @@ function renderSum(p){
 }
 
 /* ============ 渲染与主按钮 ============ */
-var RENDERERS=[renderS1,renderS2,renderS3,renderKey,renderS5,renderS6,renderDeep,renderSum];
+var RENDERERS=[renderS1,renderS2,renderS3,renderHub,renderKey,renderS5,renderS6,renderDeep,renderSum];
 function renderAll(){
   renderPills();
   var host=$("panels"); host.innerHTML="";
@@ -1012,7 +1324,7 @@ $("mainBtn").addEventListener("click",function(){
   if(state.cur<STEPS.length-1 && unlocked(state.cur+1)){ state.cur++; saveState(); renderAll(); window.scrollTo(0,0); }
 });
 /* 冷却倒计时：停留在关键步页时每 30 秒刷新一次显示 */
-setInterval(function(){ if(state.cur===3 && state.key.done && !state.key.varDone) renderAll(); }, 30000);
+setInterval(function(){ if(state.cur===4 && state.key.done && !state.key.varDone) renderAll(); }, 30000);
 
 renderAll();
 if(TEST_OPEN_MODE) enterTest();

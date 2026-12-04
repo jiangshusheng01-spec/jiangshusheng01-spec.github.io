@@ -275,7 +275,7 @@ else init();
           <span><span class="sw" style="border-color:var(--teal)"></span>斜线（青绿）</span>
           <span><span class="sw" style="border-color:var(--target)"></span>区间高亮（紫）</span>
         </div>
-        <div class="draghint">直接拖：<b>顶点</b>（h、k 跟随）· 开了工具后还能拖<b>水平线</b>、<b>斜线线身</b>（改 b）、<b>区间两端</b>。</div>
+        <div class="draghint">直接拖：<b>顶点</b>（h、k 跟随）· 开了工具后还能拖<b>水平线</b>、<b>斜线线身</b>（改 b）、<b>区间两端</b>；开根的分布自由台后还能拖<b>两个根点</b>与<b>竖线 m、n</b>。</div>
       </section>
 
       <section class="card toolsbar" aria-label="工具栏">
@@ -439,6 +439,46 @@ else init();
           <div id="cons-list"></div>
         </section>
 
+        <!-- 9 根的分布自由台 -->
+        <section class="card panel" id="panel-roots" style="grid-column:1 / -1">
+          <h2><span class="pnum">工具 9</span>根的分布自由台</h2>
+          <div class="sub" style="margin-bottom:10px">图象是 y = (x − x₁)(x − x₂)（紫色曲线）。直接在画布上拖两个根点（在 x 轴上，吸附 0.25），再拖竖线 m（橙红）、n（青绿），看四盏条件灯和下面的分布形态怎么变。自由探索，不记账、没有门槛。</div>
+          <div class="slot">
+            <div class="slot-head"><span class="slot-name">根 x₁</span><span class="slot-val num" id="val-rx1"></span></div>
+            <div class="slot-ctrl">
+              <button class="step-btn" data-rstep="x1,-0.25" aria-label="x₁ 减小">−</button>
+              <input type="range" id="rg-rx1" min="-8" max="8" step="0.25" aria-label="根 x₁" />
+              <button class="step-btn" data-rstep="x1,0.25" aria-label="x₁ 增大">＋</button>
+            </div>
+          </div>
+          <div class="slot">
+            <div class="slot-head"><span class="slot-name">根 x₂</span><span class="slot-val num" id="val-rx2"></span></div>
+            <div class="slot-ctrl">
+              <button class="step-btn" data-rstep="x2,-0.25" aria-label="x₂ 减小">−</button>
+              <input type="range" id="rg-rx2" min="-8" max="8" step="0.25" aria-label="根 x₂" />
+              <button class="step-btn" data-rstep="x2,0.25" aria-label="x₂ 增大">＋</button>
+            </div>
+          </div>
+          <div class="slot">
+            <div class="slot-head"><span class="slot-name">竖线 m</span><span class="slot-val num" id="val-rm"></span></div>
+            <div class="slot-ctrl">
+              <button class="step-btn" data-rstep="vm,-0.25" aria-label="m 减小">−</button>
+              <input type="range" id="rg-rm" min="-8" max="8" step="0.25" aria-label="竖线 m" />
+              <button class="step-btn" data-rstep="vm,0.25" aria-label="m 增大">＋</button>
+            </div>
+          </div>
+          <div class="slot">
+            <div class="slot-head"><span class="slot-name">竖线 n</span><span class="slot-val num" id="val-rn"></span></div>
+            <div class="slot-ctrl">
+              <button class="step-btn" data-rstep="vn,-0.25" aria-label="n 减小">−</button>
+              <input type="range" id="rg-rn" min="-8" max="8" step="0.25" aria-label="竖线 n" />
+              <button class="step-btn" data-rstep="vn,0.25" aria-label="n 增大">＋</button>
+            </div>
+            <div class="slot-note">竖线 m 始终在 n 左边（至少隔 0.25）。根点、竖线也可以直接在画布上拖。</div>
+          </div>
+          <div class="readout" id="read-roots"></div>
+        </section>
+
       </div>
 
       <section class="card usage">
@@ -457,7 +497,8 @@ else init();
       c:1, m:1, b:0,
       p:-3, q:3, pClosed:true, qClosed:true,
       ineq:"gt0", ineqFollow:true, ineqC:1,
-      tools:{ params:true, hline:false, line:false, interval:false, ineq:false, pair:false, forms:false, cons:false },
+      roots:{ x1:-1.5, x2:2.5, vm:-3, vn:4 },
+      tools:{ params:true, hline:false, line:false, interval:false, ineq:false, pair:false, forms:false, cons:false, roots:false },
       cons:{
         quad:{ on:true, val:1 },
         point:{ on:false, x:0, y:3 },
@@ -712,6 +753,46 @@ else init();
     function snap(v,step){ return Math.round(v/step)*step; }
     function esc(s){ return String(s).replace(/&/g,"&amp;").replace(/</g,"&lt;"); }
 
+    /* ================= tool 9: roots distribution ================= */
+    function rootsF(x){ return (x - S.roots.x1)*(x - S.roots.x2); }
+    function rootsCurvePath(x0,x1){
+      var d="", step=0.05, started=false;
+      for(var x=x0;x<=x1+1e-9;x+=step){
+        var y=rootsF(x), px=X(x), py=Y(y);
+        if(py<PT-160 || py>PB+160){ started=false; continue; }
+        d += (started? " L" : " M") + px.toFixed(1) + " " + py.toFixed(1);
+        started=true;
+      }
+      return d;
+    }
+    /* 当前分布形态：由两根相对 m、n 的位置判定生成；判不准时如实返回「一般情形」 */
+    function rootsMorph(x1,x2,m,n){
+      var lo=Math.min(x1,x2), hi=Math.max(x1,x2);
+      if(Math.abs(x1-m)<1e-9 || Math.abs(x1-n)<1e-9 || Math.abs(x2-m)<1e-9 || Math.abs(x2-n)<1e-9)
+        return "有根恰好落在端点 m 或 n 上（临界情形）";
+      if(Math.abs(x1-x2)<1e-9){
+        if(lo>m && lo<n) return "两根相等，都在 (m,n) 内（重根）";
+        if(lo<m) return "两根相等，都在 m 左侧（重根）";
+        if(lo>n) return "两根相等，都在 n 右侧（重根）";
+        return "一般情形";
+      }
+      var L=0, I=0, R=0;
+      [lo,hi].forEach(function(r){ if(r<m) L++; else if(r>n) R++; else I++; });
+      if(I===2) return "两根都在 (m,n) 内";
+      if(I===1) return "只有一根在 (m,n) 内";
+      if(L===2) return "两根都在 m 左侧";
+      if(R===2) return "两根都在 n 右侧";
+      if(L===1 && R===1) return "一根在 m 左侧、一根在 n 右侧，(m,n) 内没有根";
+      return "一般情形";
+    }
+    function rootsAxisRel(axis,m,n){
+      if(Math.abs(axis-m)<1e-9) return "轴恰好在 m 上（轴 = m）";
+      if(Math.abs(axis-n)<1e-9) return "轴恰好在 n 上（轴 = n）";
+      if(axis<m) return "轴在 m 左侧（轴 < m）";
+      if(axis>n) return "轴在 n 右侧（轴 > n）";
+      return "轴在 (m,n) 内（m < 轴 < n）";
+    }
+
     var stage = document.getElementById("stage");
     var badges = [];   /* {ax,ay,text,cls} in viewBox coords, placed during render */
 
@@ -833,6 +914,21 @@ else init();
         var shift = Math.abs(X(S.q)-X(S.p))<86 ? 44 : 0;
         out.push('<text class="tick-t" x="'+X(S.p)+'" y="'+(PB+18)+'" text-anchor="middle" fill="var(--target)">p = '+fmt(S.p)+'</text>');
         out.push('<text class="tick-t" x="'+(X(S.q)+shift)+'" y="'+(PB+18)+'" text-anchor="middle" fill="var(--target)">q = '+fmt(S.q)+'</text>');
+      }
+      /* roots distribution free stage (tool 9): own curve, root points, m/n lines */
+      if(S.tools.roots){
+        var RR=S.roots, rax=(RR.x1+RR.x2)/2;
+        out.push('<g clip-path="url(#plotclip)"><line x1="'+X(RR.vm)+'" y1="'+PT+'" x2="'+X(RR.vm)+'" y2="'+PB+'" stroke="var(--curve)" stroke-width="2.4"/><line x1="'+X(RR.vn)+'" y1="'+PT+'" x2="'+X(RR.vn)+'" y2="'+PB+'" stroke="var(--teal)" stroke-width="2.4"/></g>');
+        out.push('<g clip-path="url(#plotclip)"><line x1="'+X(rax)+'" y1="'+PT+'" x2="'+X(rax)+'" y2="'+PB+'" stroke="var(--target)" stroke-width="1.4" stroke-dasharray="5 5" opacity=".75"/></g>');
+        out.push('<g clip-path="url(#plotclip)"><path d="'+rootsCurvePath(XMIN,XMAX)+'" stroke="var(--target)" stroke-width="3" fill="none" stroke-linecap="round"/></g>');
+        out.push('<circle cx="'+X(RR.x1)+'" cy="'+Y(0)+'" r="14" fill="var(--target)" opacity="0.22"/>');
+        out.push('<circle cx="'+X(RR.x2)+'" cy="'+Y(0)+'" r="14" fill="var(--target)" opacity="0.22"/>');
+        out.push('<circle class="pt" cx="'+X(RR.x1)+'" cy="'+Y(0)+'" r="7.5" fill="var(--target)"/>');
+        out.push('<circle class="pt" cx="'+X(RR.x2)+'" cy="'+Y(0)+'" r="7.5" fill="var(--target)"/>');
+        items.push({ax:X(RR.vm), ay:PT+6, text:"m = "+fmt(RR.vm), color:"var(--curve)"});
+        items.push({ax:X(RR.vn), ay:PT+6, text:"n = "+fmt(RR.vn), color:"var(--teal)"});
+        items.push({ax:X(RR.x1), ay:Y(0), text:"x₁ = "+fmt(RR.x1), color:"var(--target)"});
+        items.push({ax:X(RR.x2), ay:Y(0), text:"x₂ = "+fmt(RR.x2), color:"var(--target)"});
       }
       /* axes (over grid, under points) */
       out.push('<line class="axis-l" x1="'+PL+'" y1="'+Y(0)+'" x2="'+PR+'" y2="'+Y(0)+'"/>');
@@ -1047,6 +1143,28 @@ else init();
         setVal("form-factor", fs.expr);
         setVal("form-factor-note", fs.note);
       }
+      /* tool 9 */
+      setVal("val-rx1", fmt(S.roots.x1)); setVal("val-rx2", fmt(S.roots.x2));
+      setVal("val-rm", fmt(S.roots.vm)); setVal("val-rn", fmt(S.roots.vn));
+      syncRange("rg-rx1", S.roots.x1); syncRange("rg-rx2", S.roots.x2);
+      syncRange("rg-rm", S.roots.vm); syncRange("rg-rn", S.roots.vn);
+      if(S.tools.roots){
+        var R9=S.roots, dDelta=(R9.x1-R9.x2)*(R9.x1-R9.x2), dAxis=(R9.x1+R9.x2)/2;
+        var dFm=rootsF(R9.vm), dFn=rootsF(R9.vn);
+        function signPill(v){
+          if(v>1e-9) return '<span class="pill pos">&gt; 0</span>';
+          if(v<-1e-9) return '<span class="pill neg">&lt; 0</span>';
+          return '<span class="pill zero">= 0</span>';
+        }
+        var rh="";
+        rh += '<div class="rrow"><span class="rk">函数</span><span class="rv">y = (x − '+fmt(R9.x1)+')(x − '+fmt(R9.x2)+')</span></div>';
+        rh += '<div class="rrow"><span class="rk">条件灯 · Δ</span><span class="rv">Δ = '+fmtE(dDelta)+'　'+(dDelta>1e-9 ? '<span class="pill pos">Δ &gt; 0 成立</span>' : '<span class="pill zero">Δ = 0（两根相等）</span>')+'</span></div>';
+        rh += '<div class="rrow"><span class="rk">条件灯 · 轴</span><span class="rv">轴 x = '+fmt(dAxis)+'，'+rootsAxisRel(dAxis, R9.vm, R9.vn)+'</span></div>';
+        rh += '<div class="rrow"><span class="rk">条件灯 · f(m)</span><span class="rv">f('+fmt(R9.vm)+') = '+fmtE(dFm)+'　'+signPill(dFm)+'</span></div>';
+        rh += '<div class="rrow"><span class="rk">条件灯 · f(n)</span><span class="rv">f('+fmt(R9.vn)+') = '+fmtE(dFn)+'　'+signPill(dFn)+'</span></div>';
+        rh += '<div class="rrow"><span class="rk">当前分布</span><span class="rv crit">'+esc(rootsMorph(R9.x1, R9.x2, R9.vm, R9.vn))+'</span></div>';
+        $("read-roots").innerHTML = rh;
+      }
       /* tool 8 */
       if(S.tools.cons) updateCons();
       save();
@@ -1061,7 +1179,8 @@ else init();
       { id:"ineq",     name:"不等式染色", sub:"解集染到数轴上", panel:"panel-ineq" },
       { id:"pair",     name:"等高双点", sub:"中点 · 两根和 · 弦长", panel:"panel-pair" },
       { id:"forms",    name:"三式切换器", sub:"一般式 / 顶点式 / 交点式", panel:"panel-forms" },
-      { id:"cons",     name:"约束创造器", sub:"定条件，反向调参", panel:"panel-cons" }
+      { id:"cons",     name:"约束创造器", sub:"定条件，反向调参", panel:"panel-cons" },
+      { id:"roots",    name:"根的分布自由台", sub:"拖根 · 拖竖线 · 条件灯", panel:"panel-roots" }
     ];
     var tg = $("toolgrid");
     TOOLS.forEach(function(tool, i){
@@ -1080,7 +1199,7 @@ else init();
     });
     var b9=document.createElement("button");
     b9.className="toolbtn"; b9.disabled=true;
-    b9.innerHTML = '<span class="tnum">9</span><span>割线与切线<span class="tsub">后续接入（导数专题）</span></span>';
+    b9.innerHTML = '<span class="tnum">10</span><span>割线与切线<span class="tsub">后续接入（导数专题）</span></span>';
     tg.appendChild(b9);
 
     /* ================= controls ================= */
@@ -1106,6 +1225,24 @@ else init();
       btn.addEventListener("click", function(){
         var parts = btn.getAttribute("data-step").split(",");
         setParam(parts[0], S[parts[0]] + parseFloat(parts[1]));
+      });
+    });
+    /* tool 9 controls: nested S.roots fields, snap 0.25, keep vm < vn */
+    function setRootParam(key, v){
+      v = clamp(snap(v, 0.25), -8, 8);
+      if(key==="vm") v = Math.min(v, S.roots.vn - 0.25);
+      if(key==="vn") v = Math.max(v, S.roots.vm + 0.25);
+      S.roots[key] = Math.round(v*100)/100;
+      render();
+    }
+    [["rg-rx1","x1"],["rg-rx2","x2"],["rg-rm","vm"],["rg-rn","vn"]].forEach(function(pair){
+      var rg = $(pair[0]);
+      if(rg) rg.addEventListener("input", function(){ setRootParam(pair[1], parseFloat(rg.value)); });
+    });
+    document.querySelectorAll("[data-rstep]").forEach(function(btn){
+      btn.addEventListener("click", function(){
+        var parts = btn.getAttribute("data-rstep").split(",");
+        setRootParam(parts[0], S.roots[parts[0]] + parseFloat(parts[1]));
       });
     });
     $("btn-reset").addEventListener("click", function(){ S.a=1; S.h=0; S.k=0; prevA=1; $("note-a").style.display="none"; render(); });
@@ -1198,12 +1335,22 @@ else init();
       else if(S.tools.interval && near(S.q, 0, 30)) drag={kind:"q"};
       else if((S.tools.hline||S.tools.pair||(S.tools.ineq&&S.ineqFollow)) && Math.abs(pt.y - Y(S.c))<Math.max(20, 22/sc) && pt.x>PL && pt.x<PR) drag={kind:"hline"};
       else if(S.tools.line && pt.x>PL && pt.x<PR && pt.y>PT && pt.y<PB && Math.abs(dy - (S.m*dx+S.b))*SC < Math.max(20, 22/sc)) drag={kind:"line"};
+      if(S.tools.roots){
+        if(near(S.roots.x1, 0, 30)) drag={kind:"root1"};
+        else if(near(S.roots.x2, 0, 30)) drag={kind:"root2"};
+        else if(Math.abs(pt.x - X(S.roots.vm))<Math.max(20, 22/sc) && pt.x>PL && pt.x<PR && pt.y>PT && pt.y<PB) drag={kind:"rvm"};
+        else if(Math.abs(pt.x - X(S.roots.vn))<Math.max(20, 22/sc) && pt.x>PL && pt.x<PR && pt.y>PT && pt.y<PB) drag={kind:"rvn"};
+      }
       if(drag){
         if(drag.kind==="vertex") dragPrev={h:S.h, k:S.k};
         else if(drag.kind==="hline") dragPrev={c:S.c};
         else if(drag.kind==="line") dragPrev={b:S.b};
         else if(drag.kind==="p") dragPrev={p:S.p};
         else if(drag.kind==="q") dragPrev={q:S.q};
+        else if(drag.kind==="root1") dragPrev={x1:S.roots.x1};
+        else if(drag.kind==="root2") dragPrev={x2:S.roots.x2};
+        else if(drag.kind==="rvm") dragPrev={vm:S.roots.vm};
+        else if(drag.kind==="rvn") dragPrev={vn:S.roots.vn};
         stage.setPointerCapture(e.pointerId); e.preventDefault();
       }
     });
@@ -1220,6 +1367,14 @@ else init();
         S.p = clamp(snap(dx,0.5), -8, S.q-0.5);
       } else if(drag.kind==="q"){
         S.q = clamp(snap(dx,0.5), S.p+0.5, 8);
+      } else if(drag.kind==="root1"){
+        S.roots.x1 = clamp(snap(dx,0.25), -8, 8);
+      } else if(drag.kind==="root2"){
+        S.roots.x2 = clamp(snap(dx,0.25), -8, 8);
+      } else if(drag.kind==="rvm"){
+        S.roots.vm = clamp(snap(dx,0.25), -8, S.roots.vn-0.25);
+      } else if(drag.kind==="rvn"){
+        S.roots.vn = clamp(snap(dx,0.25), S.roots.vm+0.25, 8);
       }
       render();
     }));
@@ -1231,14 +1386,22 @@ else init();
         else if(k==="line") changed = S.b!==prev.b;
         else if(k==="p") changed = S.p!==prev.p;
         else if(k==="q") changed = S.q!==prev.q;
+        else if(k==="root1") changed = S.roots.x1!==prev.x1;
+        else if(k==="root2") changed = S.roots.x2!==prev.x2;
+        else if(k==="rvm") changed = S.roots.vm!==prev.vm;
+        else if(k==="rvn") changed = S.roots.vn!==prev.vn;
         if(changed){
-          var label={vertex:"拖顶点", hline:"拖水平线", line:"拖斜线", p:"拖区间左端", q:"拖区间右端"}[k];
+          var label={vertex:"拖顶点", hline:"拖水平线", line:"拖斜线", p:"拖区间左端", q:"拖区间右端", root1:"拖根 x₁", root2:"拖根 x₂", rvm:"拖竖线 m", rvn:"拖竖线 n"}[k];
           W3.undoPush(label, function(){
             if(k==="vertex"){ S.h=prev.h; S.k=prev.k; }
             else if(k==="hline") S.c=prev.c;
             else if(k==="line") S.b=prev.b;
             else if(k==="p") S.p=prev.p;
             else if(k==="q") S.q=prev.q;
+            else if(k==="root1") S.roots.x1=prev.x1;
+            else if(k==="root2") S.roots.x2=prev.x2;
+            else if(k==="rvm") S.roots.vm=prev.vm;
+            else if(k==="rvn") S.roots.vn=prev.vn;
             render();
           });
         }

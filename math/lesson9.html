@@ -265,6 +265,9 @@ html, body{ touch-action:manipulation;} /* 禁双击/双指缩放的手势竞争
 #w3-scroll .w3-thumb{ width:22px; height:70px; margin:4px auto 0; border-radius:11px; background:rgba(80,90,100,.45);}
 /* 撤销按钮（统一样式；WAVE3 JS 自动放进.actionbar，没有 actionbar 时浮在左下角） */
 .btn.w3-undo{ min-height:44px;}
+.btn.w3-erase{ min-height:44px;}
+.btn.w3-erase.on{ background:var(--accent, #2563eb); color:#fff;}
+#w3-erase-float{ position:fixed; left:10px; bottom:64px; z-index:75;}
 #w3-undo-float{ position:fixed; left:10px; bottom:10px; z-index:75;}
 /* 横屏双栏：画布列吸顶固定；竖屏上下结构（图上、题下）由原有窄屏规则覆盖 */
 @media (min-width:901px){
@@ -289,6 +292,13 @@ function syncUndoBtns(){ document.querySelectorAll('[data-w3-undo]').forEach(fun
 W3.undoPush = function(label, fn){ undoStack.push({label:label, fn:fn}); syncUndoBtns();};
 W3.undo = function(){ var it = undoStack.pop(); if(it){ try{ it.fn();}catch(_){}} syncUndoBtns();};
 W3.canUndo = function(){ return undoStack.length>0;};
+/* 4b) 橡皮擦模式（全局开关）：打开时各落点站先查 W3.eraseOn——点中已落点即删除（入撤销栈），不落新点、不拖动 */
+W3.eraseOn = false;
+function syncEraseBtns(){ document.querySelectorAll('[data-w3-erase]').forEach(function(b){ b.textContent = W3.eraseOn ? '橡皮擦：开' : '橡皮擦：关'; b.classList.toggle('on', W3.eraseOn); b.setAttribute('aria-pressed', W3.eraseOn ? 'true' : 'false');});}
+W3.toggleErase = function(){ W3.eraseOn = !W3.eraseOn; syncEraseBtns(); };
+document.addEventListener('click', function(e){ var b = e.target.closest('[data-w3-erase]'); if(b){ e.preventDefault(); W3.toggleErase();}});
+/* 4c) 命中容差（图坐标单位）：至少 0.5 个单位，或 22px 换算成图单位，取大者。入参为每图单位对应的 CSS 像素数 */
+W3.tolU = function(pxPerUnit){ return Math.max(0.5, 22 / Math.max(1, pxPerUnit)); };
 document.addEventListener('click', function(e){ var b = e.target.closest('[data-w3-undo]'); if(b){ e.preventDefault(); W3.undo();}});
 /* 5) 侧边下滑条 + 撤销按钮落位（DOM 就绪后执行） */
 function init(){
@@ -314,11 +324,11 @@ track.addEventListener('pointermove', function(e){ if(e.buttons) scrollToY(e.cli
 window.addEventListener('scroll', function(){ requestAnimationFrame(syncThumb);}, {passive:true});
 window.addEventListener('resize', syncThumb);
 /* 撤销按钮：优先放进.actionbar，否则浮在左下角 */
-var bar = document.querySelector('.actionbar');
-var btn = document.createElement('button');
-btn.type = 'button'; btn.className = 'btn small w3-undo'; btn.setAttribute('data-w3-undo',''); btn.textContent = '↩ 撤销上一步'; btn.disabled = true;
-if(bar){ bar.appendChild(btn);} else { btn.id = 'w3-undo-float'; document.body.appendChild(btn);}
-syncThumb(); syncUndoBtns();
+var bars = document.querySelectorAll('.actionbar');
+function mkBtn(cls, attr, txt){ var b = document.createElement('button'); b.type = 'button'; b.className = 'btn small ' + cls; b.setAttribute(attr, ''); b.textContent = txt; return b; }
+if(bars.length){ bars.forEach(function(bar){ var ub = mkBtn('w3-undo', 'data-w3-undo', '↩ 撤销上一步'); ub.disabled = true; bar.appendChild(ub); var eb = mkBtn('w3-erase', 'data-w3-erase', '橡皮擦：关'); eb.setAttribute('aria-pressed', 'false'); bar.appendChild(eb); }); }
+else { var ub = mkBtn('w3-undo', 'data-w3-undo', '↩ 撤销上一步'); ub.disabled = true; ub.id = 'w3-undo-float'; document.body.appendChild(ub); var eb = mkBtn('w3-erase', 'data-w3-erase', '橡皮擦：关'); eb.setAttribute('aria-pressed', 'false'); eb.id = 'w3-erase-float'; document.body.appendChild(eb); }
+syncThumb(); syncUndoBtns(); syncEraseBtns();
 }
 if(document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
 else init();

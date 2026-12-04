@@ -288,6 +288,9 @@ html, body{ touch-action:manipulation;} /* 禁双击/双指缩放的手势竞争
 #w3-scroll .w3-thumb{ width:22px; height:70px; margin:4px auto 0; border-radius:11px; background:rgba(80,90,100,.45);}
 /* 撤销按钮（统一样式；WAVE3 JS 自动放进.actionbar，没有 actionbar 时浮在左下角） */
 .btn.w3-undo{ min-height:44px;}
+.btn.w3-erase{ min-height:44px;}
+.btn.w3-erase.on{ background:var(--accent, #2563eb); color:#fff;}
+#w3-erase-float{ position:fixed; left:10px; bottom:64px; z-index:75;}
 #w3-undo-float{ position:fixed; left:10px; bottom:10px; z-index:75;}
 /* 横屏双栏：画布列吸顶固定；竖屏上下结构（图上、题下）由原有窄屏规则覆盖 */
 @media (min-width:901px){
@@ -313,6 +316,13 @@ function syncUndoBtns(){ document.querySelectorAll('[data-w3-undo]').forEach(fun
 W3.undoPush = function(label, fn){ undoStack.push({label:label, fn:fn}); syncUndoBtns();};
 W3.undo = function(){ var it = undoStack.pop(); if(it){ try{ it.fn();}catch(_){}} syncUndoBtns();};
 W3.canUndo = function(){ return undoStack.length>0;};
+/* 4b) 橡皮擦模式（全局开关）：打开时各落点站先查 W3.eraseOn——点中已落点即删除（入撤销栈），不落新点、不拖动 */
+W3.eraseOn = false;
+function syncEraseBtns(){ document.querySelectorAll('[data-w3-erase]').forEach(function(b){ b.textContent = W3.eraseOn ? '橡皮擦：开' : '橡皮擦：关'; b.classList.toggle('on', W3.eraseOn); b.setAttribute('aria-pressed', W3.eraseOn ? 'true' : 'false');});}
+W3.toggleErase = function(){ W3.eraseOn = !W3.eraseOn; syncEraseBtns(); };
+document.addEventListener('click', function(e){ var b = e.target.closest('[data-w3-erase]'); if(b){ e.preventDefault(); W3.toggleErase();}});
+/* 4c) 命中容差（图坐标单位）：至少 0.5 个单位，或 22px 换算成图单位，取大者。入参为每图单位对应的 CSS 像素数 */
+W3.tolU = function(pxPerUnit){ return Math.max(0.5, 22 / Math.max(1, pxPerUnit)); };
 document.addEventListener('click', function(e){ var b = e.target.closest('[data-w3-undo]'); if(b){ e.preventDefault(); W3.undo();}});
 /* 5) 侧边下滑条 + 撤销按钮落位（DOM 就绪后执行） */
 function init(){
@@ -338,11 +348,11 @@ track.addEventListener('pointermove', function(e){ if(e.buttons) scrollToY(e.cli
 window.addEventListener('scroll', function(){ requestAnimationFrame(syncThumb);}, {passive:true});
 window.addEventListener('resize', syncThumb);
 /* 撤销按钮：优先放进.actionbar，否则浮在左下角 */
-var bar = document.querySelector('.actionbar');
-var btn = document.createElement('button');
-btn.type = 'button'; btn.className = 'btn small w3-undo'; btn.setAttribute('data-w3-undo',''); btn.textContent = '↩ 撤销上一步'; btn.disabled = true;
-if(bar){ bar.appendChild(btn);} else { btn.id = 'w3-undo-float'; document.body.appendChild(btn);}
-syncThumb(); syncUndoBtns();
+var bars = document.querySelectorAll('.actionbar');
+function mkBtn(cls, attr, txt){ var b = document.createElement('button'); b.type = 'button'; b.className = 'btn small ' + cls; b.setAttribute(attr, ''); b.textContent = txt; return b; }
+if(bars.length){ bars.forEach(function(bar){ var ub = mkBtn('w3-undo', 'data-w3-undo', '↩ 撤销上一步'); ub.disabled = true; bar.appendChild(ub); var eb = mkBtn('w3-erase', 'data-w3-erase', '橡皮擦：关'); eb.setAttribute('aria-pressed', 'false'); bar.appendChild(eb); }); }
+else { var ub = mkBtn('w3-undo', 'data-w3-undo', '↩ 撤销上一步'); ub.disabled = true; ub.id = 'w3-undo-float'; document.body.appendChild(ub); var eb = mkBtn('w3-erase', 'data-w3-erase', '橡皮擦：关'); eb.setAttribute('aria-pressed', 'false'); eb.id = 'w3-erase-float'; document.body.appendChild(eb); }
+syncThumb(); syncUndoBtns(); syncEraseBtns();
 }
 if(document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
 else init();
@@ -2034,6 +2044,24 @@ else init();
       const svg = $('g-gen');
       svg.classList.add('draw-surface');
       let dragging = false, genUndoPrev = null;
+      /* 擦除/再点删除：点中已点亮的整数点 → 删它；同一次手势移动超 8px 则取消删除、转入扫点 */
+      let genEraseCand = null, genDownXY = null;
+      function genLitHit(e){
+        const p = svgPoint(svg, e);
+        const gx = (p.x - gGen.view.ox) / gGen.view.u, gy = (gGen.view.oy - p.y) / gGen.view.u;
+        const tol = W3.tolU(gGen.view.u * (svg.clientWidth / 720));
+        let best = null, bd = tol;
+        for(const ix of (S.predict.genLit || [])){ const d = Math.hypot(gx - ix, gy - ix * ix); if(d <= bd){ bd = d; best = ix; } }
+        return best;
+      }
+      function genErase(ix){
+        const prev = { lit: (S.predict.genLit || []).slice(), min: genMin, max: genMax, done: S.predict.genDone };
+        const i = S.predict.genLit.indexOf(ix); if(i < 0) return;
+        S.predict.genLit.splice(i, 1);
+        S.predict.genDone = S.predict.genLit.length >= 5;
+        W3.undoPush('擦除点', () => { S.predict.genLit = prev.lit.slice(); genMin = prev.min; genMax = prev.max; S.predict.genDone = prev.done; save(); drawGen(); renderS1(); });
+        save(); drawGen(); renderS1();
+      }
       function moveTo(e){
         const p = svgPoint(svg, e);
         const x = Math.max(-3, Math.min(3, Math.round(((p.x - gGen.view.ox) / gGen.view.u) * 2) / 2));
@@ -2052,9 +2080,21 @@ else init();
         if(changed) save();
         drawGen(); renderS1();
       }
-      svg.addEventListener('pointerdown', e => { if(S.predict.submitted) return; genUndoPrev = { lit: (S.predict.genLit || []).slice(), min: genMin, max: genMax, done: S.predict.genDone }; dragging = true; moveTo(e); try{ svg.setPointerCapture(e.pointerId); }catch(_){ } e.preventDefault(); });
-      svg.addEventListener('pointermove', W3.raf(e => { if(dragging) moveTo(e); }));
-      const end = () => { if(dragging && genUndoPrev){ const cur = S.predict.genLit || []; if(JSON.stringify(cur) !== JSON.stringify(genUndoPrev.lit) || genMin !== genUndoPrev.min || genMax !== genUndoPrev.max){ const prev = genUndoPrev; W3.undoPush('扫点', () => { S.predict.genLit = prev.lit.slice(); genMin = prev.min; genMax = prev.max; S.predict.genDone = prev.done; save(); drawGen(); renderS1(); }); } } dragging = false; };
+      svg.addEventListener('pointerdown', e => {
+        if(S.predict.submitted) return;
+        const hitIx = genLitHit(e);
+        if(W3.eraseOn){ if(hitIx !== null) genErase(hitIx); e.preventDefault(); return; }
+        if(hitIx !== null){ genEraseCand = hitIx; genDownXY = [e.clientX, e.clientY]; try{ svg.setPointerCapture(e.pointerId); }catch(_){ } e.preventDefault(); return; }
+        genUndoPrev = { lit: (S.predict.genLit || []).slice(), min: genMin, max: genMax, done: S.predict.genDone }; dragging = true; moveTo(e); try{ svg.setPointerCapture(e.pointerId); }catch(_){ } e.preventDefault();
+      });
+      svg.addEventListener('pointermove', W3.raf(e => {
+        if(genEraseCand !== null){
+          if(genDownXY && Math.hypot(e.clientX - genDownXY[0], e.clientY - genDownXY[1]) > 8){ genEraseCand = null; genDownXY = null; genUndoPrev = { lit: (S.predict.genLit || []).slice(), min: genMin, max: genMax, done: S.predict.genDone }; dragging = true; moveTo(e); }
+          return;
+        }
+        if(dragging) moveTo(e);
+      }));
+      const end = (ev) => { if(genEraseCand !== null){ if(!ev || ev.type === 'pointerup') genErase(genEraseCand); genEraseCand = null; genDownXY = null; dragging = false; return; } if(dragging && genUndoPrev){ const cur = S.predict.genLit || []; if(JSON.stringify(cur) !== JSON.stringify(genUndoPrev.lit) || genMin !== genUndoPrev.min || genMax !== genUndoPrev.max){ const prev = genUndoPrev; W3.undoPush('扫点', () => { S.predict.genLit = prev.lit.slice(); genMin = prev.min; genMax = prev.max; S.predict.genDone = prev.done; save(); drawGen(); renderS1(); }); } } dragging = false; };
       svg.addEventListener('pointerup', end);
       svg.addEventListener('pointercancel', end);
     })();
@@ -2126,6 +2166,23 @@ else init();
       svg.classList.add('draw-surface');
       const pxPerUnit = () => gBlind.view.u * (svg.clientWidth / 720); // 22px 命中换算
       let mode = null, blindUndoPrev = null; // 'contour' | 'axis'
+      /* 擦除/再点删除：删顶点＝整组预测清空（顶点+轮廓+对称轴，与「重画预测」按钮同口径），一次撤销全恢复；轮廓点可拖，纯点按才删 */
+      let contourCand = null, blindDownXY = null;
+      function blindSnap(){ return { vertex: S.predict.blindVertex ? S.predict.blindVertex.slice() : null, contour: S.predict.blindContour ? S.predict.blindContour.slice() : null, axis: S.predict.blindAxis, axisMoved: S.predict.blindAxisMoved }; }
+      function blindRestore(s){ S.predict.blindVertex = s.vertex; S.predict.blindContour = s.contour; S.predict.blindAxis = s.axis; S.predict.blindAxisMoved = s.axisMoved; S.predict.blindA = blindParams() ? blindParams().a : null; save(); drawBlind(); renderS1(); }
+      function eraseBlindAll(){
+        const prev = blindSnap();
+        S.predict.blindVertex = null; S.predict.blindContour = null; S.predict.blindA = null; S.predict.blindAxis = null; S.predict.blindAxisMoved = false;
+        W3.undoPush('擦除顶点', () => blindRestore(prev));
+        save(); drawBlind(); renderS1();
+      }
+      function eraseBlindContour(){
+        const prevC = S.predict.blindContour ? S.predict.blindContour.slice() : null;
+        if(!prevC) return;
+        S.predict.blindContour = null; S.predict.blindA = null;
+        W3.undoPush('擦除轮廓点', () => { S.predict.blindContour = prevC; S.predict.blindA = blindParams() ? blindParams().a : null; save(); drawBlind(); renderS1(); });
+        save(); drawBlind(); renderS1();
+      }
       function dataXY(e){
         const p = svgPoint(svg, e);
         return [(p.x - gBlind.view.ox) / gBlind.view.u, (gBlind.view.oy - p.y) / gBlind.view.u];
@@ -2133,6 +2190,12 @@ else init();
       svg.addEventListener('pointerdown', e => {
         if(S.predict.submitted) return;
         const [gx, gy] = dataXY(e);
+        const v = S.predict.blindVertex, c = S.predict.blindContour, tol = W3.tolU(pxPerUnit());
+        const hitV = v && Math.hypot(gx - v[0], gy - v[1]) <= tol;
+        const hitC = c && Math.hypot(gx - c[0], gy - c[1]) <= tol;
+        if(W3.eraseOn){ if(hitV) eraseBlindAll(); else if(hitC) eraseBlindContour(); e.preventDefault(); return; }
+        if(hitV){ eraseBlindAll(); e.preventDefault(); return; }
+        if(hitC){ contourCand = c.slice(); blindDownXY = [e.clientX, e.clientY]; mode = null; try{ svg.setPointerCapture(e.pointerId); }catch(_){ } e.preventDefault(); return; }
         const axisX = S.predict.blindAxis != null ? S.predict.blindAxis : 0;
         if(S.predict.blindVertex && Math.abs(gx - axisX) * pxPerUnit() < 22){ mode = 'axis'; }
         else if(!S.predict.blindVertex){
@@ -2160,8 +2223,16 @@ else init();
           drawBlind();
         }
       }
-      svg.addEventListener('pointermove', W3.raf(e => { if(!S.predict.submitted && mode) applyMove(e); }));
-      const end = () => {
+      svg.addEventListener('pointermove', W3.raf(e => {
+        if(S.predict.submitted) return;
+        if(contourCand){
+          if(blindDownXY && Math.hypot(e.clientX - blindDownXY[0], e.clientY - blindDownXY[1]) > 8){ blindUndoPrev = { contour: contourCand, axis: S.predict.blindAxis, axisMoved: S.predict.blindAxisMoved }; contourCand = null; mode = 'contour'; applyMove(e); }
+          return;
+        }
+        if(mode) applyMove(e);
+      }));
+      const end = (ev) => {
+        if(contourCand){ if(!ev || ev.type === 'pointerup') eraseBlindContour(); contourCand = null; mode = null; drawBlind(); renderS1(); return; }
         if(mode === 'contour'){ const prev = blindUndoPrev; if(JSON.stringify(S.predict.blindContour) !== JSON.stringify(prev ? prev.contour : null)){ W3.undoPush('拖轮廓点', () => { S.predict.blindContour = prev.contour ? prev.contour.slice() : null; S.predict.blindA = blindParams() ? blindParams().a : null; save(); drawBlind(); renderS1(); }); } S.predict.blindA = blindParams() ? blindParams().a : null; save(); }
         else if(mode === 'axis'){ const prev = blindUndoPrev; if(prev && S.predict.blindAxis !== prev.axis){ W3.undoPush('拖对称轴', () => { S.predict.blindAxis = prev.axis; S.predict.blindAxisMoved = prev.axisMoved; save(); drawBlind(); renderS1(); }); } }
         mode = null;
@@ -2286,9 +2357,25 @@ else init();
       updateGrow();
     }
     $('grow-plot').addEventListener('click', dropGrowPoint);
-    /* 画布打点通道：直接在画布上点按，按点按位置的横坐标（经 setGrowX 吸附 0.5）落点，与滑杆＋「落点」按钮双通道并存 */
+    /* 画布打点通道：直接在画布上点按，按点按位置的横坐标（经 setGrowX 吸附 0.5）落点，与滑杆＋「落点」按钮双通道并存；
+       点中已落的点（或橡皮开时点中）→ 删掉它，删除/恢复都按「落点」撤销的同口径重算 hitBracket1/hitFinal2 */
     $('g-grow').addEventListener('pointerdown', e => {
-      const p = svgPoint($('g-grow'), e);
+      const svg = $('g-grow');
+      const p = svgPoint(svg, e);
+      const gx = (p.x - gGrow.view.ox) / gGrow.view.u, gy = (gGrow.view.oy - p.y) / gGrow.view.u;
+      const tol = W3.tolU(gGrow.view.u * (svg.clientWidth / 720));
+      let hitX = null, bd = tol;
+      S.grow.points.forEach(x0 => { const d = Math.hypot(gx - x0, gy - growY(x0)); if(d <= bd){ bd = d; hitX = x0; } });
+      if(hitX !== null){
+        const x0 = hitX, i = S.grow.points.indexOf(x0);
+        S.grow.points.splice(i, 1);
+        S.grow.hitBracket1 = S.grow.points.indexOf(3) >= 0; S.grow.hitFinal2 = S.grow.points.some(px => growY(px) === 2);
+        W3.undoPush('擦除点', () => { if(S.grow.points.indexOf(x0) < 0){ S.grow.points.push(x0); S.grow.points.sort((a, b) => a - b); } S.grow.hitBracket1 = S.grow.points.indexOf(3) >= 0; S.grow.hitFinal2 = S.grow.points.some(px => growY(px) === 2); save(); updateGrow(); });
+        save(); updateGrow();
+        e.preventDefault();
+        return;
+      }
+      if(W3.eraseOn){ e.preventDefault(); return; }
       setGrowX((p.x - gGrow.view.ox) / gGrow.view.u);
       dropGrowPoint();
       e.preventDefault();
@@ -3261,11 +3348,33 @@ else init();
       let drag = null, dragPrev = null;
       const pxPerUnit = () => gBound.view.u * (svg.clientWidth / 720); // 22px 命中换算
       const nearMark = (gx, gy, m) => m && Math.hypot(gx - m[0], gy - m[1]) * pxPerUnit() <= 22;
+      /* 擦除点标：清空该点标（选项组同步清空），入撤销栈，恢复口径与「点标」撤销一致 */
+      function eraseMark(which){
+        const prevA = S.boundary.markA ? S.boundary.markA.slice() : null;
+        const prevB = S.boundary.markB ? S.boundary.markB.slice() : null;
+        if(which === 'A'){ S.boundary.markA = null; S.boundary.a = ''; boundAGroup.select(''); }
+        else { S.boundary.markB = null; S.boundary.b = ''; boundBGroup.select(''); }
+        W3.undoPush('擦除点标', () => { S.boundary.markA = prevA; S.boundary.a = prevA ? prevA[0] + ',' + prevA[1] : ''; boundAGroup.select(S.boundary.a); S.boundary.markB = prevB; S.boundary.b = prevB ? prevB[0] + ',' + prevB[1] : ''; boundBGroup.select(S.boundary.b); save(); drawBound(); renderS4(); });
+        save(); drawBound(); renderS4();
+      }
       svg.addEventListener('pointerdown', e => {
         const p = svgPoint(svg, e);
         const gx = (p.x - gBound.view.ox) / gBound.view.u, gy = (gBound.view.oy - p.y) / gBound.view.u;
+        if(W3.eraseOn){
+          if(nearMark(gx, gy, S.boundary.markA)) eraseMark('A');
+          else if(nearMark(gx, gy, S.boundary.markB)) eraseMark('B');
+          e.preventDefault();
+          return;
+        }
         if(markMode){
           const which = markMode;
+          /* 点标模式下点中已有的同名点标 → 擦除它，而不是在原地重点一次 */
+          if(nearMark(gx, gy, which === 'A' ? S.boundary.markA : S.boundary.markB)){
+            markMode = null;
+            eraseMark(which);
+            $('bound-mark-note').textContent = '已擦除该点标（点「撤销上一步」可恢复）。';
+            return;
+          }
           const prevA = S.boundary.markA ? S.boundary.markA.slice() : null;
           const prevB = S.boundary.markB ? S.boundary.markB.slice() : null;
           const snap = [Math.max(-6, Math.min(7, Math.round(gx))), Math.max(-4, Math.min(9, Math.round(gy)))];
@@ -3301,7 +3410,7 @@ else init();
         else rulerY = Math.max(0, Math.min(9, Math.round(((gBound.view.oy - p.y) / gBound.view.u) * 2) / 2));
         drawBound();
       }));
-      const end = () => { if(drag === 'markA' || drag === 'markB'){ const prev = dragPrev, which = drag; if(prev && JSON.stringify(which === 'markA' ? S.boundary.markA : S.boundary.markB) !== JSON.stringify(prev)){ W3.undoPush('拖点标', () => { if(which === 'markA'){ S.boundary.markA = prev.slice(); S.boundary.a = prev[0] + ',' + prev[1]; boundAGroup.select(S.boundary.a); } else { S.boundary.markB = prev.slice(); S.boundary.b = prev[0] + ',' + prev[1]; boundBGroup.select(S.boundary.b); } save(); drawBound(); renderS4(); }); save(); drawBound(); renderS4(); } } drag = null; dragPrev = null; };
+      const end = () => { if(drag === 'markA' || drag === 'markB'){ const prev = dragPrev, which = drag; if(prev && JSON.stringify(which === 'markA' ? S.boundary.markA : S.boundary.markB) === JSON.stringify(prev)){ /* 纯点按点标（按下松开没挪位）→ 擦除；拖动挪位仍是修正 */ drag = null; dragPrev = null; eraseMark(which === 'markA' ? 'A' : 'B'); return; } if(prev && JSON.stringify(which === 'markA' ? S.boundary.markA : S.boundary.markB) !== JSON.stringify(prev)){ W3.undoPush('拖点标', () => { if(which === 'markA'){ S.boundary.markA = prev.slice(); S.boundary.a = prev[0] + ',' + prev[1]; boundAGroup.select(S.boundary.a); } else { S.boundary.markB = prev.slice(); S.boundary.b = prev[0] + ',' + prev[1]; boundBGroup.select(S.boundary.b); } save(); drawBound(); renderS4(); }); save(); drawBound(); renderS4(); } } drag = null; dragPrev = null; };
       svg.addEventListener('pointerup', end);
       svg.addEventListener('pointercancel', end);
     })();
@@ -3447,8 +3556,26 @@ else init();
         $('mig-probe-read').textContent = '坐标探针读数：' + fmtCoordQ(migProbe.x, migProbe.y) + (migProbe.x === t.h && migProbe.y === t.k ? '（这是顶点）' : '');
         drawMig();
       }
-      svg.addEventListener('pointerdown', e => { probeTo(e); try{ svg.setPointerCapture(e.pointerId); }catch(_){ } e.preventDefault(); });
-      svg.addEventListener('pointermove', W3.raf(e => { if(e.buttons) probeTo(e); }));
+      svg.addEventListener('pointerdown', e => {
+        /* 橡皮模式：点中已钉的坐标钉 → 拔掉它（入撤销栈，按原位恢复）；普通模式点按仍是探针读数，不动钉 */
+        if(W3.eraseOn){
+          const p = svgPoint(svg, e);
+          const gx = (p.x - gMig.view.ox) / gMig.view.u, gy = (gMig.view.oy - p.y) / gMig.view.u;
+          const tol = W3.tolU(gMig.view.u * (svg.clientWidth / 720));
+          let bi = -1, bd = tol;
+          S.transfer.pins.forEach((pin, i) => { const d = Math.hypot(gx - pin[0], gy - pin[1]); if(d <= bd){ bd = d; bi = i; } });
+          if(bi >= 0){
+            const pin = S.transfer.pins[bi].slice(), idx = bi;
+            S.transfer.pins.splice(bi, 1);
+            W3.undoPush('擦除坐标钉', () => { S.transfer.pins.splice(Math.min(idx, S.transfer.pins.length), 0, pin); save(); drawMig(); });
+            save(); drawMig();
+          }
+          e.preventDefault();
+          return;
+        }
+        probeTo(e); try{ svg.setPointerCapture(e.pointerId); }catch(_){ } e.preventDefault();
+      });
+      svg.addEventListener('pointermove', W3.raf(e => { if(e.buttons && !W3.eraseOn) probeTo(e); }));
     })();
     $('mig-pin').addEventListener('click', () => {
       if(!migProbe){ $('mig-probe-read').textContent = '先在目标曲线上点一下，探针有读数后才能钉。'; return; }
@@ -3673,6 +3800,13 @@ else init();
         const gx = Math.max(-6, Math.min(7, Math.round((pt.x - gDeepCreate.view.ox) / gDeepCreate.view.u)));
         const gy = Math.max(-3, Math.min(6, Math.round((gDeepCreate.view.oy - pt.y) / gDeepCreate.view.u)));
         const prev = S.deep.cVertex ? S.deep.cVertex.slice() : null;
+        /* 再点一下已选的顶点（或橡皮开时点中它）→ 取消选择，入撤销栈可恢复 */
+        if(prev && prev[0] === gx && prev[1] === gy){
+          S.deep.cVertex = null; save(); drawDeepCreate(); e.preventDefault();
+          W3.undoPush('擦除选点', () => { S.deep.cVertex = prev; save(); drawDeepCreate(); });
+          return;
+        }
+        if(W3.eraseOn){ e.preventDefault(); return; }
         S.deep.cVertex = [gx, gy]; save(); drawDeepCreate(); e.preventDefault();
         W3.undoPush('选顶点', () => { S.deep.cVertex = prev; save(); drawDeepCreate(); });
       });

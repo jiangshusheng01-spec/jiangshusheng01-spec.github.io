@@ -196,21 +196,24 @@ else init();
   </label>
   <div class="banner test" id="testBanner" style="display:none">测试模式已开启：所有步骤已解锁，本模式下的操作不写入学习成绩。</div>
 
-  <!-- ============ 步骤 1 预测 ============ -->
+  <!-- ============ 步骤 1 先读图，再预见 ============ -->
   <section class="card" id="s1">
-    <h2>第 1 步 · 预测：先猜性质结论，再揭示 <span class="badge todo" data-stepbadge="1">未完成</span></h2>
+    <h2>第 1 步 · 先读图，再预见 <span class="badge todo" data-stepbadge="1">未完成</span></h2>
     <div class="body">
-      <p>下面这张分段函数图象是本课的主图。先不急着细读——凭第一眼盲猜两条<strong>性质综合结论</strong>，锁定之后再揭示全图与关键标注对答案。记账题盲填不预览，猜错不扣分，但要先猜。</p>
+      <p>下面这张分段函数图象是本课的主图，<strong>全程看得见、带刻度</strong>。先在图上读两件事——比较 f(−4) 与 f(2) 的大小、数清方程 f(x) = 0 的解的个数（看得见地读，不猜）；再预见一个新情形：整张图象向上平移 1 个单位后，解的个数会变几个。三件都填好，一起提交对照（提交后图上会补全标注）。</p>
       <canvas id="c1" width="760" height="420"></canvas>
-      <h3>盲猜一：比较 f(−4) 与 f(2) 的大小</h3>
+      <h3>读图一：比较 f(−4) 与 f(2) 的大小</h3>
       <p>f(−4)
         <select id="pCmp"><option value="">请选择</option><option value="gt">＞</option><option value="eq">＝</option><option value="lt">＜</option></select>
         f(2)</p>
-      <h3>盲猜二：方程 f(x) = 0 有几个解（即函数有几个零点）？</h3>
+      <h3>读图二：方程 f(x) = 0 有几个解（即函数有几个零点）？</h3>
       <p>解的个数 =
         <select id="pZero"><option value="">请选择</option><option value="0">0 个</option><option value="1">1 个</option><option value="2">2 个</option><option value="3">3 个</option><option value="4">4 个</option><option value="5">5 个</option></select></p>
+      <h3>预见：把整张图象向上平移 1 个单位，得到新函数 g。方程 g(x) = 0 有几个解？</h3>
+      <p>先在脑子里把整张图抬高 1 格，想清它与 x 轴的交点怎么变，再选。解的个数 =
+        <select id="pShift"><option value="">请选择</option><option value="0">0 个</option><option value="1">1 个</option><option value="2">2 个</option><option value="3">3 个</option><option value="4">4 个</option><option value="5">5 个</option></select></p>
       <p class="fb" id="fb1"></p>
-      <button id="btn1" type="button">锁定盲猜并揭示全图</button>
+      <button id="btn1" type="button">提交并对照</button>
     </div>
   </section>
 
@@ -721,7 +724,7 @@ var SNAP_KEY = "math-lesson15-v1::test-snapshot";
 
 function blankState(){
   return { fp: KEY_FP, history: [],
-    s1:false, s1att:0, pCmp:null, pZero:null,
+    s1:false, s1att:0, pCmp:null, pZero:null, pShift:null, s1v:2,
     decOk:false, cmpOk:false, landPt:null, s2att:0,
     gPts:[[-4,2],[-2,3],[-1,1]], placed:false, solOk:false, s3att:0,
     keyS1:false, keyS2:false, keyHints:0, hintLvl:0, sawSolution:false,
@@ -752,7 +755,10 @@ function load(){
       if(p && p.fp === KEY_FP){ S = Object.assign(blankState(), p);
         /* 旧存档平滑合并：新字段取默认值；复画关指纹若已变更，只重置复画关，其余进度不动 */
         if(p.rdFp && p.rdFp !== RD_FP){ S.rdPts=[[-4,0],[-2,2],[0,0],[2,2],[4,0]]; S.rdBuild=false; S.rdCritOk=false; S.rd2Lock=false; S.rdMig=false; }
-        S.rdFp = RD_FP; }
+        S.rdFp = RD_FP;
+        /* 第 1 步去盲猜改版：旧盲猜完成转历史，本步按「读图＋预见」重做，其余步进度不动 */
+        if(p.s1v !== 2){ if(S.s1){ S.history.push({note:"第 1 步题面变更（盲猜→读图＋预见），旧完成转历史", at:Date.now()}); } S.s1=false; S.s1att=0; S.pCmp=null; S.pZero=null; S.pShift=null; }
+        S.s1v = 2; }
       else if(p){ var h = blankState(); h.history = [{oldFp:p.fp||"unknown", at:Date.now()}]; S = h; }
     }
   }catch(e){}
@@ -856,36 +862,30 @@ function drawMain(g,v,annotate,hlSeg){
   label(g,v,2,-1,"最低点 (2, −1) · f(2) = −1",css("--orange"),-40,30);
   label(g,v,5,2,"右端点 (5, 2)",css("--blue"),-104,-14);
 }
-/* 盲猜锁定前的轮廓口径：只画坐标轴线（无刻度数字）与曲线本身——
-   关键点圆点、坐标/数值标签、零点与极值标注全部隐藏，锁定（S.s1）后才揭示 */
-function drawAxesBare(g,v){
-  var r=v.r;
-  g.strokeStyle=css("--mut"); g.lineWidth=1.6;
-  g.beginPath(); g.moveTo(v.px(r.xmin),v.py(0)); g.lineTo(v.px(r.xmax),v.py(0)); g.stroke();
-  g.beginPath(); g.moveTo(v.px(0),v.py(r.ymin)); g.lineTo(v.px(0),v.py(r.ymax)); g.stroke();
-  g.fillStyle=css("--mut"); g.font="13px sans-serif";
-  g.fillText("x", v.px(r.xmax)-14, v.py(0)+16); g.fillText("y", v.px(0)+8, v.py(r.ymax)+14);
-}
-function drawMainCurve(g,v){
-  drawPoly(g,v,segL(),css("--blue"),3.5);
-  drawPoly(g,v,SEGM,css("--blue"),3.5);
-  drawPoly(g,v,SEGR,css("--blue"),3.5);
+/* 第 1 步预见的对照图：主图整体上移 1 格（橙色虚线）——原图两个最低点 (−2, −1) 与 (2, −1)
+   恰好被抬到 x 轴上，零点由 4 个变 2 个；第 1 步提交后在 c1 上叠画，供预见对照 */
+function drawMainShifted(g,v){
+  function up(pts){ return pts.map(function(p){ return [p[0], p[1]+1]; }); }
+  drawPoly(g,v,up(segL()),css("--orange"),3,[7,5]);
+  drawPoly(g,v,up(SEGM),css("--orange"),3,[7,5]);
+  drawPoly(g,v,up(SEGR),css("--orange"),3,[7,5]);
+  drawPt(g,v,-2,0,css("--orange"),7); drawPt(g,v,2,0,css("--orange"),7);
+  label(g,v,-2,0,"上移后零点 −2",css("--orange"),-118,26);
+  label(g,v,2,0,"上移后零点 2",css("--orange"),-30,26);
+  label(g,v,4.4,3.6,"橙虚线＝上移 1 格的新图象",css("--orange"),-196,-8);
 }
 function drawC1(){
   var o=ctx2("c1"), v=makeView(o.c,R_MAIN); o.g.clearRect(0,0,v.W,v.H);
-  if(!S.s1){ drawAxesBare(o.g,v); drawMainCurve(o.g,v); return; }
   drawAxes(o.g,v);
-  drawMain(o.g,v,true,false);
+  /* 提交前：全图可见、带刻度，但不印零点/函数值标注（读图题的答案要自己读）；提交后才全标注＋叠平移图 */
+  drawMain(o.g,v,!!S.s1,false);
+  if(S.s1) drawMainShifted(o.g,v);
 }
 function landOK(){
   return !!S.landPt && Math.abs(S.landPt[0]+3)<=0.5 && Math.abs(S.landPt[1]-0)<=0.5;
 }
 function drawC2(){
   var o=ctx2("c2"), v=makeView(o.c,R_MAIN); o.g.clearRect(0,0,v.W,v.H);
-  if(!S.s1){ /* 盲猜未锁定前，同一张主图在各站都只留轮廓，标注随第 1 步锁定一并揭示 */
-    drawAxesBare(o.g,v); drawMainCurve(o.g,v);
-    if(S.landPt) drawPt(o.g,v,S.landPt[0],S.landPt[1], landOK()?css("--ok"):css("--pred"),8);
-    return; }
   drawAxes(o.g,v);
   drawMain(o.g,v,true,false);
   if(S.decOk) drawPoly(o.g,v,segL().filter(function(p){return p[0]<=-2;}),css("--orange"),6);
@@ -964,11 +964,6 @@ function segCrossings(k){
 function drawC6(){
   var o=ctx2("c6"), v=makeView(o.c,R_MAIN); o.g.clearRect(0,0,v.W,v.H);
   var k=S.kVal;
-  if(!S.s1){ /* 盲猜未锁定前只留轮廓与水平线本身，不标数值、不点交点 */
-    drawAxesBare(o.g,v); drawMainCurve(o.g,v);
-    o.g.strokeStyle=css("--orange"); o.g.lineWidth=2.6;
-    o.g.beginPath(); o.g.moveTo(v.px(v.r.xmin),v.py(k)); o.g.lineTo(v.px(v.r.xmax),v.py(k)); o.g.stroke();
-    return; }
   drawAxes(o.g,v);
   drawMain(o.g,v,true,false);
   o.g.strokeStyle=css("--orange"); o.g.lineWidth=2.6;
@@ -1012,7 +1007,7 @@ function refreshGates(){
 }
 function attemptsWeak(){
   var w=[];
-  if(S.s1att>1) w.push("预测盲猜（尝试 "+S.s1att+" 次）");
+  if(S.s1att>1) w.push("第 1 步读图＋预见（尝试 "+S.s1att+" 次）");
   if(S.s2att>2) w.push("读图即推理（尝试 "+S.s2att+" 次）");
   if(S.s3att>3) w.push("半图补全与解集（尝试 "+S.s3att+" 次）");
   if(S.s4att>2) w.push("关键步性质综合（尝试 "+S.s4att+" 次，最终结果："+(S.keyS2?"已完成":"未完成")+"）");
@@ -1119,17 +1114,16 @@ function renderOverview(){
   }).join("");
 }
 
-/* ================= 步骤 1 预测 ================= */
+/* ================= 步骤 1 先读图，再预见 ================= */
 $("btn1").addEventListener("click",function(){
   if(S.s1) return;
-  var a=$("pCmp").value, b=$("pZero").value;
-  if(a===""||b===""){ fb("fb1",false,"先把两个盲猜都选好，再锁定。"); return; }
-  S.s1att++; S.pCmp=a; S.pZero=parseInt(b,10);
+  var a=$("pCmp").value, b=$("pZero").value, d=$("pShift").value;
+  if(a===""||b===""||d===""){ fb("fb1",false,"先把读图两问和预见都选好，再提交。"); return; }
+  S.s1att++; S.pCmp=a; S.pZero=parseInt(b,10); S.pShift=parseInt(d,10);
   S.s1=true;
   drawC1();
-  var okC=S.pCmp==="gt", okZ=S.pZero===4;
-  if(okC&&okZ){ fb("fb1",true,"揭示对照：f(−4) = 3，f(2) = −1，所以 f(−4) ＞ f(2)；图象与 x 轴交于 −3、−1、1、3 四处，方程 f(x) = 0 有 4 个解。两个盲猜都对——这张分段图的骨架你已经看准了。顺带看清两个端点细节：左端 (−4, 3) 是实心点取得到，(0, 3) 是空心点取不到，所以函数没有最大值。"); }
-  else{ fb("fb1",true,"揭示对照：f(−4) = 3 ＞ f(2) = −1（看标注的两个点）；零点共 4 个——左段交 x 轴于 −3 与 −1，中段交于 1，右段交于 3。盲猜已锁定记账。顺带看清：(0, 3) 是空心点，y = 3 取不到，所以函数没有最大值，只有最小值 −1。"); }
+  var okC=S.pCmp==="gt", okZ=S.pZero===4, okS=S.pShift===2;
+  fb("fb1", okC&&okZ, "对照：f(−4) = 3，f(2) = −1，所以 f(−4) ＞ f(2)（读图一"+(okC?"读对了":"——看图上标注的两个点再确认")+"）；图象与 x 轴交于 −3、−1、1、3 四处，方程 f(x) = 0 有 4 个解（读图二"+(okZ?"读对了":"——沿着图把交点数一遍")+"）。预见："+(okS?"对了——":"答案是 2 个——")+"整图上移 1 格，原图两个最低点 (−2, −1) 与 (2, −1) 恰好被抬到 x 轴上，零点只剩 −2 与 2（图上橙虚线）。顺带看清端点：左端 (−4, 3) 是实心点取得到，(0, 3) 是空心点取不到，所以函数没有最大值，只有最小值 −1。本步已记账。");
   save(); refreshGates();
 });
 
@@ -1489,6 +1483,7 @@ function restoreUI(){
   /* 完整重绘：以当前 S 为唯一状态源，重置全部表单、反馈、画布与滑杆，等效整页刷新后的初始渲染。 */
   /* 步骤 1 */
   $("pCmp").value=S.pCmp||""; $("pZero").value=(S.pZero===null||S.pZero===undefined)?"":String(S.pZero);
+  $("pShift").value=(S.pShift===null||S.pShift===undefined)?"":String(S.pShift);
   /* 步骤 2 */
   ["decL","decR"].forEach(function(id){ $(id).value=""; });
   $("cmp1").value=""; $("cmp2").value="";

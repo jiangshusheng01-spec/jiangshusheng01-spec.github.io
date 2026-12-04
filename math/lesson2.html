@@ -1573,7 +1573,7 @@ else init();
         if(!e.target.classList || !e.target.classList.contains('hitcurve')) return;
         const p = svgPoint(svg, e);
         g.drag = { startX: p.x, startV: onVal.current() };
-        svg.setPointerCapture(e.pointerId);
+        try{ svg.setPointerCapture(e.pointerId); }catch(_){ }
         document.body.classList.add('drag-hilite');
         e.preventDefault();
       });
@@ -1596,7 +1596,7 @@ else init();
         if(!e.target.classList || !e.target.classList.contains('hitvertex')) return;
         vPrev = onVal.current ? onVal.current() : null;
         g.vdrag = true;
-        svg.setPointerCapture(e.pointerId);
+        try{ svg.setPointerCapture(e.pointerId); }catch(_){ }
         document.body.classList.add('drag-hilite');
         document.body.classList.add('drag-hilite-k');
         moveV(e);
@@ -2033,11 +2033,14 @@ else init();
             S.predict.genLit.push(ix); changed = true;
           }
         }
+        // 点按通道：点中（或点近）哪个整数点，就直接点亮哪个，不依赖扫过的区间——点一次就出点
+        const nearIx = GEN_INTS.reduce((b, ix) => Math.abs(ix - x) < Math.abs(b - x) ? ix : b, GEN_INTS[0]);
+        if(S.predict.genLit.indexOf(nearIx) < 0){ S.predict.genLit.push(nearIx); changed = true; }
         if(S.predict.genLit.length >= 5 && !S.predict.genDone){ S.predict.genDone = true; changed = true; }
         if(changed) save();
         drawGen(); renderS1();
       }
-      svg.addEventListener('pointerdown', e => { if(S.predict.submitted) return; genUndoPrev = { lit: (S.predict.genLit || []).slice(), min: genMin, max: genMax, done: S.predict.genDone }; dragging = true; svg.setPointerCapture(e.pointerId); moveTo(e); e.preventDefault(); });
+      svg.addEventListener('pointerdown', e => { if(S.predict.submitted) return; genUndoPrev = { lit: (S.predict.genLit || []).slice(), min: genMin, max: genMax, done: S.predict.genDone }; dragging = true; moveTo(e); try{ svg.setPointerCapture(e.pointerId); }catch(_){ } e.preventDefault(); });
       svg.addEventListener('pointermove', W3.raf(e => { if(dragging) moveTo(e); }));
       const end = () => { if(dragging && genUndoPrev){ const cur = S.predict.genLit || []; if(JSON.stringify(cur) !== JSON.stringify(genUndoPrev.lit) || genMin !== genUndoPrev.min || genMax !== genUndoPrev.max){ const prev = genUndoPrev; W3.undoPush('扫点', () => { S.predict.genLit = prev.lit.slice(); genMin = prev.min; genMax = prev.max; S.predict.genDone = prev.done; save(); drawGen(); renderS1(); }); } } dragging = false; };
       svg.addEventListener('pointerup', end);
@@ -2130,8 +2133,8 @@ else init();
           return;
         } else mode = 'contour';
         blindUndoPrev = { contour: S.predict.blindContour ? S.predict.blindContour.slice() : null, axis: S.predict.blindAxis, axisMoved: S.predict.blindAxisMoved };
-        svg.setPointerCapture(e.pointerId);
         applyMove(e);
+        try{ svg.setPointerCapture(e.pointerId); }catch(_){ }
         e.preventDefault();
       });
       function applyMove(e){
@@ -2255,11 +2258,13 @@ else init();
     $('grow-x-range').addEventListener('input', e => setGrowX(Number(e.target.value)));
     $('grow-x-minus').addEventListener('click', () => setGrowX(growX - 0.5));
     $('grow-x-plus').addEventListener('click', () => setGrowX(growX + 0.5));
-    $('grow-plot').addEventListener('click', () => {
+    function dropGrowPoint(){
       let changed = false;
       if(S.grow.points.indexOf(growX) < 0){
         S.grow.points.push(growX);
         S.grow.points.sort((a, b) => a - b);
+        const x0 = growX;
+        W3.undoPush('落点', () => { const i = S.grow.points.indexOf(x0); if(i >= 0) S.grow.points.splice(i, 1); S.grow.hitBracket1 = S.grow.points.indexOf(3) >= 0; S.grow.hitFinal2 = S.grow.points.some(px => growY(px) === 2); save(); updateGrow(); });
         changed = true;
       }
       /* 落点取证：点真正落到画布上才记小任务——落点 x=3 时括号里等于 1；落点纵坐标 = 2 时最后一步加完等于 2 */
@@ -2267,6 +2272,14 @@ else init();
       if(growY(growX) === 2 && !S.grow.hitFinal2){ S.grow.hitFinal2 = true; changed = true; }
       if(changed) save();
       updateGrow();
+    }
+    $('grow-plot').addEventListener('click', dropGrowPoint);
+    /* 画布打点通道：直接在画布上点按，按点按位置的横坐标（经 setGrowX 吸附 0.5）落点，与滑杆＋「落点」按钮双通道并存 */
+    $('g-grow').addEventListener('pointerdown', e => {
+      const p = svgPoint($('g-grow'), e);
+      setGrowX((p.x - gGrow.view.ox) / gGrow.view.u);
+      dropGrowPoint();
+      e.preventDefault();
     });
     $('grow-connect').addEventListener('click', e => {
       if(!armDebounce(e.currentTarget)) return;
@@ -2561,8 +2574,8 @@ else init();
         if(e.target.classList && e.target.classList.contains('main-hline')) mode = 'line';
         else if(Math.abs(gy - mainLineY) * pxPerUnit() < 22) mode = 'line';
         else mode = 'probe';
-        svg.setPointerCapture(e.pointerId);
         if(mode === 'line') applyLine(gy); else applyProbe(gx);
+        try{ svg.setPointerCapture(e.pointerId); }catch(_){ }
         e.preventDefault();
       });
       svg.addEventListener('pointermove', W3.raf(e => {
@@ -3260,7 +3273,7 @@ else init();
         else if(Math.abs(gx - rulerX) * pxPerUnit() < 22) drag = 'v';
         else if(Math.abs(gy - rulerY) * pxPerUnit() < 22) drag = 'h';
         if(!drag) return; // 未命中可拖元素：不 preventDefault，放行页面纵向滚动
-        svg.setPointerCapture(e.pointerId);
+        try{ svg.setPointerCapture(e.pointerId); }catch(_){ }
         e.preventDefault();
       });
       svg.addEventListener('pointermove', W3.raf(e => {
@@ -3422,7 +3435,7 @@ else init();
         $('mig-probe-read').textContent = '坐标探针读数：' + fmtCoordQ(migProbe.x, migProbe.y) + (migProbe.x === t.h && migProbe.y === t.k ? '（这是顶点）' : '');
         drawMig();
       }
-      svg.addEventListener('pointerdown', e => { svg.setPointerCapture(e.pointerId); probeTo(e); e.preventDefault(); });
+      svg.addEventListener('pointerdown', e => { probeTo(e); try{ svg.setPointerCapture(e.pointerId); }catch(_){ } e.preventDefault(); });
       svg.addEventListener('pointermove', W3.raf(e => { if(e.buttons) probeTo(e); }));
     })();
     $('mig-pin').addEventListener('click', () => {

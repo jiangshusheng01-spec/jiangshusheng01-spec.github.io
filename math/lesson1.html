@@ -1385,7 +1385,7 @@ else init();
         if(!e.target.classList || !e.target.classList.contains('hitcurve')) return;
         const p = svgPoint(svg, e);
         g.drag = { startX: p.x, startY: p.y, startV: onVal.current() };
-        svg.setPointerCapture(e.pointerId);
+        try{ svg.setPointerCapture(e.pointerId); }catch(_){ }
         document.body.classList.add('drag-hilite');
         e.preventDefault();
       });
@@ -1793,11 +1793,14 @@ else init();
             S.predict.genLit.push(ix); changed = true;
           }
         }
+        // 点按通道：点中（或点近）哪个整数点，就直接点亮哪个，不依赖扫过的区间——点一次就出点
+        const nearIx = GEN_INTS.reduce((b, ix) => Math.abs(ix - x) < Math.abs(b - x) ? ix : b, GEN_INTS[0]);
+        if(S.predict.genLit.indexOf(nearIx) < 0){ S.predict.genLit.push(nearIx); changed = true; }
         if(S.predict.genLit.length >= 5 && !S.predict.genDone){ S.predict.genDone = true; changed = true; }
         if(changed) save();
         drawGen(); renderS1();
       }
-      svg.addEventListener('pointerdown', e => { if(S.predict.submitted) return; genUndoPrev = { lit: (S.predict.genLit || []).slice(), min: genMin, max: genMax, done: S.predict.genDone }; dragging = true; svg.setPointerCapture(e.pointerId); moveTo(e); e.preventDefault(); });
+      svg.addEventListener('pointerdown', e => { if(S.predict.submitted) return; genUndoPrev = { lit: (S.predict.genLit || []).slice(), min: genMin, max: genMax, done: S.predict.genDone }; dragging = true; moveTo(e); try{ svg.setPointerCapture(e.pointerId); }catch(_){ } e.preventDefault(); });
       svg.addEventListener('pointermove', W3.raf(e => { if(dragging) moveTo(e); }));
       const end = () => { if(dragging && genUndoPrev){ const cur = S.predict.genLit || []; if(JSON.stringify(cur) !== JSON.stringify(genUndoPrev.lit) || genMin !== genUndoPrev.min || genMax !== genUndoPrev.max){ const prev = genUndoPrev; W3.undoPush('扫点', () => { S.predict.genLit = prev.lit.slice(); genMin = prev.min; genMax = prev.max; S.predict.genDone = prev.done; save(); drawGen(); renderS1(); }); } } dragging = false; };
       svg.addEventListener('pointerup', end);
@@ -1862,8 +1865,8 @@ else init();
           mode = 'contour';
           S.predict.blindContour = [Math.max(-6, Math.min(7, Math.round(gx * 2) / 2)), Math.max(-3, Math.min(10, Math.round(gy * 2) / 2))];
         }
-        svg.setPointerCapture(e.pointerId);
         save(); drawBlind(); renderS1();
+        try{ svg.setPointerCapture(e.pointerId); }catch(_){ }
         e.preventDefault();
       });
       svg.addEventListener('pointermove', W3.raf(e => {
@@ -1990,7 +1993,7 @@ else init();
     $('grow-orig-toggle').addEventListener('change', e => {
       $('grow-chain-orig').style.display = e.target.checked ? '' : 'none';
     });
-    $('grow-plot').addEventListener('click', () => {
+    function dropGrowPoint(){
       if(S.grow.points.indexOf(growX) < 0){
         S.grow.points.push(growX);
         S.grow.points.sort((a, b) => a - b);
@@ -1999,6 +2002,14 @@ else init();
         save();
       }
       updateGrow();
+    }
+    $('grow-plot').addEventListener('click', dropGrowPoint);
+    /* 画布打点通道：直接在画布上点按，按点按位置的横坐标（经 setGrowX 吸附 0.5）落点，与滑杆＋「落点」按钮双通道并存 */
+    $('g-grow').addEventListener('pointerdown', e => {
+      const p = svgPoint($('g-grow'), e);
+      setGrowX((p.x - gGrow.view.ox) / gGrow.view.u);
+      dropGrowPoint();
+      e.preventDefault();
     });
     $('grow-connect').addEventListener('click', () => {
       if(!growEvidence().ok || S.grow.connected) return;
@@ -2565,7 +2576,7 @@ else init();
         else if(Math.abs(gx - rulerX) * pxPerUnit() < 22) drag = 'v';
         else if(Math.abs(gy - rulerY) * pxPerUnit() < 22) drag = 'h';
         if(!drag) return; // 未命中可拖元素：不 preventDefault，放行页面纵向滚动
-        svg.setPointerCapture(e.pointerId);
+        try{ svg.setPointerCapture(e.pointerId); }catch(_){ }
         e.preventDefault();
       });
       svg.addEventListener('pointermove', W3.raf(e => {
@@ -2742,7 +2753,7 @@ else init();
         $('mig-probe-read').textContent = '坐标探针读数：' + fmtCoordQ(migProbe.x, migProbe.y) + (migProbe.x === t.h && migProbe.y === t.k ? '（这是顶点）' : '');
         drawMig();
       }
-      svg.addEventListener('pointerdown', e => { svg.setPointerCapture(e.pointerId); probeTo(e); e.preventDefault(); });
+      svg.addEventListener('pointerdown', e => { probeTo(e); try{ svg.setPointerCapture(e.pointerId); }catch(_){ } e.preventDefault(); });
       svg.addEventListener('pointermove', W3.raf(e => { if(e.buttons) probeTo(e); }));
     })();
     $('mig-pin').addEventListener('click', () => {

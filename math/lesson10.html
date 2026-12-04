@@ -2,7 +2,7 @@
 <html lang="zh-CN">
   <head>
     <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
     <meta name="color-scheme" content="light dark" />
     <link rel="icon" href="data:," />
     <title>数学互动探究 · 指数对数章 第五课 章末综合：复合与含参模型</title>
@@ -87,7 +87,7 @@
       .expr-big{ font-size:30px; font-weight:700; letter-spacing:.5px; text-align:center; padding:8px 4px; }
       .expr-big .ph{ color:var(--curve); } .expr-big .pk{ color:var(--blue); } .expr-big .pa{ color:var(--target); }
       .stage-grid{ display:grid; grid-template-columns:minmax(0,1.75fr) minmax(300px,1fr); gap:14px; align-items:start; }
-      .graphbox, .graphbox svg, .graphbox svg text, .graphbox svg *{ user-select:none; -webkit-user-select:none; touch-action:none; }
+      .graphbox, .graphbox svg, .graphbox svg text, .graphbox svg *{ user-select:none; -webkit-user-select:none; touch-action:pan-y; }
       .slot-num{ width:76px; height:44px; font-size:18px; text-align:center; border:2px solid var(--line); border-radius:8px; background:var(--card); color:var(--ink); font-variant-numeric:tabular-nums; }
       .slot-num:focus{ border-color:var(--accent); outline:none; }
       .slot-num:disabled{ opacity:.55; background:var(--card2); }
@@ -97,7 +97,7 @@
         .stage-grid > .canvas-col.nostick{ position:static; }
       }
       .graphbox{ background:var(--card); border:1px solid var(--line2); border-radius:var(--radius); box-shadow:var(--shadow); padding:10px; }
-      .graphbox svg{ display:block; width:100%; height:auto; touch-action:none; }
+      .graphbox svg{ display:block; width:100%; height:auto; touch-action:pan-y; }
       #redraw-graph{ touch-action:none; cursor:pointer; }
       .graph-tools{ display:flex; gap:8px; align-items:center; padding:8px 2px 2px; flex-wrap:wrap; }
       .graph-tools .tlabel{ font-size:13px; color:var(--muted); margin-right:auto; }
@@ -264,7 +264,77 @@
       .qblock .qhead{ font-weight:600; margin-bottom:8px; }
       .seg-lock{ font-size:14px; color:var(--muted); background:var(--card2); border:1px dashed var(--line); border-radius:10px; padding:10px 12px; }
       .buildstamp{ text-align:center; font-size:12px; color:var(--muted); padding:2px 14px 30px; }
+
+/* ===== WAVE3-PTR 统一指针/拖拽底层 ===== */
+html, body{ touch-action:manipulation;} /* 禁双击/双指缩放的手势竞争；配合 viewport 锁定 */
+.graphbox,.graphbox svg, canvas, svg.plot,.stage svg,.stage canvas, svg.drag, svg.circle{ touch-action:pan-y;} /* 画布默认：放行页面纵向滚动 */
+.hitcurve,.hitvertex,.drag-handle, [data-w3-drag]{ touch-action:none;} /* 仅可拖元素禁手势 */
+.draw-surface{ touch-action:none;} /* 整面皆可画的站（描点/盲画生长）：整块画布就是交互面，滚动走侧边条与题栏 */
+/* 侧边下滑条（WAVE3 JS 自动生成 #w3-scroll；页面不够长时自动隐藏） */
+#w3-scroll{ position:fixed; right:5px; top:50%; transform:translateY(-50%); width:30px; height:min(44vh,400px); z-index:80; border-radius:15px; background:rgba(110,120,130,.16); display:none; touch-action:none;}
+#w3-scroll.on{ display:block;}
+#w3-scroll .w3-thumb{ width:22px; height:70px; margin:4px auto 0; border-radius:11px; background:rgba(80,90,100,.45);}
+/* 撤销按钮（统一样式；WAVE3 JS 自动放进.actionbar，没有 actionbar 时浮在左下角） */
+.btn.w3-undo{ min-height:44px;}
+#w3-undo-float{ position:fixed; left:10px; bottom:10px; z-index:75;}
+/* 横屏双栏：画布列吸顶固定；竖屏上下结构（图上、题下）由原有窄屏规则覆盖 */
+@media (min-width:901px){
+.stage-grid >.canvas-col{ position:sticky; top:64px; z-index:25; background:var(--bg, #fff); padding:4px 0 8px;}
+}
     </style>
+<script>
+/* ===== WAVE3-PTR 统一指针/拖拽底层（2026-12-04）：只改输入与交互层，不改内容/数学/账本 ===== */
+(function(){
+'use strict';
+window.W3 = window.W3 || {};
+/* 1) 手势锁定：禁双指缩放与双击放大（与 viewport maximum-scale=1、user-scalable=no 配合） */
+document.addEventListener('gesturestart', function(e){ e.preventDefault();}, {passive:false});
+document.addEventListener('dblclick', function(e){ if(e.target.closest('canvas,svg,.graphbox')) e.preventDefault();});
+/* 2) rAF 节流：pointermove 的重绘经此包装，每帧最多一次 */
+W3.raf = function(fn){ var t=0; return function(){ var a=arguments, s=this; if(t) return; t=requestAnimationFrame(function(){ t=0; fn.apply(s,a);});};};
+/* 3) 22px 命中判定（CSS 像素） */
+W3.near = function(ax,ay,bx,by,r){ return Math.hypot(ax-bx, ay-by) <= (r||22);};
+/* 4) 撤销栈（每课一个全局栈；各站落点/点标/锚点/拖动提交时 push 逆操作） */
+var undoStack = [];
+function syncUndoBtns(){ document.querySelectorAll('[data-w3-undo]').forEach(function(b){ b.disabled =!undoStack.length;});}
+W3.undoPush = function(label, fn){ undoStack.push({label:label, fn:fn}); syncUndoBtns();};
+W3.undo = function(){ var it = undoStack.pop(); if(it){ try{ it.fn();}catch(_){}} syncUndoBtns();};
+W3.canUndo = function(){ return undoStack.length>0;};
+document.addEventListener('click', function(e){ var b = e.target.closest('[data-w3-undo]'); if(b){ e.preventDefault(); W3.undo();}});
+/* 5) 侧边下滑条 + 撤销按钮落位（DOM 就绪后执行） */
+function init(){
+var track = document.createElement('div');
+track.id = 'w3-scroll'; track.setAttribute('aria-label','页面滚动条');
+var thumb = document.createElement('div'); thumb.className = 'w3-thumb'; track.appendChild(thumb);
+document.body.appendChild(track);
+var maxScroll = function(){ return Math.max(0, document.documentElement.scrollHeight - window.innerHeight);};
+var syncThumb = function(){
+var ms = maxScroll(); track.classList.toggle('on', ms > 40);
+var h = track.clientHeight, th = Math.max(48, h * window.innerHeight / Math.max(1, document.documentElement.scrollHeight));
+thumb.style.height = th + 'px';
+var y = ms? (window.scrollY / ms) * (h - th - 8): 0;
+thumb.style.transform = 'translateY(' + y + 'px)';
+};
+var scrollToY = function(clientY){
+var r = track.getBoundingClientRect(), th = thumb.offsetHeight, ms = maxScroll();
+var ratio = Math.min(1, Math.max(0, (clientY - r.top - th/2) / Math.max(1, r.height - th)));
+window.scrollTo(0, ratio * ms);
+};
+track.addEventListener('pointerdown', function(e){ try{ track.setPointerCapture(e.pointerId);}catch(_){} scrollToY(e.clientY); e.preventDefault();});
+track.addEventListener('pointermove', function(e){ if(e.buttons) scrollToY(e.clientY);});
+window.addEventListener('scroll', function(){ requestAnimationFrame(syncThumb);}, {passive:true});
+window.addEventListener('resize', syncThumb);
+/* 撤销按钮：优先放进.actionbar，否则浮在左下角 */
+var bar = document.querySelector('.actionbar');
+var btn = document.createElement('button');
+btn.type = 'button'; btn.className = 'btn small w3-undo'; btn.setAttribute('data-w3-undo',''); btn.textContent = '↩ 撤销上一步'; btn.disabled = true;
+if(bar){ bar.appendChild(btn);} else { btn.id = 'w3-undo-float'; document.body.appendChild(btn);}
+syncThumb(); syncUndoBtns();
+}
+if(document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
+else init();
+})();
+</script>
   </head>
   <body>
     <header class="topbar">
@@ -2361,17 +2431,35 @@
       }
       updateRedrawOverlay();
     }
+    /* WAVE3：拖动前快照（撤销用）——只含位置/落点状态，不含 done/passed/attempts 等账本字段 */
+    let rdPrev = null;
+    function rdSnapshot(){
+      const r = S.redraw, snap = { pt: r.pt ? { x: r.pt.x, y: r.pt.y } : null, asym: r.asym, asymTouched: r.asymTouched, anch: {} };
+      RD_COLS.forEach((c) => { snap.anch[c] = { y: r.anch[c].y, touched: r.anch[c].touched }; });
+      return snap;
+    }
+    function rdRestore(snap){
+      const r = S.redraw;
+      r.pt = snap.pt ? { x: snap.pt.x, y: snap.pt.y } : null;
+      r.asym = snap.asym; r.asymTouched = snap.asymTouched;
+      RD_COLS.forEach((c) => { r.anch[c].y = snap.anch[c].y; r.anch[c].touched = snap.anch[c].touched; });
+    }
     function rdDown(ev){
       const r = S.redraw;
       if (r.done || !RD) return;
       const pos = rdPointerPos(ev);
       if (!pos) return;
       if (r.overlay) { r.overlay = false; drawRedrawCanvas(); } /* 重拖先收起真曲线 */
+      /* WAVE3：锚点/渐近线 22px 命中（原 0.45/0.6/0.4 单位换算成屏上像素后取较大者；其余位置仍为定点落点） */
+      const rect = RD.svg.getBoundingClientRect();
+      const ppuX = (RD.X(1) - RD.X(0)) * rect.width / RD.W;
+      const ppuY = (RD.Y(0) - RD.Y(1)) * rect.height / RD.H;
       let mode = 'pt';
       for (const c of RD_COLS) {
-        if (Math.abs(pos.x - c) < 0.45 && Math.abs(pos.y - r.anch[c].y) < 0.6) { mode = 'a' + c; break; }
+        if (Math.abs(pos.x - c) * ppuX <= Math.max(22, 0.45 * ppuX) && Math.abs(pos.y - r.anch[c].y) * ppuY <= Math.max(22, 0.6 * ppuY)) { mode = 'a' + c; break; }
       }
-      if (mode === 'pt' && Math.abs(pos.x - r.asym) < 0.4) mode = 'asym';
+      if (mode === 'pt' && Math.abs(pos.x - r.asym) * ppuX <= Math.max(22, 0.4 * ppuX)) mode = 'asym';
+      rdPrev = rdSnapshot();
       rdDrag = { mode: mode };
       const box = $('redraw-graph');
       if (box) { try { box.setPointerCapture(ev.pointerId); } catch (e) {} }
@@ -2386,6 +2474,9 @@
     function rdUp(){
       if (!rdDrag) return;
       rdDrag = null;
+      /* WAVE3：位置/落点变了才推撤销（恢复快照；不碰 done/passed/attempts/lastDevs 账本字段） */
+      if (rdPrev) { const snap = rdPrev; const cur = rdSnapshot(); if (JSON.stringify(cur) !== JSON.stringify(snap)) W3.undoPush('复画拖动', () => { rdRestore(snap); save(); renderRedraw(); renderChips(); }); }
+      rdPrev = null;
       save();
       renderRedraw();
       renderChips();
@@ -2434,8 +2525,10 @@
       const box = $('redraw-graph');
       if (box && !box.dataset.rdWired) {
         box.dataset.rdWired = '1';
+        /* WAVE3：整面点按/拖点站——整块画布就是交互面（定点随点随拖），滚动走侧边条与题栏 */
+        box.classList.add('draw-surface');
         box.addEventListener('pointerdown', rdDown);
-        box.addEventListener('pointermove', rdMove);
+        box.addEventListener('pointermove', W3.raf(rdMove));
         box.addEventListener('pointerup', rdUp);
         box.addEventListener('pointercancel', rdUp);
       }

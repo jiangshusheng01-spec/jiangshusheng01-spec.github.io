@@ -2,7 +2,7 @@
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8" />
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
 <meta name="color-scheme" content="light dark" />
 <link rel="icon" href="data:," />
 <title>数学互动探究 · 三角函数章 章末综合 图象定参与模型应用</title>
@@ -89,7 +89,79 @@ th{background:var(--chip)}
 .badge.done{background:var(--okbg);color:var(--ok)}
 .badge.todo{background:var(--warnbg);color:var(--warn)}
 .badge.none{background:var(--chip);color:var(--ink2)}
+/* ===== WAVE3-PTR 统一指针/拖拽底层 ===== */
+html, body{ touch-action:manipulation;} /* 禁双击/双指缩放的手势竞争；配合 viewport 锁定 */
+.graphbox,.graphbox svg, canvas, svg.plot,.stage svg,.stage canvas, svg.drag, svg.circle{ touch-action:pan-y;} /* 画布默认：放行页面纵向滚动 */
+.hitcurve,.hitvertex,.drag-handle, [data-w3-drag]{ touch-action:none;} /* 仅可拖元素禁手势 */
+.draw-surface{ touch-action:none;} /* 整面皆可画的站（描点/盲画生长）：整块画布就是交互面，滚动走侧边条与题栏 */
+/* 侧边下滑条（WAVE3 JS 自动生成 #w3-scroll；页面不够长时自动隐藏） */
+#w3-scroll{ position:fixed; right:5px; top:50%; transform:translateY(-50%); width:30px; height:min(44vh,400px); z-index:80; border-radius:15px; background:rgba(110,120,130,.16); display:none; touch-action:none;}
+#w3-scroll.on{ display:block;}
+#w3-scroll .w3-thumb{ width:22px; height:70px; margin:4px auto 0; border-radius:11px; background:rgba(80,90,100,.45);}
+/* 撤销按钮（统一样式；WAVE3 JS 自动放进.actionbar，没有 actionbar 时浮在左下角） */
+.btn.w3-undo{ min-height:44px;}
+#w3-undo-float{ position:fixed; left:10px; bottom:10px; z-index:75;}
+/* 横屏双栏：画布列吸顶固定；竖屏上下结构（图上、题下）由原有窄屏规则覆盖 */
+@media (min-width:901px){
+.stage-grid >.canvas-col{ position:sticky; top:64px; z-index:25; background:var(--bg, #fff); padding:4px 0 8px;}
+}
+
+/* WAVE3-PTR L21：横屏时每节画布在本节内吸顶，题在下滚动；竖屏上下结构不变 */
+@media (min-width:901px){ .card svg.plot{ position:sticky; top:8px; z-index:5; } }
 </style>
+<script>
+/* ===== WAVE3-PTR 统一指针/拖拽底层（2026-12-04）：只改输入与交互层，不改内容/数学/账本 ===== */
+(function(){
+'use strict';
+window.W3 = window.W3 || {};
+/* 1) 手势锁定：禁双指缩放与双击放大（与 viewport maximum-scale=1、user-scalable=no 配合） */
+document.addEventListener('gesturestart', function(e){ e.preventDefault();}, {passive:false});
+document.addEventListener('dblclick', function(e){ if(e.target.closest('canvas,svg,.graphbox')) e.preventDefault();});
+/* 2) rAF 节流：pointermove 的重绘经此包装，每帧最多一次 */
+W3.raf = function(fn){ var t=0; return function(){ var a=arguments, s=this; if(t) return; t=requestAnimationFrame(function(){ t=0; fn.apply(s,a);});};};
+/* 3) 22px 命中判定（CSS 像素） */
+W3.near = function(ax,ay,bx,by,r){ return Math.hypot(ax-bx, ay-by) <= (r||22);};
+/* 4) 撤销栈（每课一个全局栈；各站落点/点标/锚点/拖动提交时 push 逆操作） */
+var undoStack = [];
+function syncUndoBtns(){ document.querySelectorAll('[data-w3-undo]').forEach(function(b){ b.disabled =!undoStack.length;});}
+W3.undoPush = function(label, fn){ undoStack.push({label:label, fn:fn}); syncUndoBtns();};
+W3.undo = function(){ var it = undoStack.pop(); if(it){ try{ it.fn();}catch(_){}} syncUndoBtns();};
+W3.canUndo = function(){ return undoStack.length>0;};
+document.addEventListener('click', function(e){ var b = e.target.closest('[data-w3-undo]'); if(b){ e.preventDefault(); W3.undo();}});
+/* 5) 侧边下滑条 + 撤销按钮落位（DOM 就绪后执行） */
+function init(){
+var track = document.createElement('div');
+track.id = 'w3-scroll'; track.setAttribute('aria-label','页面滚动条');
+var thumb = document.createElement('div'); thumb.className = 'w3-thumb'; track.appendChild(thumb);
+document.body.appendChild(track);
+var maxScroll = function(){ return Math.max(0, document.documentElement.scrollHeight - window.innerHeight);};
+var syncThumb = function(){
+var ms = maxScroll(); track.classList.toggle('on', ms > 40);
+var h = track.clientHeight, th = Math.max(48, h * window.innerHeight / Math.max(1, document.documentElement.scrollHeight));
+thumb.style.height = th + 'px';
+var y = ms? (window.scrollY / ms) * (h - th - 8): 0;
+thumb.style.transform = 'translateY(' + y + 'px)';
+};
+var scrollToY = function(clientY){
+var r = track.getBoundingClientRect(), th = thumb.offsetHeight, ms = maxScroll();
+var ratio = Math.min(1, Math.max(0, (clientY - r.top - th/2) / Math.max(1, r.height - th)));
+window.scrollTo(0, ratio * ms);
+};
+track.addEventListener('pointerdown', function(e){ try{ track.setPointerCapture(e.pointerId);}catch(_){} scrollToY(e.clientY); e.preventDefault();});
+track.addEventListener('pointermove', function(e){ if(e.buttons) scrollToY(e.clientY);});
+window.addEventListener('scroll', function(){ requestAnimationFrame(syncThumb);}, {passive:true});
+window.addEventListener('resize', syncThumb);
+/* 撤销按钮：优先放进.actionbar，否则浮在左下角 */
+var bar = document.querySelector('.actionbar');
+var btn = document.createElement('button');
+btn.type = 'button'; btn.className = 'btn small w3-undo'; btn.setAttribute('data-w3-undo',''); btn.textContent = '↩ 撤销上一步'; btn.disabled = true;
+if(bar){ bar.appendChild(btn);} else { btn.id = 'w3-undo-float'; document.body.appendChild(btn);}
+syncThumb(); syncUndoBtns();
+}
+if(document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
+else init();
+})();
+</script>
 </head>
 <body>
 <main>
@@ -296,7 +368,7 @@ th{background:var(--chip)}
 <h2>第 7 步 · 复画关 <span class="tag key">本章出口 · 五点法复画</span></h2>
 <div class="body">
 <p>本章最后一关，不给现成图、不给提示：给你表达式 <strong>y = 2 sin(2x) + 1</strong>（与主线潮汐图不同参）和一张只有坐标轴的空白网格，横轴 [0, π] 正好是它的<strong>一个完整周期</strong>。用<strong>五点法</strong>亲手把它复画出来：先在心里（或纸上）算出一个周期内的五个关键点——<strong>起点、最高点、中点、最低点、终点</strong>——再把图上五个橙点<strong>拖到你算出的位置</strong>；橙色曲线由你放的五点连成。摆好后点「叠印对照」：真曲线（紫色）叠印上来，逐点报偏差——<strong>五个点的纵坐标偏差都不超过 0.3</strong>（横坐标也须落在 0.3 以内）才算过关。不过关可以重新拖、再交。这一关是本章的正式出口：<strong>复画关未过，本课档位封顶为「待复画」</strong>。</p>
-<svg class="plot" id="plotRedraw" viewBox="0 0 640 400" role="img" aria-label="复画关：空白网格上拖放五点复画 y=2sin(2x)+1" style="touch-action:none"></svg>
+<svg class="plot" id="plotRedraw" viewBox="0 0 640 400" role="img" aria-label="复画关：空白网格上拖放五点复画 y=2sin(2x)+1" style="touch-action:pan-y"></svg>
 <div class="playrow">
 <button class="primary" id="redrawCheck" type="button">叠印对照</button>
 <button id="redrawReset" type="button">五点归位重来</button>
@@ -655,7 +727,7 @@ s+=badgeR(c,6,o.lineC,12,-32,"交点横坐标 = 时段端点","#ea580c");
 if(o.probe){
 var pt=probeT, pv=harborH(pt,P);
 s+='<line x1="'+c.X(pt)+'" y1="'+c.Y(0)+'" x2="'+c.X(pt)+'" y2="'+c.Y(pv)+'" stroke="#64748b" stroke-width="1.4" stroke-dasharray="4 4"/>';
-s+=dotR(c,pt,pv,"#ea580c",8);
+s+='<g data-w3-drag>'+dotR(c,pt,pv,"#ea580c",8)+'</g>';
 }
 svg.innerHTML+=s;
 return c;
@@ -789,12 +861,15 @@ save(); growApplyStation(); refreshGates(); renderSummary();
 }
 /* 探针拖动：点按/拖动第 2 步画布 */
 (function(){
-var pg=document.getElementById("plotGrow"), dragging=false;
+var pg=document.getElementById("plotGrow"), dragging=false, prevProbe=null;
 function fromEvent(e){ var r=pg.getBoundingClientRect(); var px=(e.clientX-r.left)*640/r.width; var t=-1+(px-56)/566*26; probeT=Math.max(0,Math.min(24,t)); drawGrow(); }
-pg.addEventListener("pointerdown",function(e){ dragging=true; try{pg.setPointerCapture(e.pointerId);}catch(err){} fromEvent(e); });
-pg.addEventListener("pointermove",function(e){ if(dragging) fromEvent(e); });
-pg.addEventListener("pointerup",function(){ dragging=false; });
-pg.addEventListener("pointercancel",function(){ dragging=false; });
+/* WAVE3：探针命中判定（harborSetup 几何：X=56+(t+1)/26*566，Y=16+(9-h)/9*340，ymax=9）；只在 22px 内可抓，未命中放行页面滚动 */
+function hitProbe(e){ var r=pg.getBoundingClientRect(); var px=(e.clientX-r.left)*640/r.width, py=(e.clientY-r.top)*400/r.height; var pv=harborH(probeT,HARBOR); return W3.near(px,py,56+(probeT+1)/26*566,16+(9-pv)/9*340,22*640/r.width); }
+function pushUndo(){ if(prevProbe!==null && probeT!==prevProbe){ var v0=prevProbe; W3.undoPush('拖探针', function(){ probeT=v0; drawGrow(); }); } prevProbe=null; }
+pg.addEventListener("pointerdown",function(e){ if(!hitProbe(e)) return; prevProbe=probeT; dragging=true; try{pg.setPointerCapture(e.pointerId);}catch(err){} e.preventDefault(); fromEvent(e); });
+pg.addEventListener("pointermove",W3.raf(function(e){ if(dragging) fromEvent(e); }));
+pg.addEventListener("pointerup",function(){ if(!dragging) return; dragging=false; pushUndo(); });
+pg.addEventListener("pointercancel",function(){ if(!dragging) return; dragging=false; pushUndo(); });
 })();
 
 /* ---------- 第 3 步 抓图：最值时刻 + 安全靠泊时段 ---------- */
@@ -1034,14 +1109,14 @@ s+='<text x="'+X(Math.PI)+'" y="'+(Y(3.6))+'" font-size="13.5" fill="#7c3aed" te
 }
 s+='<path d="'+smoothPath(pts,X,Y)+'" fill="none" stroke="#ea580c" stroke-width="3"/>';
 pts.forEach(function(p,i){
-s+='<circle cx="'+X(p[0])+'" cy="'+Y(p[1])+'" r="22" fill="transparent" style="cursor:grab"/>';
+s+='<circle cx="'+X(p[0])+'" cy="'+Y(p[1])+'" r="22" fill="transparent" style="cursor:grab" data-w3-drag/>';
 s+='<circle cx="'+X(p[0])+'" cy="'+Y(p[1])+'" r="11" fill="#ea580c" stroke="#fff" stroke-width="2" style="cursor:grab"/>';
 s+='<text x="'+X(p[0])+'" y="'+(Y(p[1])-18)+'" font-size="13" fill="#ea580c" text-anchor="middle" font-weight="700">'+RD_LABELS[i]+'</text>';
 });
 svg.innerHTML=s;
 }
 (function(){
-var svg=document.getElementById("plotRedraw"), dragI=-1;
+var svg=document.getElementById("plotRedraw"), dragI=-1, rdPrev=null; /* WAVE3：rdPrev 为拖动前五点，供撤销恢复 */
 function evPt(e){ var r=svg.getBoundingClientRect(); return [(e.clientX-r.left)*640/r.width, (e.clientY-r.top)*400/r.height]; }
 function fromEvent(e){
 if(!RD||dragI<0) return;
@@ -1055,15 +1130,24 @@ state.redraw.pts=pts;
 if(state.redraw.checked && !state.redraw.done){ state.redraw.checked=false; var f=document.getElementById("redrawFb"); f.className="fb"; f.innerHTML=""; }
 drawRedraw();
 }
+function rdEnd(){
+if(dragI<0) return;
+var cur=rdPts();
+if(rdPrev && JSON.stringify(cur)!==JSON.stringify(rdPrev)){ var prev=rdPrev; W3.undoPush('拖锚点', function(){ state.redraw.pts=prev.map(function(p){ return [p[0],p[1]]; }); save(); drawRedraw(); }); }
+dragI=-1; rdPrev=null; save();
+}
 svg.addEventListener("pointerdown",function(e){
 if(!RD) drawRedraw();
 var px=evPt(e), pts=rdPts(), best=-1, bd=1e18;
 pts.forEach(function(p,i){ var dx=RD.X(p[0])-px[0], dy=RD.Y(p[1])-px[1], d=dx*dx+dy*dy; if(d<bd){bd=d;best=i;} });
-if(best>=0 && bd<=36*36){ dragI=best; try{svg.setPointerCapture(e.pointerId);}catch(err){} fromEvent(e); }
+/* WAVE3：命中半径放宽到 22 屏像素（原 36 视口单位在窄屏下不足 22px 时补足）；命中才 preventDefault + 捕获 + 起拖 */
+var rct=svg.getBoundingClientRect();
+var hitR=Math.max(36, 22*640/rct.width);
+if(best>=0 && bd<=hitR*hitR){ rdPrev=pts.map(function(p){ return [p[0],p[1]]; }); dragI=best; e.preventDefault(); try{svg.setPointerCapture(e.pointerId);}catch(err){} fromEvent(e); }
 });
-svg.addEventListener("pointermove",function(e){ if(dragI>=0) fromEvent(e); });
-svg.addEventListener("pointerup",function(){ if(dragI>=0){ dragI=-1; save(); } });
-svg.addEventListener("pointercancel",function(){ dragI=-1; });
+svg.addEventListener("pointermove",W3.raf(function(e){ if(dragI>=0) fromEvent(e); }));
+svg.addEventListener("pointerup",rdEnd);
+svg.addEventListener("pointercancel",rdEnd);
 })();
 document.getElementById("redrawCheck").addEventListener("click",function(){
 state.redraw.tries++;

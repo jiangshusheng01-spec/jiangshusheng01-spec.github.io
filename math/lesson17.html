@@ -2,7 +2,7 @@
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8" />
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
 <meta name="color-scheme" content="light dark" />
 <link rel="icon" href="data:," />
 <title>数学互动探究 · 三角函数章 第二课 三角函数的概念</title>
@@ -45,7 +45,7 @@ label.row{display:flex;align-items:center;gap:10px;min-height:48px;padding:6px 4
 input[type=checkbox],input[type=radio]{width:22px;height:22px;flex:none}
 input[type=range]{width:100%;min-height:44px}
 svg.plot{width:100%;height:auto;display:block;background:var(--card);border:1px solid var(--line);border-radius:10px}
-svg.drag{cursor:grab;touch-action:none}
+svg.drag{cursor:grab;touch-action:pan-y}
 svg.drag:active{cursor:grabbing}
 .fb{border-radius:10px;padding:10px 14px;margin:10px 0;display:none}
 .fb.show{display:block}
@@ -86,7 +86,79 @@ th{background:var(--chip)}
 .labcard{flex:1 1 150px;border:1px solid var(--line);border-radius:10px;padding:10px 14px;background:var(--chip)}
 .labcard .v{font-size:21px;font-weight:700;margin-top:2px}
 .c-sin{color:var(--orange);font-weight:700}.c-cos{color:var(--blue);font-weight:700}.c-tan{color:var(--purple);font-weight:700}
+/* ===== WAVE3-PTR 统一指针/拖拽底层 ===== */
+html, body{ touch-action:manipulation;} /* 禁双击/双指缩放的手势竞争；配合 viewport 锁定 */
+.graphbox,.graphbox svg, canvas, svg.plot,.stage svg,.stage canvas, svg.drag, svg.circle{ touch-action:pan-y;} /* 画布默认：放行页面纵向滚动 */
+.hitcurve,.hitvertex,.drag-handle, [data-w3-drag]{ touch-action:none;} /* 仅可拖元素禁手势 */
+.draw-surface{ touch-action:none;} /* 整面皆可画的站（描点/盲画生长）：整块画布就是交互面，滚动走侧边条与题栏 */
+/* 侧边下滑条（WAVE3 JS 自动生成 #w3-scroll；页面不够长时自动隐藏） */
+#w3-scroll{ position:fixed; right:5px; top:50%; transform:translateY(-50%); width:30px; height:min(44vh,400px); z-index:80; border-radius:15px; background:rgba(110,120,130,.16); display:none; touch-action:none;}
+#w3-scroll.on{ display:block;}
+#w3-scroll .w3-thumb{ width:22px; height:70px; margin:4px auto 0; border-radius:11px; background:rgba(80,90,100,.45);}
+/* 撤销按钮（统一样式；WAVE3 JS 自动放进.actionbar，没有 actionbar 时浮在左下角） */
+.btn.w3-undo{ min-height:44px;}
+#w3-undo-float{ position:fixed; left:10px; bottom:10px; z-index:75;}
+/* 横屏双栏：画布列吸顶固定；竖屏上下结构（图上、题下）由原有窄屏规则覆盖 */
+@media (min-width:901px){
+.stage-grid >.canvas-col{ position:sticky; top:64px; z-index:25; background:var(--bg, #fff); padding:4px 0 8px;}
+}
+
+/* WAVE3-PTR L17：横屏时每节画布在本节内吸顶，题在下滚动；竖屏上下结构不变 */
+@media (min-width:901px){ .card svg.plot{ position:sticky; top:8px; z-index:5; } }
 </style>
+<script>
+/* ===== WAVE3-PTR 统一指针/拖拽底层（2026-12-04）：只改输入与交互层，不改内容/数学/账本 ===== */
+(function(){
+'use strict';
+window.W3 = window.W3 || {};
+/* 1) 手势锁定：禁双指缩放与双击放大（与 viewport maximum-scale=1、user-scalable=no 配合） */
+document.addEventListener('gesturestart', function(e){ e.preventDefault();}, {passive:false});
+document.addEventListener('dblclick', function(e){ if(e.target.closest('canvas,svg,.graphbox')) e.preventDefault();});
+/* 2) rAF 节流：pointermove 的重绘经此包装，每帧最多一次 */
+W3.raf = function(fn){ var t=0; return function(){ var a=arguments, s=this; if(t) return; t=requestAnimationFrame(function(){ t=0; fn.apply(s,a);});};};
+/* 3) 22px 命中判定（CSS 像素） */
+W3.near = function(ax,ay,bx,by,r){ return Math.hypot(ax-bx, ay-by) <= (r||22);};
+/* 4) 撤销栈（每课一个全局栈；各站落点/点标/锚点/拖动提交时 push 逆操作） */
+var undoStack = [];
+function syncUndoBtns(){ document.querySelectorAll('[data-w3-undo]').forEach(function(b){ b.disabled =!undoStack.length;});}
+W3.undoPush = function(label, fn){ undoStack.push({label:label, fn:fn}); syncUndoBtns();};
+W3.undo = function(){ var it = undoStack.pop(); if(it){ try{ it.fn();}catch(_){}} syncUndoBtns();};
+W3.canUndo = function(){ return undoStack.length>0;};
+document.addEventListener('click', function(e){ var b = e.target.closest('[data-w3-undo]'); if(b){ e.preventDefault(); W3.undo();}});
+/* 5) 侧边下滑条 + 撤销按钮落位（DOM 就绪后执行） */
+function init(){
+var track = document.createElement('div');
+track.id = 'w3-scroll'; track.setAttribute('aria-label','页面滚动条');
+var thumb = document.createElement('div'); thumb.className = 'w3-thumb'; track.appendChild(thumb);
+document.body.appendChild(track);
+var maxScroll = function(){ return Math.max(0, document.documentElement.scrollHeight - window.innerHeight);};
+var syncThumb = function(){
+var ms = maxScroll(); track.classList.toggle('on', ms > 40);
+var h = track.clientHeight, th = Math.max(48, h * window.innerHeight / Math.max(1, document.documentElement.scrollHeight));
+thumb.style.height = th + 'px';
+var y = ms? (window.scrollY / ms) * (h - th - 8): 0;
+thumb.style.transform = 'translateY(' + y + 'px)';
+};
+var scrollToY = function(clientY){
+var r = track.getBoundingClientRect(), th = thumb.offsetHeight, ms = maxScroll();
+var ratio = Math.min(1, Math.max(0, (clientY - r.top - th/2) / Math.max(1, r.height - th)));
+window.scrollTo(0, ratio * ms);
+};
+track.addEventListener('pointerdown', function(e){ try{ track.setPointerCapture(e.pointerId);}catch(_){} scrollToY(e.clientY); e.preventDefault();});
+track.addEventListener('pointermove', function(e){ if(e.buttons) scrollToY(e.clientY);});
+window.addEventListener('scroll', function(){ requestAnimationFrame(syncThumb);}, {passive:true});
+window.addEventListener('resize', syncThumb);
+/* 撤销按钮：优先放进.actionbar，否则浮在左下角 */
+var bar = document.querySelector('.actionbar');
+var btn = document.createElement('button');
+btn.type = 'button'; btn.className = 'btn small w3-undo'; btn.setAttribute('data-w3-undo',''); btn.textContent = '↩ 撤销上一步'; btn.disabled = true;
+if(bar){ bar.appendChild(btn);} else { btn.id = 'w3-undo-float'; document.body.appendChild(btn);}
+syncThumb(); syncUndoBtns();
+}
+if(document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
+else init();
+})();
+</script>
 </head>
 <body>
 <main>
@@ -442,7 +514,7 @@ return s;
 function badgeC(x,y,dx,dy,text,color){
 return '<g><rect x="'+(Xc(x)+dx-4)+'" y="'+(Yc(y)+dy-15)+'" width="'+(text.length*13+10)+'" height="21" rx="5" fill="var(--card)" stroke="'+color+'"/><text x="'+(Xc(x)+dx+1)+'" y="'+(Yc(y)+dy)+'" font-size="13" fill="'+color+'" font-weight="600">'+text+'</text></g>';
 }
-function dotC(x,y,color,r){ return '<circle cx="'+Xc(x)+'" cy="'+Yc(y)+'" r="'+(r||7)+'" fill="'+color+'" stroke="#fff" stroke-width="1.6"/>';}
+function dotC(x,y,color,r,extra){ return '<circle cx="'+Xc(x)+'" cy="'+Yc(y)+'" r="'+(r||7)+'" fill="'+color+'" stroke="#fff" stroke-width="1.6"'+(extra||'')+'/>';}
 /* 特殊角精确值表（度 → [sin串, cos串, sin值, cos值]） */
 var SPECIAL={
 0:["0","1",0,1],30:["½","√3/2",0.5,Math.sqrt(3)/2],45:["√2/2","√2/2",Math.SQRT1_2,Math.SQRT1_2],
@@ -470,8 +542,8 @@ if(Math.abs(y)>0.001) s+='<line x1="'+Xc(x)+'" y1="'+CCY+'" x2="'+Xc(x)+'" y2="'
 s+='<line x1="'+Xc(x)+'" y1="'+CCY+'" x2="'+Xc(x)+'" y2="'+Yc(y)+'" stroke="var(--ink2)" stroke-width="1" stroke-dasharray="3 3"/>';
 /* tan 段：切线 x=1 上从 (1,0) 到 (1, tan) 紫色 */
 if(Math.abs(x)>0.02){ var tv=y/x; if(Math.abs(tv)<=1.3){ s+='<line x1="'+Xc(1)+'" y1="'+CCY+'" x2="'+Xc(1)+'" y2="'+Yc(tv)+'" stroke="#7c3aed" stroke-width="3.4"/>'; s+='<line x1="'+Xc(1)+'" y1="'+Yc(tv)+'" x2="'+Xc(x)+'" y2="'+Yc(y)+'" stroke="#7c3aed" stroke-width="1" stroke-dasharray="4 3"/>'; } }
-s+=dotC(x,y,"#7c3aed",8);
-s+='<circle cx="'+Xc(x)+'" cy="'+Yc(y)+'" r="17" fill="none" stroke="#7c3aed" stroke-width="1" opacity="0.45"/>';
+s+=dotC(x,y,"#7c3aed",8,' data-w3-drag');
+s+='<circle cx="'+Xc(x)+'" cy="'+Yc(y)+'" r="17" fill="none" stroke="#7c3aed" stroke-width="1" opacity="0.45" data-w3-drag/>';
 if(opts.labels!==false){
 var lx = x>=0? 14:-46, ly = y>=0? -18: 32;
 s+=badgeC(x,y,lx,ly,"P","#7c3aed");
@@ -493,9 +565,9 @@ var sinPart = sp!==null? '<span class="c-sin">sin α = y</span> = '+SPECIAL[sp][
 var cosPart = sp!==null? '<span class="c-cos">cos α = x</span> = '+SPECIAL[sp][1] : '<span class="c-cos">cos α = x</span> ≈ '+fmt3(x);
 return head+" · "+sinPart+" · "+cosPart+" · "+tanPart+"。";
 }
-/* 拖拽：返回角度的控制器；onMove(deg, dragging)、onUp(deg) */
-function makeDraggable(svg, getEnabled, onMove, onUp){
-var dragging=false;
+/* 拖拽：返回角度的控制器；onMove(deg, dragging)、onUp(deg)；getAngle/setAngle 供 WAVE3 命中判定与撤销用 */
+function makeDraggable(svg, getEnabled, onMove, onUp, getAngle, setAngle){
+var dragging=false, prevAng=null;
 function angleFromEvent(e){
 var rect=svg.getBoundingClientRect();
 var px=(e.clientX-rect.left)*(CW/rect.width), py=(e.clientY-rect.top)*(CH/rect.height);
@@ -503,11 +575,27 @@ var dx=px-CCX, dy=-(py-CCY);
 var a=Math.atan2(dy,dx)*180/Math.PI; if(a<0)a+=360;
 return a;
 }
-svg.addEventListener("pointerdown",function(e){ if(!getEnabled()) return; dragging=true; try{svg.setPointerCapture(e.pointerId);}catch(err){} onMove(angleFromEvent(e),true);});
-svg.addEventListener("pointermove",function(e){ if(!dragging||!getEnabled()) return; onMove(angleFromEvent(e),true);});
-function end(e){ if(!dragging) return; dragging=false; onUp(angleFromEvent(e)); }
+/* WAVE3：命中判定——只抓 P 点（22px 内，屏像素换算）；未命中直接 return，放行页面滚动 */
+function hitP(e){
+if(!getAngle) return true;
+var rect=svg.getBoundingClientRect();
+var px=(e.clientX-rect.left)*(CW/rect.width), py=(e.clientY-rect.top)*(CH/rect.height);
+var rad=getAngle()*Math.PI/180;
+return W3.near(px,py,CCX+CU*Math.cos(rad),CCY-CU*Math.sin(rad),22*CW/rect.width);
+}
+/* WAVE3：拖动改了角度才入撤销栈；只恢复角度，不碰各站定格字段（revealed/done/landed） */
+function pushUndo(){
+if(getAngle && setAngle && prevAng!==null){
+var cur=getAngle();
+if(cur!==prevAng){ var v0=prevAng; W3.undoPush('拖终边', function(){ setAngle(v0); }); }
+}
+prevAng=null;
+}
+svg.addEventListener("pointerdown",function(e){ if(!getEnabled()) return; if(!hitP(e)) return; prevAng=getAngle(); dragging=true; try{svg.setPointerCapture(e.pointerId);}catch(err){} e.preventDefault(); onMove(angleFromEvent(e),true);});
+svg.addEventListener("pointermove",W3.raf(function(e){ if(!dragging||!getEnabled()) return; onMove(angleFromEvent(e),true);}));
+function end(e){ if(!dragging) return; dragging=false; onUp(angleFromEvent(e)); pushUndo(); }
 svg.addEventListener("pointerup",end);
-svg.addEventListener("pointercancel",function(){ dragging=false; });
+svg.addEventListener("pointercancel",function(){ if(!dragging) return; dragging=false; pushUndo(); });
 }
 
 /* ---------- 矩形坐标绘图（关键步/变式用，非单位圆） ---------- */
@@ -588,7 +676,9 @@ save(); refreshGates(); renderSummary();
 drawPred();
 document.getElementById("predReadout").innerHTML="现在停在 α ≈ "+fmt3(deg)+"°，还没到 150°，继续拖。";
 }
-});
+},
+function(){ return predAng; },
+function(d){ predAng=d; drawPred(); document.getElementById("predReadout").innerHTML=readoutText(d); });
 bindChoices("predSignChoices",function(v){ state.pred.sign=v; predReady();});
 bindChoices("predSizeChoices",function(v){ state.pred.size=v; predReady();});
 function predReady(){ document.getElementById("predLock").disabled=!(state.pred.sign!==null&&state.pred.size!==null)||state.pred.locked;}
@@ -648,7 +738,9 @@ save(); refreshGates(); renderSummary();
 }
 makeDraggable(labSvg, function(){ return unlocked(1); },
 function(deg){ labAng=deg; drawLab(); document.getElementById("labReadout").innerHTML=readoutText(deg); },
-function(deg){ labAng=deg; drawLab(); document.getElementById("labReadout").innerHTML=readoutText(deg); labCheck345(); });
+function(deg){ labAng=deg; drawLab(); document.getElementById("labReadout").innerHTML=readoutText(deg); labCheck345(); },
+function(){ return labAng; },
+function(d){ labAng=d; drawLab(); document.getElementById("labReadout").innerHTML=readoutText(d); });
 [["labRegSin","sin"],["labRegCos","cos"],["labRegTan","tan"]].forEach(function(p){
 var wrap=document.getElementById(p[0]);
 wrap.querySelectorAll("button").forEach(function(b){ b.addEventListener("click",function(){
@@ -697,7 +789,9 @@ fbWarn("growFb","停在 ≈ "+fmt3(deg)+"°，离目标 "+t+"° 还差一点—�
 document.getElementById("growReadout").innerHTML=readoutText(deg);
 }
 save(); drawGrow(); refreshGates(); renderSummary();
-});
+},
+function(){ return growAng; },
+function(d){ growAng=d; drawGrow(); document.getElementById("growReadout").innerHTML=readoutText(d); });
 
 /* ---------- 第 4 步 抓图（由值找角；由点读值与符号探已并入第 2 步变化台） ---------- */
 function drawGrabVal(){
@@ -850,7 +944,9 @@ fb("bianFb",true,"落准了：P 已在「"+t.name+"」这条终边上。别急�
 save();
 }
 drawBian();
-});
+},
+function(){ return bianAng; },
+function(d){ bianAng=d; drawBian(); });
 [["bianSin","sin"],["bianCos","cos"]].forEach(function(p){
 var wrap=document.getElementById(p[0]);
 wrap.querySelectorAll("button").forEach(function(b){ b.addEventListener("click",function(){
@@ -925,7 +1021,9 @@ var workAng=120;
 function drawWork(){ workSvg.innerHTML=trigScene(workAng,{}); }
 makeDraggable(workSvg, function(){ return unlocked(7); },
 function(deg){ workAng=deg; drawWork(); document.getElementById("workReadout").innerHTML=readoutText(deg); },
-function(deg){ workAng=deg; drawWork(); document.getElementById("workReadout").innerHTML=readoutText(deg); });
+function(deg){ workAng=deg; drawWork(); document.getElementById("workReadout").innerHTML=readoutText(deg); },
+function(){ return workAng; },
+function(d){ workAng=d; drawWork(); document.getElementById("workReadout").innerHTML=readoutText(d); });
 var workRTouched=false; /* r 不预填：学生改动输入之前只显示 —，改动后才由其输入算出 */
 function workRUpdate(){
 var el=document.getElementById("wR");

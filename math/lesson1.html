@@ -2,7 +2,7 @@
 <html lang="zh-CN">
   <head>
     <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
     <meta name="color-scheme" content="light dark" />
     <link rel="icon" href="data:," />
     <title>数学互动探究 · 第一课 二次函数图象与变换</title>
@@ -114,7 +114,7 @@
       .expr-big .ph{ color:var(--curve); } .expr-big .pk{ color:var(--blue); } .expr-big .pa{ color:var(--accent); }
       .stage-grid{ display:grid; grid-template-columns:minmax(0,1.75fr) minmax(300px,1fr); gap:14px; align-items:start; }
       /* 止血1：画布区域全局禁选字、禁触摸滚动干扰，拖图时不许选中刻度文字 */
-      .graphbox, .graphbox svg, .graphbox svg text, .graphbox svg *{ user-select:none; -webkit-user-select:none; touch-action:none; }
+      .graphbox, .graphbox svg, .graphbox svg text, .graphbox svg *{ user-select:none; -webkit-user-select:none; touch-action:pan-y; }
       .badge{ white-space:nowrap; }
       .slot-num{ width:76px; height:44px; font-size:18px; text-align:center; border:2px solid var(--line); border-radius:8px; background:var(--card); color:var(--ink); font-variant-numeric:tabular-nums; }
       .slot-num:focus{ border-color:var(--accent); outline:none; }
@@ -130,7 +130,7 @@
         .stage-grid > .canvas-col{ position:sticky; top:64px; z-index:25; background:var(--bg); padding:4px 0 8px; }
       }
       .graphbox{ background:var(--card); border:1px solid var(--line2); border-radius:var(--radius); box-shadow:var(--shadow); padding:10px; }
-      .graphbox svg{ display:block; width:100%; height:auto; touch-action:none; }
+      .graphbox svg{ display:block; width:100%; height:auto; touch-action:pan-y; }
       .graph-tools{ display:flex; gap:8px; align-items:center; padding:8px 2px 2px; flex-wrap:wrap; }
       .graph-tools .tlabel{ font-size:13px; color:var(--muted); margin-right:auto; }
       .caption{ font-size:15px; background:var(--card2); border:1px solid var(--line2); border-radius:10px; padding:10px 12px; margin-top:10px; }
@@ -271,7 +271,77 @@
       .vertex-read{ text-align:center; font-size:14px; color:var(--muted); margin-top:6px; }
       .vertex-read b{ color:var(--curve); }
       .build-stamp{ text-align:center; font-size:12px; color:var(--muted); padding:20px 0 2px; }
+/* ===== WAVE3-PTR 统一指针/拖拽底层 ===== */
+html, body{ touch-action:manipulation;} /* 禁双击/双指缩放的手势竞争；配合 viewport 锁定 */
+.graphbox,.graphbox svg, canvas, svg.plot,.stage svg,.stage canvas, svg.drag, svg.circle{ touch-action:pan-y;} /* 画布默认：放行页面纵向滚动 */
+.hitcurve,.hitvertex,.drag-handle, [data-w3-drag]{ touch-action:none;} /* 仅可拖元素禁手势 */
+.draw-surface{ touch-action:none;} /* 整面皆可画的站（描点/盲画生长）：整块画布就是交互面，滚动走侧边条与题栏 */
+/* 侧边下滑条（WAVE3 JS 自动生成 #w3-scroll；页面不够长时自动隐藏） */
+#w3-scroll{ position:fixed; right:5px; top:50%; transform:translateY(-50%); width:30px; height:min(44vh,400px); z-index:80; border-radius:15px; background:rgba(110,120,130,.16); display:none; touch-action:none;}
+#w3-scroll.on{ display:block;}
+#w3-scroll .w3-thumb{ width:22px; height:70px; margin:4px auto 0; border-radius:11px; background:rgba(80,90,100,.45);}
+/* 撤销按钮（统一样式；WAVE3 JS 自动放进.actionbar，没有 actionbar 时浮在左下角） */
+.btn.w3-undo{ min-height:44px;}
+#w3-undo-float{ position:fixed; left:10px; bottom:10px; z-index:75;}
+/* 横屏双栏：画布列吸顶固定；竖屏上下结构（图上、题下）由原有窄屏规则覆盖 */
+@media (min-width:901px){
+.stage-grid >.canvas-col{ position:sticky; top:64px; z-index:25; background:var(--bg, #fff); padding:4px 0 8px;}
+}
+
     </style>
+  <script>
+/* ===== WAVE3-PTR 统一指针/拖拽底层（2026-12-04）：只改输入与交互层，不改内容/数学/账本 ===== */
+(function(){
+'use strict';
+window.W3 = window.W3 || {};
+/* 1) 手势锁定：禁双指缩放与双击放大（与 viewport maximum-scale=1、user-scalable=no 配合） */
+document.addEventListener('gesturestart', function(e){ e.preventDefault();}, {passive:false});
+document.addEventListener('dblclick', function(e){ if(e.target.closest('canvas,svg,.graphbox')) e.preventDefault();});
+/* 2) rAF 节流：pointermove 的重绘经此包装，每帧最多一次 */
+W3.raf = function(fn){ var t=0; return function(){ var a=arguments, s=this; if(t) return; t=requestAnimationFrame(function(){ t=0; fn.apply(s,a);});};};
+/* 3) 22px 命中判定（CSS 像素） */
+W3.near = function(ax,ay,bx,by,r){ return Math.hypot(ax-bx, ay-by) <= (r||22);};
+/* 4) 撤销栈（每课一个全局栈；各站落点/点标/锚点/拖动提交时 push 逆操作） */
+var undoStack = [];
+function syncUndoBtns(){ document.querySelectorAll('[data-w3-undo]').forEach(function(b){ b.disabled =!undoStack.length;});}
+W3.undoPush = function(label, fn){ undoStack.push({label:label, fn:fn}); syncUndoBtns();};
+W3.undo = function(){ var it = undoStack.pop(); if(it){ try{ it.fn();}catch(_){}} syncUndoBtns();};
+W3.canUndo = function(){ return undoStack.length>0;};
+document.addEventListener('click', function(e){ var b = e.target.closest('[data-w3-undo]'); if(b){ e.preventDefault(); W3.undo();}});
+/* 5) 侧边下滑条 + 撤销按钮落位（DOM 就绪后执行） */
+function init(){
+var track = document.createElement('div');
+track.id = 'w3-scroll'; track.setAttribute('aria-label','页面滚动条');
+var thumb = document.createElement('div'); thumb.className = 'w3-thumb'; track.appendChild(thumb);
+document.body.appendChild(track);
+var maxScroll = function(){ return Math.max(0, document.documentElement.scrollHeight - window.innerHeight);};
+var syncThumb = function(){
+var ms = maxScroll(); track.classList.toggle('on', ms > 40);
+var h = track.clientHeight, th = Math.max(48, h * window.innerHeight / Math.max(1, document.documentElement.scrollHeight));
+thumb.style.height = th + 'px';
+var y = ms? (window.scrollY / ms) * (h - th - 8): 0;
+thumb.style.transform = 'translateY(' + y + 'px)';
+};
+var scrollToY = function(clientY){
+var r = track.getBoundingClientRect(), th = thumb.offsetHeight, ms = maxScroll();
+var ratio = Math.min(1, Math.max(0, (clientY - r.top - th/2) / Math.max(1, r.height - th)));
+window.scrollTo(0, ratio * ms);
+};
+track.addEventListener('pointerdown', function(e){ try{ track.setPointerCapture(e.pointerId);}catch(_){} scrollToY(e.clientY); e.preventDefault();});
+track.addEventListener('pointermove', function(e){ if(e.buttons) scrollToY(e.clientY);});
+window.addEventListener('scroll', function(){ requestAnimationFrame(syncThumb);}, {passive:true});
+window.addEventListener('resize', syncThumb);
+/* 撤销按钮：优先放进.actionbar，否则浮在左下角 */
+var bar = document.querySelector('.actionbar');
+var btn = document.createElement('button');
+btn.type = 'button'; btn.className = 'btn small w3-undo'; btn.setAttribute('data-w3-undo',''); btn.textContent = '↩ 撤销上一步'; btn.disabled = true;
+if(bar){ bar.appendChild(btn);} else { btn.id = 'w3-undo-float'; document.body.appendChild(btn);}
+syncThumb(); syncUndoBtns();
+}
+if(document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
+else init();
+})();
+</script>
   </head>
   <body>
     <header class="topbar">
@@ -1319,7 +1389,7 @@
         document.body.classList.add('drag-hilite');
         e.preventDefault();
       });
-      svg.addEventListener('pointermove', e => {
+      svg.addEventListener('pointermove', W3.raf(e => {
         if(!g.drag) return;
         const p = svgPoint(svg, e);
         let nv;
@@ -1328,8 +1398,8 @@
         nv = Math.round(nv / 0.5) * 0.5;
         nv = Math.max(-5, Math.min(5, nv));
         onVal.set(nv);
-      });
-      const end = () => { g.drag = null; document.body.classList.remove('drag-hilite'); };
+      }));
+      const end = () => { if(g.drag && onVal.current() !== g.drag.startV){ const v0 = g.drag.startV; W3.undoPush('拖动参数', () => { onVal.set(v0); }); } g.drag = null; document.body.classList.remove('drag-hilite'); };
       svg.addEventListener('pointerup', end);
       svg.addEventListener('pointercancel', end);
     }
@@ -1710,7 +1780,8 @@
     }
     (function(){
       const svg = $('g-gen');
-      let dragging = false;
+      svg.classList.add('draw-surface');
+      let dragging = false, genUndoPrev = null;
       function moveTo(e){
         const p = svgPoint(svg, e);
         const x = Math.max(-3, Math.min(3, Math.round(((p.x - gGen.view.ox) / gGen.view.u) * 2) / 2));
@@ -1726,9 +1797,9 @@
         if(changed) save();
         drawGen(); renderS1();
       }
-      svg.addEventListener('pointerdown', e => { if(S.predict.submitted) return; dragging = true; svg.setPointerCapture(e.pointerId); moveTo(e); e.preventDefault(); });
-      svg.addEventListener('pointermove', e => { if(dragging) moveTo(e); });
-      const end = () => { dragging = false; };
+      svg.addEventListener('pointerdown', e => { if(S.predict.submitted) return; genUndoPrev = { lit: (S.predict.genLit || []).slice(), min: genMin, max: genMax, done: S.predict.genDone }; dragging = true; svg.setPointerCapture(e.pointerId); moveTo(e); e.preventDefault(); });
+      svg.addEventListener('pointermove', W3.raf(e => { if(dragging) moveTo(e); }));
+      const end = () => { if(dragging && genUndoPrev){ const cur = S.predict.genLit || []; if(JSON.stringify(cur) !== JSON.stringify(genUndoPrev.lit) || genMin !== genUndoPrev.min || genMax !== genUndoPrev.max){ const prev = genUndoPrev; W3.undoPush('扫点', () => { S.predict.genLit = prev.lit.slice(); genMin = prev.min; genMax = prev.max; S.predict.genDone = prev.done; save(); drawGen(); renderS1(); }); } } dragging = false; };
       svg.addEventListener('pointerup', end);
       svg.addEventListener('pointercancel', end);
     })();
@@ -1775,15 +1846,19 @@
     }
     (function(){
       const svg = $('g-blind');
-      let mode = null; // 'vertex' | 'contour'
+      svg.classList.add('draw-surface');
+      let mode = null, blindUndoPrev = null; // 'vertex' | 'contour'
       svg.addEventListener('pointerdown', e => {
         if(S.predict.submitted) return;
         const p = svgPoint(svg, e);
         const gx = (p.x - gBlind.view.ox) / gBlind.view.u, gy = (gBlind.view.oy - p.y) / gBlind.view.u;
         if(!S.predict.blindVertex){
+          const prevV = S.predict.blindVertex;
           S.predict.blindVertex = [Math.max(-5, Math.min(6, Math.round(gx))), Math.max(-3, Math.min(8, Math.round(gy)))];
           mode = 'vertex';
+          W3.undoPush('标顶点', () => { S.predict.blindVertex = prevV; save(); drawBlind(); renderS1(); });
         } else {
+          blindUndoPrev = S.predict.blindContour ? S.predict.blindContour.slice() : null;
           mode = 'contour';
           S.predict.blindContour = [Math.max(-6, Math.min(7, Math.round(gx * 2) / 2)), Math.max(-3, Math.min(10, Math.round(gy * 2) / 2))];
         }
@@ -1791,14 +1866,14 @@
         save(); drawBlind(); renderS1();
         e.preventDefault();
       });
-      svg.addEventListener('pointermove', e => {
+      svg.addEventListener('pointermove', W3.raf(e => {
         if(S.predict.submitted || mode !== 'contour') return;
         const p = svgPoint(svg, e);
         const gx = (p.x - gBlind.view.ox) / gBlind.view.u, gy = (gBlind.view.oy - p.y) / gBlind.view.u;
         S.predict.blindContour = [Math.max(-6, Math.min(7, Math.round(gx * 2) / 2)), Math.max(-3, Math.min(10, Math.round(gy * 2) / 2))];
         drawBlind();
-      });
-      const end = () => { if(mode === 'contour'){ S.predict.blindA = blindParams() ? blindParams().a : null; save(); drawBlind(); renderS1(); } mode = null; };
+      }));
+      const end = () => { if(mode === 'contour'){ const prevC = blindUndoPrev; if(JSON.stringify(S.predict.blindContour) !== JSON.stringify(prevC)){ W3.undoPush('拖轮廓点', () => { S.predict.blindContour = prevC ? prevC.slice() : null; S.predict.blindA = blindParams() ? blindParams().a : null; save(); drawBlind(); renderS1(); }); } S.predict.blindA = blindParams() ? blindParams().a : null; save(); drawBlind(); renderS1(); } mode = null; };
       svg.addEventListener('pointerup', end);
       svg.addEventListener('pointercancel', end);
     })();
@@ -1919,6 +1994,8 @@
       if(S.grow.points.indexOf(growX) < 0){
         S.grow.points.push(growX);
         S.grow.points.sort((a, b) => a - b);
+        const x0 = growX;
+        W3.undoPush('落点', () => { const i = S.grow.points.indexOf(x0); if(i >= 0) S.grow.points.splice(i, 1); save(); updateGrow(); });
         save();
       }
       updateGrow();
@@ -2438,8 +2515,8 @@
         }
       }
       // 学生点标的顶点
-      if(S.boundary.markA) svg.appendChild(svgEl('circle', { cx: X(S.boundary.markA[0]), cy: Y(S.boundary.markA[1]), r: 8, fill: 'none', stroke: 'var(--curve)', 'stroke-width': 3 }));
-      if(S.boundary.markB) svg.appendChild(svgEl('circle', { cx: X(S.boundary.markB[0]), cy: Y(S.boundary.markB[1]), r: 8, fill: 'none', stroke: 'var(--teal)', 'stroke-width': 3 }));
+      if(S.boundary.markA) svg.appendChild(svgEl('circle', { cx: X(S.boundary.markA[0]), cy: Y(S.boundary.markA[1]), r: 8, fill: 'none', stroke: 'var(--curve)', 'stroke-width': 3, 'data-w3-drag': '' }));
+      if(S.boundary.markB) svg.appendChild(svgEl('circle', { cx: X(S.boundary.markB[0]), cy: Y(S.boundary.markB[1]), r: 8, fill: 'none', stroke: 'var(--teal)', 'stroke-width': 3, 'data-w3-drag': '' }));
       // 读数（坐标事实）：竖尺解析值（直接代入方程）；横尺解析根（解方程取同支根）
       const yO = C.orig(rulerX), yA = C.A(rulerX), yB = C.B(rulerX);
       if(S.boundary.mode === 'abstract'){
@@ -2461,34 +2538,50 @@
     }
     (function(){
       const svg = $('g-bound');
-      let drag = null;
+      let drag = null, dragPrev = null;
+      const pxPerUnit = () => gBound.view.u * (svg.clientWidth / 720); // 22px 命中换算
+      const nearMark = (gx, gy, m) => m && Math.hypot(gx - m[0], gy - m[1]) * pxPerUnit() <= 22;
       svg.addEventListener('pointerdown', e => {
         const p = svgPoint(svg, e);
         const gx = (p.x - gBound.view.ox) / gBound.view.u, gy = (gBound.view.oy - p.y) / gBound.view.u;
         if(markMode){
+          const which = markMode;
+          const prevA = S.boundary.markA ? S.boundary.markA.slice() : null;
+          const prevB = S.boundary.markB ? S.boundary.markB.slice() : null;
           const snap = [Math.max(-6, Math.min(7, Math.round(gx))), Math.max(-4, Math.min(9, Math.round(gy)))];
-          if(markMode === 'A'){ S.boundary.markA = snap; S.boundary.a = snap[0] + ',' + snap[1]; boundAGroup.select(S.boundary.a); }
+          if(which === 'A'){ S.boundary.markA = snap; S.boundary.a = snap[0] + ',' + snap[1]; boundAGroup.select(S.boundary.a); }
           else { S.boundary.markB = snap; S.boundary.b = snap[0] + ',' + snap[1]; boundBGroup.select(S.boundary.b); }
           markMode = null;
           $('bound-mark-note').textContent = '已点标：' + fmtCoord(snap[0], snap[1]) + '。竖尺、横尺都能直接拖。';
+          W3.undoPush('点标', () => { if(which === 'A'){ S.boundary.markA = prevA; S.boundary.a = prevA ? prevA[0] + ',' + prevA[1] : ''; boundAGroup.select(S.boundary.a); } else { S.boundary.markB = prevB; S.boundary.b = prevB ? prevB[0] + ',' + prevB[1] : ''; boundBGroup.select(S.boundary.b); } save(); drawBound(); renderS4(); });
           save(); drawBound(); renderS4();
           return;
         }
-        if(e.target.classList && e.target.classList.contains('ruler-v')) drag = 'v';
+        // WAVE3：先命中判定——已有点标（22px 内）可拖动修正；竖/横尺 22px 内可拖；其余区域放行页面滚动
+        if(nearMark(gx, gy, S.boundary.markA)){ drag = 'markA'; dragPrev = S.boundary.markA.slice(); }
+        else if(nearMark(gx, gy, S.boundary.markB)){ drag = 'markB'; dragPrev = S.boundary.markB.slice(); }
+        else if(e.target.classList && e.target.classList.contains('ruler-v')) drag = 'v';
         else if(e.target.classList && e.target.classList.contains('ruler-h')) drag = 'h';
-        else if(Math.abs(gx - rulerX) < 0.35) drag = 'v';
-        else if(Math.abs(gy - rulerY) < 0.35) drag = 'h';
-        if(drag) svg.setPointerCapture(e.pointerId);
+        else if(Math.abs(gx - rulerX) * pxPerUnit() < 22) drag = 'v';
+        else if(Math.abs(gy - rulerY) * pxPerUnit() < 22) drag = 'h';
+        if(!drag) return; // 未命中可拖元素：不 preventDefault，放行页面纵向滚动
+        svg.setPointerCapture(e.pointerId);
         e.preventDefault();
       });
-      svg.addEventListener('pointermove', e => {
+      svg.addEventListener('pointermove', W3.raf(e => {
         if(!drag) return;
         const p = svgPoint(svg, e);
-        if(drag === 'v') rulerX = Math.max(-5, Math.min(6, Math.round(((p.x - gBound.view.ox) / gBound.view.u) * 2) / 2));
+        const gx = (p.x - gBound.view.ox) / gBound.view.u, gy = (gBound.view.oy - p.y) / gBound.view.u;
+        if(drag === 'markA' || drag === 'markB'){
+          const snap = [Math.max(-6, Math.min(7, Math.round(gx))), Math.max(-4, Math.min(9, Math.round(gy)))];
+          if(drag === 'markA'){ S.boundary.markA = snap; S.boundary.a = snap[0] + ',' + snap[1]; boundAGroup.select(S.boundary.a); }
+          else { S.boundary.markB = snap; S.boundary.b = snap[0] + ',' + snap[1]; boundBGroup.select(S.boundary.b); }
+        }
+        else if(drag === 'v') rulerX = Math.max(-5, Math.min(6, Math.round(((p.x - gBound.view.ox) / gBound.view.u) * 2) / 2));
         else rulerY = Math.max(-3, Math.min(9, Math.round(((gBound.view.oy - p.y) / gBound.view.u) * 2) / 2));
         drawBound();
-      });
-      const end = () => { drag = null; };
+      }));
+      const end = () => { if(drag === 'markA' || drag === 'markB'){ const prev = dragPrev, which = drag; if(prev && JSON.stringify(which === 'markA' ? S.boundary.markA : S.boundary.markB) !== JSON.stringify(prev)){ W3.undoPush('拖点标', () => { if(which === 'markA'){ S.boundary.markA = prev.slice(); S.boundary.a = prev[0] + ',' + prev[1]; boundAGroup.select(S.boundary.a); } else { S.boundary.markB = prev.slice(); S.boundary.b = prev[0] + ',' + prev[1]; boundBGroup.select(S.boundary.b); } save(); drawBound(); renderS4(); }); save(); drawBound(); renderS4(); } } drag = null; dragPrev = null; };
       svg.addEventListener('pointerup', end);
       svg.addEventListener('pointercancel', end);
     })();
@@ -2635,6 +2728,7 @@
     }
     (function(){
       const svg = $('g-mig');
+      svg.classList.add('draw-surface');
       function probeTo(e){
         const p = svgPoint(svg, e);
         const t = migTarget();
@@ -2649,12 +2743,13 @@
         drawMig();
       }
       svg.addEventListener('pointerdown', e => { svg.setPointerCapture(e.pointerId); probeTo(e); e.preventDefault(); });
-      svg.addEventListener('pointermove', e => { if(e.buttons) probeTo(e); });
+      svg.addEventListener('pointermove', W3.raf(e => { if(e.buttons) probeTo(e); }));
     })();
     $('mig-pin').addEventListener('click', () => {
       if(!migProbe) { $('mig-probe-read').textContent = '先在目标曲线上点一下，探针有读数后才能钉。'; return; }
       if(S.transfer.pins.length >= 3){ $('mig-probe-read').textContent = '坐标钉最多 3 枚，已经钉满了。'; return; }
       S.transfer.pins.push([migProbe.x, migProbe.y]);
+      W3.undoPush('钉坐标', () => { S.transfer.pins.pop(); save(); drawMig(); });
       save(); drawMig();
     });
     $('mig-pin-clear').addEventListener('click', () => { S.transfer.pins = []; save(); drawMig(); });
@@ -2839,11 +2934,14 @@
     }
     (function(){
       const svg = $('g-deep-create');
+      svg.classList.add('draw-surface');
       svg.addEventListener('pointerdown', e => {
         const pt = svgPoint(svg, e);
         const gx = Math.max(-6, Math.min(7, Math.round((pt.x - gDeepCreate.view.ox) / gDeepCreate.view.u)));
         const gy = Math.max(-3, Math.min(6, Math.round((gDeepCreate.view.oy - pt.y) / gDeepCreate.view.u)));
+        const prev = S.deep.cVertex ? S.deep.cVertex.slice() : null;
         S.deep.cVertex = [gx, gy]; save(); drawDeepCreate(); e.preventDefault();
+        W3.undoPush('选顶点', () => { S.deep.cVertex = prev; save(); drawDeepCreate(); });
       });
     })();
     $('deep-dir-up').addEventListener('click', () => { S.deep.cDir = 'up'; save(); drawDeepCreate(); });

@@ -2,7 +2,7 @@
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8" />
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
 <meta name="color-scheme" content="light dark" />
 <link rel="icon" href="data:," />
 <title>数学互动探究 · 补强章 章末综合 一图读全</title>
@@ -31,7 +31,7 @@ p{margin:6px 0}
 .card.locked{opacity:.55}
 .card.locked .body{pointer-events:none}
 .locknote{font-size:14px;color:var(--warn);font-weight:600}
-canvas{width:100%;height:auto;display:block;background:var(--card);border:1px solid var(--line);border-radius:10px;touch-action:none}
+canvas{width:100%;height:auto;display:block;background:var(--card);border:1px solid var(--line);border-radius:10px;touch-action:pan-y}
 button{min-height:44px;padding:8px 18px;border-radius:10px;border:1px solid var(--blue);
   background:var(--blue);color:#fff;font-size:16px;cursor:pointer}
 button.ghost{background:transparent;color:var(--blue)}
@@ -82,7 +82,79 @@ label.opt input{width:22px;height:22px;flex:none}
 .mapcard li{margin:6px 0}
 input.wrongInput{border:2px solid var(--bad)!important;background:rgba(220,38,38,.10)}
 input.rightInput{border:2px solid var(--ok)!important}
+/* ===== WAVE3-PTR 统一指针/拖拽底层 ===== */
+html, body{ touch-action:manipulation;} /* 禁双击/双指缩放的手势竞争；配合 viewport 锁定 */
+.graphbox,.graphbox svg, canvas, svg.plot,.stage svg,.stage canvas, svg.drag, svg.circle{ touch-action:pan-y;} /* 画布默认：放行页面纵向滚动 */
+.hitcurve,.hitvertex,.drag-handle, [data-w3-drag]{ touch-action:none;} /* 仅可拖元素禁手势 */
+.draw-surface{ touch-action:none;} /* 整面皆可画的站（描点/盲画生长）：整块画布就是交互面，滚动走侧边条与题栏 */
+/* 侧边下滑条（WAVE3 JS 自动生成 #w3-scroll；页面不够长时自动隐藏） */
+#w3-scroll{ position:fixed; right:5px; top:50%; transform:translateY(-50%); width:30px; height:min(44vh,400px); z-index:80; border-radius:15px; background:rgba(110,120,130,.16); display:none; touch-action:none;}
+#w3-scroll.on{ display:block;}
+#w3-scroll .w3-thumb{ width:22px; height:70px; margin:4px auto 0; border-radius:11px; background:rgba(80,90,100,.45);}
+/* 撤销按钮（统一样式；WAVE3 JS 自动放进.actionbar，没有 actionbar 时浮在左下角） */
+.btn.w3-undo{ min-height:44px;}
+#w3-undo-float{ position:fixed; left:10px; bottom:10px; z-index:75;}
+/* 横屏双栏：画布列吸顶固定；竖屏上下结构（图上、题下）由原有窄屏规则覆盖 */
+@media (min-width:901px){
+.stage-grid >.canvas-col{ position:sticky; top:64px; z-index:25; background:var(--bg, #fff); padding:4px 0 8px;}
+}
+
+/* WAVE3-PTR L15：横屏时每步画布在本节内吸顶，题在下滚动；竖屏上下结构不变 */
+@media (min-width:901px){ .card canvas{ position:sticky; top:8px; z-index:5; } }
 </style>
+  <script>
+/* ===== WAVE3-PTR 统一指针/拖拽底层（2026-12-04）：只改输入与交互层，不改内容/数学/账本 ===== */
+(function(){
+'use strict';
+window.W3 = window.W3 || {};
+/* 1) 手势锁定：禁双指缩放与双击放大（与 viewport maximum-scale=1、user-scalable=no 配合） */
+document.addEventListener('gesturestart', function(e){ e.preventDefault();}, {passive:false});
+document.addEventListener('dblclick', function(e){ if(e.target.closest('canvas,svg,.graphbox')) e.preventDefault();});
+/* 2) rAF 节流：pointermove 的重绘经此包装，每帧最多一次 */
+W3.raf = function(fn){ var t=0; return function(){ var a=arguments, s=this; if(t) return; t=requestAnimationFrame(function(){ t=0; fn.apply(s,a);});};};
+/* 3) 22px 命中判定（CSS 像素） */
+W3.near = function(ax,ay,bx,by,r){ return Math.hypot(ax-bx, ay-by) <= (r||22);};
+/* 4) 撤销栈（每课一个全局栈；各站落点/点标/锚点/拖动提交时 push 逆操作） */
+var undoStack = [];
+function syncUndoBtns(){ document.querySelectorAll('[data-w3-undo]').forEach(function(b){ b.disabled =!undoStack.length;});}
+W3.undoPush = function(label, fn){ undoStack.push({label:label, fn:fn}); syncUndoBtns();};
+W3.undo = function(){ var it = undoStack.pop(); if(it){ try{ it.fn();}catch(_){}} syncUndoBtns();};
+W3.canUndo = function(){ return undoStack.length>0;};
+document.addEventListener('click', function(e){ var b = e.target.closest('[data-w3-undo]'); if(b){ e.preventDefault(); W3.undo();}});
+/* 5) 侧边下滑条 + 撤销按钮落位（DOM 就绪后执行） */
+function init(){
+var track = document.createElement('div');
+track.id = 'w3-scroll'; track.setAttribute('aria-label','页面滚动条');
+var thumb = document.createElement('div'); thumb.className = 'w3-thumb'; track.appendChild(thumb);
+document.body.appendChild(track);
+var maxScroll = function(){ return Math.max(0, document.documentElement.scrollHeight - window.innerHeight);};
+var syncThumb = function(){
+var ms = maxScroll(); track.classList.toggle('on', ms > 40);
+var h = track.clientHeight, th = Math.max(48, h * window.innerHeight / Math.max(1, document.documentElement.scrollHeight));
+thumb.style.height = th + 'px';
+var y = ms? (window.scrollY / ms) * (h - th - 8): 0;
+thumb.style.transform = 'translateY(' + y + 'px)';
+};
+var scrollToY = function(clientY){
+var r = track.getBoundingClientRect(), th = thumb.offsetHeight, ms = maxScroll();
+var ratio = Math.min(1, Math.max(0, (clientY - r.top - th/2) / Math.max(1, r.height - th)));
+window.scrollTo(0, ratio * ms);
+};
+track.addEventListener('pointerdown', function(e){ try{ track.setPointerCapture(e.pointerId);}catch(_){} scrollToY(e.clientY); e.preventDefault();});
+track.addEventListener('pointermove', function(e){ if(e.buttons) scrollToY(e.clientY);});
+window.addEventListener('scroll', function(){ requestAnimationFrame(syncThumb);}, {passive:true});
+window.addEventListener('resize', syncThumb);
+/* 撤销按钮：优先放进.actionbar，否则浮在左下角 */
+var bar = document.querySelector('.actionbar');
+var btn = document.createElement('button');
+btn.type = 'button'; btn.className = 'btn small w3-undo'; btn.setAttribute('data-w3-undo',''); btn.textContent = '↩ 撤销上一步'; btn.disabled = true;
+if(bar){ bar.appendChild(btn);} else { btn.id = 'w3-undo-float'; document.body.appendChild(btn);}
+syncThumb(); syncUndoBtns();
+}
+if(document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
+else init();
+})();
+</script>
 </head>
 <body>
 <main>
@@ -138,7 +210,7 @@ input.rightInput{border:2px solid var(--ok)!important}
     <p class="locknote" data-locknote>完成上一步后解锁</p>
     <div class="body">
       <p>读图不是终点，读出来要马上用。先读主图左段（二次曲线段）的升降，再用单调性比较函数值大小——比较时不许只报读数，要说清「谁在哪个区间、谁大谁小」。</p>
-      <canvas id="c2" width="760" height="420"></canvas>
+      <canvas id="c2" class="draw-surface" width="760" height="420"></canvas>
       <h3>（一）读出左段的单调递减区间</h3>
       <p>左段图象从左端先一路下降，下降的那一段 x 的范围是 [<input type="number" id="decL" step="1" style="width:76px">, <input type="number" id="decR" step="1" style="width:76px">]，函数在这段上单调递减。</p>
       <h3>（二）图上定位</h3>
@@ -459,7 +531,7 @@ input.rightInput{border:2px solid var(--ok)!important}
 
       <h3>⑥ 双图比大小：先拖出交点，再由交点分段定解集</h3>
       <p>同一画布上两条曲线：<span style="color:var(--blue)"><strong>深蓝 f</strong></span>（分式型曲线，具体式子不给——由图定位置）与 <span style="color:var(--orange)"><strong>橙红 g</strong></span>（直线 y = x − 1）。拖动竖直探针，读出同一 x 处 f 与 g 的两个值；两值相等处就是交点。先找交点，再判 f(x) ＞ g(x) 的解集——解集必须由交点分段得出。</p>
-      <canvas id="cS2" width="760" height="420"></canvas>
+      <canvas id="cS2" class="draw-surface" width="760" height="420"></canvas>
       <div class="station kbd" id="st2Read">探针读数：拖动画布试试。</div>
       <p>第一段作答 · 交点横坐标（从小到大）：x₁ = <input type="number" id="st2x1" step="1" style="width:76px"> ，x₂ = <input type="number" id="st2x2" step="1" style="width:76px"> <button class="ghost" id="btnS2a" type="button">校验交点</button></p>
       <p class="fb" id="fbS2a"></p>
@@ -529,7 +601,7 @@ input.rightInput{border:2px solid var(--ok)!important}
 
       <h3>（一）一图多周期函数 ＋ 一个周期复制带</h3>
       <p>同一坐标系里并排三条周期图象：<span style="color:var(--blue)"><strong>甲 三角波</strong></span>（直接平移重复）、<span style="color:var(--orange)"><strong>乙 折线波</strong></span>（走一段先翻转、再走一段才复原）、<span style="color:var(--purple)"><strong>丙 正弦曲线</strong></span>。橙色竖带是「一个周期复制带」：选一条曲线、选一个带宽，<strong>拖动复制带</strong>沿曲线滑——带内那段图象被复制回带子左边的相邻位置（青绿虚线）：带宽恰好等于周期时，复制段与原曲线严丝合缝重合；带宽不对，怎么拖都对不上。先各验一次「对得上」和一次「对不上」，再手填临界宽度定格周期。</p>
-      <canvas id="cP1" width="760" height="440"></canvas>
+      <canvas id="cP1" class="draw-surface" width="760" height="440"></canvas>
       <p>验哪条：
         <select id="pTargetSel" style="width:auto"><option value="jia">甲 三角波</option><option value="yi">乙 折线波</option><option value="bing">丙 正弦曲线</option></select>
         带宽：
@@ -547,7 +619,7 @@ input.rightInput{border:2px solid var(--ok)!important}
 
       <h3>（二）翻转重复辨界：走过一半先变号，走满一周期才复原</h3>
       <p>只看乙：它满足 f(x+2) = −f(x)——不是直接重复，而是先翻转再重复。拖动探针 x，盯住三个同色点：x 处、x+2 处、x+4 处的纵坐标怎么变。</p>
-      <canvas id="cP2" width="760" height="360"></canvas>
+      <canvas id="cP2" class="draw-surface" width="760" height="360"></canvas>
       <div class="station kbd" id="pProbeRead">探针读数：拖动画布试试。</div>
       <p>归纳：若 f(x+a) = −f(x) 对一切 x 成立，则它的最小正周期 T =
         <select id="pFlipSel" style="width:auto"><option value="">请选择</option><option value="a">a</option><option value="2a">2a</option><option value="4a">4a</option></select></p>
@@ -1073,14 +1145,16 @@ $("c2").addEventListener("pointerdown",function(ev){
   var c=$("c2"), r=c.getBoundingClientRect(), v=makeView(c,R_MAIN);
   var x=v.invX((ev.clientX-r.left)/r.width*c.width), y=v.invY((ev.clientY-r.top)/r.height*c.height);
   var pt=[Math.round(x*2)/2, Math.round(y*2)/2];
+  var prevLand=S.landPt?S.landPt.slice():null;
   S.landPt=pt;
   if(landOK()) fb("fb2",true,"定位对了：点 (−3, 0)——它同时还是左段的一个零点。");
   else { S.s2att++; fb("fb2",false,"落点在 ("+fmt(pt[0])+", "+fmt(pt[1])+"),还没落到 x = −3 的图象点上，再点一次。"); }
+  if(!landOK()){ var p0=prevLand; W3.undoPush('落点', function(){ S.landPt=p0? p0.slice():null; drawC2(); syncStep2Checks(); save(); refreshGates(); }); }
   drawC2(); syncStep2Checks(); save(); refreshGates();
 });
 
 /* ================= 步骤 3 半图补全 ================= */
-var gDrag=-1;
+var gDrag=-1, gPrev=null;
 function gFromEvent(ev){
   var c=$("c3"), r=c.getBoundingClientRect(), v=makeView(c,R_SYM);
   var x=v.invX((ev.clientX-r.left)/r.width*c.width), y=v.invY((ev.clientY-r.top)/r.height*c.height);
@@ -1095,11 +1169,12 @@ $("c3").addEventListener("pointerdown",function(ev){
   var c=$("c3"), r=c.getBoundingClientRect(), v=makeView(c,R_SYM);
   var x=v.invX((ev.clientX-r.left)/r.width*c.width), y=v.invY((ev.clientY-r.top)/r.height*c.height);
   for(var i=0;i<S.gPts.length;i++){
-    if(Math.abs(x-S.gPts[i][0])<=0.8&&Math.abs(y-S.gPts[i][1])<=1.0){ gDrag=i; c.setPointerCapture(ev.pointerId); gFromEvent(ev); return; }
+    if(Math.abs(x-S.gPts[i][0])<=0.8&&Math.abs(y-S.gPts[i][1])<=1.0){ gDrag=i; gPrev=S.gPts[i].slice(); c.setPointerCapture(ev.pointerId); ev.preventDefault(); gFromEvent(ev); return; }
   }
 });
-$("c3").addEventListener("pointermove",function(ev){ if(gDrag>=0) gFromEvent(ev); });
-$("c3").addEventListener("pointerup",function(){ gDrag=-1; });
+$("c3").addEventListener("pointermove",W3.raf(function(ev){ if(gDrag>=0) gFromEvent(ev); }));
+$("c3").addEventListener("pointerup",function(){ if(gDrag>=0&&gPrev&&(S.gPts[gDrag][0]!==gPrev[0]||S.gPts[gDrag][1]!==gPrev[1])){ var i0=gDrag, p0=gPrev.slice(); W3.undoPush('拖补点', function(){ S.gPts[i0]=p0; drawC3(); save(); refreshGates(); }); } gDrag=-1; gPrev=null; });
+$("c3").addEventListener("pointercancel",function(){ gDrag=-1; gPrev=null; });
 $("btn3").addEventListener("click",function(){
   if(S.solOk) return;
   S.s3att++;
@@ -1270,7 +1345,7 @@ function wsChecks(){
   li.querySelector(".mk").textContent=S.wsDragged?"✓":"○";
   $("btnD1").disabled=!S.wsDragged;
 }
-var wDrag=-1;
+var wDrag=-1, wvPrev=null;
 function wvFromEvent(ev){
   var c=$("cD1"), r=c.getBoundingClientRect(), v=makeView(c,R_WS);
   var x=v.invX((ev.clientX-r.left)/r.width*c.width), y=v.invY((ev.clientY-r.top)/r.height*c.height);
@@ -1284,11 +1359,12 @@ $("cD1").addEventListener("pointerdown",function(ev){
   var c=$("cD1"), r=c.getBoundingClientRect(), v=makeView(c,R_WS);
   var x=v.invX((ev.clientX-r.left)/r.width*c.width), y=v.invY((ev.clientY-r.top)/r.height*c.height);
   for(var i=0;i<WV.length;i++){
-    if(Math.abs(x-WV[i].x)<=0.7&&Math.abs(y-WV[i].y)<=0.9){ wDrag=i; c.setPointerCapture(ev.pointerId); wvFromEvent(ev); return; }
+    if(Math.abs(x-WV[i].x)<=0.7&&Math.abs(y-WV[i].y)<=0.9){ wDrag=i; wvPrev=WV[i].slice(); c.setPointerCapture(ev.pointerId); ev.preventDefault(); wvFromEvent(ev); return; }
   }
 });
-$("cD1").addEventListener("pointermove",function(ev){ if(wDrag>=0) wvFromEvent(ev); });
-$("cD1").addEventListener("pointerup",function(){ wDrag=-1; });
+$("cD1").addEventListener("pointermove",W3.raf(function(ev){ if(wDrag>=0) wvFromEvent(ev); }));
+$("cD1").addEventListener("pointerup",function(){ if(wDrag>=0&&wvPrev&&(WV[wDrag][0]!==wvPrev[0]||WV[wDrag][1]!==wvPrev[1])){ var i0=wDrag, p0=wvPrev.slice(); W3.undoPush('拖顶点', function(){ WV[i0]=p0; drawD1(); }); } wDrag=-1; wvPrev=null; });
+$("cD1").addEventListener("pointercancel",function(){ wDrag=-1; wvPrev=null; });
 $("btnD1").addEventListener("click",function(){
   if(S.wsDragged){ S.dw=true; fb("fbD1",true,"工坊成果已记入账本：折线一动，六类读数全跟着变——读图读的就是这些量之间的联动。"); save(); refreshGates(); }
 });
@@ -1594,16 +1670,17 @@ function drawSt2(){
   if(Math.abs(x0-1)<0.03) rd.textContent="探针 x = "+fmt2(x0)+"：f 在 x = 1 处无定义（竖直渐近线）；g(x) = "+fmt2(gv)+"。";
   else rd.textContent="探针 x = "+fmt2(x0)+"：f(x) = "+fmt2(fv)+"，g(x) = "+fmt2(gv)+(eq?" —— 两值相等，这里是交点！":(fv>gv?"，f 在 g 上方。":"，f 在 g 下方。"));
 }
-var s2drag=false;
+var s2drag=false, s2Prev=null;
 function s2FromEvent(ev){
   var c=$("cS2"), r=c.getBoundingClientRect(), v=makeView(c,R_S2);
   var x=v.invX((ev.clientX-r.left)/r.width*c.width);
   S.st2x=Math.max(-4.3,Math.min(4.3,Math.round(x*20)/20));
   S.st2Drag=true; drawSt2();
 }
-$("cS2").addEventListener("pointerdown",function(ev){ s2drag=true; $("cS2").setPointerCapture(ev.pointerId); s2FromEvent(ev); save(); });
-$("cS2").addEventListener("pointermove",function(ev){ if(s2drag){ s2FromEvent(ev); } });
-$("cS2").addEventListener("pointerup",function(){ s2drag=false; save(); });
+$("cS2").addEventListener("pointerdown",function(ev){ s2drag=true; s2Prev=S.st2x; $("cS2").setPointerCapture(ev.pointerId); s2FromEvent(ev); save(); });
+$("cS2").addEventListener("pointermove",W3.raf(function(ev){ if(s2drag){ s2FromEvent(ev); } }));
+$("cS2").addEventListener("pointerup",function(){ if(s2drag&&s2Prev!==null&&S.st2x!==s2Prev){ var x0=s2Prev; W3.undoPush('拖探针', function(){ S.st2x=x0; drawSt2(); }); } s2drag=false; s2Prev=null; save(); });
+$("cS2").addEventListener("pointercancel",function(){ s2drag=false; s2Prev=null; });
 $("btnS2a").addEventListener("click",function(){
   if(S.st2Pt) return;
   if(!S.st2Drag){ fb("fbS2a",false,"先拖动探针扫一遍：两值相等（探针点变青绿）的位置就是交点，把两处横坐标找出来再校验。"); return; }
@@ -1700,14 +1777,15 @@ $("cS4").addEventListener("pointerdown",function(ev){
   var x=v.invX((ev.clientX-r.left)/r.width*c.width);
   s4drag={x0:x, off0:S.st4Off}; c.setPointerCapture(ev.pointerId);
 });
-$("cS4").addEventListener("pointermove",function(ev){
+$("cS4").addEventListener("pointermove",W3.raf(function(ev){
   if(!s4drag) return;
   var c=$("cS4"), r=c.getBoundingClientRect(), v=makeView(c,R_S4);
   var x=v.invX((ev.clientX-r.left)/r.width*c.width);
   S.st4Off=Math.max(-4,Math.min(4,Math.round((s4drag.off0+(x-s4drag.x0))*20)/20));
   drawSt4(); save();
-});
-$("cS4").addEventListener("pointerup",function(){ s4drag=null; save(); });
+}));
+$("cS4").addEventListener("pointerup",function(){ if(s4drag&&S.st4Off!==s4drag.off0){ var o0=s4drag.off0; W3.undoPush('拖副本', function(){ S.st4Off=o0; drawSt4(); save(); }); } s4drag=null; save(); });
+$("cS4").addEventListener("pointercancel",function(){ s4drag=null; });
 $("btnS4a").addEventListener("click",function(){
   if(S.st4a) return;
   if(!S.st4Obs){ fb("fbS4a",false,"先拖动橙色副本，找到与原图象重合的位置（平移量为周期的整数倍），再做约简计算。"); return; }
@@ -1794,7 +1872,7 @@ function drawP1(){
     +(eq?" —— 两端等高，复制段（青绿虚线）与原曲线重合：这个带宽就是它的一个周期。"
         :" —— 两端不等高，复制段（灰蓝虚线）与原曲线对不上：这个带宽不是周期。");
 }
-var pDrag=false;
+var pDrag=false, pPrev=null;
 function pFromEvent(ev){
   var c=$("cP1"), r=c.getBoundingClientRect(), v=makeView(c,R_P1);
   var x=v.invX((ev.clientX-r.left)/r.width*c.width);
@@ -1802,9 +1880,10 @@ function pFromEvent(ev){
   if(pWidthOK()) S.pGood=true; else S.pBad=true;
   syncPChecks(); drawP1();
 }
-$("cP1").addEventListener("pointerdown",function(ev){ pDrag=true; $("cP1").setPointerCapture(ev.pointerId); pFromEvent(ev); });
-$("cP1").addEventListener("pointermove",function(ev){ if(pDrag) pFromEvent(ev); });
-$("cP1").addEventListener("pointerup",function(){ pDrag=false; save(); refreshGates(); });
+$("cP1").addEventListener("pointerdown",function(ev){ pDrag=true; pPrev=S.pBandX; $("cP1").setPointerCapture(ev.pointerId); pFromEvent(ev); });
+$("cP1").addEventListener("pointermove",W3.raf(function(ev){ if(pDrag) pFromEvent(ev); }));
+$("cP1").addEventListener("pointerup",function(){ if(pDrag&&pPrev!==null&&S.pBandX!==pPrev){ var x0=pPrev; W3.undoPush('拖复制带', function(){ S.pBandX=x0; drawP1(); }); } pDrag=false; pPrev=null; save(); refreshGates(); });
+$("cP1").addEventListener("pointercancel",function(){ pDrag=false; pPrev=null; });
 $("pTargetSel").addEventListener("change",function(){ S.pBandT=$("pTargetSel").value; drawP1(); save(); });
 $("pWidthSel").addEventListener("change",function(){ S.pBandW=parseFloat($("pWidthSel").value);
   S.pBandX=Math.min(S.pBandX,R_P1.xmax-S.pBandW); drawP1(); save(); });
@@ -1831,15 +1910,16 @@ function drawP2(){
   $("pProbeRead").textContent="探针 x = "+fmt2(p)+"：f(x) = "+fmt2(yiBase(p))
     +"；走过 2：f(x+2) = "+fmt2(yiBase(p+2))+"（纵坐标变号）；走过 4：f(x+4) = "+fmt2(yiBase(p+4))+"（回到原值）。拖到不同位置再看，三处关系不变。";
 }
-var p2Drag=false;
+var p2Drag=false, p2Prev=null;
 function p2FromEvent(ev){
   var c=$("cP2"), r=c.getBoundingClientRect(), v=makeView(c,R_P2);
   var x=v.invX((ev.clientX-r.left)/r.width*c.width);
   S.pProbe=Math.max(-2,Math.min(6,Math.round(x*4)/4)); drawP2();
 }
-$("cP2").addEventListener("pointerdown",function(ev){ p2Drag=true; $("cP2").setPointerCapture(ev.pointerId); p2FromEvent(ev); });
-$("cP2").addEventListener("pointermove",function(ev){ if(p2Drag) p2FromEvent(ev); });
-$("cP2").addEventListener("pointerup",function(){ p2Drag=false; save(); });
+$("cP2").addEventListener("pointerdown",function(ev){ p2Drag=true; p2Prev=S.pProbe; $("cP2").setPointerCapture(ev.pointerId); p2FromEvent(ev); });
+$("cP2").addEventListener("pointermove",W3.raf(function(ev){ if(p2Drag) p2FromEvent(ev); }));
+$("cP2").addEventListener("pointerup",function(){ if(p2Drag&&p2Prev!==null&&S.pProbe!==p2Prev){ var x0=p2Prev; W3.undoPush('拖探针', function(){ S.pProbe=x0; drawP2(); }); } p2Drag=false; p2Prev=null; save(); });
+$("cP2").addEventListener("pointercancel",function(){ p2Drag=false; p2Prev=null; });
 $("btnPflip").addEventListener("click",function(){
   if(S.pFlipQ) return;
   var ok=$("pFlipSel").value==="2a"&&$("pQ1Sel").value==="2a"&&$("pQ2Sel").value==="2ab"&&$("pQ3Sel").value==="4ab";
@@ -1931,7 +2011,7 @@ function drawRd1(){
   label(o.g,v,S.rdPts[2][0],S.rdPts[2][1],"紫点可拖",css("--purple"),16,S.rdPts[2][1]>=3.5?26:-16);
   if(S.rdBuild){ label(o.g,v,-4.6,4.1,"构造已验真：1、2、3 个交点都出现",css("--ok"),6,-4); }
 }
-var rdDrag=-1;
+var rdDrag=-1, rdPrev=null;
 function rdFromEvent(ev){
   var c=$("cR1"), r=c.getBoundingClientRect(), v=makeView(c,R_RD);
   var x=v.invX((ev.clientX-r.left)/r.width*c.width), y=v.invY((ev.clientY-r.top)/r.height*c.height);
@@ -1946,11 +2026,12 @@ $("cR1").addEventListener("pointerdown",function(ev){
   var c=$("cR1"), r=c.getBoundingClientRect(), v=makeView(c,R_RD);
   var x=v.invX((ev.clientX-r.left)/r.width*c.width), y=v.invY((ev.clientY-r.top)/r.height*c.height);
   for(var i=0;i<S.rdPts.length;i++){
-    if(Math.abs(x-S.rdPts[i][0])<=0.8&&Math.abs(y-S.rdPts[i][1])<=1.0){ rdDrag=i; c.setPointerCapture(ev.pointerId); rdFromEvent(ev); return; }
+    if(Math.abs(x-S.rdPts[i][0])<=0.8&&Math.abs(y-S.rdPts[i][1])<=1.0){ rdDrag=i; rdPrev=S.rdPts[i].slice(); c.setPointerCapture(ev.pointerId); ev.preventDefault(); rdFromEvent(ev); return; }
   }
 });
-$("cR1").addEventListener("pointermove",function(ev){ if(rdDrag>=0) rdFromEvent(ev); });
-$("cR1").addEventListener("pointerup",function(){ rdDrag=-1; });
+$("cR1").addEventListener("pointermove",W3.raf(function(ev){ if(rdDrag>=0) rdFromEvent(ev); }));
+$("cR1").addEventListener("pointerup",function(){ if(rdDrag>=0&&rdPrev&&(S.rdPts[rdDrag][0]!==rdPrev[0]||S.rdPts[rdDrag][1]!==rdPrev[1])){ var i0=rdDrag, p0=rdPrev.slice(); W3.undoPush('拖锚点', function(){ S.rdPts[i0]=p0; drawRd1(); save(); refreshGates(); }); } rdDrag=-1; rdPrev=null; });
+$("cR1").addEventListener("pointercancel",function(){ rdDrag=-1; rdPrev=null; });
 $("btnRdBuild").addEventListener("click",function(){
   if(S.rdBuild) return;
   S.rdAtt++;

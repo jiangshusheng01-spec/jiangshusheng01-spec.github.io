@@ -2,7 +2,7 @@
 <html lang="zh-CN">
   <head>
     <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
     <meta name="color-scheme" content="light dark" />
     <link rel="icon" href="data:," />
     <title>数学互动探究 · 指数对数章 第一课 指数函数</title>
@@ -86,7 +86,7 @@
       .sub{ color:var(--muted); font-size:14px; }
       .expr-big{ font-size:30px; font-weight:700; letter-spacing:.5px; text-align:center; padding:8px 4px; }
       .stage-grid{ display:grid; grid-template-columns:minmax(0,1.75fr) minmax(300px,1fr); gap:14px; align-items:start; }
-      .graphbox, .graphbox svg, .graphbox svg text, .graphbox svg *{ user-select:none; -webkit-user-select:none; touch-action:none; }
+      .graphbox, .graphbox svg, .graphbox svg text, .graphbox svg *{ user-select:none; -webkit-user-select:none; touch-action:pan-y; }
       .slot-num{ width:76px; height:44px; font-size:18px; text-align:center; border:2px solid var(--line); border-radius:8px; background:var(--card); color:var(--ink); font-variant-numeric:tabular-nums; }
       .slot-num:focus{ border-color:var(--accent); outline:none; }
       .slot-num:disabled{ opacity:.55; background:var(--card2); }
@@ -95,7 +95,7 @@
         .stage-grid > .canvas-col{ position:sticky; top:64px; z-index:25; background:var(--bg); padding:4px 0 8px; }
       }
       .graphbox{ background:var(--card); border:1px solid var(--line2); border-radius:var(--radius); box-shadow:var(--shadow); padding:10px; }
-      .graphbox svg{ display:block; width:100%; height:auto; touch-action:none; }
+      .graphbox svg{ display:block; width:100%; height:auto; touch-action:pan-y; }
       .graph-tools{ display:flex; gap:8px; align-items:center; padding:8px 2px 2px; flex-wrap:wrap; }
       .graph-tools .tlabel{ font-size:13px; color:var(--muted); margin-right:auto; }
       .caption{ font-size:15px; background:var(--card2); border:1px solid var(--line2); border-radius:10px; padding:10px 12px; margin-top:10px; }
@@ -247,7 +247,77 @@
       .tabbtn .tdot{ display:inline-block; width:10px; height:10px; border-radius:50%; background:var(--line); margin-left:8px; vertical-align:middle; }
       .tabbtn .tdot.ok{ background:var(--good); }
       .buildstamp{ text-align:center; font-size:12px; color:var(--muted); padding:0 14px 26px; letter-spacing:.4px; }
+
+/* ===== WAVE3-PTR 统一指针/拖拽底层 ===== */
+html, body{ touch-action:manipulation;} /* 禁双击/双指缩放的手势竞争；配合 viewport 锁定 */
+.graphbox,.graphbox svg, canvas, svg.plot,.stage svg,.stage canvas, svg.drag, svg.circle{ touch-action:pan-y;} /* 画布默认：放行页面纵向滚动 */
+.hitcurve,.hitvertex,.drag-handle, [data-w3-drag]{ touch-action:none;} /* 仅可拖元素禁手势 */
+.draw-surface{ touch-action:none;} /* 整面皆可画的站（描点/盲画生长）：整块画布就是交互面，滚动走侧边条与题栏 */
+/* 侧边下滑条（WAVE3 JS 自动生成 #w3-scroll；页面不够长时自动隐藏） */
+#w3-scroll{ position:fixed; right:5px; top:50%; transform:translateY(-50%); width:30px; height:min(44vh,400px); z-index:80; border-radius:15px; background:rgba(110,120,130,.16); display:none; touch-action:none;}
+#w3-scroll.on{ display:block;}
+#w3-scroll .w3-thumb{ width:22px; height:70px; margin:4px auto 0; border-radius:11px; background:rgba(80,90,100,.45);}
+/* 撤销按钮（统一样式；WAVE3 JS 自动放进.actionbar，没有 actionbar 时浮在左下角） */
+.btn.w3-undo{ min-height:44px;}
+#w3-undo-float{ position:fixed; left:10px; bottom:10px; z-index:75;}
+/* 横屏双栏：画布列吸顶固定；竖屏上下结构（图上、题下）由原有窄屏规则覆盖 */
+@media (min-width:901px){
+.stage-grid >.canvas-col{ position:sticky; top:64px; z-index:25; background:var(--bg, #fff); padding:4px 0 8px;}
+}
     </style>
+<script>
+/* ===== WAVE3-PTR 统一指针/拖拽底层（2026-12-04）：只改输入与交互层，不改内容/数学/账本 ===== */
+(function(){
+'use strict';
+window.W3 = window.W3 || {};
+/* 1) 手势锁定：禁双指缩放与双击放大（与 viewport maximum-scale=1、user-scalable=no 配合） */
+document.addEventListener('gesturestart', function(e){ e.preventDefault();}, {passive:false});
+document.addEventListener('dblclick', function(e){ if(e.target.closest('canvas,svg,.graphbox')) e.preventDefault();});
+/* 2) rAF 节流：pointermove 的重绘经此包装，每帧最多一次 */
+W3.raf = function(fn){ var t=0; return function(){ var a=arguments, s=this; if(t) return; t=requestAnimationFrame(function(){ t=0; fn.apply(s,a);});};};
+/* 3) 22px 命中判定（CSS 像素） */
+W3.near = function(ax,ay,bx,by,r){ return Math.hypot(ax-bx, ay-by) <= (r||22);};
+/* 4) 撤销栈（每课一个全局栈；各站落点/点标/锚点/拖动提交时 push 逆操作） */
+var undoStack = [];
+function syncUndoBtns(){ document.querySelectorAll('[data-w3-undo]').forEach(function(b){ b.disabled =!undoStack.length;});}
+W3.undoPush = function(label, fn){ undoStack.push({label:label, fn:fn}); syncUndoBtns();};
+W3.undo = function(){ var it = undoStack.pop(); if(it){ try{ it.fn();}catch(_){}} syncUndoBtns();};
+W3.canUndo = function(){ return undoStack.length>0;};
+document.addEventListener('click', function(e){ var b = e.target.closest('[data-w3-undo]'); if(b){ e.preventDefault(); W3.undo();}});
+/* 5) 侧边下滑条 + 撤销按钮落位（DOM 就绪后执行） */
+function init(){
+var track = document.createElement('div');
+track.id = 'w3-scroll'; track.setAttribute('aria-label','页面滚动条');
+var thumb = document.createElement('div'); thumb.className = 'w3-thumb'; track.appendChild(thumb);
+document.body.appendChild(track);
+var maxScroll = function(){ return Math.max(0, document.documentElement.scrollHeight - window.innerHeight);};
+var syncThumb = function(){
+var ms = maxScroll(); track.classList.toggle('on', ms > 40);
+var h = track.clientHeight, th = Math.max(48, h * window.innerHeight / Math.max(1, document.documentElement.scrollHeight));
+thumb.style.height = th + 'px';
+var y = ms? (window.scrollY / ms) * (h - th - 8): 0;
+thumb.style.transform = 'translateY(' + y + 'px)';
+};
+var scrollToY = function(clientY){
+var r = track.getBoundingClientRect(), th = thumb.offsetHeight, ms = maxScroll();
+var ratio = Math.min(1, Math.max(0, (clientY - r.top - th/2) / Math.max(1, r.height - th)));
+window.scrollTo(0, ratio * ms);
+};
+track.addEventListener('pointerdown', function(e){ try{ track.setPointerCapture(e.pointerId);}catch(_){} scrollToY(e.clientY); e.preventDefault();});
+track.addEventListener('pointermove', function(e){ if(e.buttons) scrollToY(e.clientY);});
+window.addEventListener('scroll', function(){ requestAnimationFrame(syncThumb);}, {passive:true});
+window.addEventListener('resize', syncThumb);
+/* 撤销按钮：优先放进.actionbar，否则浮在左下角 */
+var bar = document.querySelector('.actionbar');
+var btn = document.createElement('button');
+btn.type = 'button'; btn.className = 'btn small w3-undo'; btn.setAttribute('data-w3-undo',''); btn.textContent = '↩ 撤销上一步'; btn.disabled = true;
+if(bar){ bar.appendChild(btn);} else { btn.id = 'w3-undo-float'; document.body.appendChild(btn);}
+syncThumb(); syncUndoBtns();
+}
+if(document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
+else init();
+})();
+</script>
   </head>
   <body>
     <header class="topbar">
@@ -1344,7 +1414,7 @@
       const host = $('slide-graph');
       if (host && !host._probeDragBound) {
         host._probeDragBound = true;
-        let dragging = false;
+        let dragging = false, slidePrevC = null; /* WAVE3：拖动前值（撤销用） */
         const yOf = (ev) => {
           const svg = host.querySelector('svg');
           if (!svg || !slideGeom) return null;
@@ -1352,22 +1422,34 @@
           const py = (ev.clientY - rect.top) / rect.height * slideGeom.H;
           return slideGeom.invY(py);
         };
+        /* WAVE3：探针水平线的屏上 Y 坐标——22px 命中判定用 */
+        const slideLineClientY = () => {
+          const svg = host.querySelector('svg');
+          if (!svg || !slideGeom) return null;
+          const rect = svg.getBoundingClientRect();
+          return rect.top + slideGeom.Y(S.probe.c) / slideGeom.H * rect.height;
+        };
         host.addEventListener('pointerdown', (ev) => {
           if (!probeLive() || !probeShown || !slideGeom) return;
           const y = yOf(ev);
-          if (y === null || Math.abs(y - S.probe.c) > 0.9) return;
+          const ly = slideLineClientY();
+          /* WAVE3：先命中判定——原 0.9 单位内，或屏上 22px 内，才接管；未命中直接 return，放行页面滚动 */
+          if (y === null || (Math.abs(y - S.probe.c) > 0.9 && (ly === null || Math.abs(ev.clientY - ly) > 22))) return;
+          slidePrevC = S.probe.c;
           dragging = true;
           try { host.setPointerCapture(ev.pointerId); } catch (e) {}
+          ev.preventDefault();
         });
-        host.addEventListener('pointermove', (ev) => {
+        host.addEventListener('pointermove', W3.raf((ev) => {
           if (!dragging || !probeLive() || !probeShown) return;
           const y = yOf(ev);
           if (y === null) return;
           const cval = Math.max(0.5, Math.min(8, Math.round(y * 10) / 10));
           if (!eq(cval, S.probe.c)) { S.probe.c = cval; save(); drawSlide(); renderProbe(); }
-        });
-        host.addEventListener('pointerup', () => { dragging = false; });
-        host.addEventListener('pointercancel', () => { dragging = false; });
+        }));
+        const slideEnd = () => { if (dragging && slidePrevC !== null && !eq(S.probe.c, slidePrevC)) { const c0 = slidePrevC; W3.undoPush('拖探针线', () => { S.probe.c = c0; save(); drawSlide(); renderProbe(); }); } dragging = false; slidePrevC = null; };
+        host.addEventListener('pointerup', slideEnd);
+        host.addEventListener('pointercancel', slideEnd);
       }
     }
     function slideTasksHTML(){
@@ -1747,29 +1829,41 @@
       const host = $('bound-graph');
       if (host && !host._cmpDragBound) {
         host._cmpDragBound = true;
-        let dragging = false;
+        let dragging = false, cmpPrevPx = null; /* WAVE3：拖动前值（撤销用） */
         const xOf = (ev) => {
           const svg = host.querySelector('svg');
           if (!svg || !cmpGeom) return null;
           const rect = svg.getBoundingClientRect();
           return cmpGeom.invX((ev.clientX - rect.left) / rect.width * cmpGeom.W);
         };
+        /* WAVE3：探针竖线的屏上 X 坐标——22px 命中判定用 */
+        const cmpLineClientX = () => {
+          const svg = host.querySelector('svg');
+          if (!svg || !cmpGeom) return null;
+          const rect = svg.getBoundingClientRect();
+          return rect.left + cmpGeom.X(S.bound.px) / cmpGeom.W * rect.width;
+        };
         host.addEventListener('pointerdown', (ev) => {
           if (!cmpGeom) return;
           const x = xOf(ev);
-          if (x === null || Math.abs(x - S.bound.px) > 0.45) return;
+          const lx = cmpLineClientX();
+          /* WAVE3：先命中判定——原 0.45 单位内，或屏上 22px 内，才接管；未命中直接 return，放行页面滚动 */
+          if (x === null || (Math.abs(x - S.bound.px) > 0.45 && (lx === null || Math.abs(ev.clientX - lx) > 22))) return;
+          cmpPrevPx = S.bound.px;
           dragging = true;
           try { host.setPointerCapture(ev.pointerId); } catch (e) {}
+          ev.preventDefault();
         });
-        host.addEventListener('pointermove', (ev) => {
+        host.addEventListener('pointermove', W3.raf((ev) => {
           if (!dragging) return;
           const x = xOf(ev);
           if (x === null) return;
           const nx = Math.max(-3, Math.min(3, Math.round(x * 10) / 10));
           if (!eq(nx, S.bound.px)) { S.bound.px = nx; save(); drawCmp(); renderCmpLight(); }
-        });
-        host.addEventListener('pointerup', () => { dragging = false; });
-        host.addEventListener('pointercancel', () => { dragging = false; });
+        }));
+        const cmpEnd = () => { if (dragging && cmpPrevPx !== null && !eq(S.bound.px, cmpPrevPx)) { const px0 = cmpPrevPx; W3.undoPush('拖探针', () => { S.bound.px = px0; save(); drawCmp(); renderCmpLight(); }); } dragging = false; cmpPrevPx = null; };
+        host.addEventListener('pointerup', cmpEnd);
+        host.addEventListener('pointercancel', cmpEnd);
       }
     }
     function cmpReadText(){
@@ -2039,7 +2133,7 @@ $('shift-caption').innerHTML = '橙红是 ' + shiftExpr() + '（h = ' + fmt(t.h)
 const host = $('shift-graph');
 if (host && !host._shiftDragBound) {
 host._shiftDragBound = true;
-let dragging = false;
+let dragging = false, shiftPrev = null; /* WAVE3：拖动前值（撤销用） */
 const pxOf = (ev) => {
 const svg = host.querySelector('svg');
 if (!svg || !shiftGeom) return null;
@@ -2051,11 +2145,17 @@ const t2 = S.deep.shift;
 if (!shiftGeom) return;
 const p = pxOf(ev);
 if (!p) return;
-if (Math.hypot(p.x - shiftGeom.X(t2.mx), p.y - shiftGeom.Y(t2.my)) > 44) return;
+/* WAVE3：先命中判定——紫点屏上 22px 内（原 44 svg px，取两者较大者）才接管；未命中直接 return，放行页面滚动 */
+const svg = host.querySelector('svg');
+const rect = svg.getBoundingClientRect();
+const hitR = Math.max(22, 44 * rect.width / shiftGeom.W);
+if (Math.hypot(ev.clientX - (rect.left + shiftGeom.X(t2.mx) / shiftGeom.W * rect.width), ev.clientY - (rect.top + shiftGeom.Y(t2.my) / shiftGeom.H * rect.height)) > hitR) return;
+shiftPrev = { mx: t2.mx, my: t2.my };
 dragging = true;
 try { host.setPointerCapture(ev.pointerId); } catch (e) {}
+ev.preventDefault();
 });
-host.addEventListener('pointermove', (ev) => {
+host.addEventListener('pointermove', W3.raf((ev) => {
 if (!dragging || !shiftGeom) return;
 const p = pxOf(ev);
 if (!p) return;
@@ -2063,9 +2163,10 @@ const t2 = S.deep.shift;
 t2.mx = Math.max(-5, Math.min(5, Math.round(shiftGeom.invX(p.x) * 4) / 4));
 t2.my = Math.max(-3, Math.min(8, Math.round(shiftGeom.invY(p.y) * 4) / 4));
 save(); drawShift(); renderShiftLight();
-});
-host.addEventListener('pointerup', () => { dragging = false; });
-host.addEventListener('pointercancel', () => { dragging = false; });
+}));
+const shiftEnd = () => { if (dragging && shiftPrev) { const t2 = S.deep.shift; if (t2.mx !== shiftPrev.mx || t2.my !== shiftPrev.my) { const prev = shiftPrev; W3.undoPush('拖紫点', () => { const q = S.deep.shift; q.mx = prev.mx; q.my = prev.my; save(); drawShift(); renderShiftLight(); }); } } dragging = false; shiftPrev = null; };
+host.addEventListener('pointerup', shiftEnd);
+host.addEventListener('pointercancel', shiftEnd);
 }
 }
 function renderShiftLight(){

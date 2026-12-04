@@ -2,7 +2,7 @@
 <html lang="zh-CN">
   <head>
     <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
     <meta name="color-scheme" content="light dark" />
     <link rel="icon" href="data:," />
     <title>数学互动探究 · 补强章研究工坊 函数图象实验室</title>
@@ -88,7 +88,7 @@
 
       /* ---------- stage ---------- */
       .graphbox{ background:var(--card); border:1px solid var(--line2); border-radius:var(--radius); box-shadow:var(--shadow); padding:10px; margin-bottom:14px; }
-      .graphbox svg{ display:block; width:100%; height:auto; touch-action:none; user-select:none; -webkit-user-select:none; }
+      .graphbox svg{ display:block; width:100%; height:auto; touch-action:pan-y; user-select:none; -webkit-user-select:none; }
       .legend{ display:flex; gap:14px; flex-wrap:wrap; font-size:13px; color:var(--muted); padding:8px 2px 2px; }
       .legend .sw{ display:inline-block; width:22px; height:0; border-top:3px solid; vertical-align:middle; margin-right:5px; }
       .legend .sw.dash{ border-top-style:dashed; }
@@ -171,7 +171,79 @@
       .segcard{ border:1px solid var(--line2); border-radius:12px; padding:12px; margin-bottom:10px; background:var(--card2); }
       .segcard .seg-title{ font-weight:700; font-size:16px; margin-bottom:6px; }
       .segcard .seg-title .c-b{ color:var(--orig); }
+/* ===== WAVE3-PTR 统一指针/拖拽底层 ===== */
+html, body{ touch-action:manipulation;} /* 禁双击/双指缩放的手势竞争；配合 viewport 锁定 */
+.graphbox,.graphbox svg, canvas, svg.plot,.stage svg,.stage canvas, svg.drag, svg.circle{ touch-action:pan-y;} /* 画布默认：放行页面纵向滚动 */
+.hitcurve,.hitvertex,.drag-handle, [data-w3-drag]{ touch-action:none;} /* 仅可拖元素禁手势 */
+.draw-surface{ touch-action:none;} /* 整面皆可画的站（描点/盲画生长）：整块画布就是交互面，滚动走侧边条与题栏 */
+/* 侧边下滑条（WAVE3 JS 自动生成 #w3-scroll；页面不够长时自动隐藏） */
+#w3-scroll{ position:fixed; right:5px; top:50%; transform:translateY(-50%); width:30px; height:min(44vh,400px); z-index:80; border-radius:15px; background:rgba(110,120,130,.16); display:none; touch-action:none;}
+#w3-scroll.on{ display:block;}
+#w3-scroll .w3-thumb{ width:22px; height:70px; margin:4px auto 0; border-radius:11px; background:rgba(80,90,100,.45);}
+/* 撤销按钮（统一样式；WAVE3 JS 自动放进.actionbar，没有 actionbar 时浮在左下角） */
+.btn.w3-undo{ min-height:44px;}
+#w3-undo-float{ position:fixed; left:10px; bottom:10px; z-index:75;}
+/* 横屏双栏：画布列吸顶固定；竖屏上下结构（图上、题下）由原有窄屏规则覆盖 */
+@media (min-width:901px){
+.stage-grid >.canvas-col{ position:sticky; top:64px; z-index:25; background:var(--bg, #fff); padding:4px 0 8px;}
+}
+
+/* WAVE3-PTR workshop-functions：横屏时研究画布在本页内吸顶，下方工具栏与面板滚动；竖屏上下结构不变 */
+@media (min-width:901px){ .graphbox{ position:sticky; top:64px; z-index:25; background:var(--card); } }
     </style>
+<script>
+/* ===== WAVE3-PTR 统一指针/拖拽底层（2026-12-04）：只改输入与交互层，不改内容/数学/账本 ===== */
+(function(){
+'use strict';
+window.W3 = window.W3 || {};
+/* 1) 手势锁定：禁双指缩放与双击放大（与 viewport maximum-scale=1、user-scalable=no 配合） */
+document.addEventListener('gesturestart', function(e){ e.preventDefault();}, {passive:false});
+document.addEventListener('dblclick', function(e){ if(e.target.closest('canvas,svg,.graphbox')) e.preventDefault();});
+/* 2) rAF 节流：pointermove 的重绘经此包装，每帧最多一次 */
+W3.raf = function(fn){ var t=0; return function(){ var a=arguments, s=this; if(t) return; t=requestAnimationFrame(function(){ t=0; fn.apply(s,a);});};};
+/* 3) 22px 命中判定（CSS 像素） */
+W3.near = function(ax,ay,bx,by,r){ return Math.hypot(ax-bx, ay-by) <= (r||22);};
+/* 4) 撤销栈（每课一个全局栈；各站落点/点标/锚点/拖动提交时 push 逆操作） */
+var undoStack = [];
+function syncUndoBtns(){ document.querySelectorAll('[data-w3-undo]').forEach(function(b){ b.disabled =!undoStack.length;});}
+W3.undoPush = function(label, fn){ undoStack.push({label:label, fn:fn}); syncUndoBtns();};
+W3.undo = function(){ var it = undoStack.pop(); if(it){ try{ it.fn();}catch(_){}} syncUndoBtns();};
+W3.canUndo = function(){ return undoStack.length>0;};
+document.addEventListener('click', function(e){ var b = e.target.closest('[data-w3-undo]'); if(b){ e.preventDefault(); W3.undo();}});
+/* 5) 侧边下滑条 + 撤销按钮落位（DOM 就绪后执行） */
+function init(){
+var track = document.createElement('div');
+track.id = 'w3-scroll'; track.setAttribute('aria-label','页面滚动条');
+var thumb = document.createElement('div'); thumb.className = 'w3-thumb'; track.appendChild(thumb);
+document.body.appendChild(track);
+var maxScroll = function(){ return Math.max(0, document.documentElement.scrollHeight - window.innerHeight);};
+var syncThumb = function(){
+var ms = maxScroll(); track.classList.toggle('on', ms > 40);
+var h = track.clientHeight, th = Math.max(48, h * window.innerHeight / Math.max(1, document.documentElement.scrollHeight));
+thumb.style.height = th + 'px';
+var y = ms? (window.scrollY / ms) * (h - th - 8): 0;
+thumb.style.transform = 'translateY(' + y + 'px)';
+};
+var scrollToY = function(clientY){
+var r = track.getBoundingClientRect(), th = thumb.offsetHeight, ms = maxScroll();
+var ratio = Math.min(1, Math.max(0, (clientY - r.top - th/2) / Math.max(1, r.height - th)));
+window.scrollTo(0, ratio * ms);
+};
+track.addEventListener('pointerdown', function(e){ try{ track.setPointerCapture(e.pointerId);}catch(_){} scrollToY(e.clientY); e.preventDefault();});
+track.addEventListener('pointermove', function(e){ if(e.buttons) scrollToY(e.clientY);});
+window.addEventListener('scroll', function(){ requestAnimationFrame(syncThumb);}, {passive:true});
+window.addEventListener('resize', syncThumb);
+/* 撤销按钮：优先放进.actionbar，否则浮在左下角 */
+var bar = document.querySelector('.actionbar');
+var btn = document.createElement('button');
+btn.type = 'button'; btn.className = 'btn small w3-undo'; btn.setAttribute('data-w3-undo',''); btn.textContent = '↩ 撤销上一步'; btn.disabled = true;
+if(bar){ bar.appendChild(btn);} else { btn.id = 'w3-undo-float'; document.body.appendChild(btn);}
+syncThumb(); syncUndoBtns();
+}
+if(document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
+else init();
+})();
+</script>
   </head>
   <body>
     <header class="topbar">
@@ -1369,25 +1441,35 @@
     });
 
     /* ================= dragging ================= */
-    var drag = null;   /* {kind:'poly', i} | {kind:'scan'|'zero'|'ba'|'bb'|'ps'} */
+    var drag = null, dragPrev = null, biPrev = null;   /* {kind:'poly', i} | {kind:'scan'|'zero'|'ba'|'bb'|'ps'} */
     function toVB(e){
       var rect = stage.getBoundingClientRect();
       return { x:(e.clientX-rect.left)*VBW/rect.width, y:(e.clientY-rect.top)*VBH/rect.height };
     }
     stage.addEventListener("pointerdown", function(e){
       var pt = toVB(e);
-      var near = function(ax, ay, r){ return Math.hypot(pt.x - X(ax), pt.y - Y(ay)) < r; };
+      var sc = stage.getBoundingClientRect().width / VBW || 1; /* 22px 命中下限（CSS 像素） */
+      var near = function(ax, ay, r){ return Math.hypot(pt.x - X(ax), pt.y - Y(ay)) < Math.max(r, 22/sc); };
       if(S.subject==="poly"){
         for(var i=0;i<4;i++){ if(near(S.poly[i][0], S.poly[i][1], 36)){ drag = { kind:"poly", i:i }; break; } }
       }
       if(!drag && S.subject==="piece" && near(S.piece.s, 0, 32)) drag = { kind:"ps" };
       if(!drag && S.tools.bisect && near(S.bi.a, 0, 32)) drag = { kind:"ba" };
       if(!drag && S.tools.bisect && near(S.bi.b, 0, 32)) drag = { kind:"bb" };
-      if(!drag && S.tools.scan && Math.abs(pt.x - X(S.scanX)) < 24 && pt.y > PT && pt.y < PB) drag = { kind:"scan" };
-      if(!drag && S.tools.zero && Math.abs(pt.y - Y(S.zk)) < 24 && pt.x > PL && pt.x < PR) drag = { kind:"zero" };
-      if(drag){ stage.setPointerCapture(e.pointerId); e.preventDefault(); }
+      if(!drag && S.tools.scan && Math.abs(pt.x - X(S.scanX)) < Math.max(24, 22/sc) && pt.y > PT && pt.y < PB) drag = { kind:"scan" };
+      if(!drag && S.tools.zero && Math.abs(pt.y - Y(S.zk)) < Math.max(24, 22/sc) && pt.x > PL && pt.x < PR) drag = { kind:"zero" };
+      if(drag){
+        biPrev = { a:S.bi.a, b:S.bi.b, ca:S.bi.ca, cb:S.bi.cb, steps:S.bi.steps.slice(), done:S.bi.done };
+        if(drag.kind==="poly") dragPrev = { pt:S.poly[drag.i].slice() };
+        else if(drag.kind==="scan") dragPrev = { v:S.scanX };
+        else if(drag.kind==="zero") dragPrev = { v:S.zk };
+        else if(drag.kind==="ba") dragPrev = { v:S.bi.a };
+        else if(drag.kind==="bb") dragPrev = { v:S.bi.b };
+        else if(drag.kind==="ps") dragPrev = { v:S.piece.s };
+        stage.setPointerCapture(e.pointerId); e.preventDefault();
+      }
     });
-    stage.addEventListener("pointermove", function(e){
+    stage.addEventListener("pointermove", W3.raf(function(e){
       if(!drag) return;
       var pt = toVB(e), dx = invX(pt.x), dy = invY(pt.y);
       if(drag.kind==="poly"){
@@ -1410,9 +1492,34 @@
         S.piece.s = clamp(snap(dx, 0.5), -4, 4); resetBisect();
       }
       render();
-    });
-    function endDrag(){ drag = null; }
-    stage.addEventListener("pointerup", endDrag);
+    }));
+    function endDragUp(){
+      if(drag && dragPrev){
+        var k=drag.kind, prev=dragPrev, changed=false, label="";
+        if(k==="poly"){ changed = S.poly[drag.i][0]!==prev.pt[0] || S.poly[drag.i][1]!==prev.pt[1]; label="拖折线端点"; }
+        else if(k==="scan"){ changed = S.scanX!==prev.v; label="拖扫描线"; }
+        else if(k==="zero"){ changed = S.zk!==prev.v; label="拖水平线"; }
+        else if(k==="ba"){ changed = S.bi.a!==prev.v; label="拖二分左端"; }
+        else if(k==="bb"){ changed = S.bi.b!==prev.v; label="拖二分右端"; }
+        else if(k==="ps"){ changed = S.piece.s!==prev.v; label="拖分界点"; }
+        if(changed){
+          var idx=drag.i, pv=prev, bp=biPrev;
+          W3.undoPush(label, function(){
+            if(k==="poly"){ S.poly[idx][0]=pv.pt[0]; S.poly[idx][1]=pv.pt[1]; }
+            else if(k==="scan") S.scanX=pv.v;
+            else if(k==="zero") S.zk=pv.v;
+            else if(k==="ba") S.bi.a=pv.v;
+            else if(k==="bb") S.bi.b=pv.v;
+            else if(k==="ps") S.piece.s=pv.v;
+            if(k==="poly"||k==="ba"||k==="bb"||k==="ps"){ S.bi.a=bp.a; S.bi.b=bp.b; S.bi.ca=bp.ca; S.bi.cb=bp.cb; S.bi.steps=bp.steps.slice(); S.bi.done=bp.done; }
+            render();
+          });
+        }
+      }
+      drag=null; dragPrev=null; biPrev=null;
+    }
+    function endDrag(){ drag=null; dragPrev=null; biPrev=null; }
+    stage.addEventListener("pointerup", endDragUp);
     stage.addEventListener("pointercancel", endDrag);
 
     /* ================= drawer ================= */

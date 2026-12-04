@@ -2,7 +2,7 @@
 <html lang="zh-CN">
   <head>
     <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
     <meta name="color-scheme" content="light dark" />
     <link rel="icon" href="data:," />
     <title>数学互动探究 · 三角函数第一课 任意角与弧度制</title>
@@ -78,7 +78,7 @@
       .stage{ display:grid; grid-template-columns:minmax(0,1fr) 300px; gap:16px; align-items:start; }
       @media (max-width:760px){ .stage{ grid-template-columns:1fr; } }
       .svgwrap{ width:100%; max-width:520px; margin:0 auto; }
-      svg.circle{ width:100%; height:auto; display:block; touch-action:none; }
+      svg.circle{ width:100%; height:auto; display:block; touch-action:pan-y; }
       .readout{ border:1px solid var(--line); border-radius:12px; padding:12px 14px; }
       .readout .row{ display:flex; justify-content:space-between; gap:10px; padding:5px 0;
         border-bottom:1px dashed var(--line); font-size:.95rem; }
@@ -168,7 +168,79 @@
       .family-list .kk{ width:52px; color:var(--muted); }
       .buildstamp{ text-align:center; font-size:.78rem; color:var(--muted); margin-top:2px; }
       @media (prefers-reduced-motion: reduce){ *{ transition:none !important; } }
-    </style>
+    /* ===== WAVE3-PTR 统一指针/拖拽底层 ===== */
+html, body{ touch-action:manipulation;} /* 禁双击/双指缩放的手势竞争；配合 viewport 锁定 */
+.graphbox,.graphbox svg, canvas, svg.plot,.stage svg,.stage canvas, svg.drag, svg.circle{ touch-action:pan-y;} /* 画布默认：放行页面纵向滚动 */
+.hitcurve,.hitvertex,.drag-handle, [data-w3-drag]{ touch-action:none;} /* 仅可拖元素禁手势 */
+.draw-surface{ touch-action:none;} /* 整面皆可画的站（描点/盲画生长）：整块画布就是交互面，滚动走侧边条与题栏 */
+/* 侧边下滑条（WAVE3 JS 自动生成 #w3-scroll；页面不够长时自动隐藏） */
+#w3-scroll{ position:fixed; right:5px; top:50%; transform:translateY(-50%); width:30px; height:min(44vh,400px); z-index:80; border-radius:15px; background:rgba(110,120,130,.16); display:none; touch-action:none;}
+#w3-scroll.on{ display:block;}
+#w3-scroll .w3-thumb{ width:22px; height:70px; margin:4px auto 0; border-radius:11px; background:rgba(80,90,100,.45);}
+/* 撤销按钮（统一样式；WAVE3 JS 自动放进.actionbar，没有 actionbar 时浮在左下角） */
+.btn.w3-undo{ min-height:44px;}
+#w3-undo-float{ position:fixed; left:10px; bottom:10px; z-index:75;}
+/* 横屏双栏：画布列吸顶固定；竖屏上下结构（图上、题下）由原有窄屏规则覆盖 */
+@media (min-width:901px){
+.stage-grid >.canvas-col{ position:sticky; top:64px; z-index:25; background:var(--bg, #fff); padding:4px 0 8px;}
+}
+
+/* WAVE3-PTR L16：横屏时各变化台画布在本节内吸顶（顶栏 sticky，top 取 64px）；竖屏上下结构不变 */
+@media (min-width:901px){ .stage .svgwrap{ position:sticky; top:64px; z-index:5; background:var(--card); } }
+</style>
+<script>
+/* ===== WAVE3-PTR 统一指针/拖拽底层（2026-12-04）：只改输入与交互层，不改内容/数学/账本 ===== */
+(function(){
+'use strict';
+window.W3 = window.W3 || {};
+/* 1) 手势锁定：禁双指缩放与双击放大（与 viewport maximum-scale=1、user-scalable=no 配合） */
+document.addEventListener('gesturestart', function(e){ e.preventDefault();}, {passive:false});
+document.addEventListener('dblclick', function(e){ if(e.target.closest('canvas,svg,.graphbox')) e.preventDefault();});
+/* 2) rAF 节流：pointermove 的重绘经此包装，每帧最多一次 */
+W3.raf = function(fn){ var t=0; return function(){ var a=arguments, s=this; if(t) return; t=requestAnimationFrame(function(){ t=0; fn.apply(s,a);});};};
+/* 3) 22px 命中判定（CSS 像素） */
+W3.near = function(ax,ay,bx,by,r){ return Math.hypot(ax-bx, ay-by) <= (r||22);};
+/* 4) 撤销栈（每课一个全局栈；各站落点/点标/锚点/拖动提交时 push 逆操作） */
+var undoStack = [];
+function syncUndoBtns(){ document.querySelectorAll('[data-w3-undo]').forEach(function(b){ b.disabled =!undoStack.length;});}
+W3.undoPush = function(label, fn){ undoStack.push({label:label, fn:fn}); syncUndoBtns();};
+W3.undo = function(){ var it = undoStack.pop(); if(it){ try{ it.fn();}catch(_){}} syncUndoBtns();};
+W3.canUndo = function(){ return undoStack.length>0;};
+document.addEventListener('click', function(e){ var b = e.target.closest('[data-w3-undo]'); if(b){ e.preventDefault(); W3.undo();}});
+/* 5) 侧边下滑条 + 撤销按钮落位（DOM 就绪后执行） */
+function init(){
+var track = document.createElement('div');
+track.id = 'w3-scroll'; track.setAttribute('aria-label','页面滚动条');
+var thumb = document.createElement('div'); thumb.className = 'w3-thumb'; track.appendChild(thumb);
+document.body.appendChild(track);
+var maxScroll = function(){ return Math.max(0, document.documentElement.scrollHeight - window.innerHeight);};
+var syncThumb = function(){
+var ms = maxScroll(); track.classList.toggle('on', ms > 40);
+var h = track.clientHeight, th = Math.max(48, h * window.innerHeight / Math.max(1, document.documentElement.scrollHeight));
+thumb.style.height = th + 'px';
+var y = ms? (window.scrollY / ms) * (h - th - 8): 0;
+thumb.style.transform = 'translateY(' + y + 'px)';
+};
+var scrollToY = function(clientY){
+var r = track.getBoundingClientRect(), th = thumb.offsetHeight, ms = maxScroll();
+var ratio = Math.min(1, Math.max(0, (clientY - r.top - th/2) / Math.max(1, r.height - th)));
+window.scrollTo(0, ratio * ms);
+};
+track.addEventListener('pointerdown', function(e){ try{ track.setPointerCapture(e.pointerId);}catch(_){} scrollToY(e.clientY); e.preventDefault();});
+track.addEventListener('pointermove', function(e){ if(e.buttons) scrollToY(e.clientY);});
+window.addEventListener('scroll', function(){ requestAnimationFrame(syncThumb);}, {passive:true});
+window.addEventListener('resize', syncThumb);
+/* 撤销按钮：优先放进.actionbar，否则浮在左下角 */
+var bar = document.querySelector('.actionbar');
+var btn = document.createElement('button');
+btn.type = 'button'; btn.className = 'btn small w3-undo'; btn.setAttribute('data-w3-undo',''); btn.textContent = '↩ 撤销上一步'; btn.disabled = true;
+if(bar){ bar.appendChild(btn);} else { btn.id = 'w3-undo-float'; document.body.appendChild(btn);}
+syncThumb(); syncUndoBtns();
+}
+if(document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
+else init();
+})();
+</script>
   </head>
   <body>
     <div class="topbar">
@@ -736,8 +808,8 @@ function makeCircle(wrap, opts) {
     '<path class="arc" fill="none" stroke-width="3" stroke-linecap="round" d=""/>' +
     '<line class="init" x1="0" y1="0" x2="' + R + '" y2="0" stroke="var(--purple)" stroke-width="2.4" stroke-dasharray="6 5"/>' +
     '<line class="term" x1="0" y1="0" x2="' + R + '" y2="0" stroke="var(--ink)" stroke-width="3"/>' +
-    '<circle class="handleHit" r="30" fill="transparent"/>' +
-    '<circle class="handle" r="13" fill="var(--card)" stroke="var(--blue)" stroke-width="3.4" tabindex="0" role="slider" aria-label="终边拖动点"/>' +
+    '<circle class="handleHit" r="30" fill="transparent" data-w3-drag/>' +
+    '<circle class="handle" r="13" fill="var(--card)" stroke="var(--blue)" stroke-width="3.4" tabindex="0" role="slider" aria-label="终边拖动点" data-w3-drag/>' +
     (opts.staticLabel ? '<text class="slabel" font-size="14" font-weight="700"></text>' : '') +
     '</svg>';
   var svg = wrap.querySelector('svg');
@@ -816,12 +888,15 @@ function makeCircle(wrap, opts) {
     render();
     /* 只有真正拖动过终边才算一次「放置」：原地按下松手（如点中圆点聚焦以便用方向键）不触发落点判定 */
     if (dragMoved && opts.onDrop) opts.onDrop(total);
+    /* WAVE3：拖动改了角度才入撤销栈；只恢复总转角，不碰落点账本（growth/定格字段） */
+    if (dragMoved && total !== dragStart) { var v0 = dragStart; W3.undoPush('拖终边', function () { total = v0; render(); }); }
     dragMoved = false;
   }
-  [hEl, hitEl, termEl].forEach(function (el) {
+  /* WAVE3：只在终边末端圆点（含 30 单位命中圈）上起拖；终边细线不再是起拖点（命中半径不足 22px），未命中放行页面滚动 */
+  [hEl, hitEl].forEach(function (el) {
     el.addEventListener('pointerdown', onDown);
   });
-  svg.addEventListener('pointermove', onMove);
+  svg.addEventListener('pointermove', W3.raf(onMove));
   svg.addEventListener('pointerup', onUp);
   svg.addEventListener('pointercancel', onUp);
   hEl.addEventListener('keydown', function (ev) {
@@ -1357,10 +1432,10 @@ function buildRadlab() {
     '<line class="rlRad" x1="0" y1="0" x2="46" y2="0" stroke="var(--ink)" stroke-width="2.4"/>' +
     '<text class="rlLabR" font-size="13" font-weight="700" fill="var(--blue)" text-anchor="middle">r</text>' +
     '<text x="2" y="24" font-size="11" fill="var(--muted)">O</text>' +
-    '<circle class="rlRadHit" r="30" fill="transparent"/>' +
-    '<circle class="rlRadHandle" r="12" fill="var(--card)" stroke="var(--blue)" stroke-width="3.4"/>' +
-    '<circle class="rlArcHit" r="30" fill="transparent"/>' +
-    '<circle class="rlArcHandle" r="12" fill="var(--card)" stroke="var(--orange)" stroke-width="3.4"/>' +
+    '<circle class="rlRadHit" r="30" fill="transparent" data-w3-drag/>' +
+    '<circle class="rlRadHandle" r="12" fill="var(--card)" stroke="var(--blue)" stroke-width="3.4" data-w3-drag/>' +
+    '<circle class="rlArcHit" r="30" fill="transparent" data-w3-drag/>' +
+    '<circle class="rlArcHandle" r="12" fill="var(--card)" stroke="var(--orange)" stroke-width="3.4" data-w3-drag/>' +
     '</svg>';
   var svg = wrap.querySelector('svg');
   function ptr(ev) {
@@ -1368,14 +1443,15 @@ function buildRadlab() {
     return { x: (ev.clientX - rect.left) / rect.width * RAD_VB.w + RAD_VB.x,
              y: (ev.clientY - rect.top) / rect.height * RAD_VB.h + RAD_VB.y };
   }
+  var radPrev = null; /* WAVE3：拖动前值，供撤销恢复（只恢复弧长/半径位置，不碰 radlab 定格字段） */
   function down(mode) {
-    return function (ev) { radDyn.drag = mode; svg.setPointerCapture(ev.pointerId); ev.preventDefault(); };
+    return function (ev) { radPrev = { theta: radDyn.theta, r: radDyn.r }; radDyn.drag = mode; svg.setPointerCapture(ev.pointerId); ev.preventDefault(); };
   }
   svg.querySelector('.rlArcHandle').addEventListener('pointerdown', down('arc'));
   svg.querySelector('.rlArcHit').addEventListener('pointerdown', down('arc'));
   svg.querySelector('.rlRadHandle').addEventListener('pointerdown', down('rad'));
   svg.querySelector('.rlRadHit').addEventListener('pointerdown', down('rad'));
-  svg.addEventListener('pointermove', function (ev) {
+  svg.addEventListener('pointermove', W3.raf(function (ev) {
     if (!radDyn.drag) return;
     var p = ptr(ev);
     if (radDyn.drag === 'arc') {
@@ -1386,8 +1462,14 @@ function buildRadlab() {
       radDyn.r = Math.max(0.5, Math.min(3, rr));
     }
     radRender();
-  });
-  function up() { radDyn.drag = null; }
+  }));
+  function up() {
+    if (radDyn.drag && radPrev && (radDyn.theta !== radPrev.theta || radDyn.r !== radPrev.r)) {
+      var prev = radPrev;
+      W3.undoPush('拖弧度台', function () { radDyn.theta = prev.theta; radDyn.r = prev.r; radRender(); });
+    }
+    radDyn.drag = null; radPrev = null;
+  }
   svg.addEventListener('pointerup', up);
   svg.addEventListener('pointercancel', up);
   radRender();

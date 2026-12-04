@@ -2,7 +2,7 @@
 <html lang="zh-CN">
   <head>
     <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
     <meta name="color-scheme" content="light dark" />
     <link rel="icon" href="data:," />
     <title>数学互动探究 · 指数对数章 第二课 对数函数</title>
@@ -87,7 +87,7 @@
       .expr-big{ font-size:30px; font-weight:700; letter-spacing:.5px; text-align:center; padding:8px 4px; }
       .expr-big .ph{ color:var(--curve); } .expr-big .pk{ color:var(--blue); } .expr-big .pa{ color:var(--target); }
       .stage-grid{ display:grid; grid-template-columns:minmax(0,1.75fr) minmax(300px,1fr); gap:14px; align-items:start; }
-      .graphbox, .graphbox svg, .graphbox svg text, .graphbox svg *{ user-select:none; -webkit-user-select:none; touch-action:none; }
+      .graphbox, .graphbox svg, .graphbox svg text, .graphbox svg *{ user-select:none; -webkit-user-select:none; touch-action:pan-y; }
       .slot-num{ width:76px; height:44px; font-size:18px; text-align:center; border:2px solid var(--line); border-radius:8px; background:var(--card); color:var(--ink); font-variant-numeric:tabular-nums; }
       .slot-num:focus{ border-color:var(--accent); outline:none; }
       .slot-num:disabled{ opacity:.55; background:var(--card2); }
@@ -96,7 +96,7 @@
         .stage-grid > .canvas-col{ position:sticky; top:64px; z-index:25; background:var(--bg); padding:4px 0 8px; }
       }
       .graphbox{ background:var(--card); border:1px solid var(--line2); border-radius:var(--radius); box-shadow:var(--shadow); padding:10px; }
-      .graphbox svg{ display:block; width:100%; height:auto; touch-action:none; }
+      .graphbox svg{ display:block; width:100%; height:auto; touch-action:pan-y; }
       .graph-tools{ display:flex; gap:8px; align-items:center; padding:8px 2px 2px; flex-wrap:wrap; }
       .graph-tools .tlabel{ font-size:13px; color:var(--muted); margin-right:auto; }
       .caption{ font-size:15px; background:var(--card2); border:1px solid var(--line2); border-radius:10px; padding:10px 12px; margin-top:10px; }
@@ -245,7 +245,77 @@
       .qblock .qhead{ font-weight:600; margin-bottom:8px; }
       .seg-lock{ font-size:14px; color:var(--muted); background:var(--card2); border:1px dashed var(--line); border-radius:10px; padding:10px 12px; }
       .build-stamp{ text-align:center; font-size:12px; color:var(--muted); padding:2px 14px 30px; letter-spacing:.4px; }
+
+/* ===== WAVE3-PTR 统一指针/拖拽底层 ===== */
+html, body{ touch-action:manipulation;} /* 禁双击/双指缩放的手势竞争；配合 viewport 锁定 */
+.graphbox,.graphbox svg, canvas, svg.plot,.stage svg,.stage canvas, svg.drag, svg.circle{ touch-action:pan-y;} /* 画布默认：放行页面纵向滚动 */
+.hitcurve,.hitvertex,.drag-handle, [data-w3-drag]{ touch-action:none;} /* 仅可拖元素禁手势 */
+.draw-surface{ touch-action:none;} /* 整面皆可画的站（描点/盲画生长）：整块画布就是交互面，滚动走侧边条与题栏 */
+/* 侧边下滑条（WAVE3 JS 自动生成 #w3-scroll；页面不够长时自动隐藏） */
+#w3-scroll{ position:fixed; right:5px; top:50%; transform:translateY(-50%); width:30px; height:min(44vh,400px); z-index:80; border-radius:15px; background:rgba(110,120,130,.16); display:none; touch-action:none;}
+#w3-scroll.on{ display:block;}
+#w3-scroll .w3-thumb{ width:22px; height:70px; margin:4px auto 0; border-radius:11px; background:rgba(80,90,100,.45);}
+/* 撤销按钮（统一样式；WAVE3 JS 自动放进.actionbar，没有 actionbar 时浮在左下角） */
+.btn.w3-undo{ min-height:44px;}
+#w3-undo-float{ position:fixed; left:10px; bottom:10px; z-index:75;}
+/* 横屏双栏：画布列吸顶固定；竖屏上下结构（图上、题下）由原有窄屏规则覆盖 */
+@media (min-width:901px){
+.stage-grid >.canvas-col{ position:sticky; top:64px; z-index:25; background:var(--bg, #fff); padding:4px 0 8px;}
+}
     </style>
+<script>
+/* ===== WAVE3-PTR 统一指针/拖拽底层（2026-12-04）：只改输入与交互层，不改内容/数学/账本 ===== */
+(function(){
+'use strict';
+window.W3 = window.W3 || {};
+/* 1) 手势锁定：禁双指缩放与双击放大（与 viewport maximum-scale=1、user-scalable=no 配合） */
+document.addEventListener('gesturestart', function(e){ e.preventDefault();}, {passive:false});
+document.addEventListener('dblclick', function(e){ if(e.target.closest('canvas,svg,.graphbox')) e.preventDefault();});
+/* 2) rAF 节流：pointermove 的重绘经此包装，每帧最多一次 */
+W3.raf = function(fn){ var t=0; return function(){ var a=arguments, s=this; if(t) return; t=requestAnimationFrame(function(){ t=0; fn.apply(s,a);});};};
+/* 3) 22px 命中判定（CSS 像素） */
+W3.near = function(ax,ay,bx,by,r){ return Math.hypot(ax-bx, ay-by) <= (r||22);};
+/* 4) 撤销栈（每课一个全局栈；各站落点/点标/锚点/拖动提交时 push 逆操作） */
+var undoStack = [];
+function syncUndoBtns(){ document.querySelectorAll('[data-w3-undo]').forEach(function(b){ b.disabled =!undoStack.length;});}
+W3.undoPush = function(label, fn){ undoStack.push({label:label, fn:fn}); syncUndoBtns();};
+W3.undo = function(){ var it = undoStack.pop(); if(it){ try{ it.fn();}catch(_){}} syncUndoBtns();};
+W3.canUndo = function(){ return undoStack.length>0;};
+document.addEventListener('click', function(e){ var b = e.target.closest('[data-w3-undo]'); if(b){ e.preventDefault(); W3.undo();}});
+/* 5) 侧边下滑条 + 撤销按钮落位（DOM 就绪后执行） */
+function init(){
+var track = document.createElement('div');
+track.id = 'w3-scroll'; track.setAttribute('aria-label','页面滚动条');
+var thumb = document.createElement('div'); thumb.className = 'w3-thumb'; track.appendChild(thumb);
+document.body.appendChild(track);
+var maxScroll = function(){ return Math.max(0, document.documentElement.scrollHeight - window.innerHeight);};
+var syncThumb = function(){
+var ms = maxScroll(); track.classList.toggle('on', ms > 40);
+var h = track.clientHeight, th = Math.max(48, h * window.innerHeight / Math.max(1, document.documentElement.scrollHeight));
+thumb.style.height = th + 'px';
+var y = ms? (window.scrollY / ms) * (h - th - 8): 0;
+thumb.style.transform = 'translateY(' + y + 'px)';
+};
+var scrollToY = function(clientY){
+var r = track.getBoundingClientRect(), th = thumb.offsetHeight, ms = maxScroll();
+var ratio = Math.min(1, Math.max(0, (clientY - r.top - th/2) / Math.max(1, r.height - th)));
+window.scrollTo(0, ratio * ms);
+};
+track.addEventListener('pointerdown', function(e){ try{ track.setPointerCapture(e.pointerId);}catch(_){} scrollToY(e.clientY); e.preventDefault();});
+track.addEventListener('pointermove', function(e){ if(e.buttons) scrollToY(e.clientY);});
+window.addEventListener('scroll', function(){ requestAnimationFrame(syncThumb);}, {passive:true});
+window.addEventListener('resize', syncThumb);
+/* 撤销按钮：优先放进.actionbar，否则浮在左下角 */
+var bar = document.querySelector('.actionbar');
+var btn = document.createElement('button');
+btn.type = 'button'; btn.className = 'btn small w3-undo'; btn.setAttribute('data-w3-undo',''); btn.textContent = '↩ 撤销上一步'; btn.disabled = true;
+if(bar){ bar.appendChild(btn);} else { btn.id = 'w3-undo-float'; document.body.appendChild(btn);}
+syncThumb(); syncUndoBtns();
+}
+if(document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
+else init();
+})();
+</script>
   </head>
   <body>
     <header class="topbar">
@@ -1512,7 +1582,7 @@
       $('probe-plus').addEventListener('click', () => probeSetC(S.probe.c + 0.5));
       /* 画布上直接拖竖线 */
       const box = $('probe-graph');
-      let dragging = false;
+      let dragging = false, probePrevC = null; /* WAVE3：拖动前值（撤销用） */
       const toC = (ev) => {
         const svg = box.querySelector('svg');
         if (!svg) return null;
@@ -1520,13 +1590,30 @@
         const xPix = (ev.clientX - r.left) / r.width * GRAPH_W;
         return -3 + ((xPix - PAD_L) / (GRAPH_W - PAD_L - PAD_R)) * 12; /* xmin=-3, xmax=9，与 renderGraph 同一内边距 */
       };
+      /* WAVE3：探针竖线的屏上 X 坐标——22px 命中判定用（toC 的逆换算） */
+      const probeLineClientX = () => {
+        const svg = box.querySelector('svg');
+        if (!svg) return null;
+        const r = svg.getBoundingClientRect();
+        const xPix = PAD_L + (S.probe.c - (-3)) / 12 * (GRAPH_W - PAD_L - PAD_R);
+        return r.left + xPix / GRAPH_W * r.width;
+      };
       box.addEventListener('pointerdown', (ev) => {
         if (!probeLive()) return;
         const t = toC(ev);
-        if (t !== null && Math.abs(t - S.probe.c) <= 1.2) { dragging = true; probeSetC(t); }
+        const lx = probeLineClientX();
+        /* WAVE3：先命中判定——原 1.2 单位内，或屏上 22px 内，才接管；未命中直接 return，放行页面滚动 */
+        if (t === null || (Math.abs(t - S.probe.c) > 1.2 && (lx === null || Math.abs(ev.clientX - lx) > 22))) return;
+        probePrevC = S.probe.c;
+        dragging = true;
+        try { box.setPointerCapture(ev.pointerId); } catch (e) {}
+        ev.preventDefault();
+        probeSetC(t);
       });
-      box.addEventListener('pointermove', (ev) => { if (!dragging) return; const t = toC(ev); if (t !== null) probeSetC(t); });
-      box.addEventListener('pointerup', () => { dragging = false; });
+      box.addEventListener('pointermove', W3.raf((ev) => { if (!dragging) return; const t = toC(ev); if (t !== null) probeSetC(t); }));
+      const probeEnd = () => { if (dragging && probePrevC !== null && S.probe.c !== probePrevC) { const c0 = probePrevC; W3.undoPush('拖探针', () => { S.probe.c = c0; save(); renderProbe(); }); } dragging = false; probePrevC = null; };
+      box.addEventListener('pointerup', probeEnd);
+      box.addEventListener('pointercancel', probeEnd);
     }
 
     /* ================================================================
@@ -1842,7 +1929,7 @@
     function boundWire(){
       /* 画布上直接拖探针线（与第 3 步探针同一换算口径） */
       const box = $('bound-graph');
-      let dragging = false;
+      let dragging = false, boundPrevC = null; /* WAVE3：拖动前值（撤销用） */
       const toC = (ev) => {
         const svg = box.querySelector('svg');
         if (!svg) return null;
@@ -1850,13 +1937,30 @@
         const xPix = (ev.clientX - r.left) / r.width * GRAPH_W;
         return -1 + ((xPix - PAD_L) / (GRAPH_W - PAD_L - PAD_R)) * 11; /* xmin=-1, xmax=10 */
       };
+      /* WAVE3：探针竖线的屏上 X 坐标——22px 命中判定用（toC 的逆换算） */
+      const boundLineClientX = () => {
+        const svg = box.querySelector('svg');
+        if (!svg) return null;
+        const r = svg.getBoundingClientRect();
+        const xPix = PAD_L + (S.bound.c - (-1)) / 11 * (GRAPH_W - PAD_L - PAD_R);
+        return r.left + xPix / GRAPH_W * r.width;
+      };
       box.addEventListener('pointerdown', (ev) => {
         if (curScreen !== 'screen-bound') return;
         const t = toC(ev);
-        if (t !== null && Math.abs(t - S.bound.c) <= 1.2) { dragging = true; boundSetC(t); }
+        const lx = boundLineClientX();
+        /* WAVE3：先命中判定——原 1.2 单位内，或屏上 22px 内，才接管；未命中直接 return，放行页面滚动 */
+        if (t === null || (Math.abs(t - S.bound.c) > 1.2 && (lx === null || Math.abs(ev.clientX - lx) > 22))) return;
+        boundPrevC = S.bound.c;
+        dragging = true;
+        try { box.setPointerCapture(ev.pointerId); } catch (e) {}
+        ev.preventDefault();
+        boundSetC(t);
       });
-      box.addEventListener('pointermove', (ev) => { if (!dragging) return; const t = toC(ev); if (t !== null) boundSetC(t); });
-      box.addEventListener('pointerup', () => { dragging = false; });
+      box.addEventListener('pointermove', W3.raf((ev) => { if (!dragging) return; const t = toC(ev); if (t !== null) boundSetC(t); }));
+      const boundEnd = () => { if (dragging && boundPrevC !== null && S.bound.c !== boundPrevC) { const c0 = boundPrevC; W3.undoPush('拖探针', () => { S.bound.c = c0; save(); renderBound(); }); } dragging = false; boundPrevC = null; };
+      box.addEventListener('pointerup', boundEnd);
+      box.addEventListener('pointercancel', boundEnd);
     }
     /* ---------- 变化台 · 底数旋转：单拖一条 y = log_a x，绕定点 (1, 0) 旋转 ---------- */
     function drawRot(){
@@ -1975,7 +2079,7 @@
     function asymWire(){
       /* 画布上直接拖渐近线（换算与 drawAsym 的坐标域一致：xmin=-4, xmax=10） */
       const box = $('asym-graph');
-      let dragging = false;
+      let dragging = false, asymPrevH = null; /* WAVE3：拖动前值（撤销用） */
       const toH = (ev) => {
         const svg = box.querySelector('svg');
         if (!svg) return null;
@@ -1983,13 +2087,31 @@
         const xPix = (ev.clientX - r.left) / r.width * GRAPH_W;
         return -4 + ((xPix - PAD_L) / (GRAPH_W - PAD_L - PAD_R)) * 14;
       };
+      /* WAVE3：渐近线的屏上 X 坐标——22px 命中判定用（toH 的逆换算） */
+      const asymLineClientX = () => {
+        const svg = box.querySelector('svg');
+        if (!svg) return null;
+        const r = svg.getBoundingClientRect();
+        const xPix = PAD_L + (S.asym.h - (-4)) / 14 * (GRAPH_W - PAD_L - PAD_R);
+        return r.left + xPix / GRAPH_W * r.width;
+      };
       box.addEventListener('pointerdown', (ev) => {
         if (curScreen !== 'screen-mig' || S.asym.snapped) return;
         const t = toH(ev);
-        if (t !== null && Math.abs(t - S.asym.h) <= 1.2) { dragging = true; asymSetH(t); }
+        const lx = asymLineClientX();
+        /* WAVE3：先命中判定——原 1.2 单位内，或屏上 22px 内，才接管；未命中直接 return，放行页面滚动 */
+        if (t === null || (Math.abs(t - S.asym.h) > 1.2 && (lx === null || Math.abs(ev.clientX - lx) > 22))) return;
+        asymPrevH = S.asym.h;
+        dragging = true;
+        try { box.setPointerCapture(ev.pointerId); } catch (e) {}
+        ev.preventDefault();
+        asymSetH(t);
       });
-      box.addEventListener('pointermove', (ev) => { if (!dragging) return; const t = toH(ev); if (t !== null) asymSetH(t); });
-      box.addEventListener('pointerup', () => { dragging = false; });
+      box.addEventListener('pointermove', W3.raf((ev) => { if (!dragging) return; const t = toH(ev); if (t !== null) asymSetH(t); }));
+      /* WAVE3：若本次拖动触发了吸附定格（snapped/done 为账本定格字段），不推撤销——撤销只恢复 h，不碰定格 */
+      const asymEnd = () => { if (dragging && asymPrevH !== null && !S.asym.snapped && S.asym.h !== asymPrevH) { const h0 = asymPrevH; W3.undoPush('拖渐近线', () => { S.asym.h = h0; save(); renderAsym(); }); } dragging = false; asymPrevH = null; };
+      box.addEventListener('pointerup', asymEnd);
+      box.addEventListener('pointercancel', asymEnd);
     }
 
     /* ================================================================

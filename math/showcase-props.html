@@ -373,6 +373,7 @@ function pathFrom(pts){ return pts.map((q,i)=> (i?'L':'M') + X(q[0]).toFixed(1)+
 let dragJob = null; /* {id, startPx, t} */
 
 function draw(){
+  computeFlags(); /* 渲染前先把翻折标记与当前位置对齐：进新环时 flags 被清过、恢复存档时也要靠它重建 */
   svg.innerHTML='';
   const defs = el('defs',{});
   const clip = el('clipPath',{id:'plotclip'}); clip.appendChild(el('rect',{x:PL,y:PT,width:PW,height:PH}));
@@ -456,11 +457,12 @@ function draw(){
       svg.appendChild(el('text',{x:X(px),y:Y(py)-26,'text-anchor':'middle','font-size':12.5,fill:'var(--target)','font-weight':700},'抓住这个点拖'));
     }
   }
-  /* 已完成的点翻折：画出翻折弧 */
-  if(S.jobs.ptAxis) drawFlipArc(plot, 3, 1, 2);
-  if(S.jobs.ptOrigin) drawFlipArc(plot, -1, 1, 0);
-  if(S.flags.flip37) drawFlipArc(plot, 3, 1, 2);
-  if(S.flags.flip19) drawFlipArc(plot, 3, 1, 2);
+  /* 已完成的点翻折弧：本环刚走完的那条高亮；往前环的只留极浅痕迹，不再叠在同一处抢眼。
+     由对称/周期生成的函数图象本身是学习成果，不在此列、始终保留。 */
+  const arcOp = ring => (S.ring===ring? 0.8 : 0.15);
+  if(S.jobs.ptAxis) drawFlipArc(plot, 3, 1, 2, arcOp(5));
+  if(S.jobs.ptOrigin) drawFlipArc(plot, -1, 1, 0, arcOp(6));
+  if((S.flags.flip37 || S.flags.flip19) && S.ring>=8) drawFlipArc(plot, 3, 1, 2, arcOp(8));
   /* 搬运接力点：长轴条上的活动目标当前落点在窗口内时高亮 */
   const relay = relayTarget();
   if(relay){
@@ -474,12 +476,13 @@ function draw(){
   drawReadouts();
   drawStrip();
 }
-function drawFlipArc(plot, from, to, apex){
+function drawFlipArc(plot, from, to, apex, op){
+  const o = (op==null? 0.8 : op);
   const y1 = F(from), y2 = F(to);
   const mx = (from+to)/2, my = Math.max(y1,y2) + 1.05;
   const d = 'M'+X(from).toFixed(1)+' '+Y(y1).toFixed(1)+' Q'+X(mx).toFixed(1)+' '+Y(my).toFixed(1)+' '+X(to).toFixed(1)+' '+Y(y2).toFixed(1);
-  plot.appendChild(el('path',{d:d, fill:'none', stroke:'var(--target)','stroke-width':2,'stroke-dasharray':'5 4',opacity:0.8}));
-  plot.appendChild(el('circle',{cx:X(to),cy:Y(y2),r:6,fill:'var(--target)',stroke:'#fff','stroke-width':1.6}));
+  plot.appendChild(el('path',{d:d, fill:'none', stroke:'var(--target)','stroke-width':2,'stroke-dasharray':'5 4',opacity:o}));
+  plot.appendChild(el('circle',{cx:X(to),cy:Y(y2),r:6,fill:'var(--target)',stroke:'#fff','stroke-width':1.6,opacity:o}));
 }
 function builtLabel(){
   const iv = S.built.map(k=>[PIECES[k].a, PIECES[k].b]).sort((p,q)=>p[0]-q[0]);
@@ -497,7 +500,11 @@ const TARGETS = {
 function relayTarget(){
   if(S.ring===5) return S.answers.r5q1? {key:'t11', color:'#0d9488'} : {key:'t80', color:'#7c3aed'};
   if(S.ring===6) return {key:'t25', color:'#ea580c'};
-  if(S.ring===8 && S.r8phase==='verify') return {key:'t37', color:'#7c3aed'};
+  if(S.ring===8 && S.r8phase==='verify'){
+    if(S.strip.t37!==3) return {key:'t37', color:'#7c3aed'};
+    if(S.strip.t19!==3) return {key:'t19', color:'#0d9488'};
+    return {key:'t37', color:'#7c3aed'};
+  }
   return null;
 }
 function stripChip(key){
@@ -540,13 +547,26 @@ const SU = SPW/(SXMAX-SXMIN);
 const SX = x => SPL + (x-SXMIN)*SU;
 const SGX = px => SXMIN + (px-SPL)/SU;
 function stripVisible(){
-  /* 返回 {key: 'active'|'dim'|'final'} */
+  /* 返回 {key: 'active'|'dim'}。口径：已搬完的目标点不再上条——下一问/下一环开始即清，
+     搬运结论记在状态条 chip 里（读 S.strip 状态，不靠图上旧点留存）；条上只留当前正在搬的点。 */
   const v = {};
   if(S.ring<=4){ v.t80='dim'; v.t11='dim'; v.t25='dim'; }
-  else if(S.ring===5){ v.t80 = S.answers.r5q1? 'final':'active'; v.t11 = S.answers.r5q1? 'active':'dim'; v.t25='dim'; }
-  else if(S.ring===6){ v.t80='final'; v.t11='final'; v.t25='active'; }
-  else if(S.ring===7){ v.t80='final'; v.t11='final'; v.t25='final'; }
-  else if(S.ring===8){ v.t80='final'; v.t11='final'; v.t25='final'; v.t37 = S.r8phase==='verify'? 'active':'dim'; v.t19 = S.r8phase==='verify'? 'active':'dim'; }
+  else if(S.ring===5){
+    if(!S.answers.r5q1){ v.t80='active'; v.t11='dim'; }
+    else { v.t11='active'; }  /* t80 搬完即清；t25 是下一环的，在家位置留个预告 */
+    v.t25='dim';
+  }
+  else if(S.ring===6){
+    /* t80、t11 上一环已搬完，不上条；t25 路线一（拖）进行中保留，路线二（填空验算）开始即清 */
+    if(!S.answers.r6q2) v.t25='active';
+  }
+  else if(S.ring===7){ /* 三个数都搬完了：条上不留任何目标点，结论在状态条 */ }
+  else if(S.ring===8){
+    if(S.r8phase==='verify'){
+      if(S.strip.t37!==3) v.t37='active';  /* 已搬到 3 的即清，只留还没搬完的那个 */
+      if(S.strip.t19!==3) v.t19='active';
+    } else { v.t37='dim'; v.t19='dim'; }
+  }
   else { v.t80='active'; v.t11='active'; v.t25='active'; v.t37='active'; v.t19='active'; }
   return v;
 }
@@ -564,7 +584,9 @@ function drawStrip(){
     if(major) strip.appendChild(el('text',{x:SX(gx),y:SBASE+26,'text-anchor':'middle','font-size':10.5,fill: gx===0? 'var(--accent)':'var(--muted)'}, String(gx).replace('-','−')));
   }
   for(const key of Object.keys(TARGETS)){
-    const mode = vis[key]; if(!mode) continue;
+    let mode = vis[key];
+    if(!mode && stripDrag && stripDrag.key===key) mode='active'; /* 正在拖的点先留着，松手落定后才按上面的口径清 */
+    if(!mode) continue;
     const T = TARGETS[key], pos = S.strip[key];
     /* 跳数弧线 */
     const hops = Math.round((pos - T.home)/8);

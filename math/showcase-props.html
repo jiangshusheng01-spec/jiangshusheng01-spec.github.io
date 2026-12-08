@@ -322,11 +322,15 @@ const $ = id => document.getElementById(id);
 const KEY = 'showcase-props-v1';
 let S = { ring:1, done:{}, answers:{}, built:['s02'], jobs:{}, flags:{},
   strip:{ t80:80, t11:11, t25:-25, t37:-37, t19:19 }, r8phase:null, confirmed:false,
-  pred:{}, exit:{ f3:false, f0:false } };
+  pred:{}, exit:{ f3:false, f0:false }, r8home:{ t37:false, t19:false } };
 try{ const raw = localStorage.getItem(KEY); if(raw){ const p = JSON.parse(raw); if(p && p.v===1) S = Object.assign(S, p.state); } }catch(_){}
 if(!S.pred) S.pred = {};               /* 老存档没有 pred/exit 字段：补默认值，不报错 */
 if(!S.exit) S.exit = { f3:false, f0:false };
-function save(){ try{ localStorage.setItem(KEY, JSON.stringify({v:1, state:{ring:S.ring, done:S.done, answers:S.answers, built:S.built, jobs:S.jobs, strip:S.strip, r8phase:S.r8phase, confirmed:S.confirmed, pred:S.pred, exit:S.exit}})); }catch(_){} }
+if(!S.r8home) S.r8home = { t37:false, t19:false };   /* 老存档没有 r8home：补默认值 */
+/* 旧档兼容：验证阶段里已经停在 x＝3 的点，视为已锁存回家（与旧 checkAuto 的判定一致）；
+   停在 1 却没到过 3 的不自动锁存——按新文案拖到 3 即可。 */
+if(S.r8phase==='verify'){ if(S.strip.t37===3) S.r8home.t37 = true; if(S.strip.t19===3) S.r8home.t19 = true; }
+function save(){ try{ localStorage.setItem(KEY, JSON.stringify({v:1, state:{ring:S.ring, done:S.done, answers:S.answers, built:S.built, jobs:S.jobs, strip:S.strip, r8phase:S.r8phase, confirmed:S.confirmed, pred:S.pred, exit:S.exit, r8home:S.r8home}})); }catch(_){} }
 function periodKnown(){ return !!S.done[4]; }
 
 /* ================= 图元：段与拖动任务 ================= */
@@ -608,8 +612,8 @@ function relayTarget(){
   if(S.ring===5) return S.answers.r5q1? {key:'t11', color:'#0d9488'} : {key:'t80', color:'#7c3aed'};
   if(S.ring===6) return {key:'t25', color:'#ea580c'};
   if(S.ring===8 && S.r8phase==='verify'){
-    if(S.strip.t37!==3) return {key:'t37', color:'#7c3aed'};
-    if(S.strip.t19!==3) return {key:'t19', color:'#0d9488'};
+    if(!S.r8home.t37) return {key:'t37', color:'#7c3aed'};
+    if(!S.r8home.t19) return {key:'t19', color:'#0d9488'};
     return {key:'t37', color:'#7c3aed'};
   }
   return null;
@@ -619,6 +623,11 @@ function stripChip(key){
   if(p===T.home) return '<span class="ro">'+T.label+'：还在 x＝'+String(T.home).replace('-','−')+'，没动</span>';
   const hops = Math.round((p - T.home)/8);
   return '<span class="ro">'+T.label+' 已搬到 x＝<b>'+String(p).replace('-','−')+'</b>（'+T.label+'＝f('+String(p).replace('-','−')+')，平移 '+(hops>0? '+':'')+(hops*8)+'）</span>';
+}
+function r8Chip(key){
+  const T = TARGETS[key];
+  if(S.r8home[key]) return '<span class="ro max">'+T.label+'：已翻回家，'+T.label+'＝f(1) ✓</span>';
+  return stripChip(key);
 }
 function drawReadouts(){
   const ro = $('readouts'); if(!ro) return;
@@ -636,7 +645,7 @@ function drawReadouts(){
   } else if(S.ring===7){
     h += '<span class="ro">三个数都已搬回家：f(−25)＝−f(1)，f(11)＝f(1)，f(80)＝0</span>';
   } else if(S.ring===8){
-    h += S.r8phase==='verify'? stripChip('t37') + stripChip('t19') : '<span class="ro">先判后拖：长轴条已锁住</span>';
+    h += S.r8phase==='verify'? r8Chip('t37') + r8Chip('t19') : '<span class="ro">先判后拖：长轴条已锁住</span>';
   } else if(S.ring===9){
     const seg = ['[0, 2]'];
     if(S.exit.f0) seg.unshift('[−2, 0]');
@@ -675,8 +684,10 @@ function stripVisible(){
   else if(S.ring===7){ /* 三个数都搬完了：条上不留任何目标点，结论在状态条 */ }
   else if(S.ring===8){
     if(S.r8phase==='verify'){
-      if(S.strip.t37!==3) v.t37='active';  /* 已搬到 3 的即清，只留还没搬完的那个 */
-      if(S.strip.t19!==3) v.t19='active';
+      /* 已锁存回家的点不再消失：以 'final' 终态留在 x＝1 处（对勾标记、不可再拖）；
+         还没回家的仍是 'active'。 */
+      v.t37 = S.r8home.t37? 'final' : 'active';
+      v.t19 = S.r8home.t19? 'final' : 'active';
     } else { v.t37='dim'; v.t19='dim'; }
   }
   else if(S.ring===9){ /* 出口不用长轴条：条上不放目标点 */ }
@@ -700,29 +711,42 @@ function drawStrip(){
     let mode = vis[key];
     if(!mode && stripDrag && stripDrag.key===key) mode='active'; /* 正在拖的点先留着，松手落定后才按上面的口径清 */
     if(!mode) continue;
-    const T = TARGETS[key], pos = S.strip[key];
-    /* 跳数弧线 */
-    const hops = Math.round((pos - T.home)/8);
-    if(hops!==0){
-      const step = hops>0? 8 : -8;
-      for(let k=0; k<Math.abs(hops); k++){
-        const x1 = T.home + k*step, x2 = x1 + step;
-        const d = 'M'+SX(x1).toFixed(1)+' '+(SBASE-14)+' Q'+SX((x1+x2)/2).toFixed(1)+' '+(SBASE-40)+' '+SX(x2).toFixed(1)+' '+(SBASE-14);
-        strip.appendChild(el('path',{d:d, fill:'none', stroke:T.color,'stroke-width':1.6,opacity: mode==='dim'? 0.25 : 0.75}));
+    const T = TARGETS[key];
+    const fin = mode==='final';
+    const pos = fin? 1 : S.strip[key];   /* 终态点画在 x＝1 处：它翻过 x＝2 后的落点 */
+    if(!fin){
+      /* 跳数弧线 */
+      const hops = Math.round((pos - T.home)/8);
+      if(hops!==0){
+        const step = hops>0? 8 : -8;
+        for(let k=0; k<Math.abs(hops); k++){
+          const x1 = T.home + k*step, x2 = x1 + step;
+          const d = 'M'+SX(x1).toFixed(1)+' '+(SBASE-14)+' Q'+SX((x1+x2)/2).toFixed(1)+' '+(SBASE-40)+' '+SX(x2).toFixed(1)+' '+(SBASE-14);
+          strip.appendChild(el('path',{d:d, fill:'none', stroke:T.color,'stroke-width':1.6,opacity: mode==='dim'? 0.25 : 0.75}));
+        }
       }
+      /* 出发点幽灵 */
+      if(pos!==T.home) strip.appendChild(el('circle',{cx:SX(T.home),cy:SBASE,r:5,fill:'none',stroke:T.color,'stroke-width':1.4,opacity:0.5}));
     }
-    /* 出发点幽灵 */
-    if(pos!==T.home) strip.appendChild(el('circle',{cx:SX(T.home),cy:SBASE,r:5,fill:'none',stroke:T.color,'stroke-width':1.4,opacity:0.5}));
     /* 标记点 */
     const g = el('g',{});
     if(mode==='active') g.setAttribute('data-w3-drag','');
-    const dim = mode!=='active';
+    const dim = mode==='dim';
     g.appendChild(el('circle',{cx:SX(pos),cy:SBASE,r: mode==='active'? 24:0.1, fill:'rgba(0,0,0,0)'}));
     g.appendChild(el('circle',{cx:SX(pos),cy:SBASE,r:9.5, fill:T.color, stroke:'#fff','stroke-width':2, opacity: dim? 0.45:1}));
-    if(mode==='final') strip.appendChild(el('circle',{cx:SX(pos),cy:SBASE,r:14,fill:'none',stroke:'var(--good)','stroke-width':2.2}));
     strip.appendChild(g);
-    strip.appendChild(el('text',{x:SX(pos),y:SBASE-48,'text-anchor':'middle','font-size':12.5,fill:T.color,'font-weight':700,opacity: dim? 0.55:1}, T.label));
-    strip.appendChild(el('text',{x:SX(pos),y:SBASE-33,'text-anchor':'middle','font-size':11,fill:'var(--muted)',opacity: dim? 0.55:1}, 'x＝'+String(pos).replace('-','−')));
+    if(fin){
+      /* 终态样式：绿色环＋对勾，不可再拖（pointerdown 只认 'active'） */
+      strip.appendChild(el('circle',{cx:SX(pos),cy:SBASE,r:14,fill:'none',stroke:'var(--good)','stroke-width':2.2}));
+      strip.appendChild(el('text',{x:SX(pos),y:SBASE+4.5,'text-anchor':'middle','font-size':12,fill:'#fff','font-weight':800},'✓'));
+      /* 标签按 key 分侧锚定，避免与另一个还在拖的点在 x＝1 附近标签相撞 */
+      const anch = key==='t37'? 'end' : 'start', lx = SX(pos) + (key==='t37'? -15 : 15);
+      strip.appendChild(el('text',{x:lx,y:SBASE-48,'text-anchor':anch,'font-size':12.5,fill:T.color,'font-weight':700}, T.label));
+      strip.appendChild(el('text',{x:lx,y:SBASE-33,'text-anchor':anch,'font-size':11,fill:'var(--good)','font-weight':700}, 'x＝1 · 已回家'));
+    } else {
+      strip.appendChild(el('text',{x:SX(pos),y:SBASE-48,'text-anchor':'middle','font-size':12.5,fill:T.color,'font-weight':700,opacity: dim? 0.55:1}, T.label));
+      strip.appendChild(el('text',{x:SX(pos),y:SBASE-33,'text-anchor':'middle','font-size':11,fill:'var(--muted)',opacity: dim? 0.55:1}, 'x＝'+String(pos).replace('-','−')));
+    }
   }
   if(S.ring===8 && S.r8phase!=='verify'){
     strip.appendChild(el('text',{x:SX(22),y:SBASE-48,'text-anchor':'middle','font-size':12.5,fill:'var(--warn)','font-weight':700},'先判后拖：已锁住'));
@@ -788,28 +812,37 @@ function stripPoint(e){ const r = strip.getBoundingClientRect(); const w = r.wid
 strip.addEventListener('pointerdown', e=>{
   const vis = stripVisible();
   const {px,py} = stripPoint(e);
+  /* 命中取距指针最近的 active 点：两点重合/接近时不再按固定顺序抢 */
+  let best = null, bestD = 28;
   for(const key of Object.keys(TARGETS)){
     if(vis[key]!=='active') continue;
-    if(Math.hypot(px-SX(S.strip[key]), py-SBASE) <= 28){
-      stripDrag = { key, startPos: S.strip[key] };
-      try{ strip.setPointerCapture(e.pointerId); }catch(_){}
-      e.preventDefault();
-      return;
-    }
+    const d = Math.hypot(px-SX(S.strip[key]), py-SBASE);
+    if(d <= bestD){ bestD = d; best = key; }
+  }
+  if(best){
+    stripDrag = { key:best, startPos:S.strip[best], startHome: !!S.r8home[best] };
+    try{ strip.setPointerCapture(e.pointerId); }catch(_){}
+    e.preventDefault();
   }
 });
 const onStripMove = W3.raf(e=>{
   if(!stripDrag) return;
   const {px} = stripPoint(e);
-  const v = clamp(Math.round(SGX(px)), SXMIN, SXMAX);
-  if(v!==S.strip[stripDrag.key]){ S.strip[stripDrag.key] = v; onState(); }
+  let v = clamp(Math.round(SGX(px)), SXMIN, SXMAX);
+  /* 环8 验证阶段磁吸：|v−3|≤1 吸附到 3——停准整数 3 不再靠像素手感 */
+  if(S.ring===8 && S.r8phase==='verify' && Math.abs(v-3)<=1) v = 3;
+  if(v!==S.strip[stripDrag.key]){
+    S.strip[stripDrag.key] = v; onState();
+    /* 到达 3 即锁存回家：当场结束这次拖动，点以终态留在 x＝1 处，不许从手底下消失 */
+    if(v===3 && S.ring===8 && S.r8phase==='verify') endStripDrag();
+  }
 });
 strip.addEventListener('pointermove', onStripMove);
 function endStripDrag(){
   if(!stripDrag) return;
-  const {key, startPos} = stripDrag; stripDrag = null;
+  const {key, startPos, startHome} = stripDrag; stripDrag = null;
   if(S.strip[key]!==startPos){
-    W3.undoPush('搬运', ()=>{ S.strip[key] = startPos; onState(); });
+    W3.undoPush('搬运', ()=>{ S.strip[key] = startPos; S.r8home[key] = startHome; onState(); });
   }
   onState();
 }
@@ -842,18 +875,26 @@ function computeFlags(){
     if(S.strip.t19===3) S.flags.flip19 = true;
   }
 }
+/* 环8 验证阶段的到位锁存：点到达 x＝3 即"已翻回家"锁存——主图翻折弧照常画（computeFlags 看 strip＝3），
+   条上改以终态留在 x＝1 处。完成判定只认两个锁存，不再要求两点同时恰好停在 3。 */
+function latchR8(){
+  if(S.ring===8 && S.r8phase==='verify'){
+    if(S.strip.t37===3) S.r8home.t37 = true;
+    if(S.strip.t19===3) S.r8home.t19 = true;
+  }
+}
 function checkAuto(){
-  if(S.ring===8 && S.r8phase==='verify' && S.strip.t37===3 && S.strip.t19===3 && !S.done[8]){
+  if(S.ring===8 && S.r8phase==='verify' && S.r8home.t37 && S.r8home.t19 && !S.done[8]){
     completeRing(8);
   }
 }
-function onState(){ computeFlags(); refreshGating(); checkAuto(); save(); draw(); }
+function onState(){ computeFlags(); latchR8(); refreshGating(); checkAuto(); save(); draw(); }
 function enterSetup(n, fresh){
   if(!fresh) return;
   S.flags = {};
   if(n===5){ S.strip.t80 = 80; S.strip.t11 = 11; }
   if(n===6){ S.strip.t25 = -25; }
-  if(n===8){ S.r8phase = 'predict'; S.strip.t37 = -37; S.strip.t19 = 19; }
+  if(n===8){ S.r8phase = 'predict'; S.strip.t37 = -37; S.strip.t19 = 19; S.r8home = { t37:false, t19:false }; }
   if(n===9){ S.exit = { f3:false, f0:false }; }
 }
 /* 环1–3 的拖动在新口径下是自选的检验仪器，不是过关条件：学生没拖就答对过关时，
@@ -976,9 +1017,11 @@ function refreshGating(){
     show('r8-sec2', !!A.r8q1); show('r8-sec3', !!A.r8q2);
     show('r8-secV', S.r8phase==='verify');
     const n = $('u-r8');
-    if(n){ const ok = S.strip.t37===3 && S.strip.t19===3;
+    if(n){ const h37 = !!S.r8home.t37, h19 = !!S.r8home.t19, ok = h37 && h19;
       n.className = 'unlock ' + (ok? 'ok':'pending');
-      n.textContent = ok? '两个点都搬进了已知段，主图上最后一步也画出来了——和你判的一致。' : '验证中：把长轴条上的 f(−37) 和 f(19) 各自搬回已知段。'; }
+      n.textContent = ok? '两个点都翻回了家，主图上最后一步也画出来了——和你判的一致。'
+        : (!h37 && !h19)? '验证进度：两个点都还没回家——把每个点平移到 x＝3 停住，它会翻过 x＝2 落到 1；两个都翻回了家，本环完成。'
+        : '验证进度：' + (h37? 'f(−37) 已翻回家 ✓；还差 f(19)：把它平移到 x＝3 停住，它会翻过 x＝2 落到 1。' : 'f(19) 已翻回家 ✓；还差 f(−37)：把它平移到 x＝3 停住，它会翻过 x＝2 落到 1。'); }
   }
 }
 
@@ -1101,7 +1144,7 @@ function ringHTML(n){
     '<div class="q">3. 所以 f(−37) 与 f(19) 谁大？</div>' +
     '<div class="opts" id="r8q3"><button type="button" class="opt">相等</button><button type="button" class="opt">f(−37) 更大</button><button type="button" class="opt">f(19) 更大</button></div><div class="feedback" id="fb-r8q3"></div></div>' +
     '<div id="r8-secV" class="hidden">' +
-    '<div class="task"><b>验证：</b>判断已落定，长轴条放开了：把 f(−37) 和 f(19) 各自拖回已知段，和你判的一致不一致，自己看。</div>' +
+    '<div class="task"><b>验证：</b>判断已落定，长轴条放开了。把每个点先沿数轴平移到 <b>x＝3</b> 停住（靠近 3 会自己吸住）——主图会把它翻过 x＝2、落到 1，那就是它搬进已知段的落点；点一到 3 就算翻回了家，会在条上 x＝1 处打勾留住。两个点都翻回了家，本环完成。和你判的一致不一致，自己看。</div>' +
     '<div class="unlock pending" id="u-r8"></div></div>' +
     H('r8', ['方向：还是老规矩——先用周期把自变量搬到已知段附近，搬不进的最后一步，想想还剩哪条性质没用。两个数各走各的路。', '方法的一半：−37 往正方向搬、19 往回搬，都会停在一个"差最后一步"的位置上——那一步和 11 当年的最后一步是同一种。至于两个落点是不是同一个，自己走完再比。']);
   if(n===9) return '<div class="kick">出口 · 条件变了</div><h2>换一面镜子：对称轴 x＝3</h2>' +

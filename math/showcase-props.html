@@ -152,6 +152,17 @@
       .origcard .oc-src{ margin-top:12px; font-size:13px; color:var(--muted); line-height:1.65; }
       .actionbar{ display:flex; gap:10px; align-items:center; flex-wrap:wrap; margin-top:6px; }
       .hidden{ display:none !important; }
+
+      /* ---------- 条件沙盒 ---------- */
+      .sb-controls{ display:flex; gap:16px; flex-wrap:wrap; align-items:center; margin:10px 0 4px; }
+      .sb-ctl{ display:inline-flex; align-items:center; gap:8px; font-size:14.5px; color:var(--muted); }
+      .sb-seg{ display:inline-flex; border:1.5px solid var(--line); border-radius:10px; overflow:hidden; }
+      .sb-seg button{ border:0; background:var(--card); color:var(--ink); padding:8px 18px; font-size:15px; min-height:44px; }
+      .sb-seg button.sel{ background:var(--accent); color:var(--accent-ink); font-weight:700; }
+      .sb-aval{ font-size:17px; font-weight:700; color:var(--ink); min-width:64px; text-align:center; font-variant-numeric:tabular-nums; }
+      .sb-chain{ background:var(--card2); border:1px solid var(--line2); border-radius:10px;
+        padding:10px 14px; margin-top:10px; line-height:1.85; font-size:15px; font-variant-numeric:tabular-nums; }
+      .sb-chain b{ color:var(--accent); }
       @keyframes grippulse{ 0%{ opacity:.95; } 50%{ opacity:.35; } 100%{ opacity:.95; } }
       .gripmark{ animation:grippulse 1.6s ease-in-out infinite; }
 </style>
@@ -283,6 +294,30 @@ html, body{ touch-action:manipulation;}
     </div>
   </div>
 
+  <section class="card hidden" id="sandboxcard">
+    <div class="kick" style="font-size:13px;color:var(--target);font-weight:700;letter-spacing:.06em;">条件沙盒 · 自由仪器</div>
+    <h2>把条件改一改，看结论怎么变</h2>
+    <div>条件改了，结论怎么变——自己拖着看。这里没有题、没有判分：奇偶可以换，对称轴 x＝a 可以拖（也可以用 −/＋ 一格一格挪），图和读数都只如实跟着变。下面的探针点沿数轴拖到哪个数，仪器就把那个数的归化链一步步报给你。</div>
+    <div class="sb-controls">
+      <span class="sb-ctl">关于原点：
+        <span class="sb-seg">
+          <button type="button" id="sb-odd">奇函数</button><button type="button" id="sb-even">偶函数</button>
+        </span>
+      </span>
+      <span class="sb-ctl">对称轴 x＝a：
+        <button type="button" class="btn small" id="sb-a-minus" aria-label="a 减 1">−</button>
+        <span class="sb-aval" id="sb-a-val">a＝2</span>
+        <button type="button" class="btn small" id="sb-a-plus" aria-label="a 加 1">＋</button>
+      </span>
+    </div>
+    <div class="graphbox" style="margin-top:8px;">
+      <svg id="sbstage" viewBox="0 0 740 300" role="img" aria-label="条件沙盒变化台：拖动对称轴或探针点，观察图象与归化链"></svg>
+      <div class="caption">拖法：紫色光圈是对称轴的抓手（在图顶部，抓住左右拖）；橙色菱形是探针点（在 x 轴上，抓住沿轴拖，或在轴附近点按落位）。</div>
+    </div>
+    <div class="readouts num" id="sb-readouts"></div>
+    <div class="sb-chain num" id="sb-chain"></div>
+  </section>
+
   <div class="actionbar" style="margin-top:14px;">
     <a class="btn small" href="index.html" style="text-decoration:none;">← 回目录</a>
     <span class="sub">进度只存在这台设备的浏览器里，不计成绩。</span>
@@ -313,6 +348,36 @@ function F3(x){
   if(x>=4 && x<=6) return g0(6-x);
   return NaN;
 }
+/* ================= 条件沙盒的数学核心（程序化，不写死 a＝2） =================
+   给定段 [0, a] 取主页曲线按 a 缩放：gA(x)＝g0(2x/a)（过原点、在 [0, a] 严格递增、gA(a)＝1.6）；
+   其余部分由两条对称生成：关于 x＝a 对称＋关于原点奇/偶。
+   奇：f(x+2a)＝−f(x)，周期 T＝4a；偶：f(x+2a)＝f(x)，周期 T＝2a。 */
+function gA(x, a){ return g0(2*x/a); }
+function sbPeriod(a, parity){ return parity==='odd'? 4*a : 2*a; }
+function FsGen(x, a, parity){
+  const T = sbPeriod(a, parity);
+  const r = ((x % T) + T) % T;
+  if(parity==='odd'){
+    if(r < a) return gA(r, a);
+    if(r < 2*a) return gA(2*a - r, a);
+    if(r < 3*a) return -gA(r - 2*a, a);
+    return -gA(4*a - r, a);
+  }
+  return r < a? gA(r, a) : gA(2*a - r, a);
+}
+/* 探针归化链：把 f(x0) 一步步化成 ±f(r)、r∈[0, a]。
+   每步只用一条性质：整周期平移（符号不变）→（奇函数时）平移 2a 并变号 → 翻过对称轴（符号不变）。
+   返回 {steps:[{x, sign, note}], finalX, sign, T}；f(x0)＝sign·f(finalX)。 */
+function sbChain(x0, a, parity){
+  const T = sbPeriod(a, parity);
+  let sign = 1, x = x0;
+  const steps = [{x:x0, sign:1, note:''}];
+  const k = Math.floor(x0 / T);
+  if(k !== 0){ x = x0 - k*T; steps.push({x:x, sign:sign, note:(k>0? '减去 ' : '加上 ') + Math.abs(k) + ' 个周期 ' + T}); }
+  if(parity==='odd' && x >= 2*a){ x = x - 2*a; sign = -sign; steps.push({x:x, sign:sign, note:'平移 ' + (2*a) + ' 并变号（f(x＋' + (2*a) + ')＝−f(x)）'}); }
+  if(x > a){ x = 2*a - x; steps.push({x:x, sign:sign, note:'翻过对称轴 x＝' + a}); }
+  return { steps:steps, finalX:x, sign:sign, T:T };
+}
 const clamp=(v,lo,hi)=> Math.max(lo, Math.min(hi, v));
 /* 数字输入解析：页面排版负号是 −（U+2212），parseFloat 只认 ASCII -，手写/切换按钮写进框里的 − 会被读成 NaN——解析前先归一。 */
 function parseNum(v){ if(v==null) return NaN; return parseFloat(String(v).replace(/−/g, '-').replace(/\s/g, '')); }
@@ -322,15 +387,18 @@ const $ = id => document.getElementById(id);
 const KEY = 'showcase-props-v1';
 let S = { ring:1, done:{}, answers:{}, built:['s02'], jobs:{}, flags:{},
   strip:{ t80:80, t11:11, t25:-25, t37:-37, t19:19 }, r8phase:null, confirmed:false,
-  pred:{}, exit:{ f3:false, f0:false }, r8home:{ t37:false, t19:false } };
+  pred:{}, exit:{ f3:false, f0:false }, r8home:{ t37:false, t19:false },
+  sb:{ a:2, parity:'odd', probe:11 } };
 try{ const raw = localStorage.getItem(KEY); if(raw){ const p = JSON.parse(raw); if(p && p.v===1) S = Object.assign(S, p.state); } }catch(_){}
 if(!S.pred) S.pred = {};               /* 老存档没有 pred/exit 字段：补默认值，不报错 */
 if(!S.exit) S.exit = { f3:false, f0:false };
 if(!S.r8home) S.r8home = { t37:false, t19:false };   /* 老存档没有 r8home：补默认值 */
+if(!S.sb) S.sb = { a:2, parity:'odd', probe:11 };   /* 老存档没有 sb（条件沙盒）：补默认值 */
+S.sb = Object.assign({ a:2, parity:'odd', probe:11 }, S.sb);
 /* 旧档兼容：验证阶段里已经停在 x＝3 的点，视为已锁存回家（与旧 checkAuto 的判定一致）；
    停在 1 却没到过 3 的不自动锁存——按新文案拖到 3 即可。 */
 if(S.r8phase==='verify'){ if(S.strip.t37===3) S.r8home.t37 = true; if(S.strip.t19===3) S.r8home.t19 = true; }
-function save(){ try{ localStorage.setItem(KEY, JSON.stringify({v:1, state:{ring:S.ring, done:S.done, answers:S.answers, built:S.built, jobs:S.jobs, strip:S.strip, r8phase:S.r8phase, confirmed:S.confirmed, pred:S.pred, exit:S.exit, r8home:S.r8home}})); }catch(_){} }
+function save(){ try{ localStorage.setItem(KEY, JSON.stringify({v:1, state:{ring:S.ring, done:S.done, answers:S.answers, built:S.built, jobs:S.jobs, strip:S.strip, r8phase:S.r8phase, confirmed:S.confirmed, pred:S.pred, exit:S.exit, r8home:S.r8home, sb:S.sb}})); }catch(_){} }
 function periodKnown(){ return !!S.done[4]; }
 
 /* ================= 图元：段与拖动任务 ================= */
@@ -697,6 +765,7 @@ function stripVisible(){
 function drawStrip(){
   strip.innerHTML='';
   const vis = stripVisible();
+  const fin10 = [];   /* 环10 收尾：五点标签不在循环里就地画，收集后统一错层布局 */
   /* 家 [0, 2] 标记 */
   strip.appendChild(el('rect',{x:SX(0),y:8,width:SX(2)-SX(0),height:9,fill:'var(--accent)',opacity:0.55}));
   strip.appendChild(el('text',{x:SX(1),y:112,'text-anchor':'middle','font-size':11,fill:'var(--accent)','font-weight':700},'家 [0, 2]'));
@@ -743,6 +812,8 @@ function drawStrip(){
       const anch = key==='t37'? 'end' : 'start', lx = SX(pos) + (key==='t37'? -15 : 15);
       strip.appendChild(el('text',{x:lx,y:SBASE-48,'text-anchor':anch,'font-size':12.5,fill:T.color,'font-weight':700}, T.label));
       strip.appendChild(el('text',{x:lx,y:SBASE-33,'text-anchor':anch,'font-size':11,fill:'var(--good)','font-weight':700}, 'x＝1 · 已回家'));
+    } else if(S.ring===10){
+      fin10.push({key:key, T:T, pos:pos});
     } else {
       strip.appendChild(el('text',{x:SX(pos),y:SBASE-48,'text-anchor':'middle','font-size':12.5,fill:T.color,'font-weight':700,opacity: dim? 0.55:1}, T.label));
       strip.appendChild(el('text',{x:SX(pos),y:SBASE-33,'text-anchor':'middle','font-size':11,fill:'var(--muted)',opacity: dim? 0.55:1}, 'x＝'+String(pos).replace('-','−')));
@@ -750,6 +821,66 @@ function drawStrip(){
   }
   if(S.ring===8 && S.r8phase!=='verify'){
     strip.appendChild(el('text',{x:SX(22),y:SBASE-48,'text-anchor':'middle','font-size':12.5,fill:'var(--warn)','font-weight':700},'先判后拖：已锁住'));
+  }
+  if(fin10.length) drawFinaleLabels(fin10);
+}
+
+/* 收尾标签宽度估算（font-size 12.5 下的逐字宽，px；走查按同表由渲染属性反算框验算） */
+function labelW(s){
+  let w = 0;
+  for(const ch of s){
+    if(ch>='0' && ch<='9') w += 7.0;
+    else if(ch==='f') w += 4.3;
+    else if(ch==='(' || ch===')') w += 4.6;
+    else if(ch==='−') w += 7.6;
+    else if(ch==='x') w += 6.4;
+    else if(ch==='＝') w += 12.5;
+    else if(ch===' ') w += 3.3;
+    else w += 7.0;
+  }
+  return w;
+}
+/* 环10 收尾五点标签错层布局：收尾时五点条值都挤在 [−1, 3] 一带（t37、t19 同停 3），
+   普通居中两行标签必然糊成一团。改为：标签合成一行「名 x＝值」，按条上位置排序后轮分到 3 行
+   （基线 y＝18/34/50，框高约 [−10.25, +3.75]，行间留 2px）；同行两标签相撞时对称推开、
+   整行平移回收画布内；锚定方向按标签相对点的位置分侧，标签被拉离点位时画引线。
+   验收口径：任两标签框两两不相交（同行靠 ≥6px 横向间隔、异行靠 ≥2px 纵向间隔）。圆点位置不动。 */
+function drawFinaleLabels(items){
+  const LANES = [SBASE-52, SBASE-36, SBASE-20];
+  const GAP = 6, MARGIN = 8, W = 740;
+  const arr = items.slice().sort((a,b)=> (a.pos-b.pos) || (a.key<b.key? -1:1));
+  arr.forEach((it,i)=>{
+    it.text = it.T.label + ' x＝' + String(it.pos).replace('-','−');
+    it.w = labelW(it.text);
+    it.lane = i % 3;
+    it.cx = SX(it.pos);
+  });
+  for(let lane=0; lane<3; lane++){
+    const row = arr.filter(it=> it.lane===lane).sort((a,b)=> a.cx-b.cx);
+    for(let i=1; i<row.length; i++){
+      const a = row[i-1], b = row[i], need = (a.w+b.w)/2 + GAP;
+      if(b.cx - a.cx < need){ const push = (need-(b.cx-a.cx))/2; a.cx -= push; b.cx += push; }
+    }
+    if(row.length){
+      let lo = Math.min.apply(null, row.map(it=> it.cx-it.w/2)), hi = Math.max.apply(null, row.map(it=> it.cx+it.w/2));
+      if(lo < MARGIN){ const s = MARGIN-lo; row.forEach(it=> it.cx += s); hi += s; }
+      if(hi > W-MARGIN){ const s = hi-(W-MARGIN); row.forEach(it=> it.cx -= s); }
+    }
+  }
+  /* 引线先画（压在所有文字下），标签后画 */
+  for(const it of arr){
+    const px = SX(it.pos), L = it.cx-it.w/2, R = it.cx+it.w/2;
+    if(Math.abs(it.cx-px) > 3){
+      const x2 = Math.min(Math.max(px, L+2), R-2);
+      strip.appendChild(el('line',{x1:px, y1:SBASE-13, x2:x2, y2:LANES[it.lane]+4, stroke:it.T.color, 'stroke-width':1.2, opacity:0.55}));
+    }
+  }
+  for(const it of arr){
+    const y = LANES[it.lane], px = SX(it.pos), L = it.cx-it.w/2, R = it.cx+it.w/2;
+    let anch = 'middle', tx = it.cx;
+    if(it.cx < px-2){ anch = 'end'; tx = R; }
+    else if(it.cx > px+2){ anch = 'start'; tx = L; }
+    strip.appendChild(el('text',{x:tx, y:y, 'text-anchor':anch, 'font-size':12.5, fill:it.T.color, 'font-weight':700, 'data-finlabel':it.key}, it.text));
   }
 }
 
@@ -848,6 +979,126 @@ function endStripDrag(){
 }
 strip.addEventListener('pointerup', endStripDrag);
 strip.addEventListener('pointercancel', endStripDrag);
+
+/* ================= 条件沙盒（环10 收尾后的自由仪器，无题、无判分、无门闩） =================
+   条件两项可调：奇/偶切换、对称轴 x＝a 可拖（吸附整数 1–4，另配 −/＋ 步进钮）。
+   已知段恒为 [0, a] 上递增的给定段；整条曲线由两条对称程序化生成，窗口随 a 自适应。
+   探针沿数轴拖/点按落位，仪器如实给出归化链——链由当前 a 与奇偶算出，不写死。 */
+const sbsvg = $('sbstage');
+const SBPL=46, SBPT=14, SBPW=660, SBPHT=250, SBYMAX=2.3;
+let sbView = { xmin:-6, xmax:10 };   /* 每次 drawSandbox 按当前 a 重算 */
+const SBX = x => SBPL + (x - sbView.xmin) * (SBPW / (sbView.xmax - sbView.xmin));
+const SBY = y => SBPT + (SBYMAX - y) * (SBPHT / (2*SBYMAX));
+const SBGX = px => sbView.xmin + (px - SBPL) / (SBPW / (sbView.xmax - sbView.xmin));
+const snum = v => fmt(v).replace('-', '−');
+let sbDrag = null; /* 'axis' | 'probe' */
+function sbClampProbe(){ S.sb.probe = clamp(S.sb.probe, sbView.xmin, sbView.xmax); }
+function drawSandbox(){
+  if(!sbsvg) return;
+  const a = S.sb.a, parity = S.sb.parity, T = sbPeriod(a, parity);
+  sbView = { xmin:-2*a - 3, xmax:4*a + 3 };   /* 规格下限是 [−2a−2, 4a+2]，两侧各放宽 1 格，探针默认值不被窗口夹住 */
+  sbClampProbe();
+  const probe = S.sb.probe;
+  sbsvg.innerHTML = '';
+  const defs = el('defs',{});
+  const clip = el('clipPath',{id:'sbclip'}); clip.appendChild(el('rect',{x:SBPL,y:SBPT,width:SBPW,height:SBPHT}));
+  defs.appendChild(clip); sbsvg.appendChild(defs);
+  const plot = el('g',{'clip-path':'url(#sbclip)'}); sbsvg.appendChild(plot);
+  /* 网格与坐标轴 */
+  for(let gx=Math.ceil(sbView.xmin); gx<=sbView.xmax; gx++) plot.appendChild(el('line',{x1:SBX(gx),y1:SBPT,x2:SBX(gx),y2:SBPT+SBPHT,stroke:'var(--line2)','stroke-width':1}));
+  for(let gy=-2; gy<=2; gy++) plot.appendChild(el('line',{x1:SBPL,y1:SBY(gy),x2:SBPL+SBPW,y2:SBY(gy),stroke:'var(--line2)','stroke-width':1}));
+  plot.appendChild(el('line',{x1:SBPL,y1:SBY(0),x2:SBPL+SBPW,y2:SBY(0),stroke:'var(--muted)','stroke-width':1.6}));
+  plot.appendChild(el('line',{x1:SBX(0),y1:SBPT,x2:SBX(0),y2:SBPT+SBPHT,stroke:'var(--muted)','stroke-width':1.6}));
+  for(let gx=Math.ceil(sbView.xmin); gx<=sbView.xmax; gx+=2){ if(gx===0) continue; sbsvg.appendChild(el('text',{x:SBX(gx),y:SBY(0)+16,'text-anchor':'middle','font-size':11.5,fill:'var(--muted)'}, String(gx).replace('-','−'))); }
+  for(let gy=-2; gy<=2; gy++){ if(gy===0) continue; sbsvg.appendChild(el('text',{x:SBX(0)-7,y:SBY(gy)+4,'text-anchor':'end','font-size':11.5,fill:'var(--muted)'}, String(gy))); }
+  sbsvg.appendChild(el('text',{x:SBPL+SBPW-4,y:SBY(0)-8,'text-anchor':'end','font-size':13,fill:'var(--muted)'},'x'));
+  /* 周期括号：数轴上方标出一个完整周期 [0, T] */
+  const by = SBY(1.95);
+  plot.appendChild(el('line',{x1:SBX(0),y1:by,x2:SBX(T),y2:by,stroke:'var(--target)','stroke-width':2}));
+  plot.appendChild(el('line',{x1:SBX(0),y1:by-5,x2:SBX(0),y2:by+5,stroke:'var(--target)','stroke-width':2}));
+  plot.appendChild(el('line',{x1:SBX(T),y1:by-5,x2:SBX(T),y2:by+5,stroke:'var(--target)','stroke-width':2}));
+  sbsvg.appendChild(el('text',{x:SBX(T/2),y:by-9,'text-anchor':'middle','font-size':12.5,fill:'var(--target)','font-weight':700},'一个周期 T＝'+T));
+  /* 对称轴 x＝a（虚线是已确立的工具呈现）＋顶部抓手 */
+  plot.appendChild(el('line',{x1:SBX(a),y1:SBPT,x2:SBX(a),y2:SBPT+SBPHT,stroke:'var(--teal)','stroke-width':1.8,'stroke-dasharray':'7 5',opacity:0.9}));
+  sbsvg.appendChild(el('text',{x:SBX(a)+7,y:SBPT+34,'font-size':13,fill:'var(--teal)','font-weight':700},'x＝a'));
+  const agrip = el('g',{'data-w3-drag':''}); agrip.style.cursor = 'grab';
+  agrip.appendChild(el('circle',{cx:SBX(a),cy:SBPT+14,r:26,fill:'rgba(0,0,0,0)'}));
+  const aring = el('circle',{cx:SBX(a),cy:SBPT+14,r:13,fill:'none',stroke:'var(--target)','stroke-width':2.6}); aring.setAttribute('class','gripmark');
+  agrip.appendChild(aring);
+  agrip.appendChild(el('circle',{cx:SBX(a),cy:SBPT+14,r:5,fill:'var(--target)'}));
+  plot.appendChild(agrip);
+  /* 已知段标记 */
+  plot.appendChild(el('line',{x1:SBX(0),y1:SBY(-2.0),x2:SBX(a),y2:SBY(-2.0),stroke:'var(--accent)','stroke-width':3}));
+  sbsvg.appendChild(el('text',{x:SBX(a/2),y:SBY(-2.0)+18,'text-anchor':'middle','font-size':12.5,fill:'var(--accent)','font-weight':700},'已知段 [0, '+a+']'));
+  /* 整条曲线：生成段常规色（橙），给定段 [0, a] 强调色（深蓝粗线） */
+  const step = (sbView.xmax - sbView.xmin) / 420;
+  const all = []; for(let x=sbView.xmin; x<=sbView.xmax+1e-9; x+=step) all.push([x, FsGen(x, a, parity)]);
+  plot.appendChild(el('path',{d:pathFromSB(all), fill:'none', stroke:'var(--curve)','stroke-width':2.6,'stroke-linejoin':'round'}));
+  const given = []; for(let x=0; x<=a+1e-9; x+=a/60) given.push([x, FsGen(x, a, parity)]);
+  plot.appendChild(el('path',{d:pathFromSB(given), fill:'none', stroke:'var(--orig)','stroke-width':3.6,'stroke-linejoin':'round'}));
+  /* 探针：竖直引导线＋曲线上的点＋x 轴上的菱形手柄 */
+  const pv = FsGen(probe, a, parity);
+  plot.appendChild(el('line',{x1:SBX(probe),y1:SBY(0),x2:SBX(probe),y2:SBY(pv),stroke:'var(--curve)','stroke-width':1.6,'stroke-dasharray':'5 4',opacity:0.85}));
+  plot.appendChild(el('circle',{cx:SBX(probe),cy:SBY(pv),r:6,fill:'var(--curve)',stroke:'#fff','stroke-width':1.8}));
+  const pg = el('g',{'data-w3-drag':''}); pg.style.cursor = 'grab';
+  pg.appendChild(el('circle',{cx:SBX(probe),cy:SBY(0),r:26,fill:'rgba(0,0,0,0)'}));
+  pg.appendChild(el('rect',{x:SBX(probe)-8.5,y:SBY(0)-8.5,width:17,height:17,fill:'var(--curve)',stroke:'#fff','stroke-width':2,transform:'rotate(45 '+SBX(probe)+' '+SBY(0)+')'}));
+  plot.appendChild(pg);
+  sbsvg.appendChild(el('text',{x:SBX(probe),y:SBY(0)+30,'text-anchor':'middle','font-size':12.5,fill:'var(--curve)','font-weight':700},'探针 x＝'+snum(probe)));
+  /* 读数区：只报当前条件下的事实，数值随拖动实时变 */
+  $('sb-readouts').innerHTML =
+    '<span class="ro">对称轴 <b>a＝'+a+'</b></span>' +
+    '<span class="ro"><b>'+(parity==='odd'? '奇函数' : '偶函数')+'</b></span>' +
+    '<span class="ro">f(x＋'+(2*a)+')＝<b>'+(parity==='odd'? '−f(x)' : 'f(x)')+'</b></span>' +
+    '<span class="ro">周期 <b>T＝'+T+'</b></span>';
+  $('sb-a-val').textContent = 'a＝' + a;
+  $('sb-odd').classList.toggle('sel', parity==='odd');
+  $('sb-even').classList.toggle('sel', parity==='even');
+  /* 探针归化链 */
+  const ch = sbChain(probe, a, parity);
+  let chain = '探针 f(' + snum(probe) + ')：';
+  chain += ch.steps.map((s,i)=> i===0? '<b>'+snum(s.x)+'</b>' : '<b>'+snum(s.x)+'</b>（'+s.note+'）').join(' → ');
+  const rhs = (ch.sign<0? '−' : '') + 'f(' + snum(ch.finalX) + ')';
+  let tail;
+  if(ch.finalX===0) tail = '终点 0∈[0, '+a+']，f(0)＝0，所以 f('+snum(probe)+')＝0。';
+  else tail = '终点 '+snum(ch.finalX)+'∈[0, '+a+']，f('+snum(ch.finalX)+')＞0，所以 f('+snum(probe)+') 为'+(ch.sign<0? '负' : '正')+'。';
+  $('sb-chain').innerHTML = chain + '；f(' + snum(probe) + ')＝<b>' + rhs + '</b>。' + tail;
+}
+function pathFromSB(pts){ return pts.map((q,i)=> (i?'L':'M') + SBX(q[0]).toFixed(1)+' '+SBY(q[1]).toFixed(1)).join(' '); }
+function sbPoint(e){ const r = sbsvg.getBoundingClientRect(); const w = r.width||740, h = r.height||300;
+  return { px:(e.clientX-r.left)*740/w, py:(e.clientY-r.top)*300/h }; }
+if(sbsvg){
+  sbsvg.addEventListener('pointerdown', e=>{
+    const {px, py} = sbPoint(e);
+    /* 先命中/落位、后捕获（Safari 下捕获抛错会吞掉落位代码，次序照主台口径） */
+    if(Math.hypot(px - SBX(S.sb.a), py - (SBPT+14)) <= 30){ sbDrag = 'axis'; }
+    else if(Math.hypot(px - SBX(S.sb.probe), py - SBY(0)) <= 30){ sbDrag = 'probe'; }
+    else if(Math.abs(py - SBY(0)) <= 30){
+      S.sb.probe = clamp(Math.round(SBGX(px)), sbView.xmin, sbView.xmax);
+      sbDrag = 'probe'; save(); drawSandbox();
+    }
+    if(sbDrag){ try{ sbsvg.setPointerCapture(e.pointerId); }catch(_){} e.preventDefault(); }
+  });
+  const onSBMove = W3.raf(e=>{
+    if(!sbDrag) return;
+    const {px} = sbPoint(e);
+    if(sbDrag==='axis'){
+      const na = clamp(Math.round(SBGX(px)), 1, 4);
+      if(na !== S.sb.a){ S.sb.a = na; save(); drawSandbox(); }
+    } else {
+      const np = clamp(Math.round(SBGX(px)), sbView.xmin, sbView.xmax);
+      if(np !== S.sb.probe){ S.sb.probe = np; save(); drawSandbox(); }
+    }
+  });
+  sbsvg.addEventListener('pointermove', onSBMove);
+  const endSBDrag = ()=>{ sbDrag = null; };
+  sbsvg.addEventListener('pointerup', endSBDrag);
+  sbsvg.addEventListener('pointercancel', endSBDrag);
+  $('sb-odd').addEventListener('click', ()=>{ if(S.sb.parity!=='odd'){ S.sb.parity='odd'; save(); drawSandbox(); } });
+  $('sb-even').addEventListener('click', ()=>{ if(S.sb.parity!=='even'){ S.sb.parity='even'; save(); drawSandbox(); } });
+  $('sb-a-minus').addEventListener('click', ()=>{ if(S.sb.a>1){ S.sb.a--; save(); drawSandbox(); } });
+  $('sb-a-plus').addEventListener('click', ()=>{ if(S.sb.a<4){ S.sb.a++; save(); drawSandbox(); } });
+}
 $('restart').addEventListener('click', ()=>{ try{ localStorage.removeItem(KEY); }catch(_){} location.reload(); });
 </script>
 
@@ -1277,6 +1528,8 @@ function renderPanels(){
   if(active) wireRing(active, S.ring);
   $('finalcard').classList.toggle('hidden', S.ring!==10);
   if(S.ring===10) renderFinal();
+  const sbc = $('sandboxcard');
+  if(sbc){ sbc.classList.toggle('hidden', S.ring!==10); if(S.ring===10) drawSandbox(); }
   refreshGating();
 }
 function renderFinal(){
@@ -1303,8 +1556,9 @@ renderPanels();
 onState();
 
 /* 测试句柄（自动化走查用，与页面按钮走同一条判分管线） */
-window.__SP = { get S(){ return S; }, F, F3, completeJob, completeExitFlip, revealed, parseNum,
+window.__SP = { get S(){ return S; }, F, F3, FsGen, sbChain, sbPeriod, drawSandbox, completeJob, completeExitFlip, revealed, parseNum,
   setStrip(key, pos){ if(key in S.strip){ S.strip[key] = pos; onState(); } },
+  setSB(part){ Object.assign(S.sb, part); save(); drawSandbox(); },
   setRing(n){ S.ring = n; enterSetup(n, true); save(); renderPanels(); draw(); } };
 </script>
 </body>

@@ -87,6 +87,8 @@
       .chip .dot{ width:9px; height:9px; border-radius:50%; background:var(--line); flex:none; }
       .chip.done .dot{ background:var(--good); }
       .chip.active{ border-color:var(--accent); background:var(--accent-soft); font-weight:600; }
+      .chip[data-nav]{ cursor:pointer; }
+      .navhint{ font-size:13px; color:var(--warn); min-height:1.2em; margin:-4px 0 8px; }
       .ring-done{ background:var(--good-soft); border:1px solid var(--line2); border-radius:12px;
         padding:10px 14px; margin-bottom:10px; font-size:14.5px; cursor:pointer; }
       .ring-done .rt{ font-weight:700; color:var(--good); margin-right:8px; }
@@ -256,7 +258,7 @@ html, body{ touch-action:manipulation;}
       <div class="readouts num" id="readouts"></div>
       <div class="graphbox" style="margin-top:12px;">
         <svg id="strip" viewBox="0 0 740 118" role="img" aria-label="长轴条：整条数轴压在一条里，拖动目标点用周期搬运"></svg>
-        <div class="caption">长轴条：整条数轴压在这一条里（从 −40 到 84）。彩色的点是目标点，抓住它左右拖，每过 8 格就是用了一次周期；点上方留下的弧线，是你走过的跳数。</div>
+        <div class="caption">长轴条：整条数轴压在这一条里（从 −40 到 84）。彩色的点是目标点，抓住它左右拖，每跳过一个周期，点上方留下一道弧线，是你走过的跳数。</div>
       </div>
       <div class="actionbar" id="undo-bar"></div>
       <div class="locknote" id="locknote"></div>
@@ -264,6 +266,7 @@ html, body{ touch-action:manipulation;}
 
     <div id="ringcol">
       <div class="chips" id="chips"></div>
+      <div class="navhint" id="navhint" aria-live="polite"></div>
       <div id="panels"></div>
 
       <section class="card hidden" id="finalcard">
@@ -688,9 +691,15 @@ function relayTarget(){
 }
 function stripChip(key){
   const T = TARGETS[key], p = S.strip[key];
-  if(p===T.home) return '<span class="ro">'+T.label+'：还在 x＝'+String(T.home).replace('-','−')+'，没动</span>';
-  const hops = Math.round((p - T.home)/8);
-  return '<span class="ro">'+T.label+' 已搬到 x＝<b>'+String(p).replace('-','−')+'</b>（'+T.label+'＝f('+String(p).replace('-','−')+')，平移 '+(hops>0? '+':'')+(hops*8)+'）</span>';
+  const fmt = v=> String(v).replace(/-/g,'−');
+  if(p===T.home) return '<span class="ro">'+T.label+'：还在 x＝'+fmt(T.home)+'，没动</span>';
+  /* 仪器只报事实：平移数印实际位移；等式只在位移恰为 8 的整数倍时才成立（周期性保证），
+     其余落点不印等式、改报离最近等价落点的差距。 */
+  const d = p - T.home;
+  const head = T.label+' 已搬到 x＝<b>'+fmt(p)+'</b>（平移 '+(d>0? '+':'')+fmt(d)+'）';
+  if(d % 8 === 0) return '<span class="ro">'+head+'：'+T.label+'＝f('+fmt(p)+')</span>';
+  const q = T.home + 8*Math.round(d/8), k = Math.abs(p - q);
+  return '<span class="ro">'+head+'——还没落到等价点上：离 x＝'+fmt(q)+' 还差 '+k+' 格</span>';
 }
 function r8Chip(key){
   const T = TARGETS[key];
@@ -784,8 +793,8 @@ function drawStrip(){
     const fin = mode==='final';
     const pos = fin? 1 : S.strip[key];   /* 终态点画在 x＝1 处：它翻过 x＝2 后的落点 */
     if(!fin){
-      /* 跳数弧线 */
-      const hops = Math.round((pos - T.home)/8);
+      /* 跳数弧线：只画已走完的整跳（截断取整），最后一弧终点不得越过实际落点 */
+      const hops = Math.trunc((pos - T.home)/8);
       if(hops!==0){
         const step = hops>0? 8 : -8;
         for(let k=0; k<Math.abs(hops); k++){
@@ -1473,7 +1482,11 @@ function wireRing(root, n){
     if(chk) chk.addEventListener('click', ()=>{
       const v1 = parseNum(b1.value), v2 = parseNum(b2.value);
       if(v1!==25){ setFb(fb,'bad','第一步错处：奇性是把括号里的数换成它的相反数、负号提到 f 前面。−25 的相反数是多少，想清楚再填。'); return; }
-      if(v2!==1){ setFb(fb,'bad','第二步错处：还没落进已知段 [0, 2]——减的次数不够。25 一共能减几个 8，自己数，减完的结果必须在 0 到 2 之间。'); return; }
+      if(v2!==1){
+        if(v2>1){ setFb(fb,'bad','第二步错处：还没落进已知段 [0, 2]——减的次数不够。25 一共能减几个 8，自己数，减完的结果必须在 0 到 2 之间。'); return; }
+        if(v2<1){ setFb(fb,'bad','第二步错处：落点小于 0——减的次数多了。25 一共能减几个 8，自己数，减完的结果必须在 0 到 2 之间。'); return; }
+        setFb(fb,'bad','第二步错处：先填一个数——25 减去几个 8，减完的结果必须在 0 到 2 之间。'); return;
+      }
       b1.disabled = true; b2.disabled = true; chk.disabled = true;
       root.querySelectorAll('.sign-toggle').forEach(tg=>{ tg.disabled = true; });
       setFb(fb,'good','对上了：路线二 f(−25)＝−f(25)＝−f(1)，和路线一的结果一致。');
@@ -1509,11 +1522,25 @@ function wireRing(root, n){
 function renderPanels(){
   const chips = $('chips');
   chips.innerHTML = SEQ.map(n=> '<button type="button" class="chip'+(S.done[n]?' done':'')+(S.ring===n?' active':'')+'" data-ring="'+n+'"><span class="dot"></span>环'+['一','二','三','四','五','六','七','八'][n-1]+' · '+RING_TITLES[n]+'</button>').join('') +
-    '<span class="chip'+(S.ring===9?' active':'')+(S.done[9]?' done':'')+'"><span class="dot"></span>出口 · 换一面镜子 x＝3</span>' +
-    '<span class="chip'+(S.ring===10?' active':'')+(S.done[9]?' done':'')+'"><span class="dot"></span>收尾 · 性质链与原题卡</span>';
+    '<span class="chip'+(S.ring===9?' active':'')+(S.done[9]?' done':'')+'" data-nav="9"><span class="dot"></span>出口 · 换一面镜子 x＝3</span>' +
+    '<span class="chip'+(S.ring===10?' active':'')+(S.done[9]?' done':'')+'" data-nav="10"><span class="dot"></span>收尾 · 性质链与原题卡</span>';
+  /* 未解锁的导航点按要有反馈：一行短提示，不改解锁规则 */
+  const navhint = $('navhint'); if(navhint) navhint.textContent = '';
+  const showNavHint = ()=>{ if(navhint) navhint.textContent = '这一环还没解锁，先完成前面的环。'; };
   chips.querySelectorAll('[data-ring]').forEach(c=> c.addEventListener('click', ()=>{
     const n = +c.getAttribute('data-ring');
     if(S.done[n] || n===S.ring){ const el2 = $('panel-'+n); if(el2) el2.scrollIntoView({behavior:'smooth', block:'start'}); }
+    else showNavHint();
+  }));
+  chips.querySelectorAll('[data-nav]').forEach(c=> c.addEventListener('click', ()=>{
+    const n = +c.getAttribute('data-nav');
+    if(n===9){
+      if(S.done[9] || S.ring===9 || S.ring===10){ const el2 = $('panel-9') || $('finalcard'); if(el2) el2.scrollIntoView({behavior:'smooth', block:'start'}); }
+      else showNavHint();
+    } else {
+      if(S.ring===10){ const el2 = $('finalcard'); if(el2) el2.scrollIntoView({behavior:'smooth', block:'start'}); }
+      else showNavHint();
+    }
   }));
   const panels = $('panels');
   let h = '';

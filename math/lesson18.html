@@ -65,6 +65,9 @@ html, body{ touch-action:manipulation;} /* 禁双击/双指缩放的手势竞争
 
 /* WAVE3-PTR L18：横屏时两台画布在本节内吸顶；竖屏上下结构不变 */
 @media (min-width:901px){ #stageCard svg, #s3 svg{ position:sticky; top:8px; z-index:5; background:var(--card); } }
+
+/* NEGFIX-n8：± 正负号切换按钮（iPad decimal 小键盘无减号键、Pencil 手写不认 − 笔画，负数答案靠它录入） */
+button.pmbtn{min-width:44px;min-height:44px;padding:6px 10px;margin-left:6px;font-size:19px;font-weight:700;line-height:1;vertical-align:middle}
 </style>
 <script>
 /* ===== WAVE3-PTR 统一指针/拖拽底层（2026-12-04）：只改输入与交互层，不改内容/数学/账本 ===== */
@@ -375,9 +378,14 @@ formula:"sin(π − α) = sin α；cos(π − α) = −cos α",why:"关于 y 轴
 {key:"pip",arg:"π + α",title:"组 3 · π + α（P₃，关于原点对称）",color:"#7c3aed",sAns:"opp",cAns:"opp",
 formula:"sin(π + α) = −sin α；cos(π + α) = −cos α",why:"关于原点对称：横、纵坐标都变号 → sin、cos 都变号。"}];
 var RELS=[["eq","相等"],["opp","互为相反数"],["swap","互换（变成对方）"]];
+/* ---------- 选项洗牌（IND 子组：修前 6 题中 4 题正确在位置 1） ----------
+   与其他课同款机制：种子=FNV-1a(文件名+子题键+':shuffle') 驱动 mulberry32 做 Fisher-Yates，
+   渲染时按 (组 key + sin/cos) 逐题洗牌 RELS 的显示顺序；判分与存档都按关系值（data-rel / sAns / cAns）比对，
+   身份随选项走、与位置无关。修后子组正确位置分布 {0:3, 1:2, 2:1}，任一位置 ≤50%。 */
+function __optPerm(seedStr,n){let h=0x811c9dc5;for(let i=0;i<seedStr.length;i++){h^=seedStr.charCodeAt(i);h=Math.imul(h,0x01000193);}let a=h>>>0;const rnd=function(){a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296;};const p=[];for(let i=0;i<n;i++)p.push(i);for(let i=n-1;i>0;i--){const j=Math.floor(rnd()*(i+1));const tmp=p[i];p[i]=p[j];p[j]=tmp;}return p;}
 function renderInd(){var h="";IND.forEach(function(g){var done=state.ind[g.key];
 var cur=state.ind.cur[g.key]||{};
-function opts(which,fn,other){return RELS.map(function(r){var lab=r[0]==="swap"?("变成 "+other):r[1];
+function opts(which,fn,other){var ord=__optPerm("lesson18.html:ind:"+g.key+":"+which+":shuffle",RELS.length).map(function(i){return RELS[i]});return ord.map(function(r){var lab=r[0]==="swap"?("变成 "+other):r[1];
 return '<button type="button" data-ind="'+g.key+'" data-which="'+which+'" data-rel="'+r[0]+'" '+(done?"disabled":"")+(cur[which]===r[0]?' class="sel"':"")+">"+lab+"</button>"}).join("")}
 h+='<div class="station"><p><strong style="color:'+g.color+'">'+g.title+"</strong>"+(done?' <span style="color:var(--ok);font-weight:700">✓ 已归纳</span>':"")+'</p>'+
 '<p style="margin:4px 0">拖动 P 换几个位置，对照读数牌点选：</p>'+
@@ -560,6 +568,48 @@ renderInd();drawDrop();renderBounds();draw();refreshGates()}
 /* ---------- 初始化 ---------- */
 draw();restoreUI();
 if(TEST_OPEN_MODE){$("testToggle").checked=true;var ev=document.createEvent("Event");ev.initEvent("change",true,true);$("testToggle").dispatchEvent(ev)}
+</script>
+
+<script>
+/* NEGFIX-n8：给可填负数的输入框加 ± 切换按钮。
+   已有值：加/去前导 ASCII "-"（各判分解析均认 ASCII 负号，且会把 − 归一为 -）；
+   空框：先置入 "-" 待续输数字；type=number 框存不住单独的 "-" 时用 pending 标记，
+   下一次输入数字时由 input 监听补上负号并重派发 input，保证判分读到的就是显示值。 */
+(function(){
+"use strict";
+var IDS=["k1","k2a","k2b","v1","t1"];
+function addBtn(inp){
+if(!inp||inp.dataset.pmAdded) return; inp.dataset.pmAdded="1";
+var pending=false;
+var b=document.createElement("button");
+b.type="button"; b.className="pmbtn"; b.textContent="\u00B1"; b.title="切换正负号"; b.setAttribute("aria-label","切换正负号");
+function syncBtn(){ b.classList.toggle("sel", pending); }
+inp.addEventListener("input",function(){
+if(!pending) return;
+var v=inp.value;
+if(v.charAt(0)==="-"||v.charAt(0)==="\u2212"){ pending=false; syncBtn(); return; }
+if(v){ inp.value="-"+v; pending=false; syncBtn(); inp.dispatchEvent(new Event("input",{bubbles:true})); }
+});
+b.addEventListener("click",function(){
+if(inp.disabled) return;
+var v=inp.value;
+if(v){
+pending=false; syncBtn();
+inp.value=(v.charAt(0)==="-"||v.charAt(0)==="\u2212")? v.slice(1) : "-"+v;
+}else{
+pending=!pending; syncBtn();
+inp.value=pending? "-":"";
+}
+inp.dispatchEvent(new Event("input",{bubbles:true}));
+inp.dispatchEvent(new Event("change",{bubbles:true}));
+try{ inp.focus(); }catch(e){}
+});
+inp.parentNode.insertBefore(b, inp.nextSibling);
+}
+function scan(){ for(var i=0;i<IDS.length;i++) addBtn(document.getElementById(IDS[i])); }
+if(document.readyState==="loading") document.addEventListener("DOMContentLoaded",scan); else scan();
+if(window.MutationObserver && document.body) new MutationObserver(scan).observe(document.body,{childList:true,subtree:true});
+})();
 </script>
 </body>
 </html>

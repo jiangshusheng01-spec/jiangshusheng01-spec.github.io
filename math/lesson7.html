@@ -2658,5 +2658,99 @@ else init();
     go('screen-home');
     if (TEST_OPEN_MODE) setTestMode(true); /* 测评期：打开页面即自动进入测试模式（开关呈开、横幅显示、步骤与控制台同步解锁）；关闭时仍按快照逐字节还原 */
     </script>
-  </body>
+  <style>.neg-toggle{min-width:44px;min-height:44px;width:44px;height:44px;flex:none;border:2px solid var(--line);border-radius:10px;background:var(--card);color:var(--ink);font-size:20px;line-height:1;display:inline-flex;align-items:center;justify-content:center;cursor:pointer;padding:0}.neg-toggle:disabled{opacity:.45;cursor:not-allowed}</style>
+<script>
+/* ===== NEGTOGGLE-N3: +/- toggle for inputs whose answer can be negative (iPad decimal keypad has no minus key) ===== */
+(function(){
+'use strict';
+function isTarget(el){
+  return el.id==='pred-fill' || el.getAttribute('data-cap-read')==='r2v4';
+}
+function sync(btn, inp){ btn.disabled = !!inp.disabled; }
+function addToggle(inp){
+  if(!inp || inp.dataset.negToggle) return;
+  inp.dataset.negToggle='1';
+  var btn=document.createElement('button');
+  btn.type='button'; btn.className='neg-toggle'; btn.textContent='\u00B1';
+  btn.setAttribute('aria-label','切换正负号');
+  btn.setAttribute('title','切换正负号');
+  btn.addEventListener('click', function(){
+    if(inp.disabled) return;
+    var v=String(inp.value||'').replace(/\u2212/g,'-');
+    if(v.charAt(0)==='-') v=v.slice(1); else v='-'+v;
+    inp.value=v;
+    inp.dispatchEvent(new Event('input',{bubbles:true}));
+    inp.dispatchEvent(new Event('change',{bubbles:true}));
+    try{ inp.focus(); }catch(_){}
+  });
+  if(inp.nextSibling) inp.parentNode.insertBefore(btn, inp.nextSibling); else inp.parentNode.appendChild(btn);
+  sync(btn, inp);
+}
+function scan(){ document.querySelectorAll('input').forEach(function(inp){ if(isTarget(inp)) addToggle(inp); }); }
+var mo=new MutationObserver(function(){ setTimeout(scan,0); });
+function init(){ scan(); mo.observe(document.body,{childList:true,subtree:true,attributes:true,attributeFilter:['disabled']}); }
+if(document.readyState==='loading') document.addEventListener('DOMContentLoaded', init); else init();
+})();
+</script>
+<script>
+/* ===== OPTSHUFFLE-G3: deterministic per-question option shuffle (DOM layer only).
+   Seed = FNV(filename + question key); judging identity travels with each button node
+   (data-* value / closure value), and FP_* fingerprints are literal constants not
+   derived from option order, so reordering DOM nodes cannot change grading or fingerprints. ===== */
+(function(){
+'use strict';
+var FILE = 'lesson7.html';
+var SKIP = {'pred-opts':1,'pred-opts2':1};
+function fnv(s){ var h = 0x811c9dc5; for (var i = 0; i < s.length; i++){ h ^= s.charCodeAt(i); h = Math.imul(h, 0x01000193); } return h >>> 0; }
+function rng(seed){ var a = seed >>> 0; return function(){ a |= 0; a = a + 0x6D2B79F5 | 0; var t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+function ident(b){
+  var dv = b.getAttribute('data-bq') || b.getAttribute('data-probe-q') || b.getAttribute('data-trio');
+  return b.getAttribute('data-concl') || b.getAttribute('data-cmpc') || b.getAttribute('data-shiftq') || b.getAttribute('data-probe') ||
+    (dv ? dv + '=' + (b.getAttribute('data-val') || '') : null) ||
+    b.getAttribute('data-asym-q') || textIdent(b);
+}
+function textIdent(b){
+  var t = b.textContent.trim();
+  var k = b.querySelector('.key');
+  if (k){ var kt = k.textContent.trim(); if (kt && t.indexOf(kt) === 0) t = t.slice(kt.length).trim(); }
+  return t;
+}
+function headText(c){ var s = c.closest('.slot,.qblock'); var h = s ? s.querySelector('.slot-name,.qhead') : null; return h ? h.textContent.trim().slice(0, 60) : ''; }
+function shuffleOne(c, idx){
+  if (c.id && SKIP[c.id]) return;
+  var btns = Array.prototype.slice.call(c.children).filter(function(el){ return el.classList && el.classList.contains('opt'); });
+  if (btns.length < 2) return;
+  var orig = c.getAttribute('data-orig-order');
+  if (!orig){ orig = btns.map(ident).join('||'); c.setAttribute('data-orig-order', orig); }
+  var origIds = orig.split('||');
+  if (origIds.length !== btns.length) return;
+  var byId = {};
+  btns.forEach(function(b){ byId[ident(b)] = b; });
+  var key = FILE + '|' + (c.id || headText(c) || ('idx' + idx));
+  var r = rng(fnv(key));
+  var perm = origIds.map(function(_, i){ return i; });
+  for (var i = perm.length - 1; i > 0; i--){ var j = Math.floor(r() * (i + 1)); var t = perm[i]; perm[i] = perm[j]; perm[j] = t; }
+  var target = perm.map(function(i){ return origIds[i]; });
+  var current = btns.map(ident);
+  var same = target.every(function(v, i){ return v === current[i]; });
+  if (!same && target.every(function(id){ return byId[id]; })){ target.forEach(function(id){ c.appendChild(byId[id]); }); }
+  Array.prototype.slice.call(c.children).filter(function(el){ return el.classList && el.classList.contains('opt'); }).forEach(function(b, i){
+    var k = b.querySelector('.key'); if (k) k.textContent = 'ABCDEFGH'[i];
+  });
+}
+var busy = false, pending = false;
+function run(){
+  if (busy){ pending = true; return; }
+  busy = true;
+  document.querySelectorAll('.opts').forEach(function(c, i){ try { shuffleOne(c, i); } catch (e) {} });
+  busy = false;
+  if (pending){ pending = false; setTimeout(run, 0); }
+}
+var mo = new MutationObserver(function(){ setTimeout(run, 0); });
+function init(){ run(); mo.observe(document.body, { childList: true, subtree: true }); }
+if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();
+})();
+
+</script>
+</body>
 </html>

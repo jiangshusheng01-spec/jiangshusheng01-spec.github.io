@@ -108,6 +108,9 @@ html, body{ touch-action:manipulation;} /* 禁双击/双指缩放的手势竞争
 
 /* WAVE3-PTR L17：横屏时每节画布在本节内吸顶，题在下滚动；竖屏上下结构不变 */
 @media (min-width:901px){ .card svg.plot{ position:sticky; top:8px; z-index:5; } }
+
+/* NEGFIX-n8：± 正负号切换按钮（iPad decimal 小键盘无减号键、Pencil 手写不认 − 笔画，负数答案靠它录入） */
+button.pmbtn{min-width:44px;min-height:44px;padding:6px 10px;margin-left:6px;font-size:19px;font-weight:700;line-height:1;vertical-align:middle}
 </style>
 <script>
 /* ===== WAVE3-PTR 统一指针/拖拽底层（2026-12-04）：只改输入与交互层，不改内容/数学/账本 ===== */
@@ -1193,6 +1196,48 @@ document.getElementById(id).querySelectorAll("button").forEach(function(b){ if(b
 restoreUI();
 if(TEST_OPEN_MODE){ testToggle.checked=true; setTestMode(true);}
 setInterval(function(){ if(state.key.variant.done) keySync();}, 20000);
+</script>
+
+<script>
+/* NEGFIX-n8：给可填负数的输入框加 ± 切换按钮。
+   已有值：加/去前导 ASCII "-"（各判分解析均认 ASCII 负号，且会把 − 归一为 -）；
+   空框：先置入 "-" 待续输数字；type=number 框存不住单独的 "-" 时用 pending 标记，
+   下一次输入数字时由 input 监听补上负号并重派发 input，保证判分读到的就是显示值。 */
+(function(){
+"use strict";
+var IDS=["keyCos","varSin","absCos","wX","wY"];
+function addBtn(inp){
+if(!inp||inp.dataset.pmAdded) return; inp.dataset.pmAdded="1";
+var pending=false;
+var b=document.createElement("button");
+b.type="button"; b.className="pmbtn"; b.textContent="\u00B1"; b.title="切换正负号"; b.setAttribute("aria-label","切换正负号");
+function syncBtn(){ b.classList.toggle("sel", pending); }
+inp.addEventListener("input",function(){
+if(!pending) return;
+var v=inp.value;
+if(v.charAt(0)==="-"||v.charAt(0)==="\u2212"){ pending=false; syncBtn(); return; }
+if(v){ inp.value="-"+v; pending=false; syncBtn(); inp.dispatchEvent(new Event("input",{bubbles:true})); }
+});
+b.addEventListener("click",function(){
+if(inp.disabled) return;
+var v=inp.value;
+if(v){
+pending=false; syncBtn();
+inp.value=(v.charAt(0)==="-"||v.charAt(0)==="\u2212")? v.slice(1) : "-"+v;
+}else{
+pending=!pending; syncBtn();
+inp.value=pending? "-":"";
+}
+inp.dispatchEvent(new Event("input",{bubbles:true}));
+inp.dispatchEvent(new Event("change",{bubbles:true}));
+try{ inp.focus(); }catch(e){}
+});
+inp.parentNode.insertBefore(b, inp.nextSibling);
+}
+function scan(){ for(var i=0;i<IDS.length;i++) addBtn(document.getElementById(IDS[i])); }
+if(document.readyState==="loading") document.addEventListener("DOMContentLoaded",scan); else scan();
+if(window.MutationObserver && document.body) new MutationObserver(scan).observe(document.body,{childList:true,subtree:true});
+})();
 </script>
 </body>
 </html>

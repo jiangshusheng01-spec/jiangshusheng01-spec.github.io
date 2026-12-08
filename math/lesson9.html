@@ -2823,5 +2823,59 @@ else init();
     go('screen-home');
     if (TEST_OPEN_MODE) setTestMode(true); /* 测评期：打开页面即自动进入测试模式（开关呈开、横幅显示、步骤与控制台同步解锁）；关闭时仍按快照逐字节还原 */
     </script>
+<script>
+/* ===== OPT-SHUFFLE (g4) 选项确定性洗牌：种子=FNV(文件名|题标识)+mulberry32；只重排 DOM 节点顺序，
+   判分身份(data-val / option value)随节点走，判分与证据指纹(手写常量、不含选项顺序)不受影响；
+   同一题每次打开位置固定，不同题散开。 ===== */
+(function(){
+'use strict';
+var FILE = 'lesson9.html';
+function fnv(s){ var h = 0x811c9dc5; for (var i = 0; i < s.length; i++){ h ^= s.charCodeAt(i); h = Math.imul(h, 0x01000193); } return h >>> 0; }
+function rng(seed){ var a = seed >>> 0; return function(){ a |= 0; a = a + 0x6D2B79F5 | 0; var t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+function perm(n, key){ var r = rng(fnv(FILE + '|' + key)); var arr = []; for (var i = 0; i < n; i++) arr.push(i); for (var j = n - 1; j > 0; j--){ var k = Math.floor(r() * (j + 1)); var tmp = arr[j]; arr[j] = arr[k]; arr[k] = tmp; } return arr; }
+function sigOf(nodes, get){ return nodes.map(get).join('|'); }
+function shuffleBox(box){
+  var btns = Array.prototype.filter.call(box.children, function(e){ return e.tagName === 'BUTTON'; });
+  if (btns.length < 2) return;
+  var get = function(b){ return b.getAttribute('data-val') || b.textContent.trim(); };
+  if (box.dataset.optshufDone === sigOf(btns, get)) return;
+  var order = perm(btns.length, keyFor(box));
+  var sorted = order.map(function(idx){ return btns[idx]; });
+  sorted.forEach(function(b){ box.appendChild(b); });
+  sorted.forEach(function(b, i){ var k = b.querySelector('.key'); if (k) k.textContent = 'ABCDEF'[i] || k.textContent; });
+  box.dataset.optshufDone = sigOf(sorted, get);
+}
+function keyFor(box){
+  if (box.id) return box.id;
+  var b = box.querySelector('button');
+  if (b){ var attrs = ['data-probe-q', 'data-bq', 'data-trio', 'data-comp-q']; for (var i = 0; i < attrs.length; i++){ var v = b.getAttribute(attrs[i]); if (v) return attrs[i] + '=' + v; } }
+  var qb = box.closest ? box.closest('.qblock') : null; var h = qb ? qb.querySelector('.qhead') : null;
+  return h ? h.textContent.trim() : 'opts';
+}
+function shuffleSel(sel){
+  var key = sel.getAttribute('data-cap-read'); if (!key) return;
+  var opts = Array.prototype.filter.call(sel.options, function(o){ return o.value !== ''; });
+  if (opts.length < 2) return;
+  var get = function(o){ return o.value; };
+  if (sel.dataset.optshufDone === sigOf(opts, get)) return;
+  var order = perm(opts.length, 'sel:' + key);
+  var sorted = order.map(function(idx){ return opts[idx]; });
+  sorted.forEach(function(o){ sel.appendChild(o); });
+  sel.dataset.optshufDone = sigOf(sorted, get);
+}
+var busy = false;
+function scan(){
+  if (busy || !document.body) return; busy = true;
+  try {
+    document.querySelectorAll('.opts').forEach(shuffleBox);
+    document.querySelectorAll('select.slot-sel').forEach(shuffleSel);
+  } catch (_){}
+  busy = false;
+}
+if (window.MutationObserver){ var mo = new MutationObserver(function(){ scan(); }); mo.observe(document.documentElement, { childList: true, subtree: true }); }
+scan();
+document.addEventListener('DOMContentLoaded', scan);
+})();
+</script>
   </body>
 </html>

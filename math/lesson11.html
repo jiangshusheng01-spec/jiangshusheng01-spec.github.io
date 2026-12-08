@@ -1470,5 +1470,66 @@ setInterval(function(){ if(state.cur===4 && state.key.done && !state.key.varDone
 renderAll();
 if(TEST_OPEN_MODE) enterTest();
 </script>
+
+<style>
+/* n6 ± 按钮：紧邻可负数输入框，点击目标 44×44 */
+.n6-signbtn{ min-width:44px; min-height:44px; padding:6px 10px; margin-left:4px; vertical-align:middle;
+  border-radius:8px; border:1px solid var(--blue, #2563eb); background:transparent; color:var(--blue, #2563eb);
+  font-size:17px; font-weight:700; cursor:pointer; }
+.n6-signbtn:disabled{ opacity:.45; cursor:default; }
+input.n6num{ width:110px; }
+</style>
+
+<script>
+/* ===== n6 正负号切换（2026-12-07）：iPad decimal 小键盘无减号键、Pencil 手写不认负号笔画，
+   给正确答案可为负数的填空加 ± 按钮（目标框按判分代码逐个核定，见 /tmp/optaudit/n6.json）。
+   判分一律 parseFloat/Number/parseVal 读 .value，能读 ASCII "-" 前导负号（L11 parseVal 另把 "−" 归一为 "-"）；
+   本页无会抹前导负号的清洗/过滤逻辑（已逐处查 replace/oninput/粘贴处理），故不改清洗。
+   可负的原 type=number 框改为 type=text+inputmode=decimal：number 型存不下单独的 "-"
+   （value 清洗会把裸 "-" 吞成空串），text 型可先置 "-" 再续输数字。切换后派发 input/change，
+   让页面既有监听（随敲随存/状态同步）读到与显示一致的值。
+   ± 按钮无 data-v/data-q 等选项属性、不进任何选项容器，页尾洗牌脚本不会误认。 */
+(function(){
+  "use strict";
+  function isNeg(inp){
+    var al = (inp.getAttribute("aria-label") || "").replace(/\u2212/g, "-").replace(/\uFF1D/g, "=");
+    var NEG = ["\u5B9A\u4E49\u57DF\u5DE6\u7AEF", "\u503C\u57DF\u5DE6\u7AEF", "f(-1)", "f(3)",
+      "\u4E34\u754C\u4E00", "\u4E34\u754C\u4E8C", "\u4E34\u754C\u4E09", "f(0) \u7684\u503C",
+      "\u53D8\u5F0F\u6700\u5C0F\u503C", "g(2)", "g \u7684\u5B9A\u4E49\u57DF\u5DE6\u7AEF\u70B9",
+      "f(x)=0 \u7684\u7B2C\u4E00\u4E2A\u89E3", "f(x)=0 \u7684\u7B2C\u4E8C\u4E2A\u89E3"];
+    if(NEG.indexOf(al) >= 0) return true;
+    /* S3 甲定义域[-3,4]/值域[-2,3] 区间行：无 aria-label，靠 placeholder 区分左右端，仅左端可负 */
+    if(inp.type === "number" && inp.placeholder === "\u5DE6\u7AEF") return true;
+    return false;
+  }
+  function toggle(inp){
+    if(inp.disabled) return;
+    var v = String(inp.value).replace(/^[\u2212\u2013\u2014]/, "-");
+    inp.value = (v.charAt(0) === "-") ? v.slice(1) : ("-" + v);
+    inp.dispatchEvent(new Event("input", {bubbles:true}));
+    inp.dispatchEvent(new Event("change", {bubbles:true}));
+    try{ inp.focus({preventScroll:true}); }catch(e){ try{ inp.focus(); }catch(_){}}
+  }
+  function decorate(inp){
+    if(inp.getAttribute("data-n6sign")){ var b0=inp.__n6btn; if(b0 && b0.disabled!==inp.disabled) b0.disabled=inp.disabled; return; }
+    inp.setAttribute("data-n6sign", "1");
+    if(inp.type === "number"){ inp.type = "text"; }
+    inp.setAttribute("inputmode", "decimal");
+    inp.classList.add("n6num");
+    var b = document.createElement("button");
+    b.type = "button"; b.className = "n6-signbtn"; b.textContent = "\u00b1";
+    b.title = "切换正负号"; b.setAttribute("aria-label", "切换正负号");
+    b.disabled = !!inp.disabled;
+    b.addEventListener("click", function(e){ e.preventDefault(); toggle(inp); });
+    inp.__n6btn = b;
+    if(inp.parentNode) inp.parentNode.insertBefore(b, inp.nextSibling);
+  }
+  function scan(){
+    document.querySelectorAll("input").forEach(function(inp){ if(isNeg(inp)) decorate(inp); });
+  }
+  if(document.readyState === "loading") document.addEventListener("DOMContentLoaded", scan); else scan();
+  new MutationObserver(scan).observe(document.documentElement, {childList:true, subtree:true, attributes:true, attributeFilter:["disabled"]});
+})();
+</script>
 </body>
 </html>

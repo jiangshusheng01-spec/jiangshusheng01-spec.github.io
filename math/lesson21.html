@@ -39,6 +39,7 @@ button.sel{border-color:var(--blue);background:#e3ecfd;color:var(--ink);font-wei
 @media (prefers-color-scheme: dark){button.sel{background:#1d2c4d}}
 input[type=text],input[type=number],select,textarea{font:inherit;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--card);color:var(--ink);min-height:44px}
 input.num{width:96px;text-align:center;font-size:18px}
+button.sign-toggle{min-width:44px;min-height:44px;padding:0 12px;margin-left:4px;font-size:19px;font-weight:700;vertical-align:middle}
 input.txt{width:150px;text-align:center;font-size:17px}
 textarea{width:100%;min-height:84px}
 label.row{display:flex;align-items:center;gap:10px;min-height:48px;padding:6px 4px;cursor:pointer}
@@ -281,7 +282,7 @@ else init();
 <button class="primary" id="keyCheck1" type="button">提交段 1</button>
 <div class="fb" id="keyFb1"></div>
 <h3>段 2 · 再定 φ，并写出完整表达式 <span class="small" id="keyLockNote">（段 1 通过后解锁）</span></h3>
-<p>先由 T 反解 ω = <input class="txt" id="keyW" type="text" placeholder="含 π 的精确式" disabled> ；把最高点 t = 4 代入：关键中间量 ω·4 = <input class="txt" id="keyMid" type="text" placeholder="含 π 的精确式" disabled> ；最高点处相位取 π/2，得 φ = <input class="txt" id="keyPhi" type="text" placeholder="含 π 的精确式" disabled> ；完整表达式是：
+<p>先由 T 反解 ω = <input class="txt" id="keyW" type="text" placeholder="含 π 的精确式" disabled> ；把最高点 t = 4 代入：关键中间量 ω·4 = <input class="txt" id="keyMid" type="text" placeholder="含 π 的精确式" disabled> ；最高点处相位取 π/2，得 φ = <input class="txt" id="keyPhi" type="text" placeholder="含 π 的精确式" disabled><button type="button" class="sign-toggle" data-sign-for="keyPhi" aria-label="切换 φ 的正负号" title="切换正负号">±</button> ；完整表达式是：
 <span class="choices" id="keyExprChoices" style="display:inline-flex;vertical-align:middle">
 <button type="button" data-v="e2" disabled>h(t) = 5 + 2.5 sin(πt/6 + π/6)</button>
 <button type="button" data-v="e1" disabled>h(t) = 5 + 2.5 sin(πt/6 − π/6)</button>
@@ -1637,6 +1638,50 @@ restoring=false;
 restoreUI();
 if(TEST_OPEN_MODE){ testToggle.checked=true; setTestMode(true);}
 setInterval(function(){ if(state.key.variant.done) keySync();}, 20000);
+</script>
+<script>
+/* NEG-TOGGLE-N9 (lesson21): ± 切换按钮——iPad decimal 键盘无减号键、Pencil 手写不认负号笔画，
+   keyPhi 的正确答案 φ=−π/6 为负值，无此按钮学生无法输入。切换写入 ASCII "-"：
+   parsePi/parseNumFrac 本就把 "−" 归一为 "-" 且正则允许前导 [+-]，判分可直接认，无需改解析。 */
+(function(){
+"use strict";
+document.querySelectorAll("[data-sign-for]").forEach(function(btn){
+var inp=document.getElementById(btn.getAttribute("data-sign-for"));
+if(!inp) return;
+function sync(){ btn.disabled=!!inp.disabled; }
+sync();
+if(window.MutationObserver){ new MutationObserver(sync).observe(inp,{attributes:true,attributeFilter:["disabled"]}); }
+btn.addEventListener("click",function(){
+if(inp.disabled) return;
+var v=inp.value||"";
+if(v.charAt(0)==="-"||v.charAt(0)==="−") inp.value=v.slice(1);
+else inp.value="-"+v;
+inp.dispatchEvent(new Event("input",{bubbles:true}));
+inp.dispatchEvent(new Event("change",{bubbles:true}));
+try{ inp.focus(); }catch(e){}
+});
+});
+})();
+</script>
+<script>
+/* OPTSHUFFLE-G9 (lesson21): rendering-time deterministic shuffle.
+   Seed = FNV-1a("lesson21.html|<qid>") + mulberry32 Fisher-Yates; same question -> same order on every open, different questions -> spread out.
+   Judging is by each button's data-v value (identity travels with the node); the key-step fingerprint KEY_FP is a constant string, not computed from option order, so shuffling does not change it. */
+(function(){
+"use strict";
+function hash(s){var h=2166136261;for(var i=0;i<s.length;i++){h^=s.charCodeAt(i);h=Math.imul(h,16777619);}return h>>>0;}
+function rng(seed){var a=seed>>>0;return function(){a|=0;a=a+0x6D2B79F5|0;var t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296;};}
+function perm(n,seedStr){var idx=[];for(var i=0;i<n;i++)idx.push(i);var r=rng(hash(seedStr));for(var i=n-1;i>0;i--){var j=Math.floor(r()*(i+1));var t=idx[i];idx[i]=idx[j];idx[j]=t;}return idx;}
+try{ if(window.GST){ window.GST.forEach(function(st,i){ var p=perm(st.choices.length,"lesson21.html|growStation"+(i+1)+"|"+(i===2?"v2":"v1")); var old=st.choices.slice(); st.choices=p.map(function(k){return old[k];}); }); } }catch(e){}
+document.querySelectorAll(".choices").forEach(function(box,ci){
+  if(box.id==="workTargetChoices") return;
+  var btns=Array.prototype.slice.call(box.querySelectorAll(":scope > button"));
+  if(btns.length<2) return;
+  var qid=box.id||("bian-"+box.getAttribute("data-bian"))||("choices"+ci);
+  var SALT={"grabMaxChoices":"v2","keyExprChoices":"v3","varExprChoices":"v4","bian-b":"v2","growChoices":"v4"}; var p=perm(btns.length,"lesson21.html|"+qid+"|"+(SALT[qid]||"v1"));
+  p.forEach(function(k){ box.appendChild(btns[k]); });
+});
+})();
 </script>
 </body>
 </html>

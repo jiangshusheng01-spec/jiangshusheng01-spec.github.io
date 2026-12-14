@@ -65,12 +65,20 @@
   .caption{ font-size:13.5px; color:var(--muted); margin-top:6px; line-height:1.6; }
   .task{ background:var(--accent-soft); border-radius:10px; padding:12px 14px; margin:10px 0; line-height:1.7; font-size:16.5px; }
   .task b{ color:var(--accent); }
+  .task p{ margin:0; }
+  .task p + p{ margin-top:8px; }
   .known{ background:#fdf6dd; border:1.5px solid #dfc26a; border-radius:10px; padding:9px 14px; margin:10px 0; line-height:1.65; font-size:14.5px; color:#4d3f10; }
   @media (prefers-color-scheme: dark){ .known{ background:#33300f; color:#ecdfae; border-color:#6b5d1e; } }
-  .candgrid{ display:grid; grid-template-columns:repeat(3,1fr); gap:10px; margin:10px 0; }
-  @media (max-width:640px){ .candgrid{ grid-template-columns:1fr; } }
+  .candgrid{ display:grid; grid-template-columns:repeat(2,1fr); gap:10px; margin:10px 0; }
+  .candgrid.four{ grid-template-columns:repeat(4,1fr); }
+  @media (max-width:900px){ .candgrid.four{ grid-template-columns:repeat(2,1fr); } }
   .cand{ border:1.5px solid var(--line); border-radius:12px; padding:10px; background:var(--card2); }
   .cand.excluded{ opacity:.55; }
+  .cand .ctag{ display:inline-block; font-size:12px; font-weight:700; color:var(--accent);
+    border:1px solid var(--line); border-radius:999px; padding:1px 8px; margin-bottom:4px; }
+  .cand.hidden-card{ border-style:dashed; border-color:var(--predict); background:var(--card); }
+  .cand .hidden-mark{ min-height:132px; display:flex; align-items:center; justify-content:center;
+    font-size:76px; font-weight:800; color:var(--predict); line-height:1; }
   .cand .cname{ font-weight:800; font-size:17px; }
   .cand .crule{ font-size:13.5px; color:var(--muted); line-height:1.55; min-height:2.6em; }
   .cand svg{ display:block; width:100%; height:auto; }
@@ -467,21 +475,35 @@ function mainSVG(){
   });
   return '<svg id="main-svg" viewBox="0 0 640 520" role="img" aria-label="参考坐标系，可拖动水平线 y 等于 t">'+s+"</svg>";
 }
+function hiddenCardHTML(revealed,svgHTML){
+  if(revealed){
+    return '<div class="cand hidden-card" aria-label="藏图已复原，是候选'+revealed.name+'">'
+      +'<div class="ctag">藏图（已复原）</div><div class="cname">候选'+revealed.name+'</div>'
+      +'<div class="crule">'+esc(revealed.rule)+'</div>'+svgHTML+"</div>";
+  }
+  return '<div class="cand hidden-card" aria-label="藏图，看不见，是三张候选图中的一张">'
+    +'<div class="ctag">藏图</div><div class="hidden-mark" aria-hidden="true">?</div>'
+    +'<div class="crule">你看不见这张图。它就是候选甲、乙、丙中的一张。</div></div>';
+}
 function candCardsHTML(interactive){
   var cands=mainCands();
   var last=S.measures[S.measures.length-1];
-  return '<div class="candgrid">'+cands.map(function(c,i){
+  var hidden=(interactive==="revealed")
+    ? hiddenCardHTML(cands[S.hidden],miniCandSVG(cands[S.hidden]))
+    : hiddenCardHTML(null,"");
+  return '<div class="candgrid">'+hidden+cands.map(function(c,i){
     var ex=last && last.excluded[i];
-    var h='<div class="cand'+(ex?" excluded":"")+'"><div class="cname">'+c.name+'</div>'
+    var h='<div class="cand'+(ex?" excluded":"")+'"><div class="ctag">候选图</div>'
+      +'<div class="cname">候选'+c.name+'</div>'
       +'<div class="crule">'+esc(c.rule)+'</div>'+miniCandSVG(c);
     if(interactive==="predict"){
-      h+='<div class="predrow"><span class="plab">预计交点数</span>'
+      h+='<div class="predrow"><span class="plab">预计这张候选图在 y = t 时的交点数</span>'
         +[0,1,2].map(function(n){
           return '<button type="button" class="pbtn'+(S.draftPred[i]===n?" sel":"")+'" data-pred="'+i+":"+n+'">'+n+'</button>';
         }).join("")+"</div>";
     }else if(interactive==="exclude" && last){
       h+='<div class="predrow"><button type="button" class="btn small'+(ex?" sel":"")+'" data-exclude="'+i+'">'
-        +(ex?"已排除（点按恢复）":"排除"+c.name)+"</button></div>";
+        +(ex?"已排除（点按恢复）":"排除候选"+c.name)+"</button></div>";
     }
     return h+"</div>";
   }).join("")+"</div>";
@@ -492,9 +514,9 @@ function historyHTML(){
   return '<div class="card"><h2>测量记录</h2><div class="hist">'
     +S.measures.map(function(m,i){
       var exNames=cands.filter(function(c,k){ return m.excluded[k]; }).map(function(c){ return c.name; });
-      return '<div class="hitem">第'+(i+1)+'测：t = <b class="num">'+esc(m.t)+'</b>；你的预计 甲/乙/丙 = '
-        +m.pred.join(" / ")+'；仪器读数 <b>'+m.reading+'</b>'
-        +(exNames.length? '；你排除了 '+exNames.join("、") : '；你还没有排除任何一张')
+      return '<div class="hitem">第'+(i+1)+'测：t = <b class="num">'+esc(m.t)+'</b>；你的预计（候选甲/乙/丙） = '
+        +m.pred.join(" / ")+'；仪器读数（藏图） <b>'+m.reading+'</b>'
+        +(exNames.length? '；你排除了候选 '+exNames.join("、") : '；你还没有排除任何一张候选图')
         +(m.basis? '<br>依据：'+esc(m.basis):"")+"</div>";
     }).join("")+"</div></div>";
 }
@@ -504,7 +526,7 @@ function measureCardHTML(){
   var h='<div class="card"><h2>'+(n===0?"第一次测量":n===1?"第二次测量":"两次测量已用完")+'</h2>';
   if(n<2){
     h+='<p class="sub">先想，后测：把水平线拖到你选的高度（或精确输入 t，分数如 9/4 也可以），'
-      +'再为每张候选图标记你预计的交点数。锁定预测，才消耗一次测量。</p>'
+      +'再逐张标出：如果藏图是这张候选图，水平线 y = t 会有几个交点。锁定预测，才消耗一次测量。</p>'
       +'<div class="inrow"><label for="t-input"><b>t =</b></label>'+numInputHTML("t-input",S.draftT)
       +'<span class="kbd-hint">拖动画布上的橙色线也可以改 t</span></div>'
       +candCardsHTML("predict");
@@ -514,17 +536,17 @@ function measureCardHTML(){
     h+='<div class="inrow"><button type="button" class="btn primary" id="btn-measure" '+(ready?"":"disabled")
       +'>锁定预测，测这一次</button>'
       +'<span class="kbd-hint">还剩 '+(2-n)+' 次测量</span></div>';
-    if(!ready) h+='<p class="kbd-hint">三张图的预计交点数都标好、t 填好，才能锁定。</p>';
+    if(!ready) h+='<p class="kbd-hint">三张候选图的预计交点数都标好、t 填好，才能锁定。</p>';
   }
   if(last && last.branch){
     h+='<div class="feedback info">'+esc(last.branch)+"</div>";
   }
   if(last && S.phase==="measure"){
-    h+='<h3>读数出来了，排除由你来标</h3>'
-      +'<p class="sub">仪器只报了个数。哪张图与这个读数不相容、该排除，你自己判断；也可以全保留。</p>'
+    h+='<h3>读数出来了：排除哪张候选图，由你来标</h3>'
+      +'<p class="sub">仪器只报了藏图的交点个数。哪张候选图与这个读数不相容、该排除，你自己判断；也可以全保留。</p>'
       +candCardsHTML("exclude")
       +'<div class="inrow"><label for="basis-input">排除依据（可空）</label></div>'
-      +'<textarea class="reason" id="basis-input" placeholder="例如：读数是 1，而某张图在这个高度应该有两个交点……">'+esc(last.basis||"")+"</textarea>";
+      +'<textarea class="reason" id="basis-input" placeholder="例如：藏图读数是 1，而某张候选图在这个高度应该有两个交点……">'+esc(last.basis||"")+"</textarea>";
   }
   if(n===2 && S.phase==="measure"){
     var cons=consistentIdx(cands,S.measures);
@@ -537,6 +559,7 @@ function measureCardHTML(){
         +'<div class="inrow"><button type="button" class="btn" id="btn-retry">换一组重新测</button></div>';
     }
   }
+  if(S.phase==="submitted") h+=candCardsHTML("revealed");
   return h+"</div>";
 }
 /* 两张仍相容候选的差异局部放大（候选规则公开，不泄露抽中者） */
@@ -548,7 +571,7 @@ function zoomCompareHTML(cons){
   var cx=pts[0], cy=cx*cx;
   function panel(c){
     var v=makeView(cx-0.9,cx+0.9,Math.max(-0.4,cy-1.6),cy+1.6,300,240);
-    return '<div class="panelbox"><div class="pt">'+c.name+'（'+esc(c.rule)+'）</div>'
+    return '<div class="panelbox"><div class="pt">候选'+c.name+'（'+esc(c.rule)+'）</div>'
       +'<svg viewBox="0 0 300 240">'+axesSVG(v,1)+arcSVG(v,c.spec,"var(--orig)",3)+"</svg></div>";
   }
   return '<div class="twocol">'+panel(a)+panel(b)+"</div>"
@@ -565,38 +588,38 @@ function submitCardHTML(){
   if(S.submitTab==="identify"){
     if(n===0) h+='<p class="sub">还没有测过。先测一次，或者改用「用推理交卷」把你的测量方案写出来。</p>';
     else{
-      h+='<p class="sub">藏着的是哪一张？只猜中还不算完整策略——你的测量方案要能把三张图两两分开。</p>'
+      h+='<p class="sub">你判断藏图是哪一张候选图？只猜中还不算完整策略——你的测量方案要能把三张候选图两两分开。</p>'
         +'<div class="inrow">'+cands.map(function(c,i){
-          return '<button type="button" class="btn'+(S.draftIdentify===i?" sel":"")+'" data-identify="'+i+'">是'+c.name+"</button>";
+          return '<button type="button" class="btn'+(S.draftIdentify===i?" sel":"")+'" data-identify="'+i+'">是候选'+c.name+"</button>";
         }).join("")+"</div>"
         +'<textarea class="reason" id="submit-reason" placeholder="理由：两次读数分别排除了谁？剩下的为什么只能是它？">'+esc(S.draftReason||"")+"</textarea>"
         +'<div class="inrow"><button type="button" class="btn primary" id="btn-submit" '
-        +(S.draftIdentify===undefined||S.draftIdentify===null?"disabled":"")+'>交卷，复原真实图</button></div>';
+        +(S.draftIdentify===undefined||S.draftIdentify===null?"disabled":"")+'>交卷，复原藏图</button></div>';
     }
   }else if(S.submitTab==="evidence"){
     if(n===0) h+='<p class="sub">还没有测过，先测了再判断证据够不够。</p>';
     else{
-      h+='<p class="sub">圈出你认为仍有可能的图。判断对了，局部结论同样算数。</p>'
+      h+='<p class="sub">圈出你认为仍有可能的候选图。判断对了，局部结论同样算数。</p>'
         +'<div class="inrow">'+cands.map(function(c,i){
           var on=S.draftPossible && S.draftPossible[i];
-          return '<button type="button" class="btn'+(on?" sel":"")+'" data-possible="'+i+'">'+c.name+(on?"（仍可能）":"")+"</button>";
+          return '<button type="button" class="btn'+(on?" sel":"")+'" data-possible="'+i+'">候选'+c.name+(on?"（仍可能）":"")+"</button>";
         }).join("")+"</div>"
         +'<textarea class="reason" id="submit-reason" placeholder="为什么这两次读数分不开它们？下一次你会测哪里？">'+esc(S.draftReason||"")+"</textarea>"
         +'<div class="inrow"><button type="button" class="btn primary" id="btn-submit-evidence">提交「证据不够」</button></div>';
     }
   }else{
     var alg=S.draftAlgebra||{t1:"",t2:"",pred:[[null,null,null],[null,null,null]]};
-    h+='<p class="sub">不用先测：写出你打算测的两个高度，并预计每张图在两个高度各报几个交点。'
-      +'方案能把三张图两两分开、预计也对，仪器就按你的方案测给你看。</p>'
+    h+='<p class="sub">不用先测：写出你打算问藏图的两个高度，并预计每张候选图在两个高度各有几个交点。'
+      +'方案能把三张候选图两两分开、预计也对，仪器就按你的方案测给你看。</p>'
       +[0,1].map(function(r){
         return '<div class="inrow"><b>高度'+(r+1)+' t =</b>'+numInputHTML("alg-t"+(r+1),r===0?alg.t1:alg.t2)+"</div>"
-          +'<div class="inrow"><span class="kbd-hint">预计读数</span>'+cands.map(function(c,i){
-            return '<span>'+c.name+'</span>'+[0,1,2].map(function(v){
+          +'<div class="inrow"><span class="kbd-hint">预计各候选图的交点数</span>'+cands.map(function(c,i){
+            return '<span>候选'+c.name+'</span>'+[0,1,2].map(function(v){
               return '<button type="button" class="pbtn'+(alg.pred[r][i]===v?" sel":"")+'" data-algpred="'+r+":"+i+":"+v+'">'+v+"</button>";
             }).join("");
           }).join("")+"</div>";
       }).join("")
-      +'<textarea class="reason" id="submit-reason" placeholder="理由：为什么这两个高度能把三张图分开？">'+esc(S.draftReason||"")+"</textarea>"
+      +'<textarea class="reason" id="submit-reason" placeholder="理由：为什么这两个高度能把三张候选图分开？">'+esc(S.draftReason||"")+"</textarea>"
       +'<div class="inrow"><button type="button" class="btn primary" id="btn-algebra">交出方案</button></div>'
       +'<div id="algebra-feedback"></div>';
   }
@@ -606,32 +629,32 @@ function verdictHTML(){
   if(S.phase!=="submitted" || !S.submit) return "";
   var cands=mainCands(), sub=S.submit, actual=cands[S.hidden];
   var h='<div class="card"><h2>交卷结果</h2>';
-  h+='<p class="verdictline">藏着的图是 <b>'+actual.name+'</b>（'+esc(actual.rule)+'），已复原在左侧画布上。</p>';
+  h+='<p class="verdictline">藏图是 <b>候选'+actual.name+'</b>（'+esc(actual.rule)+'），已复原在左侧画布上。</p>';
   if(sub.kind==="identify"){
     h+='<p class="verdictline">'+(sub.identified
       ? "你认对了。"
-      : "你选的是"+cands[sub.choice].name+"，与真实图不一致。回看两次读数：哪一次本该把"+cands[sub.choice].name+"排除？")+"</p>";
+      : "你选的是候选"+cands[sub.choice].name+"，与藏图不一致。回看藏图的两次读数：哪一次本该把候选"+cands[sub.choice].name+"排除？")+"</p>";
     h+='<p class="verdictline">'+(sub.strategyComplete
-      ? "你的测量方案能把三张图两两分开，策略完整。"
-      : "但你的测量方案还分不开全部三张图——只认出这一次，不等于保证能认出。")+"</p>";
+      ? "你的测量方案能把三张候选图两两分开，策略完整。"
+      : "但你的测量方案还分不开全部三张候选图——只认出这一次，不等于保证能认出。")+"</p>";
   }else if(sub.kind==="evidence"){
     h+='<p class="verdictline">'+(sub.evidenceCorrect
-      ? "「证据不够」判断成立：你圈出的正是与两次读数相容的图。局部判断算数。"
-      : "你圈出的范围与两次读数实际相容的图不一致。逐张核对：每张图在你测的两个高度各应报几个？")+"</p>";
+      ? "「证据不够」判断成立：你圈出的正是与藏图两次读数相容的候选图。局部判断算数。"
+      : "你圈出的范围与藏图两次读数实际相容的候选图不一致。逐张核对：每张候选图在你测的两个高度各有几个交点？")+"</p>";
   }else if(sub.kind==="algebra"){
-    h+='<p class="verdictline">你的方案把三张图两两分开，预计读数也对。按你的方案测得读数 '
-      +sub.readings.join("、")+"，与真实图一致。</p>";
+    h+='<p class="verdictline">你的方案把三张候选图两两分开，预计的候选图交点数也对。按你的方案测得藏图读数 '
+      +sub.readings.join("、")+"，与藏图一致。</p>";
   }
   if(sub.localCredit) h+='<p class="verdictline">'+esc(sub.localCredit)+"</p>";
   if(S.followup && S.followup.pending){
     var rest=S.followup.rest;
     h+='<h3>追问：剩下两种怎样区分？</h3>'
-      +'<p class="sub">你第一次测量就认出了它。假如藏着的是剩下两张（'
-      +rest.map(function(i){ return cands[i].name; }).join("、")
-      +'）之一，你第二次会测哪个高度？预计它们各报几个？</p>'
+      +'<p class="sub">你第一次测量就认出了它。假如藏图是剩下两张候选图（'
+      +rest.map(function(i){ return "候选"+cands[i].name; }).join("、")
+      +'）之一，你第二次会问藏图哪个高度？预计这两张候选图各有几个交点？</p>'
       +'<div class="inrow"><b>t =</b>'+numInputHTML("fu-t",S.followup.t||"")+"</div>"
       +'<div class="inrow">'+rest.map(function(i){
-        return '<span>'+cands[i].name+'预计</span>'+[0,1,2].map(function(v){
+        return '<span>候选'+cands[i].name+'预计交点数</span>'+[0,1,2].map(function(v){
           return '<button type="button" class="pbtn'+(S.followup.pred[i]===v?" sel":"")+'" data-fupred="'+i+":"+v+'">'+v+"</button>";
         }).join("");
       }).join("")+"</div>"
@@ -641,9 +664,9 @@ function verdictHTML(){
     h+='<p class="verdictline">'+esc(S.followup.feedback)+"</p>";
   }
   h+='<details class="rec"><summary>完整解法（交卷后开放）</summary><div class="hist">'
-    +'<p>三张图只差在两个点上：乙少了右端点，丙少了 x = 1 的点。水平线不经过被删的点时，'
-    +'三张图的交点数完全相同，测了也分不开；只有水平线恰好经过被删点所在的高度，读数才会不一样。</p>'
-    +'<p>所以有效的两次测量要分别对准这两个被删点所在的高度。两次读数合起来，三张图各不相同，才能保证认出。'
+    +'<p>三张候选图只差在两个点上：候选乙少了右端点，候选丙少了 x = 1 的点。水平线不经过被删的点时，'
+    +'三张候选图的交点数完全相同，测了也分不开；只有水平线恰好经过被删点所在的高度，读数才会不一样。</p>'
+    +'<p>所以有效的两次测量要分别对准这两个被删点所在的高度。藏图的两次读数合起来，三张候选图各不相同，才能保证认出。'
     +'注意：两次测量只能辨认这三张候选图，不能代替对全部 t 的论证——那是下面「继续探究」要做的事。</p>'
     +"</div></details>";
   h+='<div class="inrow"><button type="button" class="btn" id="btn-retry">换一组重新测</button></div>';
@@ -717,7 +740,7 @@ function exploreHTML(){
   var ex=S.explore, base=mainCands()[S.hidden], after=exploreAfterSpec();
   var v=makeView(-1.7,2.7,-0.7,4.9,300,240);
   var h='<div class="card" id="sec-explore"><h2>继续探究：改一个条件</h2>'
-    +'<p class="sub">真实图已经复原。改变一个条件，保留改前、改后两幅图对照。'
+    +'<p class="sub">藏图已经复原。改变一个条件，保留改前、改后两幅图对照。'
     +'然后回答：<b>改后的图</b>，水平线在哪些高度恰好只有一个交点？临界值取不取，要说明。</p>'
     +'<div class="inrow">'
     +'<button type="button" class="btn small'+(ex.change&&ex.change.kind==="loOpen"?" sel":"")+'" data-explore-change="loOpen">左端点实心/空心切换</button>'
@@ -777,18 +800,22 @@ function challengeHTML(){
   }
   var ch=S.challenge, cands=challengeCands(ch.order);
   var h='<div class="card" id="sec-challenge"><h2>独立挑战（无提示、无吸附、交卷后才判）</h2>'
-    +'<p class="sub">新的一组：三张图都取自 y = (x−2)²，定义域在 [0, 5] 上。藏着的仍是其中一张，'
-    +'你仍只有两次测量。先交关键一步，再测，最后交结论。</p>'
-    +'<div class="candgrid">'+cands.map(function(c){
-      return '<div class="cand"><div class="cname">'+c.name+'</div><div class="crule">'+esc(c.rule)+"</div>"
-        +challengeMiniSVG(c)+"</div>";
+    +'<p class="sub">新的一组：下面三张是候选图，都能看，都取自 y = (x−2)²，定义域在 [0, 5] 上。'
+    +'真正藏起来的那张是其中之一，你看不见。你只能问仪器两次，仪器只报藏图的交点个数；'
+    +'想清楚问哪两个高度——要问在三张候选报数不一致的地方。先交关键一步，再测，最后交结论。</p>'
+    +'<div class="candgrid four">'
+    +(ch.stage==="done" ? hiddenCardHTML(cands[ch.hidden],challengeMiniSVG(cands[ch.hidden]))
+                         : hiddenCardHTML(null,""))
+    +cands.map(function(c){
+      return '<div class="cand"><div class="ctag">候选图</div><div class="cname">候选'+c.name+'</div>'
+        +'<div class="crule">'+esc(c.rule)+"</div>"+challengeMiniSVG(c)+"</div>";
     }).join("")+"</div>";
   if(ch.stage==="plan"){
     h+="<h3>关键一步：你的测量方案</h3>"
       +[0,1].map(function(r){
         return '<div class="inrow"><b>高度'+(r+1)+' t =</b>'+numInputHTML("ch-plan-t"+(r+1),r===0?ch.plan.t1:ch.plan.t2)+"</div>"
-          +'<div class="inrow"><span class="kbd-hint">预计读数</span>'+cands.map(function(c,i){
-            return "<span>"+c.name+"</span>"+[0,1,2].map(function(val){
+          +'<div class="inrow"><span class="kbd-hint">预计各候选图的交点数</span>'+cands.map(function(c,i){
+            return "<span>候选"+c.name+"</span>"+[0,1,2].map(function(val){
               return '<button type="button" class="pbtn'+(ch.plan.pred[r][i]===val?" sel":"")+'" data-chplan="'+r+":"+i+":"+val+'">'+val+"</button>";
             }).join("");
           }).join("")+"</div>";
@@ -798,7 +825,7 @@ function challengeHTML(){
   }else if(ch.stage==="measure"){
     var n=ch.measures.length;
     h+='<div class="hist">'+ch.measures.map(function(m,i){
-      return '<div class="hitem">第'+(i+1)+'测：t = <b class="num">'+esc(m.t)+'</b>，读数 <b>'+m.reading+"</b></div>";
+      return '<div class="hitem">第'+(i+1)+'测：t = <b class="num">'+esc(m.t)+'</b>，藏图读数 <b>'+m.reading+"</b></div>";
     }).join("")+"</div>";
     if(n<2){
       h+='<div class="inrow"><b>第'+(n+1)+'测 t =</b>'+numInputHTML("ch-t",ch.draftT)
@@ -809,17 +836,17 @@ function challengeHTML(){
     }
   }else if(ch.stage==="conclude"){
     h+='<div class="hist">'+ch.measures.map(function(m,i){
-      return '<div class="hitem">第'+(i+1)+'测：t = <b class="num">'+esc(m.t)+'</b>，读数 <b>'+m.reading+"</b></div>";
-    }).join("")+"</div><h3>结论</h3>"
+      return '<div class="hitem">第'+(i+1)+'测：t = <b class="num">'+esc(m.t)+'</b>，藏图读数 <b>'+m.reading+"</b></div>";
+    }).join("")+"</div><h3>结论：藏图是哪一张候选图？</h3>"
       +'<div class="inrow">'+cands.map(function(c,i){
-        return '<button type="button" class="btn'+(ch.choice===i?" sel":"")+'" data-chchoice="'+i+'">是'+c.name+"</button>";
+        return '<button type="button" class="btn'+(ch.choice===i?" sel":"")+'" data-chchoice="'+i+'">是候选'+c.name+"</button>";
       }).join("")+"</div>"
-      +'<textarea class="reason" id="ch-reason" placeholder="理由：两次读数怎样排除了另外两张？">'+esc(ch.reason)+"</textarea>"
+      +'<textarea class="reason" id="ch-reason" placeholder="理由：藏图的两次读数怎样排除了另外两张候选图？">'+esc(ch.reason)+"</textarea>"
       +'<div class="inrow"><button type="button" class="btn primary" id="btn-ch-submit" '
       +(ch.choice===null?"disabled":"")+">交卷</button></div>";
   }else if(ch.stage==="done" && ch.verdict){
     h+='<div class="feedback '+(ch.verdict.ok?"good":"info")+'">'+esc(ch.verdict.text)+"</div>"
-      +'<p class="sub">藏着的是 '+cands[ch.hidden].name+"（"+esc(cands[ch.hidden].rule)+"）。</p>";
+      +'<p class="sub">藏图是候选'+cands[ch.hidden].name+"（"+esc(cands[ch.hidden].rule)+"）。</p>";
   }
   return h+"</div>";
 }
@@ -880,9 +907,9 @@ function doMeasure(){
   var counts=cands.map(function(c){ return countAt(c.spec,t); });
   var branch="";
   if(counts.every(function(c){ return c===reading; })){
-    branch="这条线报了 "+reading+"。还有哪张图也会报 "+reading+"？这次测量到底排除了谁，先自己检查一遍。";
+    branch="藏图在这条线上报了 "+reading+"。还有哪张候选图也会报 "+reading+"？这次测量到底排除了谁，先自己检查一遍。";
   }else{
-    branch="你预计甲/乙/丙是 "+S.draftPred.join(" / ")+"，仪器读数是 "+reading+"。哪些候选与读数相容，由你来标。";
+    branch="你预计候选甲/乙/丙是 "+S.draftPred.join(" / ")+"，藏图的仪器读数是 "+reading+"。哪些候选图与读数相容，由你来标。";
   }
   S.measures.push({t:S.draftT.trim(),pred:S.draftPred.slice(),reading:reading,
     excluded:[false,false,false],basis:"",branch:branch});
@@ -895,8 +922,8 @@ function localCreditText(){
   var last=S.measures[S.measures.length-1];
   if(last){
     cands.forEach(function(c,i){
-      if(last.excluded[i] && cons.indexOf(i)<0) notes.push("排除"+c.name+"有依据");
-      if(last.excluded[i] && i===S.hidden) notes.push("但你把真实图"+c.name+"也排除了，依据需要复查");
+      if(last.excluded[i] && cons.indexOf(i)<0) notes.push("排除候选"+c.name+"有依据");
+      if(last.excluded[i] && i===S.hidden) notes.push("但你把藏图对应的候选"+c.name+"也排除了，依据需要复查");
     });
   }
   return notes.length? "局部判断："+notes.join("；")+"。" : "";
@@ -934,14 +961,14 @@ function doAlgebra(){
   var t1=parseNum(alg.t1), t2=parseNum(alg.t2);
   if(!t1||!t2){ S.algebraFeedback="两个高度都要填（分数如 9/4 也可以）。"; save(); render(); return; }
   if(alg.pred.some(function(r){ return r.some(function(p){ return p===null; }); })){
-    S.algebraFeedback="预计读数表要填满：每张图在两个高度各报几个。"; save(); render(); return;
+    S.algebraFeedback="预计表要填满：每张候选图在两个高度各有几个交点。"; save(); render(); return;
   }
   var sig=signature(cands,[t1,t2]);
   var predOk=true, wrongCell=null;
   for(var r=0;r<2;r++) for(var i=0;i<3;i++)
     if(alg.pred[r][i]!==sig[i][r]){ predOk=false; wrongCell=[r,i]; }
   if(!predOk){
-    S.algebraFeedback="预计读数有一处对不上："+cands[wrongCell[1]].name+"在高度"+(wrongCell[0]+1)
+    S.algebraFeedback="预计的候选图交点数有一处对不上：候选"+cands[wrongCell[1]].name+"在高度"+(wrongCell[0]+1)
       +"的交点数不是你填的 "+alg.pred[wrongCell[0]][wrongCell[1]]+"。对着候选图逐个数一遍再交。";
     rec("algebra-rejected",{why:"pred",t1:alg.t1,t2:alg.t2}); save(); render(); return;
   }
@@ -949,7 +976,7 @@ function doAlgebra(){
     var pair=null;
     for(var a=0;a<3;a++) for(var b=a+1;b<3;b++)
       if(sig[a].join()===sig[b].join()) pair=[a,b];
-    S.algebraFeedback="预计都对，但这个方案分不开"+cands[pair[0]].name+"和"+cands[pair[1]].name
+    S.algebraFeedback="预计都对，但这个方案分不开候选"+cands[pair[0]].name+"和候选"+cands[pair[1]].name
       +"：它们在你选的两个高度报的数完全相同。换一个高度试试。";
     rec("algebra-rejected",{why:"not-separating",t1:alg.t1,t2:alg.t2}); save(); render(); return;
   }
@@ -967,14 +994,14 @@ function doFollowup(){
   var counts=fu.rest.map(function(i){ return countAt(cands[i].spec,t); });
   var predOk=fu.rest.every(function(i,k){ return fu.pred[i]===counts[k]; });
   if(counts[0]===counts[1]){
-    fu.feedback="在 t = "+fu.t+"，"+cands[fu.rest[0]].name+"和"+cands[fu.rest[1]].name
+    fu.feedback="在 t = "+fu.t+"，候选"+cands[fu.rest[0]].name+"和候选"+cands[fu.rest[1]].name
       +"都报 "+counts[0]+"，这个高度分不开它们。再想想它们差在哪个点上。";
   }else if(!predOk){
-    fu.feedback="这个高度能分开它们，但你的预计读数有一处对不上。对着候选图数一遍。";
+    fu.feedback="这个高度能分开它们，但你预计的候选图交点数有一处对不上。对着候选图数一遍。";
   }else{
     fu.pending=false; fu.done=true;
-    fu.feedback="追问通过：t = "+fu.t+" 时"+cands[fu.rest[0]].name+"报 "+counts[0]
-      +"、"+cands[fu.rest[1]].name+"报 "+counts[1]+"，剩下两种也能区分。策略这才完整。";
+    fu.feedback="追问通过：t = "+fu.t+" 时候选"+cands[fu.rest[0]].name+"有 "+counts[0]
+      +" 个交点、候选"+cands[fu.rest[1]].name+"有 "+counts[1]+"，剩下两种也能区分。策略这才完整。";
     if(S.submit) S.submit.strategyComplete=true;
     rec("followup-pass",{t:fu.t});
   }
@@ -1031,9 +1058,11 @@ function maybeMastery(){
 function render(){
   var cands=mainCands();
   var taskCard='<div class="card"><h1>我藏好了一张图</h1>'
-    +'<div class="task">三张图都取自 <b>y = x²</b>。甲保留 [−1, 2] 上全部的点；乙只删掉右端点；'
-    +'丙只删掉 x = 1 的点。我从三张里藏好了一张，规则公开，藏的是哪张保密。'
-    +'你最多能问两次「水平线放在这个高度，有几个交点？」<b>你打算测哪里，才能保证认出它？</b></div>'
+    +'<div class="task"><p>下面三张是候选图，都能看。真正藏起来的那张是其中之一，你看不见。'
+    +'你只能问仪器两次：『水平线放在高度 t，藏图有几个交点？』仪器只报个数。'
+    +'想清楚问哪两个高度——要问在三张候选报数不一致的地方——才能保证认出它。</p>'
+    +'<p>三张候选图都取自 <b>y = x²</b>：甲保留 [−1, 2] 上全部的点；乙只删掉右端点；'
+    +'丙只删掉 x = 1 的点。</p></div>'
     +'<p class="sub">仪器只报交点个数，不替你排除。预测先锁定，才消耗测量。基础不熟可以点右上角「求助」热身；'
     +'已经有把握的，可以直接用推理交卷。</p></div>';
   var sectionNav="";
@@ -1059,8 +1088,8 @@ function render(){
     }).join("")
     +'<button type="button" class="btn small ghost" id="btn-undo-stroke" '+(S.strokes.length?"":"disabled")+">撤销草稿</button></div>"
     +'<p class="caption">'+(S.phase==="submitted"
-      ? "真实图已复原。虚线是你两次测量的高度。"
-      : "参考坐标系。橙色线是你要放的水平线；它不会变色，也不会自动吸到任何高度。")+"</p>"
+      ? "藏图已复原在左侧画布上。虚线是你两次测量的高度。"
+      : "左侧只是参考坐标系，藏图不在这里。橙色线是你要放的水平线；它不会变色，也不会自动吸到任何高度。")+"</p>"
     +"</div></div>"
     +"<div>"+taskCard+measureCardHTML()+historyHTML()+submitCardHTML()+verdictHTML()+sectionNav+"</div></div>"
     +sectionHTML+recordsHTML();
@@ -1235,7 +1264,7 @@ function bindSectionEvents(app){
     if(bcp) bcp.onclick=function(){
       if(!parseNum(ch.plan.t1)||!parseNum(ch.plan.t2)
          || ch.plan.pred.some(function(r){ return r.some(function(p){ return p===null; }); })){
-        alert("方案要写完整：两个高度 + 预计读数表。"); return;
+        alert("方案要写完整：两个高度 + 各候选图的预计交点数表。"); return;
       }
       ch.stage="measure"; ch.draftT=ch.plan.t1;
       rec("challenge-plan",JSON.parse(JSON.stringify(ch.plan)),"test"); save(); render();
@@ -1268,9 +1297,9 @@ function bindSectionEvents(app){
       var sep=separatesAll(cands,[t1,t2]);
       var identified=ch.choice===ch.hidden;
       ch.verdict={ok:identified&&sep&&predOk, independentOk:identified&&sep&&predOk,
-        text:(identified?"认对了。":"选的是"+cands[ch.choice].name+"，不对。")
-          +(sep?"方案能把三张图两两分开。":"但方案分不开全部三张图。")
-          +(predOk?"预计读数表全对。":"预计读数表有错。")
+        text:(identified?"认对了。":"选的是候选"+cands[ch.choice].name+"，不对。")
+          +(sep?"方案能把三张候选图两两分开。":"但方案分不开全部三张候选图。")
+          +(predOk?"各候选图的预计交点数全对。":"各候选图的预计交点数有错。")
           +"理由已记录，留家长复核。"};
       ch.stage="done";
       rec("challenge-submit",{choice:ch.choice,identified:identified,sep:sep,predOk:predOk,reason:ch.reason},"test");
@@ -1428,7 +1457,7 @@ function bindHelp(){
       if(H.stage==="point"){
         var x=v.invX(px), y=v.invY(py);
         if(Math.abs(x)<0.4 && Math.abs(y)<0.4){
-          H.msg="就是它。回到实验想一想：藏着的图里，水平线只有一个交点时，也一定是这种情形吗？";
+          H.msg="就是它。回到实验想一想：藏图里，水平线只有一个交点时，也一定是这种情形吗？";
           helpRecord("warmup-done");
         }else H.msg="公共点不在那里。线与抛物线相遇的地方只有一个。";
         renderHelp();
@@ -1474,7 +1503,7 @@ function bindHelp(){
   if(hn) hn.onclick=function(){
     var used=S.hints.filter(function(x){ return x.attempt===S.attempt; }).length;
     var texts=[
-      "三张图彼此只差几个点。先把它们两两不同的点找出来，再想：水平线放在哪里，读数才会不一样？",
+      "三张候选图彼此只差几个点。先把它们两两不同的点找出来，再想：问藏图哪个高度，读数才会不一样？",
       "读数只在水平线恰好经过被删掉的点时，才与完整图不同。被删的点有两个，你正好有两次测量。"
     ];
     if(used<2){

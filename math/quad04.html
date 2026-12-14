@@ -120,6 +120,13 @@
     border:1.5px solid var(--line); border-radius:10px; box-shadow:var(--shadow); padding:6px; z-index:5; }
   .probe-mini .sub{ font-size:12.5px; line-height:1.5; }
   .toolsbar{ border-top:1px solid var(--line2); margin-top:8px; padding-top:4px; }
+  /* Pencil 适配：画布防选中/防长按菜单；覆盖层承载悬停预览、笔尖读数、草稿笔迹 */
+  .svgwrap{ position:relative; -webkit-user-select:none; user-select:none; -webkit-touch-callout:none; }
+  .svgwrap svg{ -webkit-user-select:none; user-select:none; -webkit-touch-callout:none; }
+  .pen-overlay{ position:absolute; left:0; top:0; width:100%; height:100%; pointer-events:none; }
+  .draftbar{ display:flex; gap:6px; flex-wrap:wrap; align-items:center; margin-top:8px;
+    border-top:1px dashed var(--line2); padding-top:8px; }
+  .draftbar .btn{ min-height:44px; min-width:44px; }
 </style>
 </head>
 <body>
@@ -137,7 +144,10 @@
   <div class="stage-grid">
     <div class="graphcol">
       <div class="graphbox" id="mainbox">
-        <svg id="main" viewBox="0 0 900 560" role="img" aria-label="主图：抛物线与可移动窗口"></svg>
+        <div class="svgwrap">
+          <svg id="main" viewBox="0 0 900 560" role="img" aria-label="主图：抛物线与可移动窗口"></svg>
+          <svg id="main-overlay" class="pen-overlay" viewBox="0 0 900 560" aria-hidden="true"></svg>
+        </div>
         <div class="legend">
           <span><span class="sw" style="border-color:var(--orig)"></span>原图象</span>
           <span><span class="sw" style="border-color:var(--curve)"></span>窗内截取段</span>
@@ -154,12 +164,29 @@
         </div>
         <div class="caption" id="maincap"></div>
         <div class="toolsbar" id="maintools"></div>
+        <div class="draftbar" data-surface="main" role="group" aria-label="草稿笔工具">
+          <button class="btn small draft-toggle" aria-pressed="false">✎ 草稿笔：关</button>
+          <button class="btn small draft-eraser" aria-pressed="false">橡皮</button>
+          <button class="btn small draft-undo">撤销一笔</button>
+          <button class="btn small draft-clear">清除草稿</button>
+          <span class="sub">开草稿笔后用 Apple Pencil 在图上演算；草稿不判分、不进手记，手指仍可拖窗插旗。</span>
+        </div>
       </div>
       <div class="graphbox" id="lowerbox" style="display:none">
-        <svg id="lower" viewBox="0 0 900 520" role="img" aria-label="下图：以窗口位置 t 为横轴"></svg>
+        <div class="svgwrap">
+          <svg id="lower" viewBox="0 0 900 520" role="img" aria-label="下图：以窗口位置 t 为横轴"></svg>
+          <svg id="lower-overlay" class="pen-overlay" viewBox="0 0 900 520" aria-hidden="true"></svg>
+        </div>
         <div id="probe-mini"></div>
         <div class="caption" id="lowercap"></div>
         <div class="toolsbar" id="lowertools"></div>
+        <div class="draftbar" data-surface="lower" role="group" aria-label="草稿笔工具">
+          <button class="btn small draft-toggle" aria-pressed="false">✎ 草稿笔：关</button>
+          <button class="btn small draft-eraser" aria-pressed="false">橡皮</button>
+          <button class="btn small draft-undo">撤销一笔</button>
+          <button class="btn small draft-clear">清除草稿</button>
+          <span class="sub">草稿只作演算，不判分、不进手记；独立作图时只显示当场草稿。</span>
+        </div>
       </div>
     </div>
     <div id="panel"></div>
@@ -175,6 +202,7 @@
       <p><b>快门</b>：把当前帧（窗位置 + 旗）存进手记和样本。点错的帧原样保留，改好后重新保存。</p>
       <p><b>求助</b>：提示逐级开放，每次只升一级；最高一级要先交一次自己的结论。</p>
       <p><b>手记</b>：只记录你已经留下的证据。出口独立作图时暂时锁定。</p>
+      <p><b>Apple Pencil</b>：笔悬停在图上会预览吸附落点，落笔一次到位；笔落下时手掌和手指的误触会被忽略。开「草稿笔」后可用笔在图上自由演算（可撤销、清除、橡皮擦整笔），草稿不判分、不进手记；数字框可直接用笔手写填入。</p>
       <p><b>测试模式</b>：家长试用入口，开启期间的记录不写入学生存档，关闭后立即恢复原样。</p>
     </div>
     <div class="inrow"><button class="btn primary" id="helpclose">知道了</button></div>
@@ -697,16 +725,21 @@ function svgPoint(svg,ev){
   var vb=svg.viewBox.baseVal;
   return {x:(ev.clientX-r.left)/w*vb.width, y:(ev.clientY-r.top)/h*vb.height};
 }
-/* 落旗：吸附到候选点（两端/顶点/四分之一格），显示吸附坐标；点离曲线太远拒绝 */
-function plantFlag(kind,xFloat,yFloat){
-  var ctx=getCtx(), t=ctxT(ctx), t2=ratAdd(t,rat(ctx.width));
+/* 落旗吸附：候选点（两端/顶点/四分之一格）。笔尖预览与实际落旗共用同一套吸附，保证预览即落点 */
+function snapFlagX(ctx,xFloat){
+  var t=ctxT(ctx), t2=ratAdd(t,rat(ctx.width));
   var cands=[t,t2];
   if(ratCmp(ctx.axis,t)>=0&&ratCmp(ctx.axis,t2)<=0) cands.push(ctx.axis);
   var snapped=null,best=1e9;
   cands.forEach(function(c){ var d=Math.abs(ratVal(c)-xFloat); if(d<best){best=d;snapped=c;} });
   var quarter=rat(Math.round(xFloat*4),4);
   if(Math.abs(ratVal(quarter)-xFloat)<best-0.06) snapped=quarter;
-  var xRat=snapped;
+  return snapped;
+}
+/* 落旗：显示吸附坐标；点离曲线太远拒绝。tolScale：笔=1 精确，手指>1 放大热区 */
+function plantFlag(kind,xFloat,yFloat,tolScale){
+  var ctx=getCtx(), t=ctxT(ctx), t2=ratAdd(t,rat(ctx.width));
+  var xRat=snapFlagX(ctx,xFloat);
   if(ratCmp(xRat,t)<0||ratCmp(xRat,t2)>0){
     showFeedback("bad","这面旗不在窗内（吸附坐标 x = "+ratStr(xRat)+"）。只看窗里那一段曲线，窗外的点没有资格参加。");
     return false;
@@ -720,7 +753,7 @@ function plantFlag(kind,xFloat,yFloat){
   }
   if(yFloat!==undefined&&yFloat!==null){
     var fy=ctx.fn(ratVal(xRat));
-    var tol=Math.max(1.4,(VIEW.y1-VIEW.y0)*0.09);
+    var tol=Math.max(1.4,(VIEW.y1-VIEW.y0)*0.09)*(tolScale||1);
     if(Math.abs(yFloat-fy)>tol){
       showFeedback("bad","旗要落在曲线上。你点的位置吸附到 x = "+ratStr(xRat)
         +"，那里曲线高度是 "+fmtNum(fy)+"，离你点的高度太远。点曲线本身再试。");
@@ -734,38 +767,225 @@ function plantFlag(kind,xFloat,yFloat){
   showFeedback("info","旗吸附在 x = "+ratStr(xRat)+"，高度 "+fmtNum(ctx.fn(ratVal(xRat)))+"。");
   return true;
 }
+/* ============ Apple Pencil 适配层 ============
+   pointerType 分流 + 防误触 + 悬停预览 + 笔尖读数 + 草稿笔迹。
+   笔与手指同等好用：笔落点精确无偏移、拖动贴笔尖不做平滑滞后；
+   手指落旗热区放大。草稿只作演算：不判分、不进手记、不存档。 */
+var PEN={ penCount:0, penUpAt:0, lastType:null, hover:null, tip:null,
+  draftOn:false, eraser:false, strokes:{main:[],lower:[]}, cur:null };
+function penType(ev){ return ev.pointerType||"mouse"; }
+function penIsDown(){ return PEN.penCount>0; }
+/* 防误触门：笔落下期间及抬笔后 350ms 内，画布忽略 touch（手掌/手指误触） */
+function penGate(ev){
+  var ty=penType(ev); PEN.lastType=ty;
+  if(ty==="touch"&&(penIsDown()||Date.now()-PEN.penUpAt<350)) return false;
+  return true;
+}
+function penDownTrack(ev){ if(penType(ev)==="pen"){ PEN.penCount++; PEN.hover=null; } }
+function penUpTrack(ev){
+  if(penType(ev)==="pen"){ PEN.penCount=Math.max(0,PEN.penCount-1); PEN.penUpAt=Date.now(); }
+}
+document.addEventListener("pointerup",penUpTrack);
+document.addEventListener("pointercancel",penUpTrack);
+function penEraserEnd(ev){ return ev.button===5||(ev.buttons&32)!==0; }
+function overlayEl(surface){ return $(surface+"-overlay"); }
+function strokeVisible(st){ return !!st.blind===isExitBlind(); }
+function renderOverlay(surface){
+  var ov=overlayEl(surface); if(!ov) return;
+  var out="";
+  function strokePath(pts,cls){
+    if(pts.length===1)
+      return '<circle class="'+cls+'" cx="'+pts[0][0]+'" cy="'+pts[0][1]+'" r="3.2" fill="var(--predict)" opacity="0.85"/>';
+    return '<path class="'+cls+'" d="'+pts.map(function(p,i){
+        return (i?"L":"M")+p[0].toFixed(1)+" "+p[1].toFixed(1);
+      }).join(" ")+'" fill="none" stroke="var(--predict)" stroke-width="3" '
+      +'stroke-linecap="round" stroke-linejoin="round" opacity="0.85"/>';
+  }
+  PEN.strokes[surface].forEach(function(st){
+    if(strokeVisible(st)) out+=strokePath(st.pts,"draft-stroke");
+  });
+  if(PEN.cur&&PEN.cur.surface===surface&&!PEN.cur.erase)
+    out+=strokePath(PEN.cur.pts,"draft-stroke draft-cur");
+  if(PEN.hover&&PEN.hover.surface===surface){
+    var hv=PEN.hover;
+    out+='<circle class="pen-hover" cx="'+hv.x+'" cy="'+hv.y+'" r="10" fill="none" '
+      +'stroke="var(--target)" stroke-width="2.4" stroke-dasharray="4 3"/>';
+    out+='<circle cx="'+hv.x+'" cy="'+hv.y+'" r="3" fill="var(--target)"/>';
+    if(hv.label)
+      out+='<text class="pen-hover-label" x="'+(hv.x+14)+'" y="'+(hv.y-12)+'" font-size="15" '
+        +'font-weight="700" fill="var(--target)">'+esc(hv.label)+"</text>";
+  }
+  if(PEN.tip&&PEN.tip.surface===surface){
+    out+='<text class="pen-tip-label" x="'+(PEN.tip.x+14)+'" y="'+(PEN.tip.y-14)+'" font-size="16" '
+      +'font-weight="700" fill="var(--accent)">'+esc(PEN.tip.text)+"</text>";
+  }
+  ov.innerHTML=out;
+}
+function renderOverlays(){ renderOverlay("main"); renderOverlay("lower"); }
+function clearHover(surface){
+  if(PEN.hover&&(!surface||PEN.hover.surface===surface)){
+    var s=PEN.hover.surface; PEN.hover=null; renderOverlay(s);
+  }
+}
+function distToSeg(px,py,a,b){
+  var vx=b[0]-a[0], vy=b[1]-a[1], wx=px-a[0], wy=py-a[1];
+  var c2=vx*vx+vy*vy, t=c2?Math.max(0,Math.min(1,(wx*vx+wy*vy)/c2)):0;
+  var dx=wx-t*vx, dy=wy-t*vy;
+  return Math.sqrt(dx*dx+dy*dy);
+}
+function eraseAt(surface,p){
+  var before=PEN.strokes[surface].length;
+  PEN.strokes[surface]=PEN.strokes[surface].filter(function(st){
+    if(!strokeVisible(st)) return true;
+    for(var i=0;i<st.pts.length;i++){
+      var a=st.pts[i], b=st.pts[Math.min(i+1,st.pts.length-1)];
+      if(distToSeg(p.x,p.y,a,b)<22) return false;
+    }
+    return true;
+  });
+  if(PEN.strokes[surface].length!==before) renderOverlay(surface);
+}
+function startStroke(surface,svg,ev){
+  var p=svgPoint(svg,ev), erase=PEN.eraser||penEraserEnd(ev);
+  PEN.cur={surface:surface,id:ev.pointerId,erase:erase,pts:[[p.x,p.y]],blind:isExitBlind()};
+  if(erase) eraseAt(surface,p); else renderOverlay(surface);
+}
+function moveStroke(svg,ev){
+  var p=svgPoint(svg,ev), cur=PEN.cur;
+  if(cur.erase){ eraseAt(cur.surface,p); return; }
+  var last=cur.pts[cur.pts.length-1];
+  if(Math.abs(p.x-last[0])+Math.abs(p.y-last[1])>=2){
+    cur.pts.push([p.x,p.y]); renderOverlay(cur.surface);
+  }
+}
+function endStroke(){
+  var cur=PEN.cur; if(!cur) return;
+  PEN.cur=null;
+  if(!cur.erase&&cur.pts.length)
+    PEN.strokes[cur.surface].push({pts:cur.pts,blind:cur.blind});
+  renderOverlay(cur.surface);
+}
+function syncDraftBars(){
+  document.querySelectorAll(".draftbar").forEach(function(bar){
+    var t=bar.querySelector(".draft-toggle"), e=bar.querySelector(".draft-eraser");
+    t.textContent="✎ 草稿笔："+(PEN.draftOn?"开":"关");
+    t.setAttribute("aria-pressed",PEN.draftOn?"true":"false");
+    t.classList.toggle("sel",PEN.draftOn);
+    e.setAttribute("aria-pressed",PEN.eraser?"true":"false");
+    e.classList.toggle("sel",PEN.eraser);
+  });
+}
+document.querySelectorAll(".draftbar").forEach(function(bar){
+  var surface=bar.getAttribute("data-surface");
+  bar.querySelector(".draft-toggle").addEventListener("click",function(){
+    PEN.draftOn=!PEN.draftOn; syncDraftBars();
+    showFeedback("info",PEN.draftOn
+      ?"草稿笔已开：用 Apple Pencil 在图上演算，手指仍可拖窗、插旗。草稿不判分、不进手记。"
+      :"草稿笔已关：笔恢复落旗与拖窗。");
+  });
+  bar.querySelector(".draft-eraser").addEventListener("click",function(){
+    PEN.eraser=!PEN.eraser; if(PEN.eraser) PEN.draftOn=true; syncDraftBars();
+  });
+  bar.querySelector(".draft-undo").addEventListener("click",function(){
+    var arr=PEN.strokes[surface];
+    for(var i=arr.length-1;i>=0;i--) if(strokeVisible(arr[i])){ arr.splice(i,1); break; }
+    renderOverlay(surface);
+  });
+  bar.querySelector(".draft-clear").addEventListener("click",function(){
+    PEN.strokes[surface]=PEN.strokes[surface].filter(function(st){ return !strokeVisible(st); });
+    renderOverlay(surface);
+  });
+});
+syncDraftBars();
+/* 悬停预览：仅 pen（touch 无悬停；mouse 不显示，保持一致） */
+function mainHover(ev){
+  var svg=$("main"), p=svgPoint(svg,ev), ctx=getCtx();
+  if(PEN.draftOn){
+    PEN.hover={surface:"main",x:p.x,y:p.y,label:"草稿落点"};
+  }else if(V.mode==="maxflag"||V.mode==="minflag"){
+    var xRat=snapFlagX(ctx,invMx(p.x)), x=ratVal(xRat);
+    PEN.hover={surface:"main",x:mx(x),y:my(ctx.fn(x)),
+      label:"吸附 ("+ratStr(xRat)+", "+fmtNum(ctx.fn(x))+")"};
+  }else{
+    PEN.hover={surface:"main",x:p.x,y:p.y,label:null};
+  }
+  renderOverlay("main");
+}
+function lowerHover(ev){
+  var svg=$("lower"), p=svgPoint(svg,ev);
+  if(PEN.draftOn){
+    PEN.hover={surface:"lower",x:p.x,y:p.y,label:"草稿落点"};
+  }else{
+    var tq=Math.max(-10,Math.min(10,Math.round(invLx(p.x)*4)));
+    var vq=Math.max(0,Math.min(40,Math.round(invLy(p.y)*4)));
+    PEN.hover={surface:"lower",x:lx(tq/4),y:ly(vq/4),
+      label:"吸附 ("+ratStr(rat(tq,4))+", "+ratStr(rat(vq,4))+")"};
+  }
+  renderOverlay("lower");
+}
+
 (function(){
-  var svg=$("main"), dragging=false, startX=0, startT=null, startH=null;
+  var svg=$("main"), drag=null; /* {id,type,startX,startT,startH} */
   svg.addEventListener("pointerdown",function(ev){
+    var ty=penType(ev);
+    if(!penGate(ev)){ ev.preventDefault(); return; } /* 笔在场时手掌/手指误触忽略 */
     var p=svgPoint(svg,ev);
+    if(ty==="pen"){
+      if(drag&&drag.type==="touch") drag=null; /* 笔接管，取消手指拖动 */
+      penDownTrack(ev); clearHover("main");
+      if(PEN.draftOn||penEraserEnd(ev)){
+        startStroke("main",svg,ev);
+        try{ svg.setPointerCapture(ev.pointerId); }catch(e){}
+        ev.preventDefault(); return;
+      }
+    }
+    if(drag){ ev.preventDefault(); return; } /* 已有指针在拖，后来者不打断 */
     if(V.mode==="maxflag"||V.mode==="minflag"){
-      plantFlag(V.mode==="maxflag"?"max":"min",invMx(p.x),invMy(p.y)); /* 出点在捕获之前 */
+      /* 出点在捕获之前；笔精确落点，手指放大热区 */
+      plantFlag(V.mode==="maxflag"?"max":"min",invMx(p.x),invMy(p.y),ty==="touch"?1.7:1);
     }else{
-      dragging=true; startX=p.x; startT=S.tRat; startH=V.hRat;
+      drag={id:ev.pointerId,type:ty,startX:p.x,startT:S.tRat,startH:V.hRat};
     }
     try{ svg.setPointerCapture(ev.pointerId); }catch(e){}
     ev.preventDefault();
   });
   svg.addEventListener("pointermove",function(ev){
-    if(!dragging) return;
+    var ty=penType(ev);
+    if(PEN.cur&&PEN.cur.surface==="main"&&ev.pointerId===PEN.cur.id){
+      moveStroke(svg,ev); ev.preventDefault(); return;
+    }
+    if(ty==="pen"&&!ev.buttons&&!drag){ mainHover(ev); return; }
+    if(!drag||ev.pointerId!==drag.id) return; /* 非拖动指针（含误触 touch）不移动窗 */
     var p=svgPoint(svg,ev);
-    var dx=(p.x-startX)/MW*(VIEW.x1-VIEW.x0);
+    var dx=(p.x-drag.startX)/MW*(VIEW.x1-VIEW.x0);
     var ctx=getCtx();
     if(ctx.fixedWin){
       /* 复测 D+7：拖动轴 h（连续） */
-      var hv=Math.max(-1,Math.min(5,ratVal(startH)+dx));
+      var hv=Math.max(-1,Math.min(5,ratVal(drag.startH)+dx));
       V.hRat=rat(Math.round(hv*100),100);
       renderMain();
       var hr=$("d7-hread"); if(hr) hr.textContent="h = "+ratStr(V.hRat);
       var hs=$("d7-hslider"); if(hs&&document.activeElement!==hs) hs.value=String(ratVal(V.hRat));
     }else{
-      var v=ratVal(startT)+dx;
-      setTRat(rat(Math.round(v*100),100)); /* 探索拖窗连续，不吸附改题 */
+      var v=ratVal(drag.startT)+dx;
+      setTRat(rat(Math.round(v*100),100)); /* 探索拖窗连续，不吸附改题；贴笔尖无滞后 */
+    }
+    if(drag.type==="pen"){
+      PEN.tip={surface:"main",x:p.x,y:p.y,
+        text:ctx.fixedWin?("h = "+ratStr(V.hRat)):("t = "+ratStr(S.tRat))};
+      renderOverlay("main");
     }
   });
-  function end(){ dragging=false; }
+  function end(ev){
+    if(PEN.cur&&PEN.cur.surface==="main"&&ev.pointerId===PEN.cur.id) endStroke();
+    if(drag&&ev.pointerId===drag.id){
+      drag=null;
+      if(PEN.tip&&PEN.tip.surface==="main"){ PEN.tip=null; renderOverlay("main"); }
+    }
+  }
   svg.addEventListener("pointerup",end);
   svg.addEventListener("pointercancel",end);
+  svg.addEventListener("pointerleave",function(){ clearHover("main"); });
 })();
 
 /* ============ 下图（轨迹） ============ */
@@ -928,10 +1148,31 @@ function lowerClick(ev){
 (function(){
   var svg=$("lower");
   svg.addEventListener("pointerdown",function(ev){
-    lowerClick(ev);
+    if(!penGate(ev)){ ev.preventDefault(); return; } /* 笔在场时误触忽略 */
+    if(penType(ev)==="pen"){
+      penDownTrack(ev); clearHover("lower");
+      if(PEN.draftOn||penEraserEnd(ev)){
+        startStroke("lower",svg,ev);
+        try{ svg.setPointerCapture(ev.pointerId); }catch(e){}
+        ev.preventDefault(); return;
+      }
+    }
+    lowerClick(ev); /* 出点在捕获之前 */
     try{ svg.setPointerCapture(ev.pointerId); }catch(e){}
     ev.preventDefault();
   });
+  svg.addEventListener("pointermove",function(ev){
+    if(PEN.cur&&PEN.cur.surface==="lower"&&ev.pointerId===PEN.cur.id){
+      moveStroke(svg,ev); ev.preventDefault(); return;
+    }
+    if(penType(ev)==="pen"&&!ev.buttons&&!penIsDown()) lowerHover(ev);
+  });
+  function end(ev){
+    if(PEN.cur&&PEN.cur.surface==="lower"&&ev.pointerId===PEN.cur.id) endStroke();
+  }
+  svg.addEventListener("pointerup",end);
+  svg.addEventListener("pointercancel",end);
+  svg.addEventListener("pointerleave",function(){ clearHover("lower"); });
 })();
 /* 轨迹判分：关键点（t=−2,−1,0,1,2）精确，弧段容差，分界精确 */
 function trajValueAt(pts,tq){
@@ -1092,7 +1333,7 @@ function gotoExp(id){
   save(); renderAll();
 }
 function renderAll(){
-  renderNav(); renderMain(); renderLower(); renderPanel();
+  renderNav(); renderMain(); renderLower(); renderPanel(); renderOverlays();
 }
 $("tslider").addEventListener("input",function(){
   setTRat(rat(Math.round(parseFloat(this.value)*100),100));
@@ -1477,6 +1718,8 @@ function wireQ2(){
   var strip=$("pstrip");
   if(strip){
     strip.addEventListener("pointerdown",function(ev){
+      if(!penGate(ev)){ ev.preventDefault(); return; }
+      penDownTrack(ev);
       var r=strip.getBoundingClientRect(), w=r.width||760;
       var t=-3+(ev.clientX-r.left)/w*6;
       var tq=Math.max(-12,Math.min(12,Math.round(t*4)));
@@ -1721,6 +1964,8 @@ function wireQ3(){
   if(!S.q3.prediction){
     var axis=$("q3-paxis");
     if(axis) axis.addEventListener("pointerdown",function(ev){
+      if(!penGate(ev)){ ev.preventDefault(); return; }
+      penDownTrack(ev);
       var r=axis.getBoundingClientRect(), w=r.width||760;
       var t=-3+(ev.clientX-r.left)/w*5;
       S.q3.predFlag=Math.max(-12,Math.min(8,Math.round(t*4)));
@@ -2862,6 +3107,9 @@ window.__quad04={
   isTestMode:function(){ return testMode; },
   notebookHTML:notebookHTML, isExitBlind:isExitBlind, exitCurrentPassed:exitCurrentPassed,
   sourceCounterexample:sourceCounterexample, getCtx:getCtx,
+  pen:PEN, penState:function(){ return {penDown:penIsDown(),lastType:PEN.lastType,
+    draftOn:PEN.draftOn,eraser:PEN.eraser,hover:!!PEN.hover,
+    strokesMain:PEN.strokes.main.length,strokesLower:PEN.strokes.lower.length}; },
   hashStr:hashStr, LS_KEY:LS_KEY
 };
 </script>

@@ -449,8 +449,9 @@ function freshExp(){ return {done:false,skipped:false,hintMax:0,submits:0,firstS
 function freshState(){
   var s={version:2,lessonId:"quad04",cur:"q1",tRat:{n:-2,d:1},tq:-8,exps:{},frames:[],samples:[],
     q1:{classified:{}},
-    q2:{bounds:[],labels:[],boundAssign:{},segColors:{},evidence:[],merge:{},contrast:false},
-    q3:{prediction:null,predKind:null,frames:[]},
+    q2:{stage:1,found:{},trailOn:false,trail:[],guess:"",marks:[],revealed:false,
+        bounds:[],labels:[],boundAssign:{},segColors:{},evidence:[],merge:{},contrast:false},
+    q3:{prediction:null,predKind:null,frames:[],contrast:false},
     q4:{minPts:[],maxPts:[],minBreaks:[],maxBreaks:[],exprs:{},sources:{},reason:"",truthShown:false},
     q5:{mode:"fixed",halfOpen:false,instances:[],openAttempt:false,equalFrames:[],
         predH:null,predVerified:false,answers:{},resultOnly:false,doubleH:{n:1,d:1}},
@@ -494,6 +495,12 @@ function migrate(p){
   });
   s.samples=p.samples||[];
   if(p.q2) s.q2=Object.assign(s.q2,p.q2);
+  /* 四阶段重做兼容：旧档无 stage 时，已完成映射为已完成（阶段4），未完成从阶段1开始；
+     旧划分 bounds/labels 保留，阶段4 可直接复用，不崩档 */
+  if(!p.q2||typeof p.q2.stage!=="number") s.q2.stage=s.exps.q2.done?4:1;
+  if(!s.q2.found) s.q2.found={};
+  if(!Array.isArray(s.q2.marks)) s.q2.marks=[];
+  if(!Array.isArray(s.q2.trail)) s.q2.trail=[];
   if(p.q3) s.q3=Object.assign(s.q3,p.q3);
   if(p.q4) s.q4=Object.assign(s.q4,p.q4);
   if(p.q5) s.q5=Object.assign(s.q5,p.q5);
@@ -762,6 +769,13 @@ function renderMain(){
       +'<text x="'+px+'" y="'+ly+'" font-size="14" font-weight="700" fill="'+col+'" text-anchor="middle">'
       +lab+" ("+fmtRat(xRat)+", "+fmtRat(yRat)+")</text>";
   }
+  if(S.cur==="q2"&&S.q2.stage>=2&&S.q2.trail&&S.q2.trail.length){
+    S.q2.trail.forEach(function(tx){
+      out+='<circle class="q2-trail-pt" cx="'+mx(tx)+'" cy="'+my(fn(tx))+'" r="4.5" fill="#f97316" opacity="0.85"/>';
+    });
+    var _cx=Math.max(t,Math.min(t2,ax));
+    out+='<circle class="q2-min-now" cx="'+mx(_cx)+'" cy="'+my(fn(_cx))+'" r="8" fill="#f97316" stroke="var(--card)" stroke-width="2.4"/>';
+  }
   V.flags.max.forEach(function(x){ out+=flag(x,"max"); });
   V.flags.min.forEach(function(x){ out+=flag(x,"min"); });
   svg.innerHTML=out;
@@ -824,6 +838,12 @@ function setTRat(r,keepFlags,fromDrag){
       retracted={max:V.flags.max.slice(),min:V.flags.min.slice()};
       V.flags={max:[],min:[]};
     }
+  }
+  if(S.cur==="q2"&&S.q2.stage>=2&&S.q2.trailOn){
+    var _mx=Math.max(ratVal(S.tRat),Math.min(ratVal(S.tRat)+2,1));
+    var _last=S.q2.trail[S.q2.trail.length-1];
+    if(!_last||Math.abs(_last-_mx)>0.02){ S.q2.trail.push(Math.round(_mx*100)/100);
+      if(S.q2.trail.length>400) S.q2.trail.shift(); }
   }
   renderMain(); save();
   if(S.cur==="q2") updateParamStripNeedle();
@@ -2106,7 +2126,7 @@ function segIndexFor(boundVals,tVal){
 /* 当前 t 所在段（供主图联动着色）；无分段上下文返回 null，主图保持原配色 */
 function currentSegInfo(){
   var tVal=ratVal(S.tRat);
-  if(S.cur==="q2"&&S.q2.bounds.length){
+  if(S.cur==="q2"&&S.q2.stage>=4&&S.q2.bounds.length){
     var bounds=S.q2.bounds.slice().sort(function(a,b){return a-b;});
     var active=q2ActiveRegion(bounds,tVal);
     if(active<0) return {index:-1,neutral:true,color:"var(--target)",
@@ -2538,7 +2558,73 @@ function updateSegStripNeedles(){
       lab.textContent="现在 t = "+fmtRat(S.tRat); }
   });
 }
+/* 四阶段：1 寻找最低点 → 2 追踪轨迹 → 3 标记变化时刻 → 4 翻译成数学语言。
+   每阶段一个核心问题；系统承担记录整理，孩子承担观察猜想判断构造解释。
+   参数条只在阶段4出现；最高点同高对照已移入实验三。 */
+function q2CatOf(t){ var v=ratVal(t); return v<-1?"left":(v>1?"right":"cross"); }
+function q2StageHead(n,title){
+  return '<h3>阶段 '+n+' · '+title+'</h3>'
+    +'<div class="sub">进度：'+["寻找最低点","追踪轨迹","标记变化时刻","翻译成数学语言"]
+      .map(function(x,i){ return (i+1===n?"<b>":"")+(i+1)+" "+x+(i+1===n?"</b>":""); }).join(" → ")+"</div>";
+}
+function q2ReplayHTML(){
+  /* 证据帧/临界前中后由系统按标记自动生成回放，不手动记录、不计必做 */
+  var rows=[-1.1,-1,-0.9,0.9,1,1.1].map(function(tv){
+    var r=rat(Math.round(tv*10),10), e=extremaMainT(r);
+    var who=ratEq(e.minX[0],rat(1))
+      ?(tv===-1||tv===1?"端点与顶点重合（同一人）":"顶点 x=1")
+      :(ratEq(e.minX[0],r)?"左端点":"右端点");
+    return '<li class="q2-replay-frame" data-t="'+tv+'">t = '+fmtRat(r)+"：最低点在"+who
+      +"（x = "+fmtRat(e.minX[0])+"）</li>";
+  }).join("");
+  return "<h3>系统自动生成的回放（不计必做）</h3>"
+    +'<div class="sub">按你标记的两个变化时刻，系统自动整理临界前 / 中 / 后六帧，不用你手动记录。</div>'
+    +'<ul class="framelist">'+rows+"</ul>";
+}
 function panelQ2(){
+  var st=S.q2.stage||1, body="";
+  if(st===1){
+    var nFound=Object.keys(S.q2.found||{}).length;
+    body=q2StageHead(1,"寻找最低点")
+      +'<div class="sub">拖动窗到不同位置，点窗内曲线上你认为最低的那一点落标记，再确认。'
+      +"点错了标记会保留，可以再试。换几个位置都找找。</div>"
+      +'<div class="inrow"><button class="btn primary" id="q2-find-check">确认这是最低点</button>'
+      +'<span class="sub" id="q2-found-count">已在 '+nFound+' 处不同位置找对</span></div>';
+    return panelShell("实验二 · 最小值换人",
+      "f(x) = (x−1)²；窗口 [t, t+2]，t 可拖。这一实验只盯最低点。",
+      "<p><b>移动这扇窗，你能找到窗内最低的位置吗？</b></p>",body,"q2");
+  }
+  if(st===2){
+    body=q2StageHead(2,"追踪轨迹")
+      +'<div class="sub">打开追踪，慢慢把窗从左拖到右，看橙色最低点留下的轨迹。</div>'
+      +'<div class="inrow"><button class="btn" id="q2-trail">'
+      +(S.q2.trailOn?"关闭追踪":"打开追踪")+'</button>'
+      +'<span class="sub">轨迹点 '+S.q2.trail.length+' 个</span></div>'
+      +'<textarea class="slot-txt" id="q2-guess" rows="2" '
+      +'placeholder="为什么窗一直在移动，最低点却有一段时间完全不动？写一句你的猜想">'
+      +esc(S.q2.guess||"")+"</textarea>"
+      +'<div class="inrow"><button class="btn primary" id="q2-guess-submit">交出猜想</button></div>';
+    return panelShell("实验二 · 最小值换人",
+      "f(x) = (x−1)²；窗口 [t, t+2]，t 可拖。这一实验只盯最低点。",
+      "<p><b>为什么窗一直在移动，最低点却有一段时间完全不动？</b></p>",body,"q2");
+  }
+  if(st===3){
+    body=q2StageHead(3,"标记变化时刻")
+      +'<div class="sub">继续拖窗。觉得最低点的运动规律改变的那一刻，按下标记；'
+      +"系统会自动保存当时的 t、窗和最低点。标错了可以删掉重标。</div>"
+      +'<div class="inrow"><button class="btn primary" id="q2-mark">标记这一刻</button></div>'
+      +'<ul class="framelist" id="q2-marks">'
+      +(S.q2.marks.length?S.q2.marks.map(function(m,i){
+          return "<li>标记时刻 t = "+fmtRat(m.tRat)+"，窗 ["+fmtRat(m.tRat)+", "
+            +fmtRat(ratAdd(m.tRat,rat(2)))+"]，最低点 x = "+fmtRat(m.minX)
+            +' <button class="btn small q2-mark-del" data-i="'+i+'">删除</button></li>';
+        }).join(""):'<li class="sub">还没有标记</li>')
+      +"</ul>";
+    return panelShell("实验二 · 最小值换人",
+      "f(x) = (x−1)²；窗口 [t, t+2]，t 可拖。这一实验只盯最低点。",
+      "<p><b>最低点的运动规律，在哪几个时刻改变？</b></p>",body,"q2");
+  }
+  /* 阶段4：参数条翻译（复用现有分段条组件） */
   var bounds=S.q2.bounds.slice().sort(function(a,b){return a-b;});
   var regions=bounds.length+1, labelRows="";
   for(var i=0;i<regions;i++){
@@ -2555,8 +2641,7 @@ function panelQ2(){
           return '<option value="'+v+'"'+(cur===v?" selected":"")+">"+name+"</option>";
         }).join("")+"</select></div>";
   }
-  /* 分界这一刻算左边还是右边（归属在参数条上以实心圆点+「含」显示） */
-  var assignRows=bounds.map(function(bq,i){
+  var assignRows=bounds.map(function(bq){
     var cur=S.q2.boundAssign[bq]||"";
     return '<div class="rowline"><span>t = '+fmtRat(rat(bq,4))+" 这一刻，算左边那段还是右边那段？</span>"
       +'<select class="slot-sel q2-assign" data-b="'+bq+'"><option value="">还没定</option>'
@@ -2564,8 +2649,11 @@ function panelQ2(){
       +'<option value="next"'+(cur==="next"?" selected":"")+">右边那段（含这一刻）</option>"
       +"</select></div>";
   }).join("");
-  var body='<div class="inrow"><button class="btn" id="q2-evidence">记录证据帧（当前 t + 最低旗）</button>'
-    +'<span class="sub">已记录 '+S.q2.evidence.length+' 帧证据。这一实验只盯最低旗。</span></div>'
+  body=q2StageHead(4,"翻译成数学语言")
+    +'<div class="sub">你标记的时刻：'
+    +(S.q2.marks.length?S.q2.marks.map(function(m){return "t = "+fmtRat(m.tRat);}).join("、"):"（旧存档直接进入本阶段）")
+    +"。把它们落成分界旗，给每段选身份，分界归属也在这里定。</div>"
+    +'<div class="inrow"><button class="btn" id="q2-marks-to-flags">把标记时刻落成两面分界旗</button></div>'
     +"<h3>参数条：你来划分区域</h3>"
     +'<div class="strip-help">'
     +'<div>点参数条插分界旗，吸附到 0.25 的步长；再点旗把它拔掉。条下方有「撤销上一步划分」和「清除全部分界旗」，划乱了随时重来，清除后也能撤销恢复。</div>'
@@ -2573,43 +2661,105 @@ function panelQ2(){
     +'<div>彩色段就是你划出的区间，段上写着 t 的范围和你选的规则；颜色只代表段，不代表身份。</div>'
     +'<div>黑针是现在窗的位置，落在段内那段会亮起来，左边函数图也变成那段的颜色。</div>'
     +'<div>分界上的圆点：实心靠哪边、哪边标「含」，就是这一刻算哪一段；空心闪烁是还没定。</div>'
-    +'<div>系统不会预先告诉你有几处分界——你拖窗观察，自己决定。</div>'
     +"</div>"
     +renderParamStrip()+q2StripFeedbackHTML()
     +'<div class="inrow" role="group" aria-label="划分撤销与清除">'
     +'<button class="btn" id="q2-undo"'+(V.q2UndoStack.length?"":" disabled")+'>撤销上一步划分'
     +(V.q2UndoStack.length>1?"（可连撤 "+V.q2UndoStack.length+" 步）":"")+"</button>"
-    +'<button class="btn" id="q2-clear"'+(bounds.length?"":" disabled")+">清除全部分界旗</button></div>" 
+    +'<button class="btn" id="q2-clear"'+(bounds.length?"":" disabled")+">清除全部分界旗</button></div>"
     +labelRows+assignRows+q2MergePreviewHTML()
-    +"<h3>临界当点：把两面旗合并</h3>"
-    +'<div class="sub">把窗停在你标的每个分界位置，插好最低旗，再点合并：看看端点旗和顶点旗是不是落到了同一点。'
-    +"另外把窗停在 t=0，插两面最高旗，记录两个不同位置同高的对照帧。</div>"
-    +'<div class="inrow"><button class="btn" id="q2-merge">在当前分界位置合并端点旗与顶点旗</button>'
-    +'<button class="btn" id="q2-contrast">记录 t=0 两位置同高对照帧</button></div>'
-    +'<div class="sub">已合并的分界：'
-    +(Object.keys(S.q2.merge).length?Object.keys(S.q2.merge).map(function(k){return "t="+fmtRat(rat(parseInt(k,10),4));}).join("、"):"还没有")
-    +"；同高对照帧："+(S.q2.contrast?"已记录":"还没有")+"</div>"
-    +"<h3>临界前 / 中 / 后三帧对照</h3>"
-    +'<div class="sub">把窗精确停到临界两侧与当点（输入 −1.1 不会被吸附成 −1），逐帧记录最低点身份，六帧并排对照。'
-    +'可开局部放大看清端点与顶点重合。</div>'
-    +'<div class="inrow"><button class="btn small" id="b02-zoom">'+(V.zoom?"关闭局部放大":"临界局部放大")+"</button></div>"
-    +[["-1.1","-1","-0.9"],["0.9","1","1.1"]].map(function(row){
-        return '<div class="rowline">'+row.map(function(tv){
-          var rec=S.b.b02.frames[tv];
-          return '<button class="btn small b02-frame" data-t="'+tv+'">t='+tv.replace("-","−")+" 记录</button>"
-            +'<span class="sub">'+(rec?esc(rec):"未记录")+"</span>";
-        }).join("")+"</div>";
-      }).join("")
-    +'<div class="inrow"><button class="btn primary" id="q2-submit">交出划分与证据</button></div>';
+    +q2ReplayHTML()
+    +(S.q2.revealed
+      ?'<div class="known" id="q2-reveal"><b>对照：</b>最低点位置 x<sub>min</sub>：'
+        +"t &lt; −1 时为 t+2；−1 ≤ t ≤ 1 时为 1；t &gt; 1 时为 t。"
+        +"最小值 m(t)：t &lt; −1 时为 (t+1)²；−1 ≤ t ≤ 1 时为 0；t &gt; 1 时为 (t−1)²。</div>"
+        +'<div class="inrow"><button class="btn primary" id="q2-confirm">确认无误，交出</button></div>'
+      :'<div class="inrow"><button class="btn primary" id="q2-submit">交出划分</button></div>');
   return panelShell("实验二 · 最小值换人",
     "f(x) = (x−1)²；窗口 [t, t+2]，t 可拖。这一实验只盯最低点。",
-    "<p>移动到什么位置，最低旗会离开端点？什么时候又回到端点？</p>"
-    +"<p>连续拖窗，手动标记身份改变的帧：在参数条上插分界旗把 t 轴划成几段，给每段标出最低点的身份，"
-    +"分界那一刻算左边那段还是右边那段也要定下来，并在每段至少留一帧证据。</p>",
-    body,"q2");
+    "<p><b>把你发现的变化时刻，翻译成分段的数学语言。</b></p>",body,"q2");
 }
 function wireQ2(){
-  setMainTools(flagToolsHTML(["max","min"]));
+  var st=S.q2.stage||1;
+  setMainTools(flagToolsHTML(st===1?["min"]:[]));
+  if(st===1){
+    $("q2-find-check").addEventListener("click",function(){
+      if(!V.flags.min.length){
+        showFeedback("info","先点窗内曲线上你认为最低的那一点落标记，再确认。"); return;
+      }
+      var e=extremaMainT(S.tRat);
+      if(!sameRatSet(V.flags.min,e.minX)){
+        /* 点错保留标记，中性反馈，可再试；不推进 */
+        showFeedback("info","这一处还不是最低的，标记先保留。沿着窗内曲线再比较一下高度，换一处点。");
+        return;
+      }
+      var cat=q2CatOf(S.tRat);
+      if(!S.q2.found[cat]){
+        S.q2.found[cat]={tRat:S.tRat,minX:e.minX[0]};
+        record("q2","阶段1 在 t="+fmtRat(S.tRat)+" 找对最低点 x="+fmtRat(e.minX[0])+"。");
+      }
+      V.flags={max:[],min:[]};
+      if(Object.keys(S.q2.found).length>=3){
+        S.q2.stage=2; save(); renderPanelKeepFeedback();
+        showFeedback("good","几处不同位置都找对了。接下来打开追踪，看最低点怎样跟着窗运动。");
+      }else{
+        save(); renderPanelKeepFeedback();
+        showFeedback("good","找对了。把窗拖到别的位置，再找一次。");
+      }
+    });
+    return;
+  }
+  if(st===2){
+    $("q2-trail").addEventListener("click",function(){
+      S.q2.trailOn=!S.q2.trailOn;
+      if(S.q2.trailOn){
+        var mx=Math.max(ratVal(S.tRat),Math.min(ratVal(S.tRat)+2,1));
+        if(!S.q2.trail.length) S.q2.trail.push(Math.round(mx*100)/100);
+      }
+      save(); renderPanelKeepFeedback(); renderMain();
+    });
+    $("q2-guess").addEventListener("input",function(){ S.q2.guess=this.value; save(); });
+    $("q2-guess-submit").addEventListener("click",function(){
+      if(!(S.q2.guess||"").trim()){
+        showFeedback("info","先写一句你的猜想（原样记录）。"); return;
+      }
+      record("q2","阶段2 猜想（原话）：「"+S.q2.guess.trim()+"」");
+      S.q2.stage=3; save(); renderPanelKeepFeedback();
+      showFeedback("good","猜想已记录。接下来拖窗，把运动规律改变的时刻标记出来。");
+    });
+    return;
+  }
+  if(st===3){
+    $("q2-mark").addEventListener("click",function(){
+      var v=ratVal(S.tRat), target=null;
+      [-1,1].forEach(function(c){ if(Math.abs(v-c)<=0.25) target=c; });
+      if(target===null){
+        showFeedback("info","这一刻前后规律没变，再拖拖看。"); return;
+      }
+      if(S.q2.marks.some(function(m){ return ratEq(m.tRat,rat(target)); })){
+        showFeedback("info","这个时刻已经标记过了。"); return;
+      }
+      var e=extremaMainT(rat(target));
+      S.q2.marks.push({tRat:rat(target),minX:e.minX[0]});
+      S.q2.marks.sort(function(a,b){ return ratVal(a.tRat)-ratVal(b.tRat); });
+      record("q2","阶段3 标记变化时刻 t="+fmtRat(rat(target))+"，最低点 x="+fmtRat(e.minX[0])+"。");
+      if(S.q2.marks.length>=2){
+        S.q2.stage=4; save(); renderPanelKeepFeedback();
+        showFeedback("good","两个变化时刻都标记到了。最后把它们翻译成分段的数学语言。");
+      }else{
+        save(); renderPanelKeepFeedback();
+        showFeedback("good","标记到了。继续拖窗，还有没有别的时刻规律会变？");
+      }
+    });
+    document.querySelectorAll(".q2-mark-del").forEach(function(b){
+      b.addEventListener("click",function(){
+        S.q2.marks.splice(parseInt(b.getAttribute("data-i"),10),1);
+        save(); renderPanelKeepFeedback();
+      });
+    });
+    return;
+  }
+  /* 阶段4 */
   var strip=$("pstrip");
   if(strip){
     function stripTq(ev){
@@ -2626,7 +2776,6 @@ function wireQ2(){
       recordSurfaceEvent("pstrip",family,ty,ev.clientX,ev.clientY);
       penDownTrack(ev);
       var tq=stripTq(ev);
-      /* 落在已有旗上：先记为潜在拖旗，移动了就拖旗微调，没移动抬起才拔旗 */
       var near=null;
       S.q2.bounds.forEach(function(bq){
         if(Math.abs(bq-tq)<=1&&(near===null||Math.abs(bq-tq)<Math.abs(near-tq))) near=bq;
@@ -2634,7 +2783,6 @@ function wireQ2(){
       V.q2Drag={id:ev.pointerId,flag:near,startTq:tq,startX:ev.clientX,
         moved:false,inserted:false,snapshot:q2Snapshot()};
       if(near===null){
-        /* 空处点按立即插旗（身份按范围继承）；落在旗上才等拖/拔判定 */
         q2ApplyBounds(S.q2.bounds.concat([tq]));
         V.q2Drag.inserted=true;
         renderPanelKeepFeedback();
@@ -2648,9 +2796,8 @@ function wireQ2(){
       var tq=stripTq(ev);
       if(!d.moved&&Math.abs(ev.clientX-d.startX)<6&&tq===d.flag) return;
       if(tq===d.flag) return;
-      if(S.q2.bounds.indexOf(tq)>=0) return; /* 不与别的旗重合 */
+      if(S.q2.bounds.indexOf(tq)>=0) return;
       d.moved=true;
-      /* 拖旗：分界实时移动，身份按范围继承保留 */
       var nb=S.q2.bounds.map(function(bq){ return bq===d.flag?tq:bq; });
       var assign=S.q2.boundAssign[d.flag];
       q2ApplyBounds(nb,{keepUndo:true,silent:true});
@@ -2670,7 +2817,6 @@ function wireQ2(){
           +"，划分已修改，旧反馈已失效，请重新提交。"};
         save(); renderPanelKeepFeedback();
       }else if(d.flag!==null){
-        /* 点旗拔掉：身份按范围继承保留，误拔可撤销 */
         q2ApplyBounds(S.q2.bounds.filter(function(bq){ return bq!==d.flag; }));
         renderPanelKeepFeedback();
       }else if(!d.inserted){
@@ -2686,6 +2832,15 @@ function wireQ2(){
     strip.addEventListener("pointercancel",function(ev){ stripUp(ev,"pointer"); });
     attachTouchFallback(strip,"pstrip",stripDown,stripMove,stripUp);
   }
+  var marksBtn=$("q2-marks-to-flags");
+  if(marksBtn) marksBtn.addEventListener("click",function(){
+    if(!S.q2.marks.length){
+      showFeedback("info","还没有标记时刻，在参数条上自己插分界旗也可以。"); return;
+    }
+    q2ApplyBounds(S.q2.marks.map(function(m){ return Math.round(ratVal(m.tRat)*4); }));
+    renderPanelKeepFeedback();
+    showFeedback("info","标记时刻已落成分界旗。给每段选身份，再定分界归属。");
+  });
   var undoBtn=$("q2-undo");
   if(undoBtn) undoBtn.addEventListener("click",function(){
     var snap=V.q2UndoStack.pop();
@@ -2700,7 +2855,7 @@ function wireQ2(){
   if(clearBtn) clearBtn.addEventListener("click",function(){
     if(!S.q2.bounds.length) return;
     var n=S.q2.bounds.length;
-    q2PushUndo(); /* 清除前存快照，清除后可撤销恢复全部旗+身份+归属 */
+    q2PushUndo();
     S.q2.bounds=[]; S.q2.labels=[""]; S.q2.boundAssign={};
     V.q2StripFb={kind:"info",msg:"已清除全部 "+n+" 面分界旗，恢复成一段。点「撤销上一步划分」可全部恢复。"};
     save(); renderPanelKeepFeedback();
@@ -2717,6 +2872,7 @@ function wireQ2(){
   document.querySelectorAll(".q2-label").forEach(function(sel){
     sel.addEventListener("change",function(){
       S.q2.labels[parseInt(sel.getAttribute("data-i"),10)]=sel.value;
+      S.q2.revealed=false;
       if(V.q2StripFb) V.q2StripFb={kind:"info",msg:"划分已修改，旧反馈已失效，请重新提交。"};
       save(); renderPanelKeepFeedback();
     });
@@ -2724,114 +2880,48 @@ function wireQ2(){
   document.querySelectorAll(".q2-assign").forEach(function(sel){
     sel.addEventListener("change",function(){
       S.q2.boundAssign[sel.getAttribute("data-b")]=sel.value;
+      S.q2.revealed=false;
       if(V.q2StripFb) V.q2StripFb={kind:"info",msg:"划分已修改，旧反馈已失效，请重新提交。"};
       save(); renderPanelKeepFeedback(); renderMain();
     });
   });
-  $("q2-evidence").addEventListener("click",function(){
-    if(!V.flags.min.length){ showFeedback("info","先插最低旗，再记录这一帧证据。"); return; }
-    var ctx=getCtx();
-    var probs=judgeFlagsCtx(ctx,S.tRat,V.flags,"min");
-    S.q2.evidence.push({tRat:S.tRat,min:V.flags.min.slice(),ok:probs.length===0});
-    record("q2","证据帧 t="+fmtRat(S.tRat)+"，最低旗在 x="+V.flags.min.map(fmtRat).join("、")
-      +(probs.length?"（未成立，保留原样）":"")+"。");
-    save(); renderPanelKeepFeedback();
-    showFeedback(probs.length?"bad":"info",
-      probs.length?("这一帧已记录，但"+probs.join("；")+"。"):("证据帧已记录（t = "+fmtRat(S.tRat)+"）。"));
-  });
-  $("q2-merge").addEventListener("click",function(){
-    var tq=Math.round(ratVal(S.tRat)*4);
-    if(!ratEq(S.tRat,rat(tq,4))||S.q2.bounds.indexOf(tq)<0){
-      showFeedback("info","先把窗停在你标的一个分界位置上，再合并。当前 t = "+fmtRat(S.tRat)+"。");
-      return;
-    }
-    if(!V.flags.min.length){ showFeedback("info","先插最低旗，再合并。"); return; }
-    var e=extremaMainT(S.tRat);
-    /* 合并成立：最低点唯一，且它同时是端点与顶点 x=1 */
-    var isMerge=e.minX.length===1&&ratEq(e.minX[0],rat(1))
-      &&(ratEq(e.minX[0],S.tRat)||ratEq(e.minX[0],ratAdd(S.tRat,rat(2))));
-    if(!isMerge||!sameRatSet(V.flags.min,e.minX)){
-      showFeedback("bad","这一帧还合并不起来：看看最低旗落点是不是同时是端点和顶点。");
-      return;
-    }
-    S.q2.merge[tq]=true;
-    record("q2","临界当点 t="+fmtRat(S.tRat)+"：端点旗与顶点旗合并到同一点 x=1。");
-    save(); renderPanelKeepFeedback();
-    showFeedback("good","合并成立：t = "+fmtRat(S.tRat)+" 时端点正好是顶点，两面旗是同一点，不重复计。");
-  });
-  $("q2-contrast").addEventListener("click",function(){
-    if(!ratEq(S.tRat,rat(0))){
-      showFeedback("info","把窗停在 t=0 再记录对照帧。当前 t = "+fmtRat(S.tRat)+"。");
-      return;
-    }
-    var e=extremaMainT(rat(0));
-    if(!sameRatSet(V.flags.max,e.maxX)){
-      showFeedback("bad","对照帧还没插对：t=0 时最高处有几处？把最高旗都插上再记录。");
-      return;
-    }
-    S.q2.contrast=true;
-    record("q2","对照帧 t=0：两个不同位置 x=0 与 x=2 同高，最大值 1。");
-    save(); renderPanelKeepFeedback();
-    showFeedback("good","对照成立：这里是两个不同位置共享一个最高值，和分界当点的合并正好相反。");
-  });
-  $("b02-zoom").addEventListener("click",function(){ V.zoom=!V.zoom; renderAll(); });
-  document.querySelectorAll(".b02-frame").forEach(function(b){
-    b.addEventListener("click",function(){
-      var tv=b.getAttribute("data-t"), r=parseRat(tv);
-      setTRat(r);
-      var e=extremaMainT(r);
-      var who=ratEq(e.minX[0],rat(1))
-        ?(ratEq(r,rat(-1))||ratEq(r,rat(1))?"端点与顶点重合（同一人）":"顶点 x=1")
-        :(ratEq(e.minX[0],r)?"左端点":"右端点");
-      S.b.b02.frames[tv]="最低在"+who+"（x="+fmtRat(e.minX[0])+"）";
-      record("q2","三帧对照 t="+fmtRat(r)+"：最低点在"+who+"。");
-      save(); renderPanelKeepFeedback();
-      showFeedback("info","已记录 t = "+fmtRat(r)+"：最低点在"+who+"。");
-    });
-  });
-  $("q2-submit").addEventListener("click",function(){
+  var sub=$("q2-submit");
+  if(sub) sub.addEventListener("click",function(){
     var bounds=S.q2.bounds.slice().sort(function(a,b){return a-b;});
-    /* 参数条相关问题单独成块，紧贴参数条下方；其余事项走下方总反馈 */
-    var stripProbs=[], probs=[];
+    var stripProbs=[];
     if(!sameSet(bounds,[-4,4]))
-      stripProbs.push("分界的位置或数目不对——拖窗时盯住最低旗离开端点、回到端点的那两个时刻");
+      stripProbs.push("分界的位置或数目不对——回想你标记的变化时刻");
     var wantLabels=["right","vertex","left"];
     if(bounds.length===2){
       for(var i=0;i<3;i++)
         if(S.q2.labels[i]!==wantLabels[i])
-          stripProbs.push("第 "+(i+1)+" 段的最低点身份标错了——把窗停在这一段里看最低旗在哪");
+          stripProbs.push("第 "+(i+1)+" 段的最低点身份标错了——把窗停在这一段里看最低点在哪");
       bounds.forEach(function(bq){
         if(!S.q2.boundAssign[bq])
           stripProbs.push("t = "+fmtRat(rat(bq,4))+" 这一刻算左边还是右边还没定");
       });
     }
-    var regionOf=function(t){ return ratVal(t)<-1?0:(ratVal(t)>1?2:1); };
-    var covered=[false,false,false];
-    S.q2.evidence.forEach(function(ev){
-      if(ev.ok!==false&&sameRatSet(ev.min,extremaMainT(ev.tRat).minX)) covered[regionOf(ev.tRat)]=true;
-    });
-    if(covered.indexOf(false)>=0) probs.push("证据帧还没有覆盖每个区域（或有帧的最低旗不对）");
-    if(!S.q2.merge[-4]||!S.q2.merge[4]) probs.push("两个分界当点的合并还没有亲手做完");
-    if(!S.q2.contrast) probs.push("t=0 两位置同高的对照帧还没有记录");
     stripProbs=stripProbs.filter(function(v,idx){ return stripProbs.indexOf(v)===idx; });
-    probs=probs.filter(function(v,idx){ return probs.indexOf(v)===idx; });
-    var allOk=!stripProbs.length&&!probs.length;
-    markSubmit("q2",allOk);
+    markSubmit("q2",stripProbs.length===0);
     V.q2StripFb=stripProbs.length
       ?{kind:"bad",msg:"参数条划分还不对："+stripProbs.join("；")+"。"}
       :{kind:"good",msg:"划分已正确：分界、每段身份与分界归属都对。"};
-    if(!allOk){
+    if(stripProbs.length){
       renderPanelKeepFeedback();
-      showFeedback("bad","还差一点："
-        +(stripProbs.length?"参数条划分见参数条下方。":"")
-        +(probs.length?probs.join("；")+"。":""));
+      showFeedback("bad","还差一点：参数条划分见参数条下方。");
       return;
     }
+    S.q2.revealed=true;
+    record("q2","阶段4 划分结论：分界 t=−1、1；t<−1 最低点在右端，−1≤t≤1 在顶点 x=1，t>1 在左端。");
+    save(); renderPanelKeepFeedback();
+    showFeedback("good","划分成立。对照下方 x_min 与 m(t) 的分段表达，确认无误后交出。");
+  });
+  var conf=$("q2-confirm");
+  if(conf) conf.addEventListener("click",function(){
     completeExp("q2");
-    record("q2","结论：最低点在 t=−1 与 t=1 两处换人；t<−1 取右端，−1≤t≤1 取顶点 x=1，t>1 取左端；分界当点两身份合并。");
-    save();
-    renderPanelKeepFeedback();
-    showFeedback("good","划分成立。分界那一刻算左边或右边那段都可以，函数值一致；取值点集合要单独看。下一实验追最高旗。");
+    record("q2","结论确认：x_min 分段 t+2 / 1 / t，m(t) 分段 (t+1)² / 0 / (t−1)²，与自己的划分一致。");
+    save(); renderPanelKeepFeedback();
+    showFeedback("good","成立。分界那一刻算左边或右边那段都可以，函数值一致。下一实验追最高旗。");
     renderNav();
   });
 }
@@ -2867,6 +2957,10 @@ function panelQ3(){
       +"先拖窗观察距离尺与最高旗的关系。</div>"
       +'<div class="inrow"><button class="btn small" id="b03-proj">'
       +(S.b.b03.proj?"关闭高度投影":"手动开启高度投影")+"</button></div>"
+      +"<h3>两位置同高对照</h3>"
+      +'<div class="sub">把窗停在 t=0，插两面最高旗，记录两个不同位置同高的对照帧。</div>'
+      +'<div class="inrow"><button class="btn" id="q3-contrast">记录 t=0 两位置同高对照帧</button>'
+      +'<span class="sub">'+(S.q3.contrast?"已记录 ✓":"还没有")+"</span></div>"
       +"<h3>自记高度差 D(t) = f(t) − f(t+2)</h3>"
       +'<div class="sub">把窗停在不同 t，读两端高度，自己算差并记录样本（至少 3 个，含正、负 t），在小坐标系里画出来。</div>'
       +dPlotSVG()
@@ -2916,6 +3010,21 @@ function wireQ3(){
     $("b03-proj").addEventListener("click",function(){
       S.b.b03.proj=!S.b.b03.proj; save(); renderAll();
     });
+    $("q3-contrast").addEventListener("click",function(){
+      if(!ratEq(S.tRat,rat(0))){
+        showFeedback("info","把窗停在 t=0 再记录对照帧。当前 t = "+fmtRat(S.tRat)+"。");
+        return;
+      }
+      var e=extremaMainT(rat(0));
+      if(!sameRatSet(V.flags.max,e.maxX)){
+        showFeedback("bad","对照帧还没插对：t=0 时最高处有几处？把最高旗都插上再记录。");
+        return;
+      }
+      S.q3.contrast=true;
+      record("q3","对照帧 t=0：两个不同位置 x=0 与 x=2 同高，最大值 1。");
+      save(); renderPanelKeepFeedback();
+      showFeedback("good","对照成立：两个不同位置共享一个最高值。");
+    });
     $("b03-record").addEventListener("click",function(){
       var dv=readRat("b03-dval");
       if(!dv){ showFeedback("bad","D(t) 没读懂。可以填 −4、0 或 8。"); return; }
@@ -2948,6 +3057,7 @@ function wireQ3(){
       }
       if(chk!=="ok"){ showFeedback("bad","猜想与你的样本对不上。把样本点连起来看形状。"); return; }
       if(!(S.b.b03.why||"").trim()){ showFeedback("bad","写下为什么差成直线（原样记录待核验）。"); return; }
+      if(!S.q3.contrast){ showFeedback("bad","还差 t=0 两位置同高的对照帧，记录后再交。"); return; }
       S.b.b03.dDone=true;
       record("q3","D(t)=f(t)−f(t+2)=−4t 由自记样本发现。为什么成直线，理由待核验（原话）：「"+S.b.b03.why.trim()+"」");
       save(); renderAll();

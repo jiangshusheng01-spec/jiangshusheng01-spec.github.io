@@ -439,7 +439,7 @@ function freshState(){
     q3:{prediction:null,predKind:null,frames:[]},
     q4:{minPts:[],maxPts:[],minBreaks:[],maxBreaks:[],exprs:{},sources:{},reason:"",truthShown:false},
     q5:{mode:"fixed",halfOpen:false,instances:[],openAttempt:false,equalFrames:[],
-        predH:null,predVerified:false,answers:{},resultOnly:false},
+        predH:null,predVerified:false,answers:{},resultOnly:false,doubleH:{n:1,d:1}},
     q6:{tab:"A",
         a:{minPts:[],maxPts:[],minBreaks:[],maxBreaks:[]},
         b:{bounds:[],frames:[],reason:"",challenge:{bounds:[],done:false}},
@@ -483,6 +483,10 @@ function migrate(p){
   if(p.q3) s.q3=Object.assign(s.q3,p.q3);
   if(p.q4) s.q4=Object.assign(s.q4,p.q4);
   if(p.q5) s.q5=Object.assign(s.q5,p.q5);
+  /* 双动 h 草稿：旧存档无此字段时用默认值 1；字段损坏时同样回落，不影响固定题判分 */
+  if(!s.q5.doubleH||!Number.isInteger(s.q5.doubleH.n)||!Number.isInteger(s.q5.doubleH.d)
+     ||s.q5.doubleH.d===0) s.q5.doubleH=rat(1);
+  else s.q5.doubleH=rat(s.q5.doubleH.n,s.q5.doubleH.d);
   if(p.q6){
     if(p.q6.a) s.q6=Object.assign(s.q6,p.q6);
     else{
@@ -505,9 +509,9 @@ function load(){
   var raw=null;
   try{ raw=localStorage.getItem(LS_KEY); }catch(e){}
   if(raw){
-    try{ S=migrate(JSON.parse(raw)); return; }catch(e){}
+    try{ S=migrate(JSON.parse(raw)); restoreQ5ViewH(); return; }catch(e){}
   }
-  S=freshState();
+  S=freshState(); restoreQ5ViewH();
 }
 function syncTq(){ S.tq=Math.round(ratVal(S.tRat)*4); }
 function hashStr(str){ var h=5381; str=str||""; for(var i=0;i<str.length;i++){ h=((h<<5)+h+str.charCodeAt(i))|0; } return h; }
@@ -548,7 +552,20 @@ function completeExp(expId){
 var V={ mode:"drag", flags:{max:[],min:[]}, hRat:{n:1,d:1},
   lowerMode:null, probeTq:null, showTruth:false, sourceMark:null, fitNonce:0,
   zoom:false, hideScale:false, q5Win:null, tSnap:null, tSnapOn:false,
-  q2Undo:null, q2StripFb:null, q2Drag:null };
+  q2UndoStack:[], q2StripFb:null, q2Drag:null };
+/* 实验五双动 h 草稿存 S.q5.doubleH（随存档保留）；固定题恒锁 h=1、从不读草稿，
+   故草稿不污染固定题判分。V.hRat 与复测 D+7 共用，进出实验五时按草稿恢复防串扰。 */
+function q5DraftH(){
+  var h=S.q5.doubleH;
+  return (h&&Number.isInteger(h.n)&&Number.isInteger(h.d)&&h.d!==0)?rat(h.n,h.d):rat(1);
+}
+function syncQ5DraftFromView(){
+  if(S.q5.mode==="double"&&V.hRat) S.q5.doubleH={n:V.hRat.n,d:V.hRat.d};
+}
+function restoreQ5ViewH(){
+  if(S.cur!=="q5") return; /* 草稿只在实验五内生效，不带进复测 D+7 等共用 V.hRat 的页面 */
+  V.hRat=S.q5.mode==="double"?q5DraftH():rat(1);
+}
 function exitCurrentPassed(){
   return !!(S.q6.aSub&&S.q6.aSub.ok&&S.q6.aSub.ver===S.q6.aVer
          && S.q6.bSub&&S.q6.bSub.ok&&S.q6.bSub.ver===S.q6.bVer);
@@ -1601,7 +1618,7 @@ function renderNav(){
 }
 function gotoExp(id){
   S.cur=id; V.flags={max:[],min:[]}; V.mode="drag"; V.lowerMode=null; V.probeTq=null; V.sourceMark=null;
-  if(id==="q5"&&S.q5.mode==="fixed") V.hRat=rat(1);
+  if(id==="q5") restoreQ5ViewH();
   save(); renderAll();
 }
 function renderAll(){
@@ -2062,6 +2079,11 @@ function q2ActiveRegion(bounds,tVal){
 }
 
 /* ---- 改旗保留身份：按段范围匹配继承，误拔可撤销 ---- */
+/* 撤销栈：每次改划分前存一份快照，可连续多步撤销（旗+身份+归属+段色） */
+function q2PushUndo(snap){
+  V.q2UndoStack.push(snap||q2Snapshot());
+  if(V.q2UndoStack.length>50) V.q2UndoStack.shift();
+}
 function q2Snapshot(){
   return {bounds:S.q2.bounds.slice(),labels:S.q2.labels.slice(),
     boundAssign:Object.assign({},S.q2.boundAssign),
@@ -2080,7 +2102,7 @@ function q2ApplyBounds(newBounds,opts){
   var oldLabels=S.q2.labels.slice();
   var oldRanges=q2SegRanges(oldBounds);
   var nb=newBounds.slice().sort(function(a,b){return a-b;});
-  if(!opts.keepUndo) V.q2Undo=q2Snapshot();
+  if(!opts.keepUndo) q2PushUndo();
   var conflict=false;
   var newLabels=q2SegRanges(nb).map(function(rg){
     var overlapped=[];
@@ -2460,7 +2482,7 @@ function panelQ2(){
     +'<span class="sub">已记录 '+S.q2.evidence.length+' 帧证据。这一实验只盯最低旗。</span></div>'
     +"<h3>参数条：你来划分区域</h3>"
     +'<div class="strip-help">'
-    +'<div>点参数条插分界旗，吸附到 0.25 的步长；再点旗把它拔掉，拔错了可以撤销。</div>'
+    +'<div>点参数条插分界旗，吸附到 0.25 的步长；再点旗把它拔掉。条下方有「撤销上一步划分」和「清除全部分界旗」，划乱了随时重来，清除后也能撤销恢复。</div>'
     +'<div>按住旗左右拖，可以微调分界位置；拖的时候段和身份实时跟着变。</div>'
     +'<div>彩色段就是你划出的区间，段上写着 t 的范围和你选的规则；颜色只代表段，不代表身份。</div>'
     +'<div>黑针是现在窗的位置，落在段内那段会亮起来，左边函数图也变成那段的颜色。</div>'
@@ -2468,7 +2490,10 @@ function panelQ2(){
     +'<div>系统不会预先告诉你有几处分界——你拖窗观察，自己决定。</div>'
     +"</div>"
     +renderParamStrip()+q2StripFeedbackHTML()
-    +(V.q2Undo?'<div class="inrow"><button class="btn small" id="q2-undo">撤销上一步划分</button></div>':"")
+    +'<div class="inrow" role="group" aria-label="划分撤销与清除">'
+    +'<button class="btn" id="q2-undo"'+(V.q2UndoStack.length?"":" disabled")+'>撤销上一步划分'
+    +(V.q2UndoStack.length>1?"（可连撤 "+V.q2UndoStack.length+" 步）":"")+"</button>"
+    +'<button class="btn" id="q2-clear"'+(bounds.length?"":" disabled")+">清除全部分界旗</button></div>" 
     +labelRows+assignRows+q2MergePreviewHTML()
     +"<h3>临界当点：把两面旗合并</h3>"
     +'<div class="sub">把窗停在你标的每个分界位置，插好最低旗，再点合并：看看端点旗和顶点旗是不是落到了同一点。'
@@ -2554,7 +2579,7 @@ function wireQ2(){
       if(!d||ev.pointerId!==d.id) return;
       V.q2Drag=null;
       if(d.moved){
-        V.q2Undo=d.snapshot;
+        q2PushUndo(d.snapshot);
         V.q2StripFb={kind:"info",msg:"分界已移到 t = "+fmtRat(rat(d.flag,4))
           +"，划分已修改，旧反馈已失效，请重新提交。"};
         save(); renderPanelKeepFeedback();
@@ -2577,11 +2602,21 @@ function wireQ2(){
   }
   var undoBtn=$("q2-undo");
   if(undoBtn) undoBtn.addEventListener("click",function(){
-    if(!V.q2Undo) return;
-    S.q2.bounds=V.q2Undo.bounds; S.q2.labels=V.q2Undo.labels;
-    S.q2.boundAssign=V.q2Undo.boundAssign; S.q2.segColors=V.q2Undo.segColors;
-    V.q2Undo=null;
-    V.q2StripFb={kind:"info",msg:"已撤销上一步划分，身份与归属已恢复。"};
+    var snap=V.q2UndoStack.pop();
+    if(!snap) return;
+    S.q2.bounds=snap.bounds; S.q2.labels=snap.labels;
+    S.q2.boundAssign=snap.boundAssign; S.q2.segColors=snap.segColors;
+    V.q2StripFb={kind:"info",msg:"已撤销上一步划分，旗、身份与归属已恢复。"
+      +(V.q2UndoStack.length?"还能再撤 "+V.q2UndoStack.length+" 步。":"")};
+    save(); renderPanelKeepFeedback();
+  });
+  var clearBtn=$("q2-clear");
+  if(clearBtn) clearBtn.addEventListener("click",function(){
+    if(!S.q2.bounds.length) return;
+    var n=S.q2.bounds.length;
+    q2PushUndo(); /* 清除前存快照，清除后可撤销恢复全部旗+身份+归属 */
+    S.q2.bounds=[]; S.q2.labels=[""]; S.q2.boundAssign={};
+    V.q2StripFb={kind:"info",msg:"已清除全部 "+n+" 面分界旗，恢复成一段。点「撤销上一步划分」可全部恢复。"};
     save(); renderPanelKeepFeedback();
   });
   document.querySelectorAll(".q2-merge-btn").forEach(function(btn){
@@ -2767,6 +2802,8 @@ function panelQ3(){
       +segStripSVG("q3-paxis",-3,2,
           (S.q3.predFlag!==undefined&&S.q3.predFlag!==null)?[rat(S.q3.predFlag,4)]:[],
           ["预测分界左边","预测分界右边"],S.tRat,"参数轴：点击插预测旗，彩色段是预测分界两侧","预测 t=")
+      +'<div class="inrow"><button class="btn" id="q3-pred-clear"'
+      +((S.q3.predFlag!==undefined&&S.q3.predFlag!==null)?"":" disabled")+">清除预测旗</button></div>"
       +'<div class="inrow">'+numInput("q3-pred","我预测宽 3 的窗换人位置 t =",
           S.q3.predFlag!==undefined&&S.q3.predFlag!==null?fmtRat(rat(S.q3.predFlag,4)).replace("−","-"):"")
       +'<button class="btn primary" id="q3-commit">锁定预测，打开宽 3 的窗</button></div>';
@@ -2854,6 +2891,10 @@ function wireQ3(){
       axis.addEventListener("pointerdown",function(ev){ axisDown(ev,"pointer"); });
       attachTouchFallback(axis,"paxis",axisDown,null,null);
     }
+    var predClear=$("q3-pred-clear");
+    if(predClear) predClear.addEventListener("click",function(){
+      S.q3.predFlag=null; save(); renderPanelKeepFeedback();
+    });
     $("q3-commit").addEventListener("click",function(){
       var r=readRat("q3-pred");
       if(!r){ showFeedback("bad","先在参数轴插旗或填预测位置。"); return; }
@@ -2984,6 +3025,8 @@ function exprRowsHTML(){
       breaks.map(function(_,i){ return S.q4.sources[kind+"-"+i]?SOURCE_NAME[S.q4.sources[kind+"-"+i]]:"待选来源"; })
         .concat([S.q4.sources[kind+"-"+breaks.length]?SOURCE_NAME[S.q4.sources[kind+"-"+breaks.length]]:"待选来源"]),
       S.tRat,(kind==="min"?"最小值":"最大值")+"轨迹分段条：彩色段是你标的分界划出的区间");
+    out+='<div class="inrow"><button class="btn" data-q4-break-clear="'+kind+'">清除'
+      +(kind==="min"?"最小值":"最大值")+"轨迹全部分界</button></div>";
     for(var i=0;i<=breaks.length;i++){
       var rangeTxt=i===0?("t < "+fmtRat(rat(breaks[0],4))+" 的那段")
         :(i===breaks.length?("t > "+fmtRat(rat(breaks[breaks.length-1],4))+" 的那段")
@@ -3006,6 +3049,19 @@ function exprRowsHTML(){
   return rows("min",minBr)+rows("max",maxBr);
 }
 function wireExprRows(){
+  document.querySelectorAll("[data-q4-break-clear]").forEach(function(b){
+    b.addEventListener("click",function(){
+      var kind=b.getAttribute("data-q4-break-clear");
+      if(kind==="min") S.q4.minBreaks=[]; else S.q4.maxBreaks=[];
+      Object.keys(S.q4.sources).forEach(function(k){
+        if(k.indexOf(kind+"-")===0) delete S.q4.sources[k]; });
+      Object.keys(S.q4.exprs).forEach(function(k){
+        if(k.indexOf(kind+"-")===0) delete S.q4.exprs[k]; });
+      save(); renderLower(); refreshTrajTools();
+      showFeedback("info","已清除"+(kind==="min"?"最小值":"最大值")
+        +"轨迹全部分界与各段来源、表达式，可在下图重新标分界。");
+    });
+  });
   document.querySelectorAll(".expr-in").forEach(function(inp){
     inp.addEventListener("input",function(){
       S.q4.exprs[inp.getAttribute("data-key")]=inp.value; save();
@@ -3360,7 +3416,7 @@ function panelQ5(){
   return panelShell("实验五 · 把窗打开一端（深挖，可跳过）",
     mode==="fixed"
       ?"固定题：f(x) = (x−1)²，轴锁定 x=1；窗口可开成 [t, t+2)，右端点不属于窗口（空心）。"
-      :"双动研究：闭窗 [t, t+2]，曲线 (x−h)²，轴 h 可动。与固定题分开，返回固定题自动恢复 h=1。",
+      :"双动研究：闭窗 [t, t+2]，曲线 (x−h)²，轴 h 可动。与固定题分开，返回固定题锁 h=1，切回双动恢复你的 h 草稿。",
     "<p>最高能无限接近，就一定取得到吗？</p>"
     +"<p>亲手制造两组半开实例：一组开端仍有最大值，一组没有最大值。注意不要把「半开区间无最值」当成通则。</p>",
     body,"q5");
@@ -3368,11 +3424,12 @@ function panelQ5(){
 function wireQ5(){
   setMainTools(flagToolsHTML(["max","min"]));
   $("q5-tab-fixed").addEventListener("click",function(){
+    syncQ5DraftFromView(); /* 离开双动前保存 h 草稿，固定题仍锁 h=1 */
     S.q5.mode="fixed"; V.hRat=rat(1); V.flags={max:[],min:[]}; V.q5Win=null;
     save(); renderAll();
   });
   $("q5-tab-double").addEventListener("click",function(){
-    S.q5.mode="double"; V.flags={max:[],min:[]}; V.q5Win=null;
+    S.q5.mode="double"; V.hRat=q5DraftH(); V.flags={max:[],min:[]}; V.q5Win=null;
     save(); renderAll();
   });
   function bindAns(id,key){
@@ -3463,6 +3520,7 @@ function wireQ5(){
   var hs=$("hslider");
   if(hs) hs.addEventListener("input",function(){
     V.hRat=rat(Math.round(parseFloat(hs.value)*100),100);
+    S.q5.doubleH={n:V.hRat.n,d:V.hRat.d}; save(); /* 草稿随拖随存，切页签/刷新不丢 */
     $("hread").textContent="h = "+fmtRat(V.hRat);
     renderMain();
   });
@@ -3491,7 +3549,7 @@ function wireQ5(){
     if(!S.q5.predH){ showFeedback("info","先锁定预测，再验证。"); return; }
     var pred=parseRat(S.q5.predH);
     if(!ratEq(S.tRat,rat(-1,2))) setTRat(rat(-1,2));
-    V.hRat=pred; renderMain();
+    V.hRat=pred; S.q5.doubleH={n:pred.n,d:pred.d}; renderMain();
     if(ratEq(pred,rat(1,2))){
       S.q5.predVerified=true;
       S.q5.equalFrames.push({tRat:rat(-1,2),hRat:pred});
@@ -3592,7 +3650,9 @@ function panelQ6(){
           return '<div class="rowline">'+numInput("bb-"+i,"分界 t =",v)
             +'<button class="btn small del" data-bb-del="'+i+'">删</button></div>';
         }).join("")+"</div>"
-      +'<div class="inrow"><button class="btn small" id="bb-add">加一处分界</button></div>'
+      +'<div class="inrow"><button class="btn small" id="bb-add">加一处分界</button>'
+      +'<button class="btn" id="bb-clear"'
+      +(b.bounds.some(function(v){return String(v).trim()!=="";})?"":" disabled")+">清除全部分界</button></div>" 
       +boundListStripHTML("bb-strip",b.bounds,-4,2,S.tRat,"出口 B 分段条：彩色段是你填的分界划出的区间")
       +"<h3>你选的关键帧</h3>"
       +'<div class="sub">把窗停到你认为关键的位置，插最高旗和最低旗，保存帧。至少要能说明：顶点在窗外时谁负责、顶点在窗内时谁负责、并列极值出现在哪。</div>'
@@ -3619,6 +3679,8 @@ function panelQ6(){
         }).join("")+"</div>"
       +boundListStripHTML("ch-strip",b2.challenge.bounds,-3,2,null,"换宽挑战分段条：彩色段是你填的临界划出的区间")
       +'<div class="inrow"><button class="btn small" id="ch-add">加一处临界</button>'
+      +'<button class="btn" id="ch-clear"'
+      +(b2.challenge.bounds.some(function(v){return String(v).trim()!=="";})?"":" disabled")+">清除全部临界</button>" 
       +numInput("ch-maxv","s=−0.5 最大值 =",b2.challenge.maxv||"")
       +numInput("ch-maxx","在 x =",b2.challenge.maxx||"")+"</div>"
       +'<div class="inrow">'+numInput("ch-minv","最小值 =",b2.challenge.minv||"")
@@ -3722,6 +3784,10 @@ function wireQ6(){
     $("ch-add").addEventListener("click",function(){
       bc.challenge.bounds.push(""); save(); renderPanelKeepFeedback();
     });
+    var chClear=$("ch-clear");
+    if(chClear) chClear.addEventListener("click",function(){
+      bc.challenge.bounds=[""]; save(); renderPanelKeepFeedback();
+    });
     ["maxv","maxx","minv","minx1","minx2"].forEach(function(k){
       var el=$("ch-"+k); if(!el) return;
       el.addEventListener("input",function(){ bc.challenge[k]=el.value; save(); });
@@ -3803,6 +3869,10 @@ function wireQ6(){
   bindBound("bb",b.bounds,true);
   $("bb-add").addEventListener("click",function(){
     b.bounds.push(""); exitEdit("b"); save(); renderPanelKeepFeedback();
+  });
+  var bbClear=$("bb-clear");
+  if(bbClear) bbClear.addEventListener("click",function(){
+    b.bounds=[""]; exitEdit("b"); save(); renderPanelKeepFeedback();
   });
   var reason=$("b-reason");
   reason.addEventListener("input",function(){ b.reason=reason.value; exitEdit("b"); save(); });

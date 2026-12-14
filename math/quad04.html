@@ -127,6 +127,9 @@
   .draftbar{ display:flex; gap:6px; flex-wrap:wrap; align-items:center; margin-top:8px;
     border-top:1px dashed var(--line2); padding-top:8px; }
   .draftbar .btn{ min-height:44px; min-width:44px; }
+  #pen-diag{ position:fixed; right:10px; bottom:10px; z-index:70; display:none;
+    background:rgba(20,40,50,.88); color:#fff; border-radius:8px; padding:5px 9px;
+    font-size:12px; line-height:1.4; pointer-events:none; max-width:78vw; }
 </style>
 </head>
 <body>
@@ -192,6 +195,7 @@
     <div id="panel"></div>
   </div>
 </div>
+<div id="pen-diag" aria-hidden="true">指针 — · penCount 0 · 最近 —</div>
 <div class="modal" id="helpmodal" role="dialog" aria-label="使用说明">
   <div class="sheet">
     <h2>使用说明</h2>
@@ -228,6 +232,16 @@ function ratSub(a,b){ return rat(a.n*b.d-b.n*a.d,a.d*b.d); }
 function ratMul(a,b){ return rat(a.n*b.n,a.d*b.d); }
 function ratVal(a){ return a.n/a.d; }
 function ratStr(a){ if(!a) return "?"; if(a.d===1) return String(a.n).replace("-","−"); return String(a.n).replace("-","−")+"/"+a.d; }
+/* 显示用：有限小数写小数（−127/50 → −2.54），不改内部精确值；非有限小数保留分数 */
+function fmtRat(a){
+  if(!a) return "?";
+  if(a.d===1) return String(a.n).replace("-","−");
+  if(1000%a.d===0){
+    var s=(a.n/a.d).toFixed(3).replace(/0+$/,"").replace(/\.$/,"");
+    return s.replace("-","−");
+  }
+  return ratStr(a);
+}
 function parseRat(s){
   if(s===null||s===undefined) return null;
   s=String(s).trim().replace(/−/g,"-").replace(/＋/g,"+").replace(/\s+/g,"");
@@ -483,7 +497,7 @@ function setTestMode(on){
     var raw=null; try{ raw=localStorage.getItem(LS_KEY); }catch(e){}
     testBackup=raw; testMode=true;
     btn.textContent="测试模式：开（不记入学生存档）"; btn.classList.add("warn-on"); btn.setAttribute("aria-pressed","true");
-    renderAll();
+    renderAll(); updatePenDiag();
   }else if(!on && testMode){
     testMode=false;
     try{
@@ -494,7 +508,7 @@ function setTestMode(on){
     load(); /* 空档时回到全新状态，立即渲染还原（P1-08） */
     btn.textContent="测试模式：关"; btn.classList.remove("warn-on"); btn.setAttribute("aria-pressed","false");
     V.flags={max:[],min:[]}; V.mode="drag"; V.lowerMode=null; V.probeTq=null; V.showTruth=false;
-    renderAll();
+    renderAll(); updatePenDiag();
   }
 }
 function record(expId,text){
@@ -686,7 +700,7 @@ function renderMain(){
     return '<polygon points="'+tri+'" fill="'+col+'"/>'
       +'<circle cx="'+px+'" cy="'+py+'" r="5" fill="'+col+'"/>'
       +'<text x="'+px+'" y="'+ly+'" font-size="14" font-weight="700" fill="'+col+'" text-anchor="middle">'
-      +lab+" ("+ratStr(xRat)+", "+ratStr(yRat)+")</text>";
+      +lab+" ("+fmtRat(xRat)+", "+fmtRat(yRat)+")</text>";
   }
   V.flags.max.forEach(function(x){ out+=flag(x,"max"); });
   V.flags.min.forEach(function(x){ out+=flag(x,"min"); });
@@ -696,12 +710,12 @@ function renderMain(){
   if(ctx.fixedWin){ tc.style.display="none"; }
   else{
     tc.style.display="";
-    $("tread").textContent="t = "+ratStr(S.tRat);
+    $("tread").textContent="t = "+fmtRat(S.tRat);
     var sl=$("tslider");
     sl.min=ctx.tMin; sl.max=ctx.tMax;
     if(document.activeElement!==sl) sl.value=String(ratVal(S.tRat));
     var ti=$("tinput");
-    if(document.activeElement!==ti) ti.value=ratStr(S.tRat).replace("−","-");
+    if(document.activeElement!==ti) ti.value=fmtRat(S.tRat).replace("−","-");
   }
   $("maincap").textContent=ctx.label+"；窗口 "+ctx.winName
     +(ctx.halfOpen?"（右端空心，不属于窗口）":"")
@@ -715,14 +729,31 @@ function clampT(r){
 }
 function setTRat(r,keepFlags){
   r=clampT(r);
-  if(!ratEq(r,S.tRat)){ S.tRat=r; syncTq(); if(!keepFlags) V.flags={max:[],min:[]}; }
+  var retracted=null;
+  if(!ratEq(r,S.tRat)){
+    S.tRat=r; syncTq();
+    if(!keepFlags&&(V.flags.max.length||V.flags.min.length)){
+      /* 窗移动后旧旗属于上一帧：自动收回并点名提示，不挡新操作 */
+      retracted={max:V.flags.max.slice(),min:V.flags.min.slice()};
+      V.flags={max:[],min:[]};
+    }
+  }
   renderMain(); save();
+  if(retracted){
+    var parts=[];
+    if(retracted.max.length) parts.push("最高旗 x="+retracted.max.map(fmtRat).join("、"));
+    if(retracted.min.length) parts.push("最低旗 x="+retracted.min.map(fmtRat).join("、"));
+    showFeedback("info","窗移动了，上一帧的旗（"+parts.join("，")
+      +"）已自动收回。请在当前窗 ["
+      +fmtRat(S.tRat)+", "+fmtRat(ratAdd(S.tRat,rat(getCtx().width)))
+      +"] 内重新插最高旗和最低旗，再按快门。");
+  }
 }
 function setTq(tq){ setTRat(rat(tq,4)); }
 function svgPoint(svg,ev){
   var r=svg.getBoundingClientRect();
-  var w=r.width||900, h=r.height||560;
   var vb=svg.viewBox.baseVal;
+  var w=r.width||vb.width, h=r.height||vb.height;
   return {x:(ev.clientX-r.left)/w*vb.width, y:(ev.clientY-r.top)/h*vb.height};
 }
 /* 落旗吸附：候选点（两端/顶点/四分之一格）。笔尖预览与实际落旗共用同一套吸附，保证预览即落点 */
@@ -772,21 +803,172 @@ function plantFlag(kind,xFloat,yFloat,tolScale){
    笔与手指同等好用：笔落点精确无偏移、拖动贴笔尖不做平滑滞后；
    手指落旗热区放大。草稿只作演算：不判分、不进手记、不存档。 */
 var PEN={ penCount:0, penUpAt:0, lastType:null, hover:null, tip:null,
-  draftOn:false, eraser:false, strokes:{main:[],lower:[]}, cur:null };
+  draftOn:false, eraser:false, strokes:{main:[],lower:[]}, cur:null,
+  lastAction:"—", lastPenAt:0, activePenId:null, cleanups:[],
+  surfaceEvents:{}, buttonTap:null, suppressButtonClick:null,
+  allowingSyntheticClick:false };
 function penType(ev){ return ev.pointerType||"mouse"; }
 function penIsDown(){ return PEN.penCount>0; }
-/* 防误触门：笔落下期间及抬笔后 350ms 内，画布忽略 touch（手掌/手指误触） */
+function updatePenDiag(action){
+  if(action) PEN.lastAction=action;
+  var el=$("pen-diag"); if(!el) return;
+  el.textContent="指针 "+(PEN.lastType||"—")+" · penCount "+PEN.penCount
+    +" · 最近 "+PEN.lastAction;
+  el.style.display=testMode?"block":"none";
+}
+function runPenCleanups(){
+  PEN.cleanups.forEach(function(fn){ try{ fn(); }catch(e){} });
+}
+/* 笔状态校准：Safari 若丢失 pointerup，残留 drag/草稿/计数不能永久吞掉后续笔。 */
+function resetPenResidue(action,markUp){
+  PEN.penCount=0; PEN.activePenId=null;
+  if(markUp) PEN.penUpAt=Date.now();
+  if(PEN.cur) endStroke();
+  runPenCleanups();
+  PEN.hover=null; PEN.tip=null;
+  renderOverlays();
+  updatePenDiag(action||"笔状态校准");
+}
+/* 防误触门：笔落下期间及抬笔后 350ms 内，画布忽略 touch（手掌/手指误触）。
+   pen 自身永不被门拦；笔状态若已长时间无活动，视为 pointerup 丢失并先校准。 */
 function penGate(ev){
   var ty=penType(ev); PEN.lastType=ty;
-  if(ty==="touch"&&(penIsDown()||Date.now()-PEN.penUpAt<350)) return false;
+  if(ty==="pen") return true;
+  if(ty==="touch"&&penIsDown()&&PEN.lastPenAt
+     &&Date.now()-PEN.lastPenAt>2000){
+    resetPenResidue("笔状态过期校准",false);
+  }
+  if(ty==="touch"&&(penIsDown()||Date.now()-PEN.penUpAt<350)){
+    updatePenDiag("被门拦 touch");
+    return false;
+  }
   return true;
 }
-function penDownTrack(ev){ if(penType(ev)==="pen"){ PEN.penCount++; PEN.hover=null; } }
-function penUpTrack(ev){
-  if(penType(ev)==="pen"){ PEN.penCount=Math.max(0,PEN.penCount-1); PEN.penUpAt=Date.now(); }
+function penDownTrack(ev){
+  if(penType(ev)!=="pen") return;
+  /* 新笔永远优先：先清旧笔残留，再把计数校准为 1，不累积卡死。 */
+  if(PEN.cur&&PEN.cur.id!==ev.pointerId) endStroke();
+  runPenCleanups();
+  PEN.penCount=1; PEN.activePenId=ev.pointerId;
+  PEN.lastPenAt=Date.now(); PEN.lastType="pen"; PEN.hover=null;
+  updatePenDiag();
 }
-document.addEventListener("pointerup",penUpTrack);
-document.addEventListener("pointercancel",penUpTrack);
+function penDocumentEnd(ev){
+  if(penType(ev)!=="pen") return;
+  PEN.lastType="pen"; PEN.lastPenAt=Date.now();
+  resetPenResidue("笔抬起",true);
+}
+document.addEventListener("pointerup",penDocumentEnd);
+document.addEventListener("pointercancel",penDocumentEnd);
+/* pointer 与 touch 同一物理接触去重：只认同类型（stylus touch 与 pen 同类），
+   被门拦的掌触不记录，避免吞掉紧接着的真笔。 */
+function isSurfaceDuplicate(surface,family,type,x,y){
+  var last=PEN.surfaceEvents[surface];
+  if(!last||last.family===family||last.type!==type) return false;
+  if(Date.now()-last.at>=700) return false;
+  if(Math.abs(x-last.x)>24||Math.abs(y-last.y)>24) return false;
+  updatePenDiag("去重 "+family+" "+type);
+  return true;
+}
+function recordSurfaceEvent(surface,family,type,x,y){
+  PEN.surfaceEvents[surface]={family:family,type:type,x:x,y:y,at:Date.now()};
+}
+function touchPointOf(ev){
+  return (ev.changedTouches&&ev.changedTouches[0])
+      || (ev.touches&&ev.touches[0]) || null;
+}
+function touchAsPointer(ev,phase){
+  var t=touchPointOf(ev); if(!t) return null;
+  return { pointerType:t.touchType==="stylus"?"pen":"touch",
+    pointerId:"touch-"+t.identifier, clientX:t.clientX, clientY:t.clientY,
+    buttons:phase==="end"?0:1, button:0,
+    preventDefault:function(){ if(ev.preventDefault) ev.preventDefault(); } };
+}
+/* 老 Safari 笔可能只以 touchstart 到达：映射到同一落点/拖动逻辑。 */
+function attachTouchFallback(el,surface,down,move,end){
+  if(!el) return;
+  el.addEventListener("touchstart",function(ev){
+    var p=touchAsPointer(ev,"down"); if(!p) return;
+    down(p,"touch"); ev.preventDefault();
+  },{passive:false});
+  el.addEventListener("touchmove",function(ev){
+    var p=touchAsPointer(ev,"move"); if(!p) return;
+    if(move) move(p,"touch");
+    ev.preventDefault();
+  },{passive:false});
+  function touchEnd(ev){
+    var p=touchAsPointer(ev,"end"); if(!p) return;
+    if(end) end(p,"touch");
+    /* stylus 以 touch 形式抬起时同样统一清理；与 pointerup 重复到达则不延长防误触窗 */
+    if(p.pointerType==="pen"
+       &&!(PEN.penCount===0&&Date.now()-PEN.penUpAt<700))
+      penDocumentEnd(p);
+    ev.preventDefault();
+  }
+  el.addEventListener("touchend",touchEnd,{passive:false});
+  el.addEventListener("touchcancel",touchEnd,{passive:false});
+}
+/* 按钮 pen 兜底：Safari 若不为笔生成 click，350ms 后主动触发一次；
+   原生 click 先到则取消兜底，兜底后迟到的原生 click 被抑制，防双触发。 */
+function closestButton(el){
+  if(!el||!el.closest) return null;
+  return el.closest('button,[role="button"]');
+}
+document.addEventListener("pointerdown",function(ev){
+  if(penType(ev)!=="pen") return;
+  /* 新笔落下先校准旧笔残留（捕获阶段，早于画布处理） */
+  if(PEN.penCount>0&&PEN.activePenId!==ev.pointerId)
+    resetPenResidue("新笔接管校准",false);
+},true);
+document.addEventListener("pointermove",function(ev){
+  if(penType(ev)==="pen"&&ev.buttons) PEN.lastPenAt=Date.now();
+},true);
+document.addEventListener("pointerdown",function(ev){
+  if(penType(ev)!=="pen") return;
+  PEN.lastType="pen"; PEN.lastPenAt=Date.now();
+  var btn=closestButton(ev.target);
+  if(btn){
+    if(PEN.suppressButtonClick&&PEN.suppressButtonClick.el===btn)
+      PEN.suppressButtonClick=null;
+    PEN.buttonTap={el:btn,downAt:Date.now(),upAt:0,clicked:false,timer:null};
+    updatePenDiag("按钮按下 pen");
+  }
+});
+document.addEventListener("click",function(ev){
+  var btn=closestButton(ev.target); if(!btn) return;
+  var sup=PEN.suppressButtonClick;
+  if(sup&&sup.el===btn&&Date.now()<sup.until&&!PEN.allowingSyntheticClick){
+    ev.preventDefault(); ev.stopPropagation();
+    PEN.suppressButtonClick=null;
+    updatePenDiag("按钮迟到 click 已抑制");
+    return;
+  }
+  var tap=PEN.buttonTap;
+  if(tap&&tap.el===btn&&!tap.clicked){
+    tap.clicked=true;
+    if(tap.timer){ clearTimeout(tap.timer); tap.timer=null; }
+    updatePenDiag("按钮 pen");
+  }
+},true);
+document.addEventListener("pointerup",function(ev){
+  if(penType(ev)!=="pen") return;
+  var btn=closestButton(ev.target); if(!btn||btn.disabled) return;
+  var tap=PEN.buttonTap;
+  if(!tap||tap.el!==btn)
+    tap=PEN.buttonTap={el:btn,downAt:0,upAt:0,clicked:false,timer:null};
+  tap.upAt=Date.now(); tap.clicked=false;
+  if(tap.timer) clearTimeout(tap.timer);
+  updatePenDiag("按钮 pen");
+  tap.timer=setTimeout(function(){
+    tap.timer=null;
+    if(PEN.buttonTap!==tap||tap.clicked) return;
+    tap.clicked=true;
+    updatePenDiag("按钮 pen 兜底");
+    PEN.allowingSyntheticClick=true;
+    try{ btn.click(); }finally{ PEN.allowingSyntheticClick=false; }
+    PEN.suppressButtonClick={el:btn,until:Date.now()+700};
+  },350);
+});
 function penEraserEnd(ev){ return ev.button===5||(ev.buttons&32)!==0; }
 function overlayEl(surface){ return $(surface+"-overlay"); }
 function strokeVisible(st){ return !!st.blind===isExitBlind(); }
@@ -925,37 +1107,55 @@ function lowerHover(ev){
 }
 
 (function(){
-  var svg=$("main"), drag=null; /* {id,type,startX,startT,startH} */
-  svg.addEventListener("pointerdown",function(ev){
+  var svg=$("main"), drag=null; /* {id,type,startX,startT,startH,startedAt,lastAt} */
+  PEN.cleanups.push(function(){
+    if(drag&&drag.type==="pen"){
+      drag=null;
+      if(PEN.tip&&PEN.tip.surface==="main"){ PEN.tip=null; renderOverlay("main"); }
+    }
+  });
+  function mainDown(ev,family){
     var ty=penType(ev);
+    if(isSurfaceDuplicate("main",family,ty,ev.clientX,ev.clientY)){
+      ev.preventDefault(); return;
+    }
     if(!penGate(ev)){ ev.preventDefault(); return; } /* 笔在场时手掌/手指误触忽略 */
+    recordSurfaceEvent("main",family,ty,ev.clientX,ev.clientY);
     var p=svgPoint(svg,ev);
     if(ty==="pen"){
-      if(drag&&drag.type==="touch") drag=null; /* 笔接管，取消手指拖动 */
+      drag=null; /* 新笔永远优先接管，旧 drag（无论类型/是否卡死）不吞新笔 */
       penDownTrack(ev); clearHover("main");
       if(PEN.draftOn||penEraserEnd(ev)){
         startStroke("main",svg,ev);
+        updatePenDiag("草稿 pen");
         try{ svg.setPointerCapture(ev.pointerId); }catch(e){}
         ev.preventDefault(); return;
       }
+    }else if(drag&&Date.now()-(drag.lastAt||drag.startedAt||0)>2000){
+      drag=null; /* 旧指针已无活动（pointerup 丢失），强制释放 */
+      updatePenDiag("旧 drag 过期释放");
     }
-    if(drag){ ev.preventDefault(); return; } /* 已有指针在拖，后来者不打断 */
+    if(drag){ ev.preventDefault(); return; } /* 已有活动指针在拖，后来者不打断 */
     if(V.mode==="maxflag"||V.mode==="minflag"){
       /* 出点在捕获之前；笔精确落点，手指放大热区 */
       plantFlag(V.mode==="maxflag"?"max":"min",invMx(p.x),invMy(p.y),ty==="touch"?1.7:1);
+      updatePenDiag("落旗 "+ty);
     }else{
-      drag={id:ev.pointerId,type:ty,startX:p.x,startT:S.tRat,startH:V.hRat};
+      drag={id:ev.pointerId,type:ty,startX:p.x,startT:S.tRat,startH:V.hRat,
+        startedAt:Date.now(),lastAt:Date.now()};
+      updatePenDiag("拖窗 "+ty);
     }
     try{ svg.setPointerCapture(ev.pointerId); }catch(e){}
     ev.preventDefault();
-  });
-  svg.addEventListener("pointermove",function(ev){
+  }
+  function mainMove(ev){
     var ty=penType(ev);
     if(PEN.cur&&PEN.cur.surface==="main"&&ev.pointerId===PEN.cur.id){
       moveStroke(svg,ev); ev.preventDefault(); return;
     }
     if(ty==="pen"&&!ev.buttons&&!drag){ mainHover(ev); return; }
     if(!drag||ev.pointerId!==drag.id) return; /* 非拖动指针（含误触 touch）不移动窗 */
+    drag.lastAt=Date.now();
     var p=svgPoint(svg,ev);
     var dx=(p.x-drag.startX)/MW*(VIEW.x1-VIEW.x0);
     var ctx=getCtx();
@@ -975,17 +1175,20 @@ function lowerHover(ev){
         text:ctx.fixedWin?("h = "+ratStr(V.hRat)):("t = "+ratStr(S.tRat))};
       renderOverlay("main");
     }
-  });
-  function end(ev){
+  }
+  function mainEnd(ev){
     if(PEN.cur&&PEN.cur.surface==="main"&&ev.pointerId===PEN.cur.id) endStroke();
     if(drag&&ev.pointerId===drag.id){
       drag=null;
       if(PEN.tip&&PEN.tip.surface==="main"){ PEN.tip=null; renderOverlay("main"); }
     }
   }
-  svg.addEventListener("pointerup",end);
-  svg.addEventListener("pointercancel",end);
+  svg.addEventListener("pointerdown",function(ev){ mainDown(ev,"pointer"); });
+  svg.addEventListener("pointermove",mainMove);
+  svg.addEventListener("pointerup",mainEnd);
+  svg.addEventListener("pointercancel",mainEnd);
   svg.addEventListener("pointerleave",function(){ clearHover("main"); });
+  attachTouchFallback(svg,"main",mainDown,mainMove,mainEnd);
 })();
 
 /* ============ 下图（轨迹） ============ */
@@ -1147,33 +1350,44 @@ function lowerClick(ev){
 }
 (function(){
   var svg=$("lower");
-  svg.addEventListener("pointerdown",function(ev){
+  function lowerDown(ev,family){
+    var ty=penType(ev);
+    if(isSurfaceDuplicate("lower",family,ty,ev.clientX,ev.clientY)){
+      ev.preventDefault(); return;
+    }
     if(!penGate(ev)){ ev.preventDefault(); return; } /* 笔在场时误触忽略 */
-    if(penType(ev)==="pen"){
+    recordSurfaceEvent("lower",family,ty,ev.clientX,ev.clientY);
+    if(ty==="pen"){
       penDownTrack(ev); clearHover("lower");
       if(PEN.draftOn||penEraserEnd(ev)){
         startStroke("lower",svg,ev);
+        updatePenDiag("草稿 pen");
         try{ svg.setPointerCapture(ev.pointerId); }catch(e){}
         ev.preventDefault(); return;
       }
     }
     lowerClick(ev); /* 出点在捕获之前 */
+    updatePenDiag("下图落点 "+ty);
     try{ svg.setPointerCapture(ev.pointerId); }catch(e){}
     ev.preventDefault();
-  });
-  svg.addEventListener("pointermove",function(ev){
+  }
+  function lowerMove(ev){
     if(PEN.cur&&PEN.cur.surface==="lower"&&ev.pointerId===PEN.cur.id){
       moveStroke(svg,ev); ev.preventDefault(); return;
     }
     if(penType(ev)==="pen"&&!ev.buttons&&!penIsDown()) lowerHover(ev);
-  });
-  function end(ev){
+  }
+  function lowerEnd(ev){
     if(PEN.cur&&PEN.cur.surface==="lower"&&ev.pointerId===PEN.cur.id) endStroke();
   }
-  svg.addEventListener("pointerup",end);
-  svg.addEventListener("pointercancel",end);
+  svg.addEventListener("pointerdown",function(ev){ lowerDown(ev,"pointer"); });
+  svg.addEventListener("pointermove",lowerMove);
+  svg.addEventListener("pointerup",lowerEnd);
+  svg.addEventListener("pointercancel",lowerEnd);
   svg.addEventListener("pointerleave",function(){ clearHover("lower"); });
+  attachTouchFallback(svg,"lower",lowerDown,lowerMove,lowerEnd);
 })();
+
 /* 轨迹判分：关键点（t=−2,−1,0,1,2）精确，弧段容差，分界精确 */
 function trajValueAt(pts,tq){
   if(!pts.length) return null;
@@ -1346,7 +1560,7 @@ $("tset").addEventListener("click",function(){
     showFeedback("info","t 超出这一题的范围 ["+ctx.tMin+", "+ctx.tMax+"]，已移到边界。");
   }
   setTRat(r); /* 精确输入不吸附改题 */
-  var ti=$("tinput"); ti.value=ratStr(S.tRat).replace("−","-");
+  var ti=$("tinput"); ti.value=fmtRat(S.tRat).replace("−","-");
 });
 $("fitwin").addEventListener("click",function(){
   V.fitNonce++; renderMain();
@@ -1412,15 +1626,36 @@ var CAT_NAME={left:"窗全在轴左",cross:"窗跨轴",right:"窗全在轴右"};
 /* kind: both（实验一）| min（实验二）| max（实验三） */
 function judgeFlagsCtx(ctx,tRat,flags,kind){
   var e=extremaGen(tRat,ctx.width,ctx.axis,ctx.dir,ctx.off), probs=[];
-  if(kind==="both"||kind==="max"){
-    if(!flags.max.length) probs.push("还没有插最高旗");
-    else if(!sameRatSet(flags.max,e.maxX))
-      probs.push(flags.max.length<e.maxX.length?"最高旗仍有遗漏":"有最高旗不在最高处");
+  var t2=ratAdd(tRat,rat(ctx.width));
+  function outside(list){
+    return list.filter(function(x){
+      return ratCmp(x,tRat)<0||ratCmp(x,t2)>0
+        ||(ctx.halfOpen&&ratEq(x,t2))||(ctx.leftOpen&&ratEq(x,tRat));
+    });
   }
-  if(kind==="both"||kind==="min"){
-    if(!flags.min.length) probs.push("还没有插最低旗");
-    else if(!sameRatSet(flags.min,e.minX)) probs.push("最低旗的位置不对");
+  function judgeOne(list,want,name,tool){
+    if(!list.length){
+      probs.push("缺"+name+"：先选「"+tool+"」，在当前窗内"+name.replace("旗","处")+"落旗");
+      return;
+    }
+    var out=outside(list);
+    if(out.length){
+      probs.push(name+" x="+out.map(fmtRat).join("、")+" 不在当前窗 ["
+        +fmtRat(tRat)+", "+fmtRat(t2)+"] 内，已失效，请在窗内重新插"+name);
+      return;
+    }
+    if(sameRatSet(list,want)) return;
+    var wrong=list.filter(function(x){
+      return !want.some(function(w){ return ratEq(w,x); });
+    });
+    if(wrong.length)
+      probs.push(name+" x="+wrong.map(fmtRat).join("、")+" 不在"
+        +name.replace("旗","处")+"，对照窗内曲线再找"+name.replace("旗","点"));
+    if(list.length<want.length)
+      probs.push(name+"仍有遗漏：还有一处同高"+name.replace("旗","点")+"没插");
   }
+  if(kind==="both"||kind==="max") judgeOne(flags.max,e.maxX,"最高旗","插最高旗");
+  if(kind==="both"||kind==="min") judgeOne(flags.min,e.minX,"最低旗","插最低旗");
   return probs;
 }
 function judgeFlags(tq,flags,kind){
@@ -1450,9 +1685,9 @@ function saveFrame(expId){
         S.samples.push({tq:fr.tq,kind:"min",vq:Math.round(Math.pow(ratVal(x)-1,2)*4)});
       });
     var parts=[];
-    if(kind!=="min") parts.push("最高旗在 x="+fr.max.map(ratStr).join("、"));
-    if(kind!=="max") parts.push("最低旗在 x="+fr.min.map(ratStr).join("、"));
-    record(expId,"保存帧 t="+ratStr(fr.tRat)+"："+parts.join("，")
+    if(kind!=="min") parts.push("最高旗在 x="+fr.max.map(fmtRat).join("、"));
+    if(kind!=="max") parts.push("最低旗在 x="+fr.min.map(fmtRat).join("、"));
+    record(expId,"保存帧 t="+fmtRat(fr.tRat)+"："+parts.join("，")
       +(fr.ok?"。":"（这一帧后来发现有问题，保留原样。）"));
   }
   save();
@@ -1485,9 +1720,9 @@ function framesListHTML(expId){
   if(!list.length) return '<div class="sub">还没有保存的帧。</div>';
   return '<ul class="framelist">'+list.map(function(f){
     var parts=[];
-    if(f.max.length) parts.push("最高旗 x="+f.max.map(ratStr).join("、"));
-    if(f.min.length) parts.push("最低旗 x="+f.min.map(ratStr).join("、"));
-    return "<li>t = "+ratStr(f.tRat)+"，窗 ["+ratStr(f.tRat)+", "+ratStr(ratAdd(f.tRat,rat(2)))+"]；"
+    if(f.max.length) parts.push("最高旗 x="+f.max.map(fmtRat).join("、"));
+    if(f.min.length) parts.push("最低旗 x="+f.min.map(fmtRat).join("、"));
+    return "<li>t = "+fmtRat(f.tRat)+"，窗 ["+fmtRat(f.tRat)+", "+fmtRat(ratAdd(f.tRat,rat(2)))+"]；"
       +parts.join("，")+(f.ok?"":"（未成立，保留原样）")+"</li>";
   }).join("")+"</ul>";
 }
@@ -1531,7 +1766,7 @@ function panelQ1(){
       +'<div class="sub">你已经留下了几帧。回头看：按窗口和对称轴的位置关系，给每一帧成立的样例归类。</div>'
       +okFrames.map(function(f,i){
           var cur=S.q1.classified[i]||"";
-          return '<div class="rowline"><span>帧 '+(i+1)+"（t = "+ratStr(f.tRat)+"）：</span>"
+          return '<div class="rowline"><span>帧 '+(i+1)+"（t = "+fmtRat(f.tRat)+"）：</span>"
             +'<select class="slot-sel q1-class" data-i="'+i+'"><option value="">选一类</option>'
             +["left","cross","right"].map(function(c){
                 return '<option value="'+c+'"'+(cur===c?" selected":"")+">"+CAT_NAME[c]+"</option>";
@@ -1567,8 +1802,14 @@ function panelQ1(){
 function wireQ1(){
   setMainTools(flagToolsHTML(["max","min"]));
   $("q1-shutter").addEventListener("click",function(){
-    if(!V.flags.max.length&&!V.flags.min.length){
-      showFeedback("info","先插旗再按快门：这一帧要留下你判断的最高点和最低点位置。"); return;
+    if(!V.flags.max.length||!V.flags.min.length){
+      var miss=[];
+      if(!V.flags.max.length) miss.push("缺最高旗");
+      if(!V.flags.min.length) miss.push("缺最低旗");
+      showFeedback("info","还不能保存："+miss.join("，也")
+        +"。请在当前窗 ["+fmtRat(S.tRat)+", "+fmtRat(ratAdd(S.tRat,rat(2)))
+        +"] 内插好最高旗和最低旗，再按快门。已插的旗不会被收走。");
+      return;
     }
     var r=saveFrame("q1"); V.flags={max:[],min:[]};
     if(r.dup) showFeedback("info","这一帧和之前保存的完全一样，重复帧只计一次。换个位置再拍。");
@@ -1717,8 +1958,13 @@ function wireQ2(){
   setMainTools(flagToolsHTML(["max","min"]));
   var strip=$("pstrip");
   if(strip){
-    strip.addEventListener("pointerdown",function(ev){
+    var stripDown=function(ev,family){
+      var ty=penType(ev);
+      if(isSurfaceDuplicate("pstrip",family,ty,ev.clientX,ev.clientY)){
+        ev.preventDefault(); return;
+      }
       if(!penGate(ev)){ ev.preventDefault(); return; }
+      recordSurfaceEvent("pstrip",family,ty,ev.clientX,ev.clientY);
       penDownTrack(ev);
       var r=strip.getBoundingClientRect(), w=r.width||760;
       var t=-3+(ev.clientX-r.left)/w*6;
@@ -1727,9 +1973,12 @@ function wireQ2(){
       if(i>=0) S.q2.bounds.splice(i,1); else S.q2.bounds.push(tq);
       S.q2.labels=[];
       save(); renderPanelKeepFeedback();
+      updatePenDiag("参数条 "+ty);
       try{ strip.setPointerCapture(ev.pointerId); }catch(e){}
       ev.preventDefault();
-    });
+    };
+    strip.addEventListener("pointerdown",function(ev){ stripDown(ev,"pointer"); });
+    attachTouchFallback(strip,"pstrip",stripDown,null,null);
   }
   document.querySelectorAll(".q2-label").forEach(function(sel){
     sel.addEventListener("change",function(){
@@ -1963,16 +2212,26 @@ function wireQ3(){
   }
   if(!S.q3.prediction){
     var axis=$("q3-paxis");
-    if(axis) axis.addEventListener("pointerdown",function(ev){
-      if(!penGate(ev)){ ev.preventDefault(); return; }
-      penDownTrack(ev);
-      var r=axis.getBoundingClientRect(), w=r.width||760;
-      var t=-3+(ev.clientX-r.left)/w*5;
-      S.q3.predFlag=Math.max(-12,Math.min(8,Math.round(t*4)));
-      save(); renderPanelKeepFeedback();
-      try{ axis.setPointerCapture(ev.pointerId); }catch(e){}
-      ev.preventDefault();
-    });
+    if(axis){
+      var axisDown=function(ev,family){
+        var ty=penType(ev);
+        if(isSurfaceDuplicate("paxis",family,ty,ev.clientX,ev.clientY)){
+          ev.preventDefault(); return;
+        }
+        if(!penGate(ev)){ ev.preventDefault(); return; }
+        recordSurfaceEvent("paxis",family,ty,ev.clientX,ev.clientY);
+        penDownTrack(ev);
+        var r=axis.getBoundingClientRect(), w=r.width||760;
+        var t=-3+(ev.clientX-r.left)/w*5;
+        S.q3.predFlag=Math.max(-12,Math.min(8,Math.round(t*4)));
+        save(); renderPanelKeepFeedback();
+        updatePenDiag("预测轴 "+ty);
+        try{ axis.setPointerCapture(ev.pointerId); }catch(e){}
+        ev.preventDefault();
+      };
+      axis.addEventListener("pointerdown",function(ev){ axisDown(ev,"pointer"); });
+      attachTouchFallback(axis,"paxis",axisDown,null,null);
+    }
     $("q3-commit").addEventListener("click",function(){
       var r=readRat("q3-pred");
       if(!r){ showFeedback("bad","先在参数轴插旗或填预测位置。"); return; }
@@ -3107,7 +3366,9 @@ window.__quad04={
   isTestMode:function(){ return testMode; },
   notebookHTML:notebookHTML, isExitBlind:isExitBlind, exitCurrentPassed:exitCurrentPassed,
   sourceCounterexample:sourceCounterexample, getCtx:getCtx,
-  pen:PEN, penState:function(){ return {penDown:penIsDown(),lastType:PEN.lastType,
+  pen:PEN, penState:function(){ return {penDown:penIsDown(),penCount:PEN.penCount,
+    lastType:PEN.lastType,lastAction:PEN.lastAction,
+    diagVisible:$("pen-diag").style.display==="block",
     draftOn:PEN.draftOn,eraser:PEN.eraser,hover:!!PEN.hover,
     strokesMain:PEN.strokes.main.length,strokesLower:PEN.strokes.lower.length}; },
   hashStr:hashStr, LS_KEY:LS_KEY

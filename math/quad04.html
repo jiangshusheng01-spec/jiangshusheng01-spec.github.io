@@ -84,6 +84,17 @@
   textarea.slot-txt{ height:auto; width:100%; padding:10px; font:inherit; font-size:15px; }
   .sign-toggle{ min-width:48px; height:48px; font-size:18px; font-weight:700; border:2px solid var(--line);
     border-radius:8px; background:var(--card2); color:var(--ink); }
+  /* 数学符号键盘：聚焦表达式/理由框时内联出现在框后（推开下方内容，不遮挡提交按钮） */
+  .mathkb{ display:none; flex:0 0 100%; width:100%; margin:6px 0 2px; padding:8px;
+    border:1.5px solid var(--line); border-radius:10px; background:var(--card2); }
+  .mathkb.show{ display:block; }
+  .mathkb .mkb-lab{ font-size:12.5px; color:var(--muted); margin-bottom:6px; }
+  .mathkb-row{ display:flex; flex-wrap:wrap; gap:6px; }
+  .mathkb button{ min-width:44px; min-height:44px; padding:6px 10px; font-size:17px;
+    border:1.5px solid var(--line); border-radius:8px; background:var(--card); color:var(--ink); }
+  .mathkb button:active{ border-color:var(--accent); background:var(--accent-soft); }
+  .mathkb button.mkb-tpl{ font-size:15px; font-weight:600;
+    background:var(--accent-soft); border-color:var(--accent); }
   select.slot-sel{ height:48px; font-size:16px; border:2px solid var(--line); border-radius:8px;
     background:var(--card); color:var(--ink); padding:0 8px; }
   .feedback{ border-radius:10px; padding:11px 14px; margin:10px 0; line-height:1.65; display:none; }
@@ -227,6 +238,7 @@
       <p><b>求助</b>：提示逐级开放，每次只升一级；最高一级要先交一次自己的结论。</p>
       <p><b>手记</b>：只记录你已经留下的证据。出口独立作图时暂时锁定。</p>
       <p><b>Apple Pencil</b>：笔悬停在图上会预览吸附落点，落笔一次到位；笔落下时手掌和手指的误触会被忽略。开「草稿笔」后可用笔在图上自由演算（可撤销、清除、橡皮擦整笔），草稿不判分、不进手记；数字框可直接用笔手写填入。</p>
+      <p><b>符号键盘</b>：填式子、写理由的框聚焦时，下方会出现符号键盘，点 ²、−、≤ 或 (t−1)² 这类模板直接插入光标处，不用手写符号。</p>
       <p><b>测试模式</b>：家长试用入口，开启期间的记录不写入学生存档，关闭后立即恢复原样。</p>
     </div>
     <div class="inrow"><button class="btn primary" id="helpclose">知道了</button></div>
@@ -285,8 +297,10 @@ function $(id){ return document.getElementById(id); }
 function parsePoly(str,varName){
   if(str===null||str===undefined) return null;
   var s=String(str).replace(/\s+/g,"").replace(/−/g,"-").replace(/＋/g,"+")
-    .replace(/（/g,"(").replace(/）/g,")").replace(/²/g,"^2").replace(/×/g,"*").replace(/÷/g,"/")
-    .toLowerCase();
+    .replace(/（/g,"(").replace(/）/g,")").replace(/²/g,"^2").replace(/³/g,"^3")
+    .replace(/×/g,"*").replace(/÷/g,"/")
+    .toLowerCase()
+    .replace(/^[a-z]\([a-z]\)=/,"").replace(/^y=/,""); /* 符号键盘模板 f(t)= / y= 前缀不挡判分 */
   if(!s) return null;
   var pos=0;
   function peek(){ return s.charAt(pos); }
@@ -1527,6 +1541,78 @@ document.addEventListener("click",function(ev){
   else inp.value="−"+v;
   inp.dispatchEvent(new Event("input",{bubbles:true}));
   inp.focus();
+});
+
+/* ============ 数学符号键盘（笔写符号难，点按插入） ============
+   统一组件：任一表达式框/理由框（.slot-txt 的 input/textarea）聚焦时，
+   符号条内联出现在框后（推开下方内容，不遮挡输入框与提交按钮）；
+   点按插入光标处、保持焦点、触发 input 事件；失焦收起。
+   数字框（.slot-num）已有 ± 按钮，不挂符号条。 */
+var MATHKB_SYMBOLS=["²","³","−","×","÷","≤","≥","≠","√","π","(",")","^","/","=","<",">","∞","△","°","±"];
+var MATHKB_TEMPLATES=["(t−1)²","(t+1)²","f(t)=","x²"];
+var mathKbEl=null, mathKbTarget=null;
+function isMathField(el){
+  return !!(el&&el.classList&&el.classList.contains("slot-txt")
+    &&(el.tagName==="INPUT"||el.tagName==="TEXTAREA"));
+}
+function ensureMathKb(){
+  if(mathKbEl) return mathKbEl;
+  var bar=document.createElement("div");
+  bar.className="mathkb"; bar.id="mathkb";
+  bar.setAttribute("role","group"); bar.setAttribute("aria-label","数学符号键盘");
+  var html='<div class="mkb-lab">符号键盘：点按插入到光标处，笔和手指都能点</div><div class="mathkb-row">';
+  MATHKB_TEMPLATES.forEach(function(t){
+    html+='<button type="button" class="mkb-tpl" tabindex="-1" data-insert="'+esc(t)+'">'+esc(t)+"</button>";
+  });
+  MATHKB_SYMBOLS.forEach(function(t){
+    html+='<button type="button" tabindex="-1" data-insert="'+esc(t)+'" aria-label="插入 '+esc(t)+'">'+esc(t)+"</button>";
+  });
+  bar.innerHTML=html+"</div>";
+  /* 按下时不抢焦点、不收键盘（笔/手指/鼠标一致）；click 仍正常触发插入 */
+  bar.addEventListener("pointerdown",function(ev){ ev.preventDefault(); });
+  bar.addEventListener("mousedown",function(ev){ ev.preventDefault(); });
+  bar.addEventListener("click",function(ev){
+    var b=ev.target.closest?ev.target.closest("[data-insert]"):null;
+    if(!b) return;
+    insertMathText(b.getAttribute("data-insert"));
+  });
+  mathKbEl=bar;
+  return bar;
+}
+function showMathKb(field){
+  var bar=ensureMathKb();
+  mathKbTarget=field;
+  if(field.parentNode&&(bar.parentNode!==field.parentNode||bar.previousSibling!==field))
+    field.parentNode.insertBefore(bar,field.nextSibling);
+  bar.classList.add("show");
+}
+function hideMathKb(){
+  if(mathKbEl) mathKbEl.classList.remove("show");
+  mathKbTarget=null;
+}
+function insertMathText(text){
+  var el=mathKbTarget;
+  if(!el||!document.contains(el)) return;
+  var start=(typeof el.selectionStart==="number")?el.selectionStart:el.value.length;
+  var end=(typeof el.selectionEnd==="number")?el.selectionEnd:start;
+  if(el.setRangeText) el.setRangeText(text,start,end,"end");
+  else el.value=el.value.slice(0,start)+text+el.value.slice(end);
+  var caret=start+text.length;
+  try{ el.focus({preventScroll:true}); }catch(e){ el.focus(); }
+  try{ el.setSelectionRange(caret,caret); }catch(e){}
+  el.dispatchEvent(new Event("input",{bubbles:true}));
+  /* input 处理若重渲染面板导致符号条脱落，目标框还在就贴回去 */
+  if(document.contains(el)&&mathKbEl&&!document.contains(mathKbEl)) showMathKb(el);
+}
+document.addEventListener("focusin",function(ev){
+  if(isMathField(ev.target)) showMathKb(ev.target);
+  else if(!(mathKbEl&&mathKbEl.contains(ev.target))) hideMathKb();
+});
+document.addEventListener("focusout",function(ev){
+  if(!isMathField(ev.target)) return;
+  var to=ev.relatedTarget;
+  if(to&&(isMathField(to)||(mathKbEl&&mathKbEl.contains(to)))) return;
+  hideMathKb();
 });
 var HINTS={
   q1:["在窗内挑两个候选位置，比较它们离对称轴的水平距离。先给窗外盖上纸，只在剩余的曲线上找。",
@@ -4089,6 +4175,9 @@ window.__quad04={
     diagVisible:$("pen-diag").style.display==="block",
     draftOn:PEN.draftOn,eraser:PEN.eraser,hover:!!PEN.hover,
     strokesMain:PEN.strokes.main.length,strokesLower:PEN.strokes.lower.length}; },
+  mathKb:function(){ return {shown:!!(mathKbEl&&mathKbEl.classList.contains("show")
+      &&document.contains(mathKbEl)),
+    targetId:mathKbTarget?(mathKbTarget.id||mathKbTarget.getAttribute("data-key")||""):""}; },
   hashStr:hashStr, LS_KEY:LS_KEY
 };
 </script>

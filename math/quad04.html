@@ -138,6 +138,15 @@
   #tread{ padding:2px 8px; border-radius:8px; transition:background .15s,color .15s; }
   #tread.snap-on{ background:var(--target); color:#fff; font-weight:800; }
   #tinput.tinput-bad{ border-color:#dc2626; background:#fef2f2; }
+  .strip-help{ color:var(--ink); font-size:15.5px; line-height:1.75; margin:6px 0; }
+  .strip-help div{ margin:2px 0; }
+  .strip-feedback{ border-radius:10px; padding:11px 14px; margin:8px 0; line-height:1.65;
+    font-size:15.5px; display:none; }
+  .strip-feedback.show{ display:block; }
+  .strip-feedback.good{ background:var(--good-soft); color:var(--good); font-weight:700; }
+  .strip-feedback.bad{ background:var(--bad-soft); color:var(--bad); }
+  .strip-feedback.info{ background:var(--warn-soft); color:var(--warn); }
+  .q2-merge-btn{ margin-left:8px; }
   #pen-diag{ position:fixed; right:10px; bottom:10px; z-index:70; display:none;
     background:rgba(20,40,50,.88); color:#fff; border-radius:8px; padding:5px 9px;
     font-size:12px; line-height:1.4; pointer-events:none; max-width:78vw; }
@@ -426,7 +435,7 @@ function freshExp(){ return {done:false,skipped:false,hintMax:0,submits:0,firstS
 function freshState(){
   var s={version:2,lessonId:"quad04",cur:"q1",tRat:{n:-2,d:1},tq:-8,exps:{},frames:[],samples:[],
     q1:{classified:{}},
-    q2:{bounds:[],labels:[],boundAssign:{},evidence:[],merge:{},contrast:false},
+    q2:{bounds:[],labels:[],boundAssign:{},segColors:{},evidence:[],merge:{},contrast:false},
     q3:{prediction:null,predKind:null,frames:[]},
     q4:{minPts:[],maxPts:[],minBreaks:[],maxBreaks:[],exprs:{},sources:{},reason:"",truthShown:false},
     q5:{mode:"fixed",halfOpen:false,instances:[],openAttempt:false,equalFrames:[],
@@ -538,7 +547,8 @@ function completeExp(expId){
 /* ============ 视图状态 ============ */
 var V={ mode:"drag", flags:{max:[],min:[]}, hRat:{n:1,d:1},
   lowerMode:null, probeTq:null, showTruth:false, sourceMark:null, fitNonce:0,
-  zoom:false, hideScale:false, q5Win:null, tSnap:null, tSnapOn:false };
+  zoom:false, hideScale:false, q5Win:null, tSnap:null, tSnapOn:false,
+  q2Undo:null, q2StripFb:null, q2Drag:null };
 function exitCurrentPassed(){
   return !!(S.q6.aSub&&S.q6.aSub.ok&&S.q6.aSub.ver===S.q6.aVer
          && S.q6.bSub&&S.q6.bSub.ok&&S.q6.bSub.ver===S.q6.bVer);
@@ -655,7 +665,7 @@ function renderMain(){
       +(ctx.halfOpen?' stroke-dasharray="7 6"':"")+"/>";
   if(seg)
     out+='<text class="win-seg-label" x="'+((mx(t)+mx(t2))/2)+'" y="66" font-size="15" font-weight="800"'
-      +' fill="'+seg.color+'" text-anchor="middle">现在在'+esc(seg.label)+'</text>';
+      +' fill="'+seg.color+'" text-anchor="middle">'+esc(seg.neutral?seg.label:("现在在"+seg.label))+'</text>';
   /* 对称轴 */
   out+='<line x1="'+mx(ax)+'" y1="0" x2="'+mx(ax)+'" y2="'+MH+'" stroke="var(--predict)" stroke-width="1.8" stroke-dasharray="8 6"/>';
   out+='<text x="'+(mx(ax)+8)+'" y="42" font-size="14" fill="var(--predict)">对称轴 x='+fmtRat(ctx.axis)+'</text>';
@@ -1941,6 +1951,35 @@ function wireQ1(){
 /* 分段配色：学生划出的每段一种柔和区分色，段标签写他自己选的规则 */
 var SEG_COLORS=["#3b82f6","#f59e0b","#10b981","#ec4899","#8b5cf6","#06b6d4","#ef4444","#84cc16"];
 function segColor(i){ return SEG_COLORS[i%SEG_COLORS.length]; }
+/* 颜色恒代表「段」不代表身份：按段的左分界稳定分配，插新旗不改变已有段颜色，
+   新段取当前未用色。实验2 的分配存档（S.q2.segColors），通用条按条 id 会话内稳定。 */
+var SEG_ASSIGN={};
+function segColorForKey(scope,key){
+  if(!SEG_ASSIGN[scope]) SEG_ASSIGN[scope]={};
+  var m=SEG_ASSIGN[scope];
+  if(m[key]===undefined){
+    var used={}; Object.keys(m).forEach(function(k){ used[m[k]]=1; });
+    var i=0; while(used[i]) i++;
+    m[key]=i;
+  }
+  return SEG_COLORS[m[key]%SEG_COLORS.length];
+}
+function q2SegKey(bounds,i){ return i===0?"L":String(bounds[i-1]); }
+function q2SegColor(i,bounds){
+  bounds=bounds||S.q2.bounds.slice().sort(function(a,b){return a-b;});
+  if(!S.q2.segColors) S.q2.segColors={};
+  var key=q2SegKey(bounds,i);
+  if(S.q2.segColors[key]===undefined){
+    var used={};
+    for(var k=0;k<=bounds.length;k++){
+      var kk=q2SegKey(bounds,k);
+      if(S.q2.segColors[kk]!==undefined) used[S.q2.segColors[kk]]=1;
+    }
+    var idx=0; while(used[idx]) idx++;
+    S.q2.segColors[key]=idx;
+  }
+  return SEG_COLORS[S.q2.segColors[key]%SEG_COLORS.length];
+}
 /* 相邻段规则相同则视为可合并的一组：组色 = 组内第一段颜色（参数条/预览/主图三处一致） */
 function q2GroupStart(i){
   var lab=S.q2.labels[i]||"";
@@ -1949,7 +1988,7 @@ function q2GroupStart(i){
   while(a>0&&(S.q2.labels[a-1]||"")===lab) a--;
   return a;
 }
-function q2EffColor(i){ return segColor(q2GroupStart(i)); }
+function q2EffColor(i,bounds){ return q2SegColor(q2GroupStart(i),bounds); }
 function q2MergedWithNext(i){
   var lab=S.q2.labels[i]||"";
   return !!lab&&(S.q2.labels[i+1]||"")===lab;
@@ -1967,13 +2006,17 @@ function currentSegInfo(){
   if(S.cur==="q2"&&S.q2.bounds.length){
     var bounds=S.q2.bounds.slice().sort(function(a,b){return a-b;});
     var active=q2ActiveRegion(bounds,tVal);
-    if(active<0) return null;
-    return {index:active,color:q2EffColor(active),label:"第 "+(active+1)+" 段"};
+    if(active<0) return {index:-1,neutral:true,color:"var(--target)",
+      label:"t 在分界上，归属未定"};
+    return {index:active,color:q2EffColor(active,bounds),label:"第 "+(active+1)+" 段"};
   }
   if(S.cur==="q3"&&!S.q3.prediction&&S.q3.predFlag!==undefined&&S.q3.predFlag!==null){
     var idx3=segIndexFor([S.q3.predFlag/4],tVal);
-    if(idx3<0) return null;
-    return {index:idx3,color:segColor(idx3),label:idx3?"预测分界右边":"预测分界左边"};
+    if(idx3<0) return {index:-1,neutral:true,color:"var(--target)",
+      label:"t 在分界上，归属未定"};
+    return {index:idx3,
+      color:segColorForKey("q3-paxis",idx3===0?"L":String(S.q3.predFlag/4)),
+      label:idx3?"预测分界右边":"预测分界左边"};
   }
   if(S.cur==="q4"){
     var kind=(V.lowerMode==="max"&&S.q4.maxBreaks.length)?"max":"min";
@@ -1982,10 +2025,12 @@ function currentSegInfo(){
       br=(kind==="max"?S.q4.maxBreaks:S.q4.minBreaks).slice().sort(function(a,b){return a-b;}); }
     if(!br.length) return null;
     var idx4=segIndexFor(br.map(function(b){return b/4;}),tVal);
-    if(idx4<0) return null;
+    if(idx4<0) return {index:-1,neutral:true,color:"var(--target)",
+      label:"t 在分界上，归属未定"};
     var src=S.q4.sources[kind+"-"+idx4]||"", gs=idx4;
     if(src) while(gs>0&&(S.q4.sources[kind+"-"+(gs-1)]||"")===src) gs--;
-    return {index:idx4,color:segColor(gs),
+    return {index:idx4,
+      color:segColorForKey("q4-"+kind+"-strip",gs===0?"L":String(br[gs-1]/4)),
       label:(kind==="min"?"最小值":"最大值")+"第 "+(idx4+1)+" 段"};
   }
   if(S.cur==="q6"&&S.q6.tab==="B"){
@@ -1993,8 +2038,11 @@ function currentSegInfo(){
       .sort(function(a,b){return ratVal(a)-ratVal(b);});
     if(!rats.length) return null;
     var idx6=segIndexFor(rats.map(ratVal),tVal);
-    if(idx6<0) return null;
-    return {index:idx6,color:segColor(idx6),label:"第 "+(idx6+1)+" 段"};
+    if(idx6<0) return {index:-1,neutral:true,color:"var(--target)",
+      label:"t 在分界上，归属未定"};
+    return {index:idx6,
+      color:segColorForKey("bb-strip",idx6===0?"L":String(ratVal(rats[idx6-1]))),
+      label:"第 "+(idx6+1)+" 段"};
   }
   return null;
 }
@@ -2012,14 +2060,65 @@ function q2ActiveRegion(bounds,tVal){
   bounds.forEach(function(bq){ if(tVal>bq/4) idx++; });
   return idx;
 }
+
+/* ---- 改旗保留身份：按段范围匹配继承，误拔可撤销 ---- */
+function q2Snapshot(){
+  return {bounds:S.q2.bounds.slice(),labels:S.q2.labels.slice(),
+    boundAssign:Object.assign({},S.q2.boundAssign),
+    segColors:Object.assign({},S.q2.segColors||{})};
+}
+function q2SegRanges(bounds){
+  var edges=[-9999].concat(bounds).concat([9999]), out=[];
+  for(var i=0;i<edges.length-1;i++) out.push([edges[i],edges[i+1]]);
+  return out;
+}
+/* 把划分改成 newBounds：范围未变的段身份保留；被切开的两子段继承原身份；
+   合并回的段取原身份，冲突保留左侧并提示。归属对仍在的分界保留。 */
+function q2ApplyBounds(newBounds,opts){
+  opts=opts||{};
+  var oldBounds=S.q2.bounds.slice().sort(function(a,b){return a-b;});
+  var oldLabels=S.q2.labels.slice();
+  var oldRanges=q2SegRanges(oldBounds);
+  var nb=newBounds.slice().sort(function(a,b){return a-b;});
+  if(!opts.keepUndo) V.q2Undo=q2Snapshot();
+  var conflict=false;
+  var newLabels=q2SegRanges(nb).map(function(rg){
+    var overlapped=[];
+    oldRanges.forEach(function(or2,i){
+      if(or2[0]<rg[1]&&rg[0]<or2[1]&&oldLabels[i]) overlapped.push(oldLabels[i]);
+    });
+    if(!overlapped.length) return "";
+    if(overlapped.some(function(v){ return v!==overlapped[0]; })) conflict=true;
+    return overlapped[0];
+  });
+  var newAssign={};
+  nb.forEach(function(bq){
+    if(S.q2.boundAssign[bq]) newAssign[bq]=S.q2.boundAssign[bq];
+  });
+  S.q2.bounds=nb; S.q2.labels=newLabels; S.q2.boundAssign=newAssign;
+  /* 预分配段色：已有段（同左界）颜色不变，新段取未用色 */
+  for(var i=0;i<=nb.length;i++) q2SegColor(i,nb);
+  if(!opts.silent){
+    V.q2StripFb={kind:"info",
+      msg:"划分已修改，旧反馈已失效，请重新提交。"
+        +(conflict?"合并的段身份有冲突，已保留左侧段的身份，可再改。":"")};
+  }
+  save();
+  return conflict;
+}
+function q2StripFeedbackHTML(){
+  var fb=V.q2StripFb;
+  return '<div class="strip-feedback'+(fb?" show "+fb.kind:"")+'" id="q2-strip-feedback">'
+    +(fb?fb.msg:"")+"</div>";
+}
 function renderParamStrip(){
-  var W=760,H=132;
+  var W=760,H=168;
   function px(t){ return (t+3)/6*W; }
   var bounds=S.q2.bounds.slice().sort(function(a,b){return a-b;});
   var edges=[-12].concat(bounds).concat([12]);
   var tVal=ratVal(S.tRat), active=q2ActiveRegion(bounds,tVal);
-  var out='<svg id="pstrip" viewBox="0 0 '+W+' '+H+'" style="width:100%;height:auto;touch-action:none" role="img" aria-label="参数条：彩色段是你划的区间，点参数条插分界旗">';
-  /* 相邻同规则段：渐变合并为一色块，合并关系一眼可见 */
+  var out='<svg id="pstrip" viewBox="0 0 '+W+' '+H+'" style="width:100%;height:auto;touch-action:none" role="img" aria-label="参数条：彩色段是你划的区间，点参数条插分界旗，拖旗可微调">';
+  /* 相邻同规则段：渐变合并为一色块（合并态），组色=组内第一段的稳定段色 */
   var mergeDefs="";
   for(var gi=0;gi<edges.length-1;gi++){
     if(q2GroupStart(gi)===gi&&(gi+1<edges.length-1)&&q2MergedWithNext(gi)){
@@ -2027,68 +2126,100 @@ function renderParamStrip(){
       while(gj+1<edges.length-1&&q2MergedWithNext(gj)) gj++;
       mergeDefs+='<linearGradient id="q2merge-'+gi+'-'+gj+'" gradientUnits="userSpaceOnUse"'
         +' x1="'+px(edges[gi]/4)+'" x2="'+px(edges[gj+1]/4)+'">'
-        +'<stop offset="0" stop-color="'+segColor(gi)+'"/>'
-        +'<stop offset="1" stop-color="'+segColor(gi)+'" stop-opacity="0.45"/></linearGradient>';
+        +'<stop offset="0" stop-color="'+q2SegColor(gi,bounds)+'"/>'
+        +'<stop offset="1" stop-color="'+q2SegColor(gi,bounds)+'" stop-opacity="0.45"/></linearGradient>';
     }
   }
   if(mergeDefs) out+="<defs>"+mergeDefs+"</defs>";
-  /* 分段涂色 + 段标签（规则写学生自己选的，未选显示待选） */
+  /* 分段涂色 + 段标签（含 t 范围与规则；窄段引线标注到条上方） */
+  var narrowLabels=[];
   for(var i=0;i<edges.length-1;i++){
     var x0=px(edges[i]/4), x1=px(edges[i+1]/4), wdt=x1-x0;
     var lab=S.q2.labels[i]||"";
     var gs2=q2GroupStart(i), inMerge=gs2!==i||q2MergedWithNext(i);
     var gj2=i; while(gj2+1<edges.length-1&&q2MergedWithNext(gj2)) gj2++;
-    var fill2=inMerge?("url(#q2merge-"+gs2+"-"+gj2+")"):segColor(i);
+    var fill2=inMerge?("url(#q2merge-"+gs2+"-"+gj2+")"):q2SegColor(i,bounds);
+    var rangeTxt=q2IntervalText(bounds,i);
     out+='<rect class="q2-seg'+(inMerge?" q2-seg-merged":"")+'" data-i="'+i+'" data-group="'+gs2+'"'
-      +' x="'+x0+'" y="38" width="'+wdt+'" height="46"'
+      +' data-color="'+q2SegColor(i,bounds)+'" data-range="'+esc(rangeTxt)+'"'
+      +' x="'+x0+'" y="58" width="'+wdt+'" height="52"'
       +' fill="'+fill2+'" fill-opacity="'+(i===active?0.52:0.2)+'"'
-      +(i===active?' stroke="'+q2EffColor(i)+'" stroke-width="3"':"")+'>'
-      +'<title>第 '+(i+1)+' 段：'+(lab?("最低点在"+Q2_LABEL_NAME[lab]):"最低点身份待选")+'</title></rect>';
-    if(wdt>=64)
-      out+='<text class="q2-seg-label" data-i="'+i+'" x="'+((x0+x1)/2)+'" y="57" font-size="12.5"'
-        +' fill="var(--muted)" text-anchor="middle">第 '+(i+1)+' 段</text>';
-    var ruleTxt=wdt>=150?(lab?("最低点在"+Q2_LABEL_NAME[lab]):"最低点待选")
-      :(wdt>=64?(lab?Q2_LABEL_SHORT[lab]:"待选"):"");
-    if(ruleTxt)
-      out+='<text class="q2-seg-rule" data-i="'+i+'" x="'+((x0+x1)/2)+'" y="76" font-size="14.5" font-weight="700"'
+      +(i===active?' stroke="'+q2EffColor(i,bounds)+'" stroke-width="3"':"")+'>'
+      +'<title>第 '+(i+1)+' 段（'+rangeTxt+'）：'+(lab?("最低点在"+Q2_LABEL_NAME[lab]):"最低点身份待选")+'</title></rect>';
+    var ruleTxt=lab?("最低点在"+Q2_LABEL_NAME[lab]):"最低点待选";
+    if(wdt>=118){
+      out+='<text class="q2-seg-label" data-i="'+i+'" x="'+((x0+x1)/2)+'" y="79" font-size="14"'
+        +' fill="var(--ink)" text-anchor="middle">第 '+(i+1)+' 段 · '+rangeTxt+'</text>';
+      out+='<text class="q2-seg-rule" data-i="'+i+'" x="'+((x0+x1)/2)+'" y="101" font-size="15.5" font-weight="700"'
         +' fill="var(--ink)" text-anchor="middle">'+ruleTxt+'</text>';
+    }else if(wdt>=64){
+      out+='<text class="q2-seg-label" data-i="'+i+'" x="'+((x0+x1)/2)+'" y="79" font-size="13.5"'
+        +' fill="var(--ink)" text-anchor="middle">'+rangeTxt+'</text>';
+      out+='<text class="q2-seg-rule" data-i="'+i+'" x="'+((x0+x1)/2)+'" y="101" font-size="14.5" font-weight="700"'
+        +' fill="var(--ink)" text-anchor="middle">'+(lab?Q2_LABEL_SHORT[lab]:"待选")+'</text>';
+    }else{
+      narrowLabels.push({i:i,cx:(x0+x1)/2,
+        txt:"第 "+(i+1)+" 段 "+rangeTxt+" · "+(lab?Q2_LABEL_SHORT[lab]:"待选")});
+    }
   }
-  out+='<line x1="'+px(-3)+'" y1="61" x2="'+px(3)+'" y2="61" stroke="var(--muted)" stroke-width="2.4"/>';
+  /* 窄段引线标签：错层排列在条上方，避免与旗标重叠 */
+  narrowLabels.forEach(function(nl,k){
+    var ly=k%2===0?30:14;
+    var lx=Math.max(86,Math.min(W-86,nl.cx));
+    out+='<line class="q2-narrow-leader" data-i="'+nl.i+'" x1="'+nl.cx+'" y1="58" x2="'+lx+'" y2="'+(ly+5)+'"'
+      +' stroke="var(--muted)" stroke-width="1.4" stroke-dasharray="3 3"/>';
+    out+='<text class="q2-seg-label q2-narrow-label" data-i="'+nl.i+'" x="'+lx+'" y="'+ly+'" font-size="13.5" font-weight="700"'
+      +' fill="var(--ink)" text-anchor="middle">'+nl.txt+'</text>';
+  });
+  /* 轴线 + 两端箭头：t 可继续延伸，不止于条的两端 */
+  out+='<line x1="14" y1="84" x2="'+(W-14)+'" y2="84" stroke="var(--muted)" stroke-width="2.4"/>';
+  out+='<polygon class="seg-arrow-left" points="2,84 16,77 16,91" fill="var(--muted)"/>';
+  out+='<polygon class="seg-arrow-right" points="'+(W-2)+',84 '+(W-16)+',77 '+(W-16)+',91" fill="var(--muted)"/>';
   for(var g=-3;g<=3;g++){
-    out+='<line x1="'+px(g)+'" y1="84" x2="'+px(g)+'" y2="92" stroke="var(--muted)"/>';
-    out+='<text x="'+px(g)+'" y="108" font-size="14" fill="var(--muted)" text-anchor="middle">'+String(g).replace("-","−")+'</text>';
+    out+='<line x1="'+px(g)+'" y1="110" x2="'+px(g)+'" y2="119" stroke="var(--muted)"/>';
+    out+='<text x="'+px(g)+'" y="137" font-size="15.5" fill="var(--ink)" text-anchor="middle">'+String(g).replace("-","−")+'</text>';
   }
-  out+='<text x="'+(W-10)+'" y="30" font-size="15" fill="var(--muted)">t</text>';
-  /* 分界旗 + 归属圆点：归左边实心左段色「含」标左侧，归右边同理，未定空心闪烁 */
+  out+='<text x="'+(W-26)+'" y="50" font-size="16" font-weight="700" fill="var(--ink)">t →</text>';
+  /* 分界旗 + 归属圆点：选定后真·实心（填充归属段色），「含」放大并避开黑针 */
   bounds.forEach(function(bq,i){
     var bx=px(bq/4), assign=S.q2.boundAssign[bq]||"";
-    out+='<polygon points="'+(bx-9)+',16 '+(bx+9)+',16 '+bx+',36" fill="var(--target)"/>';
-    out+='<text x="'+bx+'" y="13" font-size="13" font-weight="700" fill="var(--target)" text-anchor="middle">t='+fmtRat(rat(bq,4))+'</text>';
+    var mergeable=q2MergedWithNext(i);
+    var flagY=narrowLabels.length?(i%2===0?34:48):36;
+    out+='<polygon class="q2-bound-flag'+(mergeable?" q2-flag-mergeable":"")+'" data-b="'+bq+'"'
+      +' points="'+(bx-10)+','+(flagY-20)+' '+(bx+10)+','+(flagY-20)+' '+bx+','+flagY+'"'
+      +' fill="var(--target)"'+(mergeable?' fill-opacity="0.35" stroke="var(--target)" stroke-dasharray="4 3"':"")+'/>';
+    out+='<text class="q2-flag-label" data-b="'+bq+'" x="'+bx+'" y="'+(flagY-25)+'" font-size="14" font-weight="700"'
+      +' fill="var(--target)" text-anchor="middle">t='+fmtRat(rat(bq,4))+(mergeable?" 可拔掉":"")+'</text>';
     if(assign==="prev"||assign==="next"){
-      var sideCol=q2EffColor(assign==="prev"?i:i+1);
-      /* 被含一侧的段色块延伸覆盖分界点，合并归属直观可见 */
+      var sideCol=q2EffColor(assign==="prev"?i:i+1,bounds);
       out+='<rect class="q2-bound-extend" data-b="'+bq+'" data-assign="'+assign+'"'
-        +' x="'+(bx-10)+'" y="38" width="20" height="46" fill="'+sideCol+'" fill-opacity="0.75"/>';
-      var inclX=assign==="prev"?bx-17:bx+17;
-      out+='<circle class="q2-bound-dot" data-b="'+bq+'" data-assign="'+assign+'" cx="'+bx+'" cy="61" r="8.5"'
+        +' x="'+(bx-11)+'" y="58" width="22" height="52" fill="'+sideCol+'" fill-opacity="0.75"/>';
+      var needleNear=Math.abs(tVal-bq/4)<0.35;
+      var inclX=assign==="prev"?bx-24:bx+24;
+      if(needleNear) inclX=assign==="prev"?bx-34:bx+34;
+      inclX=Math.max(20,Math.min(W-20,inclX));
+      out+='<circle class="q2-bound-dot" data-b="'+bq+'" data-assign="'+assign+'" cx="'+bx+'" cy="84" r="9.5"'
         +' fill="'+sideCol+'" stroke="var(--card)" stroke-width="2.4"/>';
-      out+='<text class="q2-bound-incl" data-b="'+bq+'" x="'+inclX+'" y="100" font-size="13.5" font-weight="700"'
+      out+='<text class="q2-bound-incl" data-b="'+bq+'" x="'+inclX+'" y="132" font-size="17" font-weight="800"'
         +' fill="'+sideCol+'" text-anchor="middle">含</text>';
     }else{
-      out+='<circle class="q2-bound-dot seg-unassigned" data-b="'+bq+'" data-assign="" cx="'+bx+'" cy="61" r="8.5"'
+      out+='<circle class="q2-bound-dot seg-unassigned" data-b="'+bq+'" data-assign="" cx="'+bx+'" cy="84" r="9.5"'
         +' fill="var(--card)" stroke="var(--target)" stroke-width="2.6" stroke-dasharray="4 3"/>';
-      out+='<text class="q2-bound-incl seg-unassigned" data-b="'+bq+'" x="'+bx+'" y="100" font-size="13.5" font-weight="700"'
+      out+='<text class="q2-bound-incl seg-unassigned" data-b="'+bq+'" x="'+bx+'" y="132" font-size="15" font-weight="700"'
         +' fill="var(--target)" text-anchor="middle">待选</text>';
     }
   });
   S.q2.evidence.forEach(function(ev){
-    out+='<circle cx="'+px(ratVal(ev.tRat))+'" cy="61" r="4.5" fill="var(--orig)" stroke="var(--card)" stroke-width="1.6"/>';
+    out+='<circle cx="'+px(ratVal(ev.tRat))+'" cy="84" r="4.5" fill="var(--orig)" stroke="var(--card)" stroke-width="1.6"/>';
   });
   /* 当前 t 指示针 */
   var nx=px(Math.max(-3,Math.min(3,tVal)));
-  out+='<line id="q2-needle" x1="'+nx+'" y1="34" x2="'+nx+'" y2="92" stroke="var(--ink)" stroke-width="2.6"/>';
-  out+='<polygon id="q2-needle-tip" points="'+(nx-7)+',26 '+(nx+7)+',26 '+nx+',38" fill="var(--ink)"/>';
-  out+='<text id="q2-needle-label" x="'+Math.max(56,Math.min(W-56,nx))+'" y="126" font-size="13.5" font-weight="700"'
+  out+='<line id="q2-needle" x1="'+nx+'" y1="52" x2="'+nx+'" y2="118" stroke="var(--ink)" stroke-width="2.6"/>';
+  out+='<polygon id="q2-needle-tip" points="'+(nx-7)+',44 '+(nx+7)+',44 '+nx+',58" fill="var(--ink)"/>';
+  var onBound=bounds.some(function(bq){ return Math.abs(tVal-bq/4)<1e-9; });
+  var labX=onBound?Math.max(70,Math.min(W-70,nx+(nx<W/2?64:-64)))
+                 :Math.max(62,Math.min(W-62,nx));
+  out+='<text id="q2-needle-label" x="'+labX+'" y="160" font-size="15" font-weight="700"'
     +' fill="var(--ink)" text-anchor="middle">现在 t = '+fmtRat(S.tRat)+'</text>';
   out+="</svg>";
   return out;
@@ -2103,15 +2234,20 @@ function updateParamStripNeedle(){
   strip.querySelectorAll(".q2-seg").forEach(function(rect){
     var i=parseInt(rect.getAttribute("data-i"),10);
     rect.setAttribute("fill-opacity",i===active?"0.52":"0.2");
-    if(i===active){ rect.setAttribute("stroke",q2EffColor(i)); rect.setAttribute("stroke-width","3"); }
+    if(i===active){ rect.setAttribute("stroke",q2EffColor(i,bounds)); rect.setAttribute("stroke-width","3"); }
     else rect.removeAttribute("stroke");
   });
   var nx=px(Math.max(-3,Math.min(3,tVal)));
   var needle=$("q2-needle"), tip=$("q2-needle-tip"), lab=$("q2-needle-label");
   if(needle){ needle.setAttribute("x1",nx); needle.setAttribute("x2",nx); }
-  if(tip) tip.setAttribute("points",(nx-7)+",26 "+(nx+7)+",26 "+nx+",38");
-  if(lab){ lab.setAttribute("x",Math.max(56,Math.min(W-56,nx)));
-    lab.textContent="现在 t = "+fmtRat(S.tRat); }
+  if(tip) tip.setAttribute("points",(nx-7)+",44 "+(nx+7)+",44 "+nx+",58");
+  if(lab){
+    var onBound=bounds.some(function(bq){ return Math.abs(tVal-bq/4)<1e-9; });
+    var labX=onBound?Math.max(70,Math.min(W-70,nx+(nx<W/2?64:-64)))
+                   :Math.max(62,Math.min(W-62,nx));
+    lab.setAttribute("x",labX);
+    lab.textContent="现在 t = "+fmtRat(S.tRat);
+  }
 }
 /* 合并预览：只复述学生自己的划分（旗插错也照错的复述，不纠正不泄露） */
 function q2IntervalText(bounds,i){
@@ -2128,15 +2264,33 @@ function q2MergePreviewHTML(){
   var missing=[];
   if(!bounds.length) missing.push("先在参数条上插分界旗，把 t 轴划成几段");
   var lines=[];
-  for(var i=0;i<=bounds.length;i++){
+  /* 相邻同身份真合并为一行；合并按钮一键拔旗（学生决定，不自动拔） */
+  for(var i=0;i<=bounds.length;){
     var lab=S.q2.labels[i]||"";
     if(bounds.length&&!lab) missing.push("第 "+(i+1)+" 段的最低点身份还没选");
-    lines.push('<li><span class="seg-chip" style="background:'+q2EffColor(i)+'"></span>'
-      +q2IntervalText(bounds,i)+"："+(lab?("最低点在"+Q2_LABEL_NAME[lab]):"最低点身份待选")+"</li>");
-    if(q2MergedWithNext(i))
-      lines.push('<li class="q2-merge-note"><span class="seg-chip" style="background:'+q2EffColor(i)+'"></span>'
-        +"第 "+(i+1)+" 段和第 "+(i+2)+" 段规则相同（最低点都在"+Q2_LABEL_NAME[lab]
-        +"），可合并为一段。</li>");
+    var j=i;
+    if(lab) while(j<bounds.length&&(S.q2.labels[j+1]||"")===lab) j++;
+    var interval;
+    if(j===i) interval=q2IntervalText(bounds,i);
+    else{
+      var lo=i>0?bounds[i-1]:null, hi=j<bounds.length?bounds[j]:null;
+      var loIncl=lo!==null&&S.q2.boundAssign[lo]==="next";
+      var hiIncl=hi!==null&&S.q2.boundAssign[hi]==="prev";
+      if(lo===null&&hi===null) interval="全部 t";
+      else if(lo===null) interval="t "+(hiIncl?"≤":"<")+" "+fmtRat(rat(hi,4));
+      else if(hi===null) interval="t "+(loIncl?"≥":">")+" "+fmtRat(rat(lo,4));
+      else interval=fmtRat(rat(lo,4))+(loIncl?" ≤ t ":" < t ")+(hiIncl?"≤ ":"< ")+fmtRat(rat(hi,4));
+    }
+    var line='<li><span class="seg-chip" style="background:'+q2EffColor(i,bounds)+'"></span>'
+      +interval+"："+(lab?("最低点在"+Q2_LABEL_NAME[lab]):"最低点身份待选");
+    if(j>i){
+      line+="（第 "+(i+1)+"–"+(j+1)+" 段规则相同，已合并为一行）";
+      for(var k=i;k<j;k++)
+        line+='<button class="btn small q2-merge-btn" data-b="'+bounds[k]+'">合并这两段（拔掉 t='
+          +fmtRat(rat(bounds[k],4))+' 的旗）</button>';
+    }
+    lines.push(line+"</li>");
+    i=j+1;
   }
   bounds.forEach(function(bq){
     if(!S.q2.boundAssign[bq])
@@ -2151,7 +2305,7 @@ function q2MergePreviewHTML(){
 }
 /* 通用分段条（实验3/4/6 同类呈现）：彩色段 + 段标签 + 分界圆点 + 当前 t 针 */
 function segStripSVG(id,tMin,tMax,boundRats,labels,curT,aria,boundPrefix){
-  var W=760,H=92;
+  var W=760,H=128;
   function px(t){ return (t-tMin)/(tMax-tMin)*W; }
   var bounds=(boundRats||[]).filter(function(r){
     var v=ratVal(r); return v>tMin&&v<tMax;
@@ -2159,11 +2313,22 @@ function segStripSVG(id,tMin,tMax,boundRats,labels,curT,aria,boundPrefix){
   var edges=[tMin].concat(bounds.map(ratVal)).concat([tMax]);
   var active=(curT!==null&&curT!==undefined)?segIndexFor(bounds.map(ratVal),ratVal(curT)):-1;
   function labAt(k){ return (labels&&labels[k])||("第 "+(k+1)+" 段"); }
+  function rangeAt(k){
+    var lo=k>0?bounds[k-1]:null, hi=k<bounds.length?bounds[k]:null;
+    if(lo===null&&hi===null) return "全部 t";
+    if(lo===null) return "t < "+fmtRat(hi);
+    if(hi===null) return "t > "+fmtRat(lo);
+    return fmtRat(lo)+" < t < "+fmtRat(hi);
+  }
   function mergeable(k){
     var a=labAt(k), b=labAt(k+1);
     return a===b&&a.indexOf("待选")<0&&a.indexOf("第 ")!==0;
   }
   function groupStart(k){ var a=k; while(a>0&&mergeable(a-1)) a--; return a; }
+  /* 颜色恒代表段：按段左界稳定分配，插新分界不改变已有段颜色 */
+  var segCols=[];
+  for(var ci=0;ci<edges.length-1;ci++)
+    segCols.push(segColorForKey(id,ci===0?"L":String(edges[ci])));
   var out='<svg id="'+id+'" class="seg-strip" data-tmin="'+tMin+'" data-tmax="'+tMax+'"'
     +' data-bounds="'+bounds.map(ratVal).join(",")+'" viewBox="0 0 '+W+' '+H+'"'
     +' style="width:100%;height:auto;touch-action:none" role="img" aria-label="'+esc(aria||"参数分段条")+'">';
@@ -2173,41 +2338,69 @@ function segStripSVG(id,tMin,tMax,boundRats,labels,curT,aria,boundPrefix){
       var gj3=gi2; while(gj3+1<edges.length-1&&mergeable(gj3)) gj3++;
       defs2+='<linearGradient id="'+id+'-merge-'+gi2+'-'+gj3+'" gradientUnits="userSpaceOnUse"'
         +' x1="'+px(edges[gi2])+'" x2="'+px(edges[gj3+1])+'">'
-        +'<stop offset="0" stop-color="'+segColor(gi2)+'"/>'
-        +'<stop offset="1" stop-color="'+segColor(gi2)+'" stop-opacity="0.45"/></linearGradient>';
+        +'<stop offset="0" stop-color="'+segCols[gi2]+'"/>'
+        +'<stop offset="1" stop-color="'+segCols[gi2]+'" stop-opacity="0.45"/></linearGradient>';
     }
   }
   if(defs2) out+="<defs>"+defs2+"</defs>";
+  var narrow=[];
   for(var i=0;i<edges.length-1;i++){
     var x0=px(edges[i]), x1=px(edges[i+1]), wdt=x1-x0;
     var lab=labAt(i);
     var gs3=groupStart(i), inM=gs3!==i||(i+1<edges.length-1&&mergeable(i));
     var gj4=i; while(gj4+1<edges.length-1&&mergeable(gj4)) gj4++;
-    var fill3=inM?("url(#"+id+"-merge-"+gs3+"-"+gj4+")"):segColor(i);
+    var fill3=inM?("url(#"+id+"-merge-"+gs3+"-"+gj4+")"):segCols[i];
     out+='<rect class="seg-band-seg'+(inM?" seg-band-merged":"")+'" data-i="'+i+'" data-group="'+gs3+'"'
-      +' x="'+x0+'" y="30" width="'+wdt+'" height="38"'
+      +' data-color="'+segCols[gs3]+'" data-range="'+esc(rangeAt(i))+'"'
+      +' x="'+x0+'" y="46" width="'+wdt+'" height="46"'
       +' fill="'+fill3+'" fill-opacity="'+(i===active?0.8:0.32)+'"'
-      +(i===active?' stroke="'+segColor(gs3)+'" stroke-width="3"':"")
-      +'><title>'+esc(lab)+'</title></rect>';
-    if(wdt>=56)
-      out+='<text class="seg-band-label" data-i="'+i+'" x="'+((x0+x1)/2)+'" y="54" font-size="13.5" font-weight="700"'
+      +(i===active?' stroke="'+segCols[gs3]+'" stroke-width="3"':"")
+      +'><title>'+esc(rangeAt(i)+"："+lab)+'</title></rect>';
+    if(wdt>=118){
+      out+='<text class="seg-band-label" data-i="'+i+'" x="'+((x0+x1)/2)+'" y="66" font-size="14"'
+        +' fill="var(--ink)" text-anchor="middle">'+rangeAt(i)+'</text>';
+      out+='<text class="seg-band-rule" data-i="'+i+'" x="'+((x0+x1)/2)+'" y="87" font-size="15" font-weight="700"'
         +' fill="var(--ink)" text-anchor="middle">'+esc(lab)+'</text>';
+    }else if(wdt>=64){
+      out+='<text class="seg-band-label" data-i="'+i+'" x="'+((x0+x1)/2)+'" y="74" font-size="13.5" font-weight="700"'
+        +' fill="var(--ink)" text-anchor="middle">'+esc(lab)+'</text>';
+    }else{
+      narrow.push({i:i,cx:(x0+x1)/2,txt:rangeAt(i)+" · "+lab});
+    }
   }
-  out+='<line x1="0" y1="49" x2="'+W+'" y2="49" stroke="var(--muted)" stroke-width="2.2"/>';
+  narrow.forEach(function(nl,k){
+    var ly=k%2===0?26:12;
+    var lx=Math.max(86,Math.min(W-86,nl.cx));
+    out+='<line class="seg-narrow-leader" data-i="'+nl.i+'" x1="'+nl.cx+'" y1="46" x2="'+lx+'" y2="'+(ly+5)+'"'
+      +' stroke="var(--muted)" stroke-width="1.4" stroke-dasharray="3 3"/>';
+    out+='<text class="seg-band-label seg-narrow-label" data-i="'+nl.i+'" x="'+lx+'" y="'+ly+'" font-size="13.5" font-weight="700"'
+      +' fill="var(--ink)" text-anchor="middle">'+esc(nl.txt)+'</text>';
+  });
+  out+='<line x1="14" y1="69" x2="'+(W-14)+'" y2="69" stroke="var(--muted)" stroke-width="2.2"/>';
+  out+='<polygon class="seg-arrow-left" points="2,69 16,62 16,76" fill="var(--muted)"/>';
+  out+='<polygon class="seg-arrow-right" points="'+(W-2)+',69 '+(W-16)+',62 '+(W-16)+',76" fill="var(--muted)"/>';
   bounds.forEach(function(r,i){
     var bx=px(ratVal(r));
-    out+='<polygon points="'+(bx-8)+',12 '+(bx+8)+',12 '+bx+',30" fill="var(--target)"/>';
-    out+='<text x="'+bx+'" y="10" font-size="12.5" font-weight="700" fill="var(--target)" text-anchor="middle">'
-      +esc(boundPrefix||"t=")+fmtRat(r)+'</text>';
-    out+='<circle class="seg-band-dot" data-i="'+i+'" cx="'+bx+'" cy="49" r="7" fill="'+segColor(i)
+    var mergeableB=i+1<edges.length-1&&mergeable(i);
+    var flagY=narrow.length?(i%2===0?42:46):44;
+    out+='<polygon class="seg-band-flag'+(mergeableB?" seg-flag-mergeable":"")+'" data-i="'+i+'"'
+      +' points="'+(bx-9)+','+(flagY-18)+' '+(bx+9)+','+(flagY-18)+' '+bx+','+flagY+'"'
+      +' fill="var(--target)"'+(mergeableB?' fill-opacity="0.35" stroke="var(--target)" stroke-dasharray="4 3"':"")+'/>';
+    out+='<text class="seg-flag-label" data-i="'+i+'" x="'+bx+'" y="'+(flagY-23)+'" font-size="13.5" font-weight="700"'
+      +' fill="var(--target)" text-anchor="middle">'
+      +esc(boundPrefix||"t=")+fmtRat(r)+(mergeableB?" 可拔掉":"")+'</text>';
+    out+='<circle class="seg-band-dot" data-i="'+i+'" cx="'+bx+'" cy="69" r="8.5" fill="'+segCols[i]
       +'" stroke="var(--card)" stroke-width="2.2"/>';
   });
-  out+='<text x="2" y="86" font-size="13" fill="var(--muted)">'+String(tMin).replace("-","−")+'</text>';
-  out+='<text x="'+(W-2)+'" y="86" font-size="13" fill="var(--muted)" text-anchor="end">'+String(tMax).replace("-","−")+'</text>';
+  out+='<text x="18" y="112" font-size="15" fill="var(--ink)">'+String(tMin).replace("-","−")+'</text>';
+  out+='<text x="'+(W-18)+'" y="112" font-size="15" fill="var(--ink)" text-anchor="end">'+String(tMax).replace("-","−")+'</text>';
   if(curT!==null&&curT!==undefined){
     var nx=px(Math.max(tMin,Math.min(tMax,ratVal(curT))));
-    out+='<line class="seg-band-needle" x1="'+nx+'" y1="24" x2="'+nx+'" y2="74" stroke="var(--ink)" stroke-width="2.6"/>';
-    out+='<text class="seg-band-needle-label" x="'+Math.max(52,Math.min(W-52,nx))+'" y="86" font-size="13" font-weight="700"'
+    out+='<line class="seg-band-needle" x1="'+nx+'" y1="40" x2="'+nx+'" y2="98" stroke="var(--ink)" stroke-width="2.6"/>';
+    var onB=bounds.some(function(r){ return Math.abs(ratVal(curT)-ratVal(r))<1e-9; });
+    var labX=onB?Math.max(70,Math.min(W-70,nx+(nx<W/2?64:-64)))
+               :Math.max(62,Math.min(W-62,nx));
+    out+='<text class="seg-band-needle-label" x="'+labX+'" y="124" font-size="14.5" font-weight="700"'
       +' fill="var(--ink)" text-anchor="middle">现在 t = '+fmtRat(curT)+'</text>';
   }
   out+="</svg>";
@@ -2225,8 +2418,7 @@ function updateSegStripNeedles(){
       var i=parseInt(rect.getAttribute("data-i"),10);
       rect.setAttribute("fill-opacity",i===active?"0.8":"0.32");
       if(i===active){
-        var g=parseInt(rect.getAttribute("data-group")||i,10);
-        rect.setAttribute("stroke",segColor(g));
+        rect.setAttribute("stroke",rect.getAttribute("data-color")||segColor(i));
         rect.setAttribute("stroke-width","3");
       }else rect.removeAttribute("stroke");
     });
@@ -2247,7 +2439,7 @@ function panelQ2(){
       :(i===regions-1?("t > "+fmtRat(rat(bounds[bounds.length-1],4))+" 的那段")
       :(fmtRat(rat(bounds[i-1],4))+" < t < "+fmtRat(rat(bounds[i],4))+" 的那段")));
     var cur=S.q2.labels[i]||"";
-    labelRows+='<div class="rowline"><span><span class="seg-chip" style="background:'+q2EffColor(i)+'"></span>'
+    labelRows+='<div class="rowline"><span><span class="seg-chip" style="background:'+q2EffColor(i,bounds)+'"></span>'
       +"第 "+(i+1)+" 段（"+rangeTxt+"）：最低点在</span>"
       +'<select class="slot-sel q2-label" data-i="'+i+'"><option value="">选身份</option>'
       +["left","vertex","right"].map(function(v){
@@ -2267,10 +2459,17 @@ function panelQ2(){
   var body='<div class="inrow"><button class="btn" id="q2-evidence">记录证据帧（当前 t + 最低旗）</button>'
     +'<span class="sub">已记录 '+S.q2.evidence.length+' 帧证据。这一实验只盯最低旗。</span></div>'
     +"<h3>参数条：你来划分区域</h3>"
-    +'<div class="sub">点参数条插分界旗（再点同一处拔掉），彩色段就是你划出的区间，段上写着你选的规则；'
-    +'黑针是现在窗的位置，落在段内那段会亮起来。分界上的圆点：实心靠哪边、哪边标「含」，'
-    +'就是这一刻算哪一段；空心闪烁是还没定。系统不会预先告诉你有几处分界——你拖窗观察，自己决定。</div>'
-    +renderParamStrip()+labelRows+assignRows+q2MergePreviewHTML()
+    +'<div class="strip-help">'
+    +'<div>点参数条插分界旗，吸附到 0.25 的步长；再点旗把它拔掉，拔错了可以撤销。</div>'
+    +'<div>按住旗左右拖，可以微调分界位置；拖的时候段和身份实时跟着变。</div>'
+    +'<div>彩色段就是你划出的区间，段上写着 t 的范围和你选的规则；颜色只代表段，不代表身份。</div>'
+    +'<div>黑针是现在窗的位置，落在段内那段会亮起来，左边函数图也变成那段的颜色。</div>'
+    +'<div>分界上的圆点：实心靠哪边、哪边标「含」，就是这一刻算哪一段；空心闪烁是还没定。</div>'
+    +'<div>系统不会预先告诉你有几处分界——你拖窗观察，自己决定。</div>'
+    +"</div>"
+    +renderParamStrip()+q2StripFeedbackHTML()
+    +(V.q2Undo?'<div class="inrow"><button class="btn small" id="q2-undo">撤销上一步划分</button></div>':"")
+    +labelRows+assignRows+q2MergePreviewHTML()
     +"<h3>临界当点：把两面旗合并</h3>"
     +'<div class="sub">把窗停在你标的每个分界位置，插好最低旗，再点合并：看看端点旗和顶点旗是不是落到了同一点。'
     +"另外把窗停在 t=0，插两面最高旗，记录两个不同位置同高的对照帧。</div>"
@@ -2302,6 +2501,11 @@ function wireQ2(){
   setMainTools(flagToolsHTML(["max","min"]));
   var strip=$("pstrip");
   if(strip){
+    function stripTq(ev){
+      var r=strip.getBoundingClientRect(), w=r.width||760;
+      var t=-3+(ev.clientX-r.left)/w*6;
+      return Math.max(-12,Math.min(12,Math.round(t*4)));
+    }
     var stripDown=function(ev,family){
       var ty=penType(ev);
       if(isSurfaceDuplicate("pstrip",family,ty,ev.clientX,ev.clientY)){
@@ -2310,31 +2514,97 @@ function wireQ2(){
       if(!penGate(ev)){ ev.preventDefault(); return; }
       recordSurfaceEvent("pstrip",family,ty,ev.clientX,ev.clientY);
       penDownTrack(ev);
-      var r=strip.getBoundingClientRect(), w=r.width||760;
-      var t=-3+(ev.clientX-r.left)/w*6;
-      var tq=Math.max(-12,Math.min(12,Math.round(t*4)));
-      var i=S.q2.bounds.indexOf(tq);
-      if(i>=0){ S.q2.bounds.splice(i,1); delete S.q2.boundAssign[tq]; }
-      else S.q2.bounds.push(tq);
-      S.q2.labels=[];
-      save(); renderPanelKeepFeedback();
-      updatePenDiag("参数条 "+ty);
+      var tq=stripTq(ev);
+      /* 落在已有旗上：先记为潜在拖旗，移动了就拖旗微调，没移动抬起才拔旗 */
+      var near=null;
+      S.q2.bounds.forEach(function(bq){
+        if(Math.abs(bq-tq)<=1&&(near===null||Math.abs(bq-tq)<Math.abs(near-tq))) near=bq;
+      });
+      V.q2Drag={id:ev.pointerId,flag:near,startTq:tq,startX:ev.clientX,
+        moved:false,inserted:false,snapshot:q2Snapshot()};
+      if(near===null){
+        /* 空处点按立即插旗（身份按范围继承）；落在旗上才等拖/拔判定 */
+        q2ApplyBounds(S.q2.bounds.concat([tq]));
+        V.q2Drag.inserted=true;
+        renderPanelKeepFeedback();
+      }
       try{ strip.setPointerCapture(ev.pointerId); }catch(e){}
       ev.preventDefault();
     };
+    var stripMove=function(ev,family){
+      var d=V.q2Drag;
+      if(!d||ev.pointerId!==d.id||d.flag===null) return;
+      var tq=stripTq(ev);
+      if(!d.moved&&Math.abs(ev.clientX-d.startX)<6&&tq===d.flag) return;
+      if(tq===d.flag) return;
+      if(S.q2.bounds.indexOf(tq)>=0) return; /* 不与别的旗重合 */
+      d.moved=true;
+      /* 拖旗：分界实时移动，身份按范围继承保留 */
+      var nb=S.q2.bounds.map(function(bq){ return bq===d.flag?tq:bq; });
+      var assign=S.q2.boundAssign[d.flag];
+      q2ApplyBounds(nb,{keepUndo:true,silent:true});
+      if(assign) S.q2.boundAssign[tq]=assign;
+      d.flag=tq;
+      save(); renderPanelKeepFeedback();
+      updatePenDiag("参数条拖旗 t="+fmtRat(rat(tq,4)));
+      ev.preventDefault();
+    };
+    var stripUp=function(ev,family){
+      var d=V.q2Drag;
+      if(!d||ev.pointerId!==d.id) return;
+      V.q2Drag=null;
+      if(d.moved){
+        V.q2Undo=d.snapshot;
+        V.q2StripFb={kind:"info",msg:"分界已移到 t = "+fmtRat(rat(d.flag,4))
+          +"，划分已修改，旧反馈已失效，请重新提交。"};
+        save(); renderPanelKeepFeedback();
+      }else if(d.flag!==null){
+        /* 点旗拔掉：身份按范围继承保留，误拔可撤销 */
+        q2ApplyBounds(S.q2.bounds.filter(function(bq){ return bq!==d.flag; }));
+        renderPanelKeepFeedback();
+      }else if(!d.inserted){
+        q2ApplyBounds(S.q2.bounds.concat([d.startTq]));
+        renderPanelKeepFeedback();
+      }
+      updatePenDiag("参数条 "+penType(ev));
+      ev.preventDefault();
+    };
     strip.addEventListener("pointerdown",function(ev){ stripDown(ev,"pointer"); });
-    attachTouchFallback(strip,"pstrip",stripDown,null,null);
+    strip.addEventListener("pointermove",function(ev){ stripMove(ev,"pointer"); });
+    strip.addEventListener("pointerup",function(ev){ stripUp(ev,"pointer"); });
+    strip.addEventListener("pointercancel",function(ev){ stripUp(ev,"pointer"); });
+    attachTouchFallback(strip,"pstrip",stripDown,stripMove,stripUp);
   }
+  var undoBtn=$("q2-undo");
+  if(undoBtn) undoBtn.addEventListener("click",function(){
+    if(!V.q2Undo) return;
+    S.q2.bounds=V.q2Undo.bounds; S.q2.labels=V.q2Undo.labels;
+    S.q2.boundAssign=V.q2Undo.boundAssign; S.q2.segColors=V.q2Undo.segColors;
+    V.q2Undo=null;
+    V.q2StripFb={kind:"info",msg:"已撤销上一步划分，身份与归属已恢复。"};
+    save(); renderPanelKeepFeedback();
+  });
+  document.querySelectorAll(".q2-merge-btn").forEach(function(btn){
+    btn.addEventListener("click",function(){
+      var bq=parseInt(btn.getAttribute("data-b"),10);
+      q2ApplyBounds(S.q2.bounds.filter(function(x){ return x!==bq; }));
+      V.q2StripFb={kind:"good",msg:"已合并：拔掉 t = "+fmtRat(rat(bq,4))
+        +" 的旗，两段合成一段，身份保留。"};
+      renderPanelKeepFeedback();
+    });
+  });
   document.querySelectorAll(".q2-label").forEach(function(sel){
     sel.addEventListener("change",function(){
       S.q2.labels[parseInt(sel.getAttribute("data-i"),10)]=sel.value;
+      if(V.q2StripFb) V.q2StripFb={kind:"info",msg:"划分已修改，旧反馈已失效，请重新提交。"};
       save(); renderPanelKeepFeedback();
     });
   });
   document.querySelectorAll(".q2-assign").forEach(function(sel){
     sel.addEventListener("change",function(){
       S.q2.boundAssign[sel.getAttribute("data-b")]=sel.value;
-      save(); renderPanelKeepFeedback();
+      if(V.q2StripFb) V.q2StripFb={kind:"info",msg:"划分已修改，旧反馈已失效，请重新提交。"};
+      save(); renderPanelKeepFeedback(); renderMain();
     });
   });
   $("q2-evidence").addEventListener("click",function(){
@@ -2400,13 +2670,18 @@ function wireQ2(){
   });
   $("q2-submit").addEventListener("click",function(){
     var bounds=S.q2.bounds.slice().sort(function(a,b){return a-b;});
-    var probs=[];
-    if(!sameSet(bounds,[-4,4])) probs.push("分界的位置或数目不对——拖窗时盯住最低旗离开端点、回到端点的那两个时刻");
+    /* 参数条相关问题单独成块，紧贴参数条下方；其余事项走下方总反馈 */
+    var stripProbs=[], probs=[];
+    if(!sameSet(bounds,[-4,4]))
+      stripProbs.push("分界的位置或数目不对——拖窗时盯住最低旗离开端点、回到端点的那两个时刻");
     var wantLabels=["right","vertex","left"];
     if(bounds.length===2){
-      for(var i=0;i<3;i++) if(S.q2.labels[i]!==wantLabels[i]) probs.push("有区域的最低点身份标错了");
+      for(var i=0;i<3;i++)
+        if(S.q2.labels[i]!==wantLabels[i])
+          stripProbs.push("第 "+(i+1)+" 段的最低点身份标错了——把窗停在这一段里看最低旗在哪");
       bounds.forEach(function(bq){
-        if(!S.q2.boundAssign[bq]) probs.push("t = "+fmtRat(rat(bq,4))+" 这一刻算左边还是右边还没定");
+        if(!S.q2.boundAssign[bq])
+          stripProbs.push("t = "+fmtRat(rat(bq,4))+" 这一刻算左边还是右边还没定");
       });
     }
     var regionOf=function(t){ return ratVal(t)<-1?0:(ratVal(t)>1?2:1); };
@@ -2417,12 +2692,24 @@ function wireQ2(){
     if(covered.indexOf(false)>=0) probs.push("证据帧还没有覆盖每个区域（或有帧的最低旗不对）");
     if(!S.q2.merge[-4]||!S.q2.merge[4]) probs.push("两个分界当点的合并还没有亲手做完");
     if(!S.q2.contrast) probs.push("t=0 两位置同高的对照帧还没有记录");
-    probs=probs.filter(function(v,i){ return probs.indexOf(v)===i; });
-    markSubmit("q2",probs.length===0);
-    if(probs.length){ showFeedback("bad","还差一点："+probs.join("；")+"。"); return; }
+    stripProbs=stripProbs.filter(function(v,idx){ return stripProbs.indexOf(v)===idx; });
+    probs=probs.filter(function(v,idx){ return probs.indexOf(v)===idx; });
+    var allOk=!stripProbs.length&&!probs.length;
+    markSubmit("q2",allOk);
+    V.q2StripFb=stripProbs.length
+      ?{kind:"bad",msg:"参数条划分还不对："+stripProbs.join("；")+"。"}
+      :{kind:"good",msg:"划分已正确：分界、每段身份与分界归属都对。"};
+    if(!allOk){
+      renderPanelKeepFeedback();
+      showFeedback("bad","还差一点："
+        +(stripProbs.length?"参数条划分见参数条下方。":"")
+        +(probs.length?probs.join("；")+"。":""));
+      return;
+    }
     completeExp("q2");
     record("q2","结论：最低点在 t=−1 与 t=1 两处换人；t<−1 取右端，−1≤t≤1 取顶点 x=1，t>1 取左端；分界当点两身份合并。");
     save();
+    renderPanelKeepFeedback();
     showFeedback("good","划分成立。分界那一刻算左边或右边那段都可以，函数值一致；取值点集合要单独看。下一实验追最高旗。");
     renderNav();
   });
@@ -2702,7 +2989,8 @@ function exprRowsHTML(){
         :(i===breaks.length?("t > "+fmtRat(rat(breaks[breaks.length-1],4))+" 的那段")
         :(fmtRat(rat(breaks[i-1],4))+" < t < "+fmtRat(rat(breaks[i],4))+" 的那段"));
       var key=kind+"-"+i, src=S.q4.sources[key]||"";
-      out+='<div class="rowline"><span><span class="seg-chip" style="background:'+segColor(i)+'"></span>'
+      out+='<div class="rowline"><span><span class="seg-chip" style="background:'
+        +segColorForKey("q4-"+kind+"-strip",i===0?"L":String(breaks[i-1]/4))+'"></span>'
         +"第 "+(i+1)+" 段（"+rangeTxt+"）：这段高度来自</span>"
         +'<select class="slot-sel src-sel" data-key="'+key+'"><option value="">选来源</option>'
         +["left","vertex","right"].map(function(v){

@@ -641,6 +641,7 @@ function completeExp(expId){
 /* ============ 视图状态 ============ */
 var V={ mode:"drag", flags:{max:[],min:[]}, hRat:{n:1,d:1},
   lowerMode:null, probeTq:null, showTruth:false, sourceMark:null, fitNonce:0, b06Line:false,
+  b08View:null, b08Msg:{},
   zoom:false, hideScale:false, q5Win:null, tSnap:null, tSnapOn:false,
   q2UndoStack:[], q2StripFb:null, q2Drag:null };
 /* 实验五双动 h 草稿存 S.q5.doubleH（随存档保留）；固定题恒锁 h=1、从不读草稿，
@@ -1564,6 +1565,60 @@ function b06LineSVG(minPts,maxPts){
     +fmtNum(info.level)+(info.clamped?"（已钳制）":"")+"</text>";
   return s;
 }
+/* B08 改窗宽验证对照图：把新窗宽的最小值轨迹叠进下图，与学生自己画的轨迹同图对比；
+   平台段高亮标两端 t 与长度，预测长度画成标尺段并排，差距一眼可见。 */
+function b08MinVal(wd,t){
+  if(t<1-wd) return Math.pow(t+wd-1,2);
+  if(t>1) return Math.pow(t-1,2);
+  return 0;
+}
+function b08OverlaySVG(){
+  var view=V.b08View; if(!view) return "";
+  var wd=view.w, pred=view.pred, lo=1-wd, s="", d="";
+  for(var tq=-11;tq<=11;tq++){
+    var t=tq/4;
+    d+=(tq===-11?"M":"L")+lx(t).toFixed(1)+" "+ly(Math.min(b08MinVal(wd,t),LY1+0.4)).toFixed(1)+" ";
+  }
+  s+='<path class="b08-traj" data-w="'+wd+'" d="'+d+'" fill="none" stroke="var(--accent)"'
+    +' stroke-width="3.5" stroke-dasharray="10 6" opacity="0.95"/>';
+  /* 平台段高亮（贴 y=0）+ 真实长度标尺（y=0.45）+ 预测标尺（y=0.95），同 t 尺度并排 */
+  var xLo=Math.max(lx(lo),2), xHi=lx(1);
+  s+='<line class="b08-platform" data-w="'+wd+'" data-len="'+wd+'" x1="'+xLo.toFixed(1)
+    +'" y1="'+ly(0).toFixed(1)+'" x2="'+xHi.toFixed(1)+'" y2="'+ly(0).toFixed(1)
+    +'" stroke="var(--accent)" stroke-width="9" stroke-linecap="round" opacity="0.5"/>';
+  [lo,1].forEach(function(et){
+    if(et<LX0||et>LX1) return;
+    s+='<circle class="b08-platform-end" cx="'+lx(et).toFixed(1)+'" cy="'+ly(0).toFixed(1)
+      +'" r="7" fill="var(--card)" stroke="var(--accent)" stroke-width="3"/>'
+      +'<text x="'+lx(et).toFixed(1)+'" y="'+(ly(0)-16).toFixed(1)
+      +'" font-size="14" font-weight="700" fill="var(--accent)" text-anchor="middle">t='
+      +fmtNum(et)+"</text>";
+  });
+  function ruler(cls,y,a,b,col,label){
+    var xa=Math.max(lx(Math.min(a,b)),2), xb=Math.min(lx(Math.max(a,b)),LW-2), r="";
+    r+='<line class="'+cls+'" x1="'+xa.toFixed(1)+'" y1="'+ly(y).toFixed(1)
+      +'" x2="'+xb.toFixed(1)+'" y2="'+ly(y).toFixed(1)+'" stroke="'+col
+      +'" stroke-width="5" stroke-linecap="round" opacity="0.9"/>';
+    [xa,xb].forEach(function(xx){
+      r+='<line x1="'+xx.toFixed(1)+'" y1="'+(ly(y)-8).toFixed(1)+'" x2="'+xx.toFixed(1)
+        +'" y2="'+(ly(y)+8).toFixed(1)+'" stroke="'+col+'" stroke-width="3"/>';
+    });
+    r+='<text class="'+cls+'-label" x="'+((xa+xb)/2).toFixed(1)+'" y="'+(ly(y)-12).toFixed(1)
+      +'" font-size="14.5" font-weight="700" fill="'+col+'" text-anchor="middle">'+label+"</text>";
+    return r;
+  }
+  s+=ruler("b08-real-ruler",0.45,lo,1,"var(--accent)","真实平台长 "+wd);
+  if(isFinite(pred)&&pred>0){
+    var pLo=1-pred, overflow=pLo<LX0;
+    s+=ruler("b08-pred-ruler",0.95,pLo,1,"var(--target)",
+      "你预测的平台长 "+fmtNum(pred)+(overflow?"（左端画出图外）":""));
+    s=s.replace('class="b08-pred-ruler"','class="b08-pred-ruler" data-pred="'+fmtNum(pred)+'"');
+  }
+  s+='<text class="b08-traj-label" x="'+lx(-2.45)+'" y="'+ly(9.55)
+    +'" font-size="15" font-weight="700" fill="var(--accent)">窗宽'+wd
+    +"的最小值轨迹：平台 t∈["+fmtNum(lo)+", 1]，长 "+wd+"</text>";
+  return s;
+}
 function renderLower(){
   var box=$("lowerbox");
   var show=lowerVisible();
@@ -1637,6 +1692,7 @@ function renderLower(){
       +ly(Math.min(wv.claimed,LY1))+'" r="7" fill="none" stroke="var(--target)" stroke-width="3"/>';
   }
   if(!blind&&S.cur==="q4"&&V.b06Line) out+=b06LineSVG(minPts,maxPts);
+  if(!blind&&S.cur==="q4"&&V.b08View) out+=b08OverlaySVG();
   if(!blind&&S.b.b04.task) out+=b04ZoneSVG();
   if(V.probeTq!==null&&!blind)
     out+='<line x1="'+lx(V.probeTq/4)+'" y1="0" x2="'+lx(V.probeTq/4)+'" y2="'+LH+'" stroke="var(--predict)" stroke-width="2" stroke-dasharray="6 5"/>';
@@ -1647,6 +1703,10 @@ function renderLower(){
       +((S.cur==="q4"&&V.b06Line)
         ?"青色虚线是横线 y="+fmtNum(b06LevelShown().level)
           +"，空心圈是它与你画的两条轨迹的交点，交点的 t 自己读。"
+        :"")
+      +((S.cur==="q4"&&V.b08View)
+        ?"青色虚线是窗宽"+V.b08View.w+"的最小值轨迹，和你画的轨迹同图对照："
+          +"粗段是它的平台，紫色标尺是你预测的平台长，两条标尺并排比一比。"
         :"");
   renderProbeMini();
 }
@@ -2231,7 +2291,7 @@ function renderNav(){
   });
 }
 function gotoExp(id){
-  S.cur=id; V.flags={max:[],min:[]}; V.mode="drag"; V.lowerMode=null; V.probeTq=null; V.sourceMark=null; V.b06Line=false;
+  S.cur=id; V.flags={max:[],min:[]}; V.mode="drag"; V.lowerMode=null; V.probeTq=null; V.sourceMark=null; V.b06Line=false; V.b08View=null;
   if(id==="q5") restoreQ5ViewH();
   save(); renderAll();
 }
@@ -4015,12 +4075,14 @@ function panelQ4(){
           +'<span class="sub">'+(S.b.b06.done[k]?"✓":"")+"</span></div>";
       }).join("")
     +"<h3>改窗宽看平台</h3>"
-    +'<div class="sub">窗宽由 2 改成 3、再改成 4。先预测最小值平台的长度，再验证。</div>'
+    +'<div class="sub">窗宽由 2 改成 3、再改成 4。先预测最小值平台的长度，点「验证」后左边下图会叠加新窗宽的最小值轨迹，和你画的轨迹同图对照，平台段和你预测的标尺并排显示。</div>'
     +[3,4].map(function(wd){
+        var msg=V.b08Msg[wd];
         return '<div class="rowline"><span>窗宽 '+wd+"：我预测平台长 =</span>"
           +numInput("b08-pred-"+wd,"",S.b.b08.pred[wd]||"")
           +'<button class="btn small b08-verify" data-w="'+wd+'">验证</button>'
-          +'<span class="sub">'+(S.b.b08.done[wd]?"✓ 平台在 t∈["+(1-wd)+", 1]":"")+"</span></div>";
+          +'<span class="sub">'+(S.b.b08.done[wd]?"✓ 平台在 t∈["+(1-wd)+", 1]":"")+"</span></div>"
+          +(msg?'<div class="feedback show '+msg.kind+'" id="b08-result-'+wd+'">'+msg.text+"</div>":"");
       }).join("")
     +'<div class="frag-row"><span>平台长为什么等于窗宽？顶点留在窗内的 t 范围长度正好是</span>'
     +chipGroup("b.b08.parts.len",[["w","窗宽"],["half","窗宽的一半"],["two","2"]],S.b.b08.parts.len)
@@ -4236,21 +4298,43 @@ function wireQ4(){
       showFeedback("good","这一问成立。");
     });
   });
-  /* B08 改窗宽看平台 */
+  /* B08 改窗宽看平台：点验证必有可见结果——下图叠加新窗宽轨迹对照图，
+     结果就地显示在按钮下方（旧版反馈在面板最底部，离按钮远，看起来像没反应）。 */
   document.querySelectorAll(".b08-verify").forEach(function(b){
     b.addEventListener("click",function(){
       var wd=parseInt(b.getAttribute("data-w"),10);
       var pred=readRat("b08-pred-"+wd);
       S.b.b08.pred[wd]=$("b08-pred-"+wd).value;
-      if(!pred){ showFeedback("bad","先填预测的平台长度。"); return; }
-      if(!ratEq(pred,rat(wd))){
-        showFeedback("bad","预测不对。窗宽 "+wd+" 时，顶点留在窗内的 t 范围是 ["+(1-wd)+", 1]，量一量它的长度再预测。");
-        save(); return;
+      var lo=1-wd, chip=S.b.b08.parts.len, kind, text;
+      var chipNote=(chip==="half"||chip==="two")
+        ?"理由碎片也选错了：顶点留在窗内的 t 范围长度正好是窗宽，不是"
+          +(chip==="half"?"窗宽的一半":"2")+"——平台从 t="+fmtNum(lo)+" 到 t=1，量一量正是 "+wd+"。"
+        :(!chip?"再点选理由碎片：顶点留在窗内的 t 范围长度正好是几？":"");
+      if(!pred){
+        V.b08View=null;
+        kind="bad"; text="先填预测的平台长度，再点验证——下图会叠加窗宽"+wd+"的最小值轨迹对照。";
+      }else{
+        V.b08View={w:wd,pred:ratVal(pred)};
+        if(!ratEq(pred,rat(wd))){
+          S.b.b08.done[wd]=false;
+          var diff=ratVal(pred)-wd;
+          kind="bad";
+          text="对照左边下图：窗宽"+wd+"的最小值轨迹平台从 t="+fmtNum(lo)+" 到 t=1，长 "+wd
+            +"；你预测 "+fmtRat(pred)+"，紫色标尺比真实平台"
+            +(diff>0?"长出一截（多 "+fmtNum(diff)+"）":"短了一截（少 "+fmtNum(-diff)+"）")
+            +"。改预测再验证，对照图会跟着更新。"+chipNote;
+        }else{
+          if(!S.b.b08.done[wd])
+            record("q4","改窗宽验证：窗宽 "+wd+"，最小值平台长 "+wd+"，平台 t∈["+lo+", 1]。");
+          S.b.b08.done[wd]=true;
+          kind=chipNote?"bad":"good";
+          text="验证成立：对照左边下图，窗宽"+wd+"的平台从 t="+fmtNum(lo)+" 到 t=1，长 "+wd
+            +"，和你预测的标尺正好重合。平台长等于窗宽。"+chipNote;
+        }
       }
-      S.b.b08.done[wd]=true;
-      record("q4","改窗宽验证：窗宽 "+wd+"，最小值平台长 "+wd+"，平台 t∈["+(1-wd)+", 1]。");
+      V.b08Msg[wd]={kind:kind,text:text};
       save(); renderPanelKeepFeedback();
-      showFeedback("good","验证成立：窗宽 "+wd+"，平台长 "+wd+"。平台长等于窗宽。");
+      showFeedback(kind,text);
     });
   });
   $("b08-why").addEventListener("input",function(){ S.b.b08.why=this.value; save(); });

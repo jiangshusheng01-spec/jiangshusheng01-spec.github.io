@@ -474,7 +474,7 @@ function freshState(){
        b02:{frames:{}},
        b03:{samples:[],dGuess:"",why:"",whyParts:{cancel:"",remain:""},dDone:false,proj:false},
        b04:{task:null,done:false,snapshot:null,got:[]},
-       b05:{wrong:"min",done:false},
+       b05:{wrong:null,done:false},
        b06:{done:{},level:4},
        b07:{chase:[],states:{},reason:"",parts:{belong:"",higher:""}},
        b08:{pred:{},done:{},why:"",parts:{len:""}},
@@ -862,7 +862,7 @@ function setTRat(r,keepFlags,fromDrag){
     if(!_last||Math.abs(_last-_mx)>0.02){ S.q2.trail.push(Math.round(_mx*100)/100);
       if(S.q2.trail.length>400) S.q2.trail.shift(); }
   }
-  renderMain(); save();
+  renderMain(); save(); updateB05Compare();
   if(S.cur==="q2") updateParamStripNeedle();
   updateSegStripNeedles();
   if(retracted){
@@ -1330,6 +1330,22 @@ function trajPath(pts){
 function lowerVisible(){
   return S.cur==="q4"||(S.cur==="q6"&&S.q6.tab==="A");
 }
+function b05Values(){
+  if(!S.b.b05.wrong) return null;
+  var t=ratVal(S.tRat), e=extremaMainT(S.tRat);
+  if(S.b.b05.wrong==="min") return {name:"最小值",claimed:t*t,truth:ratVal(e.minV)};
+  return {name:"最大值",claimed:1+4*Math.abs(t),truth:ratVal(e.maxV)};
+}
+function b05CompareText(){
+  var v=b05Values(); if(!v) return "";
+  return "现在 t = "+fmtRat(S.tRat)+"：这扇窗的真实"+v.name+"是 "+fmtNum(v.truth)
+    +"，错图声称"+v.name+"是 "+fmtNum(v.claimed)+"。你判断：这两个数对得上吗？";
+}
+function updateB05Compare(){
+  var el=$("b05-compare"); if(el) el.textContent=b05CompareText();
+  var pt=document.querySelector(".b05-wrong-pt"), v=b05Values();
+  if(pt&&v){ pt.setAttribute("cx",lx(ratVal(S.tRat))); pt.setAttribute("cy",ly(Math.min(v.claimed,LY1))); }
+}
 function renderLower(){
   var box=$("lowerbox");
   var show=lowerVisible();
@@ -1387,6 +1403,21 @@ function renderLower(){
   }
   out+=drawTraj(minPts,minBr,"var(--orig)","最小值轨迹");
   out+=drawTraj(maxPts,maxBr,"var(--curve)","最大值轨迹");
+  /* B05 错图叠加：点选错图后把错误轨迹画进下图，与学生真轨迹同图可比 */
+  if(!blind&&S.cur==="q4"&&S.b.b05.wrong){
+    var wd="", wv=b05Values();
+    for(var wtq=-10;wtq<=10;wtq++){
+      var wt=wtq/4, wy=S.b.b05.wrong==="min"?wt*wt:1+4*Math.abs(wt);
+      wd+=(wtq===-10?"M":"L")+lx(wt).toFixed(1)+" "+ly(Math.min(wy,LY1+0.4)).toFixed(1)+" ";
+    }
+    out+='<path class="b05-wrong-curve" data-wrong="'+S.b.b05.wrong+'" d="'+wd
+      +'" fill="none" stroke="var(--target)" stroke-width="3" stroke-dasharray="11 4 2 4" opacity="0.95"/>';
+    out+='<text class="b05-wrong-label" x="'+lx(-2.45)+'" y="'+ly(10.05)
+      +'" font-size="15" font-weight="700" fill="var(--target)">'
+      +(S.b.b05.wrong==="min"?"错图甲声称的轨迹 y=t²":"错图乙声称的轨迹 y=1+4|t|")+"</text>";
+    if(wv) out+='<circle class="b05-wrong-pt" cx="'+lx(ratVal(S.tRat))+'" cy="'
+      +ly(Math.min(wv.claimed,LY1))+'" r="7" fill="none" stroke="var(--target)" stroke-width="3"/>';
+  }
   if(!blind&&S.b.b04.task) out+=b04ZoneSVG();
   if(V.probeTq!==null&&!blind)
     out+='<line x1="'+lx(V.probeTq/4)+'" y1="0" x2="'+lx(V.probeTq/4)+'" y2="'+LH+'" stroke="var(--predict)" stroke-width="2" stroke-dasharray="6 5"/>';
@@ -3652,12 +3683,19 @@ function panelQ4(){
     +'<span class="sub">'+(S.b.b04.done?"已修复 ✓":(S.b.b04.task?"擦除中："+esc(S.b.b04.task)+"。"+b04MissingText():""))+"</span></div>"
     +"<h3>故意画错，找反例</h3>"
     +'<div class="task"><p>这张图有人画错了。你能不能只移动一次窗口，就让我相信它是错的？</p></div>'
-    +'<div class="inrow"><button class="btn small" id="b05-wrong-min">错图甲：最小值画成普通抛物线（无平台）</button>'
-    +'<button class="btn small" id="b05-wrong-max">错图乙：最大值画成折线</button></div>'
-    +'<div class="sub" id="b05-desc">'+(S.b.b05.wrong==="min"
-        ?"错图甲声称：最小值轨迹是 y=t²。把上图窗摆到能推翻它的位置，再提交反例。"
-        :"错图乙声称：最大值轨迹是折线 y=1+4|t|。把上图窗摆到能推翻它的位置，再提交反例。")
+    +'<div class="inrow"><button class="btn small'+(S.b.b05.wrong==="min"?" primary":"")
+    +'" id="b05-wrong-min" aria-pressed="'+(S.b.b05.wrong==="min")+'">'
+    +(S.b.b05.wrong==="min"?"✓ 已选 ":"")+"错图甲：最小值画成普通抛物线（无平台）</button>"
+    +'<button class="btn small'+(S.b.b05.wrong==="max"?" primary":"")
+    +'" id="b05-wrong-max" aria-pressed="'+(S.b.b05.wrong==="max")+'">'
+    +(S.b.b05.wrong==="max"?"✓ 已选 ":"")+"错图乙：最大值画成折线</button></div>"
+    +'<div class="sub" id="b05-desc">'+(!S.b.b05.wrong
+        ?"先点一张错图：下图会叠加画出它声称的轨迹，和你画的真轨迹同图对照。再点一次可取消。"
+        :(S.b.b05.wrong==="min"
+          ?"错图甲声称：最小值轨迹是 y=t²（下图紫色点划线）。把上图窗拖到一个位置，让真实最小值和错图说的值对不上，再点「用当前这扇窗作反例」。"
+          :"错图乙声称：最大值轨迹是折线 y=1+4|t|（下图紫色点划线）。把上图窗拖到一个位置，让真实最大值和错图说的值对不上，再点「用当前这扇窗作反例」。"))
     +(S.b.b05.done?" 已推翻 ✓":"")+"</div>"
+    +'<div class="sub" id="b05-compare">'+b05CompareText()+"</div>"
     +'<div class="inrow"><button class="btn" id="b05-submit">用当前这扇窗作反例</button></div>'
     +"<h3>逆向拖线：给定最值，摆出所有窗口</h3>"
     +'<div class="sub">拖动最值水平线（滑杆），再回答每个问题。M(t) 是最大值轨迹，m(t) 是最小值轨迹。</div>'
@@ -3744,9 +3782,16 @@ function wireQ4(){
     save(); renderAll();
   });
   /* B05 错图反例 */
-  $("b05-wrong-min").addEventListener("click",function(){ S.b.b05.wrong="min"; save(); renderPanelKeepFeedback(); });
-  $("b05-wrong-max").addEventListener("click",function(){ S.b.b05.wrong="max"; save(); renderPanelKeepFeedback(); });
+  function b05Pick(which){
+    S.b.b05.wrong=(S.b.b05.wrong===which)?null:which;
+    save(); renderLower(); renderPanelKeepFeedback();
+    if(S.b.b05.wrong) showFeedback("info","已选错图"+(which==="min"?"甲":"乙")
+      +"：下图紫色点划线是它声称的轨迹。把上图窗拖到真实值和错图说的值对不上的位置，再提交反例。");
+  }
+  $("b05-wrong-min").addEventListener("click",function(){ b05Pick("min"); });
+  $("b05-wrong-max").addEventListener("click",function(){ b05Pick("max"); });
   $("b05-submit").addEventListener("click",function(){
+    if(!S.b.b05.wrong){ showFeedback("info","先点一张错图（甲或乙），下图会出现它声称的轨迹，再摆窗提交反例。"); return; }
     var t=ratVal(S.tRat), e=extremaMainT(S.tRat);
     var claimed, truth, name;
     if(S.b.b05.wrong==="min"){ claimed=t*t; truth=ratVal(e.minV); name="最小值"; }

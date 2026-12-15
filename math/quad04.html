@@ -91,6 +91,12 @@
     padding:9px 12px; margin:8px 0; line-height:1.7; }
   .sign-toggle{ min-width:48px; height:48px; font-size:18px; font-weight:700; border:2px solid var(--line);
     border-radius:8px; background:var(--card2); color:var(--ink); }
+  /* 易改性：每格旁一键清空 ×（大热区，笔/手指可点）；聚焦自动全选，新写直接覆盖 */
+  .clear-btn{ min-width:44px; height:48px; padding:0 6px; font-size:20px; line-height:1;
+    border:2px solid var(--line); border-radius:8px; background:var(--card2); color:var(--muted);
+    flex:0 0 auto; }
+  .clear-btn:active{ border-color:var(--accent); color:var(--accent); background:var(--accent-soft); }
+  textarea.slot-txt + .clear-btn{ height:44px; margin-top:4px; }
   /* 范围答案结构化输入：数字框 + 不等号点选，免手写 −1<t<1 符号串（Pencil 识别差） */
   .range-ans{ display:inline-flex; gap:6px; align-items:center; flex-wrap:wrap; }
   .range-ans .slot-num{ width:84px; }
@@ -105,11 +111,14 @@
   .mathkb.show{ display:block; }
   .mathkb .mkb-lab{ font-size:12.5px; color:var(--muted); margin-bottom:6px; }
   .mathkb-row{ display:flex; flex-wrap:wrap; gap:6px; }
+  .mkb-tpls{ display:contents; }
   .mathkb button{ min-width:44px; min-height:44px; padding:6px 10px; font-size:17px;
     border:1.5px solid var(--line); border-radius:8px; background:var(--card); color:var(--ink); }
   .mathkb button:active{ border-color:var(--accent); background:var(--accent-soft); }
   .mathkb button.mkb-tpl{ font-size:15px; font-weight:600;
     background:var(--accent-soft); border-color:var(--accent); }
+  .mathkb button.mkb-edit{ min-width:76px; min-height:48px; font-size:16px; font-weight:700;
+    color:var(--accent); border-color:var(--accent); }
   select.slot-sel{ height:48px; font-size:16px; border:2px solid var(--line); border-radius:8px;
     background:var(--card); color:var(--ink); padding:0 8px; }
   .feedback{ border-radius:10px; padding:11px 14px; margin:10px 0; line-height:1.65; display:none; }
@@ -253,7 +262,8 @@
       <p><b>求助</b>：提示逐级开放，每次只升一级；最高一级要先交一次自己的结论。</p>
       <p><b>手记</b>：只记录你已经留下的证据。出口独立作图时暂时锁定。</p>
       <p><b>Apple Pencil</b>：笔悬停在图上会预览吸附落点，落笔一次到位；笔落下时手掌和手指的误触会被忽略。开「草稿笔」后可用笔在图上自由演算（可撤销、清除、橡皮擦整笔），草稿不判分、不进手记；数字框可直接用笔手写填入。</p>
-      <p><b>符号键盘</b>：填式子、写理由的框聚焦时，下方会出现符号键盘，点 ²、−、≤ 或 (t−1)² 这类模板直接插入光标处，不用手写符号。</p>
+      <p><b>符号键盘</b>：填式子、写理由的框聚焦时，下方会出现符号键盘，点字母、数字、²、−、≤ 或 (t−1)² 这类模板直接插入光标处，式子可以全靠点按拼出，不用手写符号串；键盘上有退格和清空大键。</p>
+      <p><b>改答案不用删半天</b>：点进已有内容的框会自动全选，直接写新的就覆盖；每格旁有 × 一键清空；答错后已填内容原样保留，只改反馈指出的那一格。</p>
       <p><b>测试模式</b>：家长试用入口，开启期间的记录不写入学生存档，关闭后立即恢复原样。</p>
     </div>
     <div class="inrow"><button class="btn primary" id="helpclose">知道了</button></div>
@@ -289,19 +299,39 @@ function fmtRat(a){
   }
   return ratStr(a);
 }
+/* 输入容错正规化：全角数字/符号、长短横线、全角字母统一成半角。
+   Pencil Scribble 与中文键盘常吐出这类写法，答案对就不该判格式错。 */
+function normInputText(s){
+  return String(s==null?"":s)
+    .replace(/[０-９]/g,function(c){ return String.fromCharCode(c.charCodeAt(0)-0xFEE0); })
+    .replace(/[ａ-ｚＡ-Ｚ]/g,function(c){ return String.fromCharCode(c.charCodeAt(0)-0xFEE0); })
+    .replace(/[−－–—]/g,"-").replace(/＋/g,"+").replace(/＊/g,"*")
+    .replace(/／/g,"/").replace(/＝/g,"=").replace(/．/g,".")
+    .replace(/（/g,"(").replace(/）/g,")");
+}
 function parseRat(s){
   if(s===null||s===undefined) return null;
-  s=String(s).trim().replace(/−/g,"-").replace(/＋/g,"+").replace(/\s+/g,"");
+  s=normInputText(s).trim().replace(/\s+/g,"")
+    .replace(/^[a-zA-Z]=/,"").replace(/^=/,"") /* 数字框里连写 t=-1 / =-1 也认 */
+    .replace(/^[\(（\[【\{]+/,"").replace(/[\)）\]】\}]+$/,"")
+    .replace(/[。；;，,]$/,"");
   if(!s) return null;
-  var m=s.match(/^([+-]?\d+)\/(\d+)$/);
+  var m=s.match(/^([+-]?\d+)\/([+-]?\d+)$/);
   if(m){ var d=parseInt(m[2],10); if(d===0) return null; return rat(parseInt(m[1],10),d); }
-  m=s.match(/^([+-]?)(\d*)(?:\.(\d+))?$/);
+  m=s.match(/^([+-]?)(\d*)(?:\.(\d*))?$/);
   if(m && (m[2]||m[3])){
     var sign=m[1]==="-"?-1:1, ip=m[2]?parseInt(m[2],10):0, fp=m[3]||"";
     var den=Math.pow(10,fp.length), num=ip*den+(fp?parseInt(fp,10):0);
     return rat(sign*num,den);
   }
   return null;
+}
+/* 单值数字反馈三分离：还没填 / 格式没读懂 / 值不对，不把格式问题说成数学错 */
+function numProb(raw,want,label){
+  if(raw===null||raw===undefined||String(raw).trim()==="") return label+"还没填";
+  var v=parseRat(raw);
+  if(!v) return label+"格式没读懂（填一个数，如 -1、0.5 或 1/2）";
+  return ratEq(v,want)?"":label+"不对";
 }
 function fmtNum(v){ var r=Math.round(v*100)/100; return String(r).replace("-","−"); }
 function esc(s){ return String(s==null?"":s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/"/g,"&quot;"); }
@@ -311,11 +341,12 @@ function $(id){ return document.getElementById(id); }
 /* 返回系数数组（低次到高次，rat），无法解析返回 null */
 function parsePoly(str,varName){
   if(str===null||str===undefined) return null;
-  var s=String(str).replace(/\s+/g,"").replace(/−/g,"-").replace(/＋/g,"+")
-    .replace(/（/g,"(").replace(/）/g,")").replace(/²/g,"^2").replace(/³/g,"^3")
-    .replace(/×/g,"*").replace(/÷/g,"/")
+  var s=normInputText(str).replace(/\s+/g,"")
+    .replace(/²/g,"^2").replace(/³/g,"^3")
+    .replace(/×/g,"*").replace(/·/g,"*").replace(/÷/g,"/").replace(/\*\*/g,"^")
     .toLowerCase()
-    .replace(/^[a-z]\([a-z]\)=/,"").replace(/^y=/,""); /* 符号键盘模板 f(t)= / y= 前缀不挡判分 */
+    .replace(/^[a-z]\([a-z]\)=/,"").replace(/^y=/,"") /* 符号键盘模板 f(t)= / y= 前缀不挡判分 */
+    .replace(/^=/,"").replace(/[。；;]$/,""); /* 连写 =−4t、句末句号不挡判分 */
   if(!s) return null;
   var pos=0;
   function peek(){ return s.charAt(pos); }
@@ -515,7 +546,7 @@ function freshState(){
        b08:{pred:{},done:{},why:"",parts:{len:""}},
        b09:{a:"1",h:"1",k:"0",w:"2",crit:{},claims:{},done:false}},
     retest:{due1:null,due7:null,done1:false,done7:false,records:[],active:null,d7frame:false,d1frames:[],
-      r7lo:"",r7hi:"",r7ops:{loOp:"",hiOp:""}},
+      r7lo:"",r7hi:"",r7left:"",r7right:"",r7ops:{loOp:"",hiOp:""}},
     notebookExtra:[]};
   EXP_IDS.forEach(function(id){ s.exps[id]=freshExp(); });
   return s;
@@ -590,6 +621,8 @@ function migrate(p){
   if(!s.retest.r7ops||typeof s.retest.r7ops!=="object") s.retest.r7ops={loOp:"",hiOp:""};
   ["loOp","hiOp"].forEach(function(f){
     if(s.retest.r7ops[f]!=="<"&&s.retest.r7ops[f]!=="≤") s.retest.r7ops[f]=""; });
+  if(s.retest.r7left!=="left"&&s.retest.r7left!=="right") s.retest.r7left="";
+  if(s.retest.r7right!=="left"&&s.retest.r7right!=="right") s.retest.r7right="";
   if(s.retest.r7lo==null) s.retest.r7lo="";
   if(s.retest.r7hi==null) s.retest.r7hi="";
   syncTq();
@@ -2032,12 +2065,14 @@ function valuesAnsHTML(prefix,vals,varName){
 /* 范围判分：want={lo:rat,loOp,hi:rat,hiOp}，返回点名到端的错误清单 */
 function rangeProbs(ans,want){
   var probs=[], lo=parseRat(ans.lo), hi=parseRat(ans.hi);
-  if(!lo) probs.push("左端数字还没填");
+  if(String(ans.lo==null?"":ans.lo).trim()==="") probs.push("左端数字还没填");
+  else if(!lo) probs.push("左端数字格式没读懂（只填一个数，如 -1 或 0.5）");
   else if(!ratEq(lo,want.lo)) probs.push("左端数字不对");
   if(!ans.loOp) probs.push("左端不等号还没点选");
   else if(ans.loOp!==want.loOp)
     probs.push("左端不等号不对：想想左端点处取不取得到");
-  if(!hi) probs.push("右端数字还没填");
+  if(String(ans.hi==null?"":ans.hi).trim()==="") probs.push("右端数字还没填");
+  else if(!hi) probs.push("右端数字格式没读懂（只填一个数，如 1 或 0.5）");
   else if(!ratEq(hi,want.hi)) probs.push("右端数字不对");
   if(!ans.hiOp) probs.push("右端不等号还没点选");
   else if(ans.hiOp!==want.hiOp)
@@ -2055,7 +2090,7 @@ function parseMultiValues(vals){
     var body=raw.replace(/−/g,"-").replace(/＋/g,"+")
       .replace(/^[\(（\[【\{]+/,"").replace(/[\)）\]】\}]+$/,"").trim();
     if(!body){ bad=true; return; }
-    var toks=body.split(/[,，、;；\s]+/).filter(function(t){ return t!==""; });
+    var toks=body.split(/[,，、;；\s]+|或|和/).filter(function(t){ return t!==""; });
     if(toks.length>1) multi=true;
     toks.forEach(function(t){
       var r=parseRat(t);
@@ -2078,7 +2113,12 @@ function valuesCheck(vals,want,varName){
     return {probs:["还缺一个值：点「加一个值」补上，或在一框里用逗号分隔多个"],format:false,multi:got.multi,count:got.rats.length};
   if(got.rats.length>want.length)
     return {probs:["多填了值：删掉多余的值"],format:false,multi:got.multi,count:got.rats.length};
-  return {probs:["有一个值不对"],format:false,multi:got.multi,count:got.rats.length};
+  var wrongCells=got.rats.filter(function(r){
+    return !want.some(function(w){ return ratEq(r,w); });
+  }).map(ratStr);
+  return {probs:["有一个值不对：填的 "+wrongCells.join("、")
+      +" 这一格不对，只改这一格，其余保留"],
+    format:false,multi:got.multi,count:got.rats.length};
 }
 function valuesProbs(vals,want,varName){ return valuesCheck(vals,want,varName).probs; }
 /* ---- 理由减负：碎片点选拼句 ----
@@ -2127,7 +2167,7 @@ document.addEventListener("click",function(ev){
       var pre=starter.getAttribute("data-starter-text");
       if(ta.value.indexOf(pre)!==0) ta.value=pre+ta.value;
       ta.dispatchEvent(new Event("input",{bubbles:true}));
-      ta.focus();
+      focusFieldKeepCaret(ta,ta.value.length);
     }
     return;
   }
@@ -2154,14 +2194,90 @@ document.addEventListener("click",function(ev){
   if(v.charAt(0)==="-"||v.charAt(0)==="−") inp.value=v.slice(1);
   else inp.value="−"+v;
   inp.dispatchEvent(new Event("input",{bubbles:true}));
-  inp.focus();
+  focusFieldKeepCaret(inp,inp.value.length);
 });
+
+/* ============ 输入框易改性（少删除重写） ============
+   ① 答案框聚焦自动全选已有内容，新写直接覆盖，不用先删；
+      再点一次（已聚焦）可落光标改局部。程序性回焦（±/符号插入/清空后）
+      不全选，免得下一步输入把刚改好的内容冲掉。
+   ② 每格旁一键清空 ×：通用增强层给所有 .slot-num/.slot-txt 补按钮，
+      不逐处改标记；面板重渲染后同步增强，MutationObserver 兜底。
+   ③ 答错不清空：判分只报反馈不动车内已填内容（各提交处理均如此），
+      反馈点名改哪一格（范围报左/右端，多值报填错的那一格）。 */
+var suppressSelectAll=false;
+function isAnswerField(el){
+  return !!(el&&(el.tagName==="INPUT"||el.tagName==="TEXTAREA")
+    &&el.classList&&(el.classList.contains("slot-num")||el.classList.contains("slot-txt")));
+}
+function selectAllInField(el){
+  if(!el.value) return;
+  try{ el.setSelectionRange(0,el.value.length); }
+  catch(e){ try{ el.select(); }catch(e2){} }
+}
+function focusFieldKeepCaret(el,caret){
+  suppressSelectAll=true;
+  try{ el.focus({preventScroll:true}); }catch(e){ el.focus(); }
+  suppressSelectAll=false;
+  if(typeof caret==="number"){
+    try{ el.setSelectionRange(caret,caret); }catch(e){}
+  }
+}
+document.addEventListener("focusin",function(ev){
+  var el=ev.target;
+  if(!isAnswerField(el)||suppressSelectAll) return;
+  el._justFocusedAt=Date.now();
+  selectAllInField(el);
+});
+/* iOS Safari 点按聚焦后抬起会把选区收成光标：刚聚焦的这一下抬起时保住全选 */
+document.addEventListener("pointerup",function(ev){
+  var el=ev.target;
+  if(!isAnswerField(el)||document.activeElement!==el) return;
+  if(el._justFocusedAt&&Date.now()-el._justFocusedAt<500
+     &&el.value&&el.selectionStart===el.selectionEnd){
+    ev.preventDefault();
+    selectAllInField(el);
+  }
+  el._justFocusedAt=0;
+});
+function clearAnswerField(el){
+  if(!el) return;
+  el.value="";
+  el.dispatchEvent(new Event("input",{bubbles:true}));
+  el.dispatchEvent(new Event("change",{bubbles:true}));
+  focusFieldKeepCaret(el,0);
+}
+function enhanceAnswerFields(root){
+  (root||document).querySelectorAll("input.slot-num,input.slot-txt,textarea.slot-txt")
+    .forEach(function(el){
+      if(el.dataset.clearEnhanced||!el.parentNode) return;
+      el.dataset.clearEnhanced="1";
+      var b=document.createElement("button");
+      b.type="button"; b.className="clear-btn"; b.textContent="×";
+      b.setAttribute("aria-label","清空这一格");
+      b.title="清空这一格";
+      if(el.id) b.setAttribute("data-clear-for",el.id);
+      /* 按下不抢焦点、不收键盘；click 清空该格并把光标放回格内 */
+      b.addEventListener("pointerdown",function(ev){ ev.preventDefault(); });
+      b.addEventListener("mousedown",function(ev){ ev.preventDefault(); });
+      b.addEventListener("click",function(){ clearAnswerField(el); });
+      el.parentNode.insertBefore(b,el.nextSibling);
+    });
+}
+if(window.MutationObserver&&document.body){
+  new MutationObserver(function(){ enhanceAnswerFields(); })
+    .observe(document.body,{childList:true,subtree:true});
+}
 
 /* ============ 数学符号键盘（笔写符号难，点按插入） ============
    统一组件：任一表达式框/理由框（.slot-txt 的 input/textarea）聚焦时，
    符号条内联出现在框后（推开下方内容，不遮挡输入框与提交按钮）；
    点按插入光标处、保持焦点、触发 input 事件；失焦收起。
    数字框（.slot-num）已有 ± 按钮，不挂符号条。 */
+/* 字母与数字也给点按：表达式可全靠点按拼出，不必手写 t 与系数。
+   模板按框给（data-tpl，| 分隔）：只给题面已出现的结构，不给答案系数；
+   理由补充框 data-tpl="" 不给模板，只留符号。无 data-tpl 用通用模板。 */
+var MATHKB_KEYS=["t","x","s","h","0","1","2","3","4","5","6","7","8","9",".","+"];
 var MATHKB_SYMBOLS=["²","³","−","×","÷","≤","≥","≠","√","π","(",")","^","/","=","<",">","∞","△","°","±"];
 var MATHKB_TEMPLATES=["(t−1)²","(t+1)²","f(t)=","x²"];
 var mathKbEl=null, mathKbTarget=null;
@@ -2175,17 +2291,20 @@ function ensureMathKb(){
   bar.className="mathkb"; bar.id="mathkb";
   bar.setAttribute("role","group"); bar.setAttribute("aria-label","数学符号键盘");
   var html='<div class="mkb-lab">符号键盘：点按插入到光标处，笔和手指都能点</div><div class="mathkb-row">';
-  MATHKB_TEMPLATES.forEach(function(t){
-    html+='<button type="button" class="mkb-tpl" tabindex="-1" data-insert="'+esc(t)+'">'+esc(t)+"</button>";
-  });
-  MATHKB_SYMBOLS.forEach(function(t){
+  html+='<span class="mkb-tpls"></span>';
+  MATHKB_KEYS.concat(MATHKB_SYMBOLS).forEach(function(t){
     html+='<button type="button" tabindex="-1" data-insert="'+esc(t)+'" aria-label="插入 '+esc(t)+'">'+esc(t)+"</button>";
   });
+  /* 易改性：退格/清空大键，改错不用切回系统键盘逐字删 */
+  html+='<button type="button" class="mkb-edit" tabindex="-1" data-mkb-action="backspace" aria-label="退格：删掉光标前一个字符">⌫ 退格</button>'
+    +'<button type="button" class="mkb-edit" tabindex="-1" data-mkb-action="clear" aria-label="清空这一格">清空</button>';
   bar.innerHTML=html+"</div>";
   /* 按下时不抢焦点、不收键盘（笔/手指/鼠标一致）；click 仍正常触发插入 */
   bar.addEventListener("pointerdown",function(ev){ ev.preventDefault(); });
   bar.addEventListener("mousedown",function(ev){ ev.preventDefault(); });
   bar.addEventListener("click",function(ev){
+    var act=ev.target.closest?ev.target.closest("[data-mkb-action]"):null;
+    if(act){ mathKbEdit(act.getAttribute("data-mkb-action")); return; }
     var b=ev.target.closest?ev.target.closest("[data-insert]"):null;
     if(!b) return;
     insertMathText(b.getAttribute("data-insert"));
@@ -2196,8 +2315,19 @@ function ensureMathKb(){
 function showMathKb(field){
   var bar=ensureMathKb();
   mathKbTarget=field;
-  if(field.parentNode&&(bar.parentNode!==field.parentNode||bar.previousSibling!==field))
-    field.parentNode.insertBefore(bar,field.nextSibling);
+  var tplAttr=field.getAttribute?field.getAttribute("data-tpl"):null;
+  var tpls=tplAttr===null?MATHKB_TEMPLATES:(tplAttr?tplAttr.split("|"):[]);
+  var slot=bar.querySelector(".mkb-tpls");
+  if(slot) slot.innerHTML=tpls.map(function(t){
+    return '<button type="button" class="mkb-tpl" tabindex="-1" data-insert="'+esc(t)+'">'+esc(t)+"</button>";
+  }).join("");
+  /* 贴在框（及框旁 × 清空按钮）之后，不把 × 挤到符号条下面 */
+  var anchor=field;
+  if(anchor.nextSibling&&anchor.nextSibling.classList
+     &&anchor.nextSibling.classList.contains("clear-btn"))
+    anchor=anchor.nextSibling;
+  if(field.parentNode&&(bar.parentNode!==field.parentNode||bar.previousSibling!==anchor))
+    field.parentNode.insertBefore(bar,anchor.nextSibling);
   bar.classList.add("show");
 }
 function hideMathKb(){
@@ -2212,10 +2342,23 @@ function insertMathText(text){
   if(el.setRangeText) el.setRangeText(text,start,end,"end");
   else el.value=el.value.slice(0,start)+text+el.value.slice(end);
   var caret=start+text.length;
-  try{ el.focus({preventScroll:true}); }catch(e){ el.focus(); }
-  try{ el.setSelectionRange(caret,caret); }catch(e){}
+  focusFieldKeepCaret(el,caret);
   el.dispatchEvent(new Event("input",{bubbles:true}));
   /* input 处理若重渲染面板导致符号条脱落，目标框还在就贴回去 */
+  if(document.contains(el)&&mathKbEl&&!document.contains(mathKbEl)) showMathKb(el);
+}
+function mathKbEdit(action){
+  var el=mathKbTarget;
+  if(!el||!document.contains(el)) return;
+  if(action==="clear"){ clearAnswerField(el); return; }
+  /* 退格：有选区删选区，无选区删光标前一字；光标留在删除处 */
+  var start=(typeof el.selectionStart==="number")?el.selectionStart:el.value.length;
+  var end=(typeof el.selectionEnd==="number")?el.selectionEnd:start;
+  if(start===end&&start>0) start=start-1;
+  if(el.setRangeText) el.setRangeText("",start,end,"end");
+  else el.value=el.value.slice(0,start)+el.value.slice(end);
+  focusFieldKeepCaret(el,start);
+  el.dispatchEvent(new Event("input",{bubbles:true}));
   if(document.contains(el)&&mathKbEl&&!document.contains(mathKbEl)) showMathKb(el);
 }
 document.addEventListener("focusin",function(ev){
@@ -2544,6 +2687,7 @@ function renderPanel(){
   else if(S.cur==="q6"){ p.innerHTML=panelQ6(); wireQ6(); }
   else{ p.innerHTML=panelRetest(); wireRetest(); }
   wireHints(S.cur);
+  enhanceAnswerFields();
   renderMain(); renderLower();
 }
 
@@ -2581,13 +2725,15 @@ function q4ReasonSentence(){
 }
 function q4ReasonProbs(){
   var m=S.q4.reasonParts||{}, probs=[];
-  var t1=parseRat(m.minT1), t2=parseRat(m.minT2), mt=parseRat(m.maxT);
-  if(!t1||!ratEq(t1,rat(-1))) probs.push("理由填空：最小值第一个换人时刻 t 不对");
-  if(!t2||!ratEq(t2,rat(1))) probs.push("理由填空：最小值第二个换人时刻 t 不对");
+  var p1=numProb(m.minT1,rat(-1),"理由填空：最小值第一个换人时刻 t ");
+  if(p1) probs.push(p1);
+  var p2=numProb(m.minT2,rat(1),"理由填空：最小值第二个换人时刻 t ");
+  if(p2) probs.push(p2);
   if(m.seg1!=="right") probs.push("理由填空：最小值第一段由谁负责选错了");
   if(m.seg2!=="vertex") probs.push("理由填空：最小值中间段由谁负责选错了");
   if(m.seg3!=="left") probs.push("理由填空：最小值第三段由谁负责选错了");
-  if(!mt||!ratEq(mt,rat(0))) probs.push("理由填空：最大值换人时刻 t 不对");
+  var pm=numProb(m.maxT,rat(0),"理由填空：最大值换人时刻 t ");
+  if(pm) probs.push(pm);
   if(m.maxWhy!=="eq") probs.push("理由填空：最大值换人时两端是什么关系选错了");
   return probs;
 }
@@ -2654,9 +2800,7 @@ function panelQ1(){
     +'<div class="inrow"><button class="btn" id="b01-special">保存特殊帧（当前窗 + 最高旗）</button>'
     +'<span class="sub">'+(S.b.b01.special?"特殊帧已找到 ✓":"还没有")+"</span></div>"
     +'<div class="rowline"><span>最低点也可能同时出现在两个不同位置吗？</span>'
-    +'<select class="slot-sel" id="b01-minclaim"><option value="">选判断</option>'
-    +'<option value="yes"'+(S.b.b01.minClaim==="yes"?" selected":"")+'>可能</option>'
-    +'<option value="no"'+(S.b.b01.minClaim==="no"?" selected":"")+'>不可能</option></select></div>'
++chipGroup("b.b01.minClaim",[["yes","可能"],["no","不可能"]],S.b.b01.minClaim)+"</div>"
     +'<div class="sub">点选碎片，把理由拼出来（不用写长句）：</div>'
     +'<div class="frag-row"><span>最低点是离对称轴</span>'
     +chipGroup("b.b01.minParts.dist",[["near","最近"],["far","最远"]],S.b.b01.minParts.dist)
@@ -2664,7 +2808,7 @@ function panelQ1(){
     +chipGroup("b.b01.minParts.count",[["one","一处"],["two","两处"]],S.b.b01.minParts.count)
     +"</div>"
     +'<div class="frag-preview" id="b01-preview">'+b01Sentence()+"</div>"
-    +'<textarea class="slot-txt" id="b01-minreason" rows="1" placeholder="选填补充：一句话即可，不写也能交">'
+    +'<textarea class="slot-txt" data-tpl="" id="b01-minreason" rows="1" placeholder="选填补充：一句话即可，不写也能交">'
     +esc(S.b.b01.minReason||"")+"</textarea>"
     +'<div class="inrow"><button class="btn" id="b01-submit">交出特殊帧结论</button></div>';
   return panelShell("实验一 · 截出一段",
@@ -2711,7 +2855,6 @@ function wireQ1(){
       showFeedback("bad","这一帧还不是：最高点还没有同时出现在两个不同位置。拖窗找两端一样高的位置。");
     }
   });
-  $("b01-minclaim").addEventListener("change",function(){ S.b.b01.minClaim=this.value; save(); });
   $("b01-minreason").addEventListener("input",function(){ S.b.b01.minReason=this.value; save(); });
   $("b01-submit").addEventListener("click",function(){
     if(!S.b.b01.special){ showFeedback("bad","先找到并保存特殊帧。"); return; }
@@ -3284,8 +3427,10 @@ function panelQ2(){
       +'<div class="frag-row">'
       +'<button type="button" class="frag-chip" data-starter-for="q2-guess" data-starter-text="我猜是因为">我猜是因为…</button>'
       +'<button type="button" class="frag-chip" data-starter-for="q2-guess" data-starter-text="我注意到最低点">我注意到最低点…</button>'
+      +'<button type="button" class="frag-chip" data-starter-for="q2-guess" data-starter-text="窗还在动，但最低点">窗还在动，但最低点…</button>'
+      +'<button type="button" class="frag-chip" data-starter-for="q2-guess" data-starter-text="我猜最低点停住是因为">我猜最低点停住是因为…</button>'
       +"</div>"
-      +'<textarea class="slot-txt" id="q2-guess" rows="2" '
+      +'<textarea class="slot-txt" data-tpl="" id="q2-guess" rows="2" '
       +'placeholder="一句话即可：为什么窗一直在移动，最低点却有一段时间完全不动？">'
       +esc(S.q2.guess||"")+"</textarea>"
       +'<div class="inrow"><button class="btn primary" id="q2-guess-submit">交出猜想</button></div>';
@@ -3654,7 +3799,7 @@ function panelQ3(){
       +'<button class="btn" id="b03-record">记录样本</button>'
       +'<span class="sub">已记录 '+S.b.b03.samples.length+' 个</span></div>'
       +'<div class="inrow"><label for="b03-dguess">我猜 D(t) =</label>'
-      +'<input class="slot-txt" id="b03-dguess" autocomplete="off" placeholder="输入关于 t 的式子" value="'
+      +'<input class="slot-txt" id="b03-dguess" autocomplete="off" data-tpl="(t−1)²−(t+1)²|−t|t" placeholder="点符号键盘拼，或写关于 t 的式子" value="'
       +esc(S.b.b03.dGuess||"")+'"></div>'
       +'<div class="sub">两端高度都沿抛物线变化，差为什么成直线？点选碎片拼出来：</div>'
       +'<div class="frag-row"><span>展开后</span>'
@@ -3663,7 +3808,7 @@ function panelQ3(){
       +chipGroup("b.b03.whyParts.remain",[["lin","一次项"],["quad","二次项"]],S.b.b03.whyParts.remain)
       +"</div>"
       +'<div class="frag-preview" id="b03-preview">'+b03Sentence()+"</div>"
-      +'<textarea class="slot-txt" id="b03-why" rows="1" placeholder="选填补充：一句话即可，不写也能交">'
+      +'<textarea class="slot-txt" data-tpl="" id="b03-why" rows="1" placeholder="选填补充：一句话即可，不写也能交">'
       +esc(S.b.b03.why||"")+"</textarea>"
       +'<div class="inrow"><button class="btn primary" id="b03-submit">交出 D(t) 猜想</button></div>';
   }else if(!S.q3.prediction){
@@ -3688,7 +3833,7 @@ function panelQ3(){
       +"<h3>结论</h3>"
       +'<div class="inrow">'+numInput("q3-switch","验证后，宽 3 的窗最高点换人时，t =")+"</div>"
       +'<div class="inrow"><label for="q3-diff">宽 3：两端高度差 f(t) − f(t+3) =</label>'
-      +'<input class="slot-txt" id="q3-diff" autocomplete="off" placeholder="输入关于 t 的式子"></div>'
+      +'<input class="slot-txt" id="q3-diff" autocomplete="off" data-tpl="(t−1)²−(t+2)²|−t|t" placeholder="点符号键盘拼，或写关于 t 的式子"></div>'
       +'<div class="inrow"><button class="btn primary" id="q3-submit">交出结论与帧</button></div>';
   }
   return panelShell("实验三 · 最大值换人",
@@ -3744,7 +3889,9 @@ function wireQ3(){
       }
       var chk=exprCheck(S.b.b03.dGuess||"","t",POLY.diff2);
       if(chk==="unparsed"){
-        showFeedback("info","猜想这种写法暂时无法识别，输入已保留。");
+        showFeedback("info",(S.b.b03.dGuess||"").trim()
+          ?"猜想这种写法暂时无法识别（不是算错），输入已保留。点符号键盘拼，或用 t、数字、+ − * / ^ 和括号写。"
+          :"还没填 D(t) 的猜想式子。点符号键盘拼，或直接写。");
         return;
       }
       if(chk!=="ok"){ showFeedback("bad","猜想与你的样本对不上。把样本点连起来看形状。"); return; }
@@ -3810,11 +3957,13 @@ function wireQ3(){
   });
   $("q3-submit").addEventListener("click",function(){
     var probs=[];
-    var sw=readRat("q3-switch");
-    if(!sw||!ratEq(sw,rat(-1,2))) probs.push("宽 3 的窗最高点换人时的 t 不对");
+    var swp=numProb($("q3-switch").value,rat(-1,2),"宽 3 的窗最高点换人时的 t ");
+    if(swp) probs.push(swp);
     var d1=exprCheck($("q3-diff").value,"t",POLY.diff3);
     if(d1==="unparsed"){
-      showFeedback("info","式子这种写法暂时无法识别，输入已保留。可以用 t、数字、+ − * / ^ 和括号。");
+      showFeedback("info",$("q3-diff").value.trim()
+        ?"式子这种写法暂时无法识别（不是算错），输入已保留。点符号键盘拼，或用 t、数字、+ − * / ^ 和括号写。"
+        :"还没填宽 3 的两端高度差式子。点符号键盘拼，或直接写。");
       markSubmit("q3",false);
       return;
     }
@@ -3878,7 +4027,7 @@ function refreshTrajTools(){
   ["traj-undo","traj-clear"].forEach(function(id){
     var b=$(id); if(b&&repair) b.disabled=true;
   });
-  var er=$("expr-rows"); if(er){ er.innerHTML=exprRowsHTML(); wireExprRows(); }
+  var er=$("expr-rows"); if(er){ er.innerHTML=exprRowsHTML(); wireExprRows(); enhanceAnswerFields(er); }
   if(repair) document.querySelectorAll("[data-q4-break-clear]").forEach(function(b){ b.disabled=true; });
   var st6=$("q6-a-status");
   if(st6) st6.textContent=aStatusText();
@@ -3959,7 +4108,7 @@ function exprRowsHTML(){
           }).join("")+"</select>"
         +'<button class="btn small shake-btn" data-kind="'+kind+'" data-i="'+i+'">回上图摇窗验证这一段</button></div>'
         +'<div class="rowline"><span>表达式：</span>'
-        +'<input class="slot-txt expr-in" data-key="'+key+'" autocomplete="off" placeholder="输入关于 t 的式子" value="'
+        +'<input class="slot-txt expr-in" data-key="'+key+'" autocomplete="off" data-tpl="(t−1)²|(t+1)²|0|t²" placeholder="点符号键盘拼，或写关于 t 的式子" value="'
         +esc(S.q4.exprs[key]||"")+'"></div>';
     }
     return out;
@@ -4031,6 +4180,7 @@ function renderExtraRows(){
       renderExtraRows();
     });
   });
+  enhanceAnswerFields(box);
 }
 function panelQ4(){
   var body='<div id="expr-rows"></div>'
@@ -4054,7 +4204,7 @@ function panelQ4(){
     +chipGroup("q4.reasonParts.maxWhy",[["eq","等距同高"],["far","离轴更远"]],S.q4.reasonParts.maxWhy)
     +"</div>"
     +'<div class="frag-preview" id="q4-reason-preview">'+q4ReasonSentence()+"</div>"
-    +'<textarea class="slot-txt" id="q4-reason" rows="1" placeholder="选填补充：一句话即可，不写也能交">'
+    +'<textarea class="slot-txt" data-tpl="" id="q4-reason" rows="1" placeholder="选填补充：一句话即可，不写也能交">'
     +esc(S.q4.reason||"")+"</textarea>"
     +'<div class="sub">拼出的理由和补充会记入手记供家长回看。</div>'
     +'<div class="inrow"><button class="btn primary" id="q4-submit">交出两条轨迹</button></div>'
@@ -4114,7 +4264,7 @@ function panelQ4(){
     +chipGroup("b.b08.parts.len",[["w","窗宽"],["half","窗宽的一半"],["two","2"]],S.b.b08.parts.len)
     +"</div>"
     +'<div class="frag-preview" id="b08-preview">'+b08Sentence()+"</div>"
-    +'<textarea class="slot-txt" id="b08-why" rows="1" placeholder="选填补充：一句话即可，不写不影响进度">'
+    +'<textarea class="slot-txt" data-tpl="" id="b08-why" rows="1" placeholder="选填补充：一句话即可，不写不影响进度">'
     +esc(S.b.b08.why||"")+"</textarea>"
     +"<h3>学有余力 · 反过来问</h3>"
     +'<div class="sub">窗宽仍是 2。若窗内最大值恰好为 4，窗可能停在哪些位置？把全部 t 列出来（可加行，也可在一行里用逗号分隔多个，如 -1,1）。</div>'
@@ -4340,7 +4490,9 @@ function wireQ4(){
         :(!chip?"再点选理由碎片：顶点留在窗内的 t 范围长度正好是几？":"");
       if(!pred){
         V.b08View=null;
-        kind="bad"; text="先填预测的平台长度，再点验证——下图会叠加窗宽"+wd+"的最小值轨迹对照。";
+        kind="bad"; text=$("b08-pred-"+wd).value.trim()
+          ?"预测的平台长度格式没读懂（不是算错）：只填一个数，如 3 或 0.5。"
+          :"先填预测的平台长度，再点验证——下图会叠加窗宽"+wd+"的最小值轨迹对照。";
       }else{
         V.b08View={w:wd,pred:ratVal(pred)};
         if(!ratEq(pred,rat(wd))){
@@ -4394,7 +4546,7 @@ function wireQ4(){
     var wantSrc={"min-0":"right","min-1":"vertex","min-2":"left","max-0":"left","max-1":"right"};
     var wantPoly={"min-0":POLY.minLeft,"min-1":POLY.zero,"min-2":POLY.minRight,
                   "max-0":POLY.minRight,"max-1":POLY.minLeft};
-    var unparsed=false;
+    var unparsed=false, exprEmpty=false;
     Object.keys(wantSrc).forEach(function(key){
       var kind=key.split("-")[0], i=parseInt(key.split("-")[1],10);
       var breaks=(kind==="min"?S.q4.minBreaks:S.q4.maxBreaks).slice().sort(function(a,b){return a-b;});
@@ -4405,17 +4557,24 @@ function wireQ4(){
         probs.push("有一段来源分配不对"+(ce?"（摇到 t="+fmtRat(ce.t)+" 就能找到反例）":""));
       }
       var chk=exprCheck(S.q4.exprs[key]||"","t",wantPoly[key]);
-      if(chk==="unparsed") unparsed=true;
+      if(chk==="unparsed"){
+        unparsed=true;
+        if(!(S.q4.exprs[key]||"").trim()) exprEmpty=true;
+      }
       else if(chk!=="ok") probs.push("有一段表达式不对");
     });
     probs=probs.concat(q4ReasonProbs());
     probs=probs.filter(function(v,i){ return probs.indexOf(v)===i; });
     markSubmit("q4",probs.length===0&&!unparsed);
     if(unparsed&&!probs.length){
-      showFeedback("info","有表达式这种写法暂时无法识别，输入已保留。可以用 t、数字、+ − * / ^ 和括号。");
+      showFeedback("info",exprEmpty
+        ?"有一段表达式还没填。点符号键盘拼，或直接写关于 t 的式子。"
+        :"有表达式这种写法暂时无法识别（不是算错），输入已保留。点符号键盘拼，或用 t、数字、+ − * / ^ 和括号写。");
       return;
     }
-    if(probs.length){ showFeedback("bad","还差一点："+probs.join("；")+"。折线连样本不算连续结论——检查换人分界两侧和恰好等于换人时刻处。"); return; }
+    if(probs.length){ showFeedback("bad","还差一点："+probs.join("；")
+      +(unparsed?(exprEmpty?"；另有一段表达式还没填":"；另有表达式写法暂时无法识别（不是算错，输入已保留）"):"")
+      +"。折线连样本不算连续结论——检查换人分界两侧和恰好等于换人时刻处。"); return; }
     completeExp("q4");
     S.q4.truthShown=true;
     record("q4","图式正确：最小值轨迹分界 t=−1、1，最大值轨迹分界 t=0，五段来源与表达式成立。");
@@ -4451,15 +4610,11 @@ function panelQ5(){
       +'<div class="sub">试试在空心点上放最高旗，再找窗里有没有同高点。</div>'
       +"<h3>比较两个位置（半开窗 [t, t+2)）</h3>"
       +'<div class="rowline"><span>t=0 时：最大值</span>'
-      +'<select class="slot-sel" id="q5-a-exist"><option value="">取得到吗</option>'
-      +'<option value="yes"'+(S.q5.answers.aExist==="yes"?" selected":"")+'>取得到</option>'
-      +'<option value="no"'+(S.q5.answers.aExist==="no"?" selected":"")+'>取不到</option></select>'
+      +chipGroup("q5.answers.aExist",[["yes","取得到"],["no","取不到"]],S.q5.answers.aExist)
       +numInput("q5-a-val","最大值 =",S.q5.answers.aVal||"")
       +numInput("q5-a-x","在 x =",S.q5.answers.aX||"")+"</div>"
       +'<div class="rowline"><span>t=1 时：最大值</span>'
-      +'<select class="slot-sel" id="q5-b-exist"><option value="">取得到吗</option>'
-      +'<option value="yes"'+(S.q5.answers.bExist==="yes"?" selected":"")+'>取得到</option>'
-      +'<option value="no"'+(S.q5.answers.bExist==="no"?" selected":"")+'>取不到</option></select>'
+      +chipGroup("q5.answers.bExist",[["yes","取得到"],["no","取不到"]],S.q5.answers.bExist)
       +numInput("q5-b-sup","能无限接近的高度（上确界）=",S.q5.answers.bSup||"")+"</div>"
       +"<h3>半开无限追赶</h3>"
       +'<div class="sub">窗口 [1, 3)。你自选一个自认为最高的位置，系统会在你和右端之间再找一个更高的合法点。'
@@ -4478,16 +4633,14 @@ function panelQ5(){
       +chipGroup("b.b07.parts.higher",[["higher","更高的"],["lower","更低的"]],S.b.b07.parts.higher)
       +'<span>合法点。</span></div>'
       +'<div class="frag-preview" id="b07-preview">'+b07Sentence()+"</div>"
-      +'<textarea class="slot-txt" id="b07-reason" rows="1" placeholder="选填补充：一句话即可，不写也能交">'
+      +'<textarea class="slot-txt" data-tpl="" id="b07-reason" rows="1" placeholder="选填补充：一句话即可，不写也能交">'
       +esc(S.b.b07.reason||"")+"</textarea>"
       +"<h3>四种状态亲手做</h3>"
       +'<div class="sub">逐个摆出窗口，判断最大值与取得情况。</div>'
       +[["s1","[0, 2]"],["s2","[0, 2)"],["s3","(0, 2)"],["s4","[1, 3)"]].map(function(pair){
           var st=S.b.b07.states[pair[0]]||{};
           return '<div class="rowline"><button class="btn small b07-set" data-k="'+pair[0]+'">摆出 '+pair[1]+"</button>"
-            +'<select class="slot-sel" id="b07-'+pair[0]+'-exist"><option value="">最大值取得到吗</option>'
-            +'<option value="yes"'+(st.exist==="yes"?" selected":"")+'>取得到</option>'
-            +'<option value="no"'+(st.exist==="no"?" selected":"")+'>取不到</option></select>'
+            +chipGroup("b.b07.states."+pair[0]+".exist",[["yes","取得到"],["no","取不到"]],st.exist)
             +numInput("b07-"+pair[0]+"-val","最大值/上确界 =",st.val||"")
             +'<span class="sub">'+(st.ok?"✓":"")+"</span></div>";
         }).join("")
@@ -4538,7 +4691,7 @@ function wireQ5(){
     el.addEventListener("input",function(){ S.q5.answers[key]=el.value; save(); });
     el.addEventListener("change",function(){ S.q5.answers[key]=el.value; save(); });
   }
-  ["aExist","aVal","aX","bExist","bSup","cond"].forEach(function(k){
+  ["aVal","aX","bSup","cond"].forEach(function(k){
     bindAns("q5-"+k.replace(/([A-Z])/g,"-$1").toLowerCase(),k);
   });
   var tog=$("q5-toggle");
@@ -4583,8 +4736,8 @@ function wireQ5(){
   document.querySelectorAll(".b07-set").forEach(function(b){
     b.addEventListener("click",function(){
       ["s1","s2","s3","s4"].forEach(function(kk){
-        var ex=$("b07-"+kk+"-exist"), vv=$("b07-"+kk+"-val");
-        if(ex&&vv) S.b.b07.states[kk]=Object.assign(S.b.b07.states[kk]||{},{exist:ex.value,val:vv.value});
+        var vv=$("b07-"+kk+"-val");
+        if(vv) S.b.b07.states[kk]=Object.assign(S.b.b07.states[kk]||{},{val:vv.value});
       });
       var k=b.getAttribute("data-k");
       var wins={s1:{t:rat(0),width:2,leftOpen:false,rightOpen:false,name:"[0, 2]"},
@@ -4602,11 +4755,13 @@ function wireQ5(){
               s3:{exist:"no",val:rat(1)},s4:{exist:"no",val:rat(4)}};
     var probs=[];
     Object.keys(want).forEach(function(k){
-      var exist=$("b07-"+k+"-exist").value;
-      var val=readRat("b07-"+k+"-val");
+      var exist=(S.b.b07.states[k]||{}).exist||"";
+      var valRaw=$("b07-"+k+"-val").value, val=parseRat(valRaw);
       var ok=exist===want[k].exist&&val&&ratEq(val,want[k].val);
-      S.b.b07.states[k]={exist:exist,val:$("b07-"+k+"-val").value,ok:!!ok};
-      if(!ok) probs.push("有一种状态判断不对");
+      S.b.b07.states[k]={exist:exist,val:valRaw,ok:!!ok};
+      if(!ok) probs.push(valRaw.trim()&&!val
+        ?"有一种状态的最大值/上确界格式没读懂（只填一个数）"
+        :"有一种状态判断不对");
     });
     if(S.b.b07.chase.length<2) probs.push("无限追赶至少挑战两轮");
     probs=probs.concat(b07ReasonProbs());
@@ -4669,13 +4824,15 @@ function wireQ5(){
   $("q5-submit").addEventListener("click",function(){
     var a=S.q5.answers, probs=[], evidenceProbs=[];
     if(a.aExist!=="yes") probs.push("t=0 时最大值取不取得到判断错了");
-    var av=parseRat(a.aVal||""), ax=parseRat(a.aX||"");
-    if(!av||!ratEq(av,rat(1))||!ax||!ratEq(ax,rat(0))) probs.push("t=0 时最大值的值或取点不对");
+    var avp=numProb(a.aVal||"",rat(1),"t=0 时最大值 ");
+    if(avp) probs.push(avp);
+    var axp=numProb(a.aX||"",rat(0),"t=0 时最大值取点 x ");
+    if(axp) probs.push(axp);
     if(a.bExist!=="no") probs.push("t=1 时最大值取不取得到判断错了");
-    var sup=parseRat(a.bSup||"");
-    if(!sup||!ratEq(sup,rat(4))) probs.push("t=1 时能无限接近的高度不对");
-    var cond=parseRat(a.cond||"");
-    if(!cond||!ratEq(cond,rat(1))) probs.push("双动等高条件不对");
+    var supp=numProb(a.bSup||"",rat(4),"t=1 时能无限接近的高度 ");
+    if(supp) probs.push(supp);
+    var condp=numProb(a.cond||"",rat(1),"双动等高条件 h = t + 后面的数 ");
+    if(condp) probs.push(condp);
     var hasAtt=S.q5.instances.some(function(x){return x.attained;});
     var hasNot=S.q5.instances.some(function(x){return !x.attained;});
     if(!hasAtt) evidenceProbs.push("缺一组「能取得」的半开实例");
@@ -4772,7 +4929,7 @@ function panelQ6(){
       +chipGroup("q6.b.reasonParts.far",[["min","最低点"],["max","最高点"]],b.reasonParts.far)
       +"</div>"
       +'<div class="frag-preview" id="b-reason-preview">'+exitBReasonSentence()+"</div>"
-      +'<textarea class="slot-txt" id="b-reason" rows="1" placeholder="选填补充：一句话即可，不写也能交">'+esc(b.reason||"")+"</textarea>"
+      +'<textarea class="slot-txt" data-tpl="" id="b-reason" rows="1" placeholder="选填补充：一句话即可，不写也能交">'+esc(b.reason||"")+"</textarea>"
       +'<div class="sub">拼出的理由和补充会记入手记。</div>'
       +'<div class="inrow"><button class="btn primary" id="q6-submit-b">提交 B</button>'
       +'<span class="sub">'+bStatusText()+"</span></div>";
@@ -4811,9 +4968,7 @@ function panelQ6(){
        ].map(function(pair){
         var cur=ws.claims[pair[0]]||"";
         return '<div class="rowline"><span>'+pair[1]+"：</span>"
-          +'<select class="slot-sel ws-claim" data-k="'+pair[0]+'"><option value="">选判断</option>'
-          +'<option value="yes"'+(cur==="yes"?" selected":"")+'>成立</option>'
-          +'<option value="no"'+(cur==="no"?" selected":"")+'>不成立</option></select></div>';
+          +chipGroup("b.b09.claims."+pair[0],[["yes","成立"],["no","不成立"]],cur)+"</div>";
       }).join("")
       +'<div class="inrow"><button class="btn primary" id="ws-submit">提交工坊结论</button>'
       +'<span class="sub">'+(ws.done?"工坊结论已成立 ✓":"")+"</span></div>";
@@ -4906,12 +5061,14 @@ function wireQ6(){
       var bchk=valuesCheck(bc.challenge.bounds,[rat(-2),rat(-1,2),rat(1)],"s");
       if(bchk.format) probs.push(bchk.probs[0]);
       else if(bchk.probs.length) probs.push("最值换人时刻集合不对");
-      var maxv=parseRat(bc.challenge.maxv||""), maxx=parseRat(bc.challenge.maxx||"");
-      var minv=parseRat(bc.challenge.minv||"");
+      var maxvp=numProb(bc.challenge.maxv||"",rat(6),"s=−0.5 最大值 ");
+      if(maxvp) probs.push(maxvp);
+      var maxxp=numProb(bc.challenge.maxx||"",rat(1),"s=−0.5 最大值取点 x ");
+      if(maxxp) probs.push(maxxp);
+      var minvp=numProb(bc.challenge.minv||"",rat(15,4),"s=−0.5 最小值 ");
+      if(minvp) probs.push(minvp);
       var mxchk=valuesCheck([bc.challenge.minx1||"",bc.challenge.minx2||""],[rat(-1,2),rat(5,2)],"x");
       var minxs=parseMultiValues([bc.challenge.minx1||"",bc.challenge.minx2||""]).rats;
-      if(!maxv||!ratEq(maxv,rat(6))||!maxx||!ratEq(maxx,rat(1))) probs.push("s=−0.5 最大值或取点不对");
-      if(!minv||!ratEq(minv,rat(15,4))) probs.push("s=−0.5 最小值不对");
       if(mxchk.format) probs.push(mxchk.probs[0]);
       else if(!ratSetEq(minxs,[rat(-1,2),rat(5,2)])) probs.push("s=−0.5 最小值取点没有找全");
       if(probs.length){ showFeedback("bad","挑战还差一点："+probs.join("；")+"。"); return; }
@@ -4933,17 +5090,14 @@ function wireQ6(){
       var el=$("ws-"+k); if(!el) return;
       el.addEventListener("input",function(){ ws.crit[k]=el.value; save(); });
     });
-    document.querySelectorAll(".ws-claim").forEach(function(sel){
-      sel.addEventListener("change",function(){ ws.claims[sel.getAttribute("data-k")]=sel.value; save(); });
-    });
     $("ws-submit").addEventListener("click",function(){
       var h=parseRat(ws.h), wdt=parseRat(ws.w);
       if(!h||!wdt){ showFeedback("bad","参数 h、w 没读懂。"); return; }
       var want={c1:ratSub(h,wdt),c2:ratSub(h,rat(wdt.n,wdt.d*2)),c3:h};
       var probs=[];
       ["c1","c2","c3"].forEach(function(k){
-        var v=parseRat(ws.crit[k]||"");
-        if(!v||!ratEq(v,want[k])) probs.push("有一处最值换人时的 t 不对");
+        var cp=numProb(ws.crit[k]||"",want[k],"有一处最值换人时的 t ");
+        if(cp) probs.push(cp);
       });
       ["k","absa","sign","hshift","wspace","mid"].forEach(function(k){
         if(ws.claims[k]!=="yes") probs.push("有规律结论判断不对或未填");
@@ -5094,9 +5248,9 @@ function panelRetest(){
         +'<div class="sub">最远点换人时，h = 多少？换人时刻两侧哪一端更远？最小值为 0 的 h 范围是什么？</div>'
         +'<div class="rowline">'+numInput("r7-switch","最远点换人时，h =")+"</div>"
         +'<div class="rowline"><span>h 小于换人时的值时更远的是</span>'
-        +'<select class="slot-sel" id="r7-left"><option value="">选一端</option><option value="left">左端 x=0</option><option value="right">右端 x=4</option></select>'
+        +chipGroup("retest.r7left",[["left","左端 x=0"],["right","右端 x=4"]],S.retest.r7left)
         +'<span>h 大于换人时的值时更远的是</span>'
-        +'<select class="slot-sel" id="r7-right"><option value="">选一端</option><option value="left">左端 x=0</option><option value="right">右端 x=4</option></select></div>'
++chipGroup("retest.r7right",[["left","左端 x=0"],["right","右端 x=4"]],S.retest.r7right)+"</div>"
         +'<div class="rowline"><span>最小值为 0 当且仅当</span>'
         +rangeAnsHTML("r7","retest.r7ops",
             {lo:S.retest.r7lo,loOp:S.retest.r7ops.loOp,hi:S.retest.r7hi,hiOp:S.retest.r7ops.hiOp},"h")
@@ -5139,12 +5293,15 @@ function wireRetest(){
     var cchk=valuesCheck(rawCrit,[rat(-2),rat(0),rat(2)],"t");
     if(cchk.format) probs.push(cchk.probs[0]);
     else if(cchk.probs.length) probs.push("最值换人时刻没有找全或位置不对——轴碰窗端点与两端等高是不同事件");
-    var minv=readRat("r1-minv"),minx=readRat("r1-minx"),maxv=readRat("r1-maxv");
+    var minvp=numProb($("r1-minv").value,rat(-1),"t=0 最小值 ");
+    if(minvp) probs.push(minvp);
+    var minxp=numProb($("r1-minx").value,rat(2),"t=0 最小值取点 x ");
+    if(minxp) probs.push(minxp);
+    var maxvp=numProb($("r1-maxv").value,rat(3),"t=0 最大值 ");
+    if(maxvp) probs.push(maxvp);
     var mxEl1=$("r1-maxx1"), mxEl2=$("r1-maxx2");
     var mxchk=valuesCheck([mxEl1?mxEl1.value:"",mxEl2?mxEl2.value:""],[rat(0),rat(4)],"x");
     var mxs=parseMultiValues([mxEl1?mxEl1.value:"",mxEl2?mxEl2.value:""]).rats;
-    if(!minv||!ratEq(minv,rat(-1))||!minx||!ratEq(minx,rat(2))) probs.push("t=0 最小值或取点不对");
-    if(!maxv||!ratEq(maxv,rat(3))) probs.push("t=0 最大值不对");
     if(mxchk.format) probs.push(mxchk.probs[0]);
     else if(!ratSetEq(mxs,[rat(0),rat(4)])) probs.push("t=0 最大值的取点没有找全");
     if(probs.length){ showFeedback("bad","还差一点："+probs.join("；")+"。"); return; }
@@ -5181,10 +5338,10 @@ function wireRetest(){
   if(s7) s7.addEventListener("click",function(){
     var probs=[];
     if(!S.retest.d7frame) probs.push("还没有标出两端等距的那一帧");
-    var sw=readRat("r7-switch");
-    if(!sw||!ratEq(sw,rat(2))) probs.push("最远点换人时的 h 不对");
-    if($("r7-left").value!=="right") probs.push("h 较小时哪端更远判断错了");
-    if($("r7-right").value!=="left") probs.push("h 较大时哪端更远判断错了");
+    var swp=numProb($("r7-switch").value,rat(2),"最远点换人时的 h ");
+    if(swp) probs.push(swp);
+    if(S.retest.r7left!=="right") probs.push("h 较小时哪端更远判断错了");
+    if(S.retest.r7right!=="left") probs.push("h 较大时哪端更远判断错了");
     rangeProbs({lo:S.retest.r7lo,loOp:S.retest.r7ops.loOp,
         hi:S.retest.r7hi,hiOp:S.retest.r7ops.hiOp},
         {lo:rat(0),loOp:"≤",hi:rat(4),hiOp:"≤"})
@@ -5200,6 +5357,7 @@ function wireRetest(){
 
 /* ============ 初始化与测试接口 ============ */
 load();
+enhanceAnswerFields();
 renderAll();
 window.__quad04={
   state:function(){ return S; },

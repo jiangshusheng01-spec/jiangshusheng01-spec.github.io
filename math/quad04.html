@@ -127,6 +127,11 @@
   .feedback.good{ background:var(--good-soft); color:var(--good); }
   .feedback.bad{ background:var(--bad-soft); color:var(--bad); }
   .feedback.info{ background:var(--warn-soft); color:var(--warn); }
+  /* 反馈定位：点名项在另一页签/屏幕外时，反馈带「去填这一项」，点后切页签+滚动+高亮 */
+  .feedback .locate-row{ display:flex; gap:8px; flex-wrap:wrap; margin-top:8px; }
+  .locate-btn{ border-color:var(--accent); color:var(--accent); background:var(--card); font-weight:600; }
+  .locate-flash{ outline:3px solid var(--target) !important; outline-offset:2px;
+    box-shadow:0 0 0 6px var(--accent-soft) !important; }
   .hintbox{ border:1.5px dashed var(--predict); border-radius:10px; padding:10px 14px; margin:10px 0;
     line-height:1.65; display:none; }
   .hintbox.show{ display:block; }
@@ -2117,10 +2122,62 @@ function b04RepairClick(tq,vq){
 }
 
 /* ============ 通用 UI 件 ============ */
-function showFeedback(kind,msg){
-  var fb=$("feedback"); if(!fb) return;
-  fb.className="feedback show "+kind; fb.innerHTML=msg;
+/* 反馈定位：locates=[{id|chip,tab,label}]，tab 是要先点的页签按钮 id。
+   按钮只带 data 属性、点击走 document 委托，故 renderPanelKeepFeedback
+   复制反馈 HTML 后定位按钮仍然有效。 */
+function locateBtnHTML(t){
+  return '<button type="button" class="btn small locate-btn"'
+    +(t.id?' data-locate-id="'+t.id+'"':"")
+    +(t.chip?' data-locate-chip="'+t.chip+'"':"")
+    +(t.sel?' data-locate-sel="'+t.sel+'"':"")
+    +(t.tab?' data-locate-tab="'+t.tab+'"':"")
+    +">去填这一项"+(t.label?"："+esc(t.label):"")+"</button>";
 }
+function showFeedback(kind,msg,locates){
+  var fb=$("feedback"); if(!fb) return;
+  var seen={}, btns=[];
+  (locates||[]).forEach(function(t){
+    var key=(t.id||"")+"|"+(t.chip||"")+"|"+(t.sel||"")+"|"+(t.tab||"");
+    if(seen[key]) return; seen[key]=1; btns.push(locateBtnHTML(t));
+  });
+  fb.className="feedback show "+kind;
+  fb.innerHTML=msg+(btns.length?'<div class="locate-row">'+btns.join("")+"</div>":"");
+}
+function locateTargetEl(id,chip,sel){
+  if(id) return $(id);
+  if(chip) return document.querySelector('[data-chip-path="'+chip+'"]');
+  if(sel) return document.querySelector(sel);
+  return null;
+}
+function locateField(id,chip,tabBtnId,sel){
+  var el=locateTargetEl(id,chip,sel);
+  if(!el&&tabBtnId){ /* 字段在另一页签：先切过去再找 */
+    var tb=$(tabBtnId); if(tb) tb.click();
+    el=locateTargetEl(id,chip,sel);
+  }
+  if(!el) return false;
+  document.querySelectorAll(".locate-flash").forEach(function(x){
+    x.classList.remove("locate-flash");
+  });
+  el.classList.add("locate-flash");
+  if(typeof el.scrollIntoView==="function"){
+    try{ el.scrollIntoView({behavior:"smooth",block:"center"}); }
+    catch(e){ try{ el.scrollIntoView(); }catch(e2){} }
+  }
+  if(typeof el.focus==="function"){
+    try{ el.focus({preventScroll:true}); }catch(e){ try{ el.focus(); }catch(e2){} }
+  }
+  var clear=function(){ el.classList.remove("locate-flash"); };
+  el.addEventListener("input",clear,{once:true});
+  setTimeout(clear,3000);
+  return true;
+}
+document.addEventListener("click",function(ev){
+  var b=ev.target.closest?ev.target.closest(".locate-btn"):null;
+  if(!b) return;
+  locateField(b.getAttribute("data-locate-id"),b.getAttribute("data-locate-chip"),
+    b.getAttribute("data-locate-tab"),b.getAttribute("data-locate-sel"));
+});
 function numInput(id,label,val){
   return '<span class="inrow" style="margin:0"><label for="'+id+'">'+label+'</label>'
     +'<input class="slot-num" id="'+id+'" inputmode="decimal" autocomplete="off" value="'+esc(val==null?"":val)+'">'
@@ -4669,35 +4726,49 @@ function wireQ4(){
     var wantSrc={"min-0":"right","min-1":"vertex","min-2":"left","max-0":"left","max-1":"right"};
     var wantPoly={"min-0":POLY.minLeft,"min-1":POLY.zero,"min-2":POLY.minRight,
                   "max-0":POLY.minRight,"max-1":POLY.minLeft};
-    var unparsed=false, exprEmpty=false;
+    var unparsed=false, exprEmpty=false, locates=[], unparsedLoc=null;
     Object.keys(wantSrc).forEach(function(key){
       var kind=key.split("-")[0], i=parseInt(key.split("-")[1],10);
       var breaks=(kind==="min"?S.q4.minBreaks:S.q4.maxBreaks).slice().sort(function(a,b){return a-b;});
       var src=S.q4.sources[key];
-      if(!src) probs.push("有一段还没有分配来源");
-      else if(src!==wantSrc[key]){
+      if(!src){
+        probs.push("有一段还没有分配来源");
+        locates.push({sel:".src-sel[data-key='"+key+"']",label:"这一段的来源"});
+      }else if(src!==wantSrc[key]){
         var ce=sourceCounterexample(kind,breaks,i,src);
         probs.push("有一段来源分配不对"+(ce?"（摇到 t="+fmtRat(ce.t)+" 就能找到反例）":""));
+        locates.push({sel:".src-sel[data-key='"+key+"']",label:"这一段的来源"});
       }
       var chk=exprCheck(S.q4.exprs[key]||"","t",wantPoly[key]);
       if(chk==="unparsed"){
         unparsed=true;
         if(!(S.q4.exprs[key]||"").trim()) exprEmpty=true;
+        if(!unparsedLoc) unparsedLoc={sel:".expr-in[data-key='"+key+"']",label:"这一段的表达式"};
       }
-      else if(chk!=="ok") probs.push("有一段表达式不对");
+      else if(chk!=="ok"){
+        probs.push("有一段表达式不对");
+        locates.push({sel:".expr-in[data-key='"+key+"']",label:"这一段的表达式"});
+      }
     });
-    probs=probs.concat(q4ReasonProbs());
+    var reasonProbs=q4ReasonProbs();
+    if(reasonProbs.length) locates.push({id:"q4-r-min1",label:"为什么没有漏段（理由拼句）"});
+    probs=probs.concat(reasonProbs);
     probs=probs.filter(function(v,i){ return probs.indexOf(v)===i; });
     markSubmit("q4",probs.length===0&&!unparsed);
     if(unparsed&&!probs.length){
       showFeedback("info",exprEmpty
         ?"有一段表达式还没填。点符号键盘拼，或直接写关于 t 的式子。"
-        :"有表达式这种写法暂时无法识别（不是算错），输入已保留。点符号键盘拼，或用 t、数字、+ − * / ^ 和括号写。");
+        :"有表达式这种写法暂时无法识别（不是算错），输入已保留。点符号键盘拼，或用 t、数字、+ − * / ^ 和括号写。",
+        unparsedLoc?[unparsedLoc]:null);
       return;
     }
-    if(probs.length){ showFeedback("bad","还差一点："+probs.join("；")
-      +(unparsed?(exprEmpty?"；另有一段表达式还没填":"；另有表达式写法暂时无法识别（不是算错，输入已保留）"):"")
-      +"。折线连样本不算连续结论——检查换人分界两侧和恰好等于换人时刻处。"); return; }
+    if(probs.length){
+      if(unparsed&&unparsedLoc) locates.push(unparsedLoc);
+      showFeedback("bad","还差一点："+probs.join("；")
+        +(unparsed?(exprEmpty?"；另有一段表达式还没填":"；另有表达式写法暂时无法识别（不是算错，输入已保留）"):"")
+        +"。折线连样本不算连续结论——检查换人分界两侧和恰好等于换人时刻处。",locates);
+      return;
+    }
     completeExp("q4");
     S.q4.truthShown=true;
     record("q4","图式正确：最小值轨迹分界 t=−1、1，最大值轨迹分界 t=0，五段来源与表达式成立。");
@@ -4876,21 +4947,37 @@ function wireQ5(){
   if(b07s) b07s.addEventListener("click",function(){
     var want={s1:{exist:"yes",val:rat(1)},s2:{exist:"yes",val:rat(1)},
               s3:{exist:"no",val:rat(1)},s4:{exist:"no",val:rat(4)}};
-    var probs=[];
+    var probs=[], locates=[];
+    var winName={s1:"[0, 2]",s2:"[0, 2)",s3:"(0, 2)",s4:"[1, 3)"};
     Object.keys(want).forEach(function(k){
       var exist=(S.b.b07.states[k]||{}).exist||"";
       var valRaw=$("b07-"+k+"-val").value, val=parseRat(valRaw);
       var ok=exist===want[k].exist&&val&&ratEq(val,want[k].val);
       S.b.b07.states[k]={exist:exist,val:valRaw,ok:!!ok};
-      if(!ok) probs.push(valRaw.trim()&&!val
-        ?"有一种状态的最大值/上确界格式没读懂（只填一个数）"
-        :"有一种状态判断不对");
+      if(!ok){
+        probs.push(valRaw.trim()&&!val
+          ?"有一种状态的最大值/上确界格式没读懂（只填一个数）"
+          :"有一种状态判断不对");
+        locates.push(exist!==want[k].exist
+          ?{chip:"b.b07.states."+k+".exist",label:winName[k]+" 取得到/取不到"}
+          :{id:"b07-"+k+"-val",label:winName[k]+" 最大值/上确界"});
+      }
     });
-    if(S.b.b07.chase.length<2) probs.push("无限追赶至少挑战两轮");
-    probs=probs.concat(b07ReasonProbs());
+    if(S.b.b07.chase.length<2){
+      probs.push("无限追赶至少挑战两轮");
+      locates.push({id:"b07-x",label:"无限追赶：我选的最高点 x"});
+    }
+    if((S.b.b07.parts||{}).belong!=="no"){
+      probs.push("理由填空第一处不对：右端 3 属于窗口吗？");
+      locates.push({chip:"b.b07.parts.belong",label:"追赶理由第一处"});
+    }
+    if((S.b.b07.parts||{}).higher!=="higher"){
+      probs.push("理由填空第二处不对：任选一点，右边总有什么样的合法点？");
+      locates.push({chip:"b.b07.parts.higher",label:"追赶理由第二处"});
+    }
     probs=probs.filter(function(v,i){ return probs.indexOf(v)===i; });
     save();
-    if(probs.length){ showFeedback("bad","还差一点："+probs.join("；")+"。"); renderPanelKeepFeedback(); return; }
+    if(probs.length){ showFeedback("bad","还差一点："+probs.join("；")+"。",locates); renderPanelKeepFeedback(); return; }
     record("q5","四种状态成立：[0,2] 最大值 1 两处取得、[0,2) 左端仍取得、(0,2) 无最大值上确界 1、[1,3) 无最大值逼近 4。"
       +"追赶理由（拼句）："+b07Sentence()+supplementNote(S.b.b07.reason));
     save(); renderPanelKeepFeedback();
@@ -4945,32 +5032,43 @@ function wireQ5(){
     showFeedback("info","深挖已跳过，可以随时回来。直接去出口也可以。");
   });
   $("q5-submit").addEventListener("click",function(){
-    var a=S.q5.answers, probs=[], evidenceProbs=[];
-    if(a.aExist!=="yes") probs.push("t=0 时最大值取不取得到判断错了");
+    var a=S.q5.answers, probs=[], evidenceProbs=[], locates=[], evLocates=[];
+    /* 固定题与双动字段分在两个页签：反馈点名哪项，就带定位按钮切过去 */
+    function prob(msg,loc){ probs.push(msg); locates.push(loc); }
+    function evProb(msg,loc){ evidenceProbs.push(msg); evLocates.push(loc); }
+    var FIX="（在「固定题」页签）", DBL="（在「双动研究」页签）";
+    if(a.aExist!=="yes") prob("t=0 时最大值取不取得到判断错了",
+      {chip:"q5.answers.aExist",tab:"q5-tab-fixed",label:"t=0 取得到/取不到"+FIX});
     var avp=numProb(a.aVal||"",rat(1),"t=0 时最大值 ");
-    if(avp) probs.push(avp);
+    if(avp) prob(avp,{id:"q5-a-val",tab:"q5-tab-fixed",label:"t=0 最大值"+FIX});
     var axp=numProb(a.aX||"",rat(0),"t=0 时最大值取点 x ");
-    if(axp) probs.push(axp);
-    if(a.bExist!=="no") probs.push("t=1 时最大值取不取得到判断错了");
+    if(axp) prob(axp,{id:"q5-a-x",tab:"q5-tab-fixed",label:"t=0 最大值取点 x"+FIX});
+    if(a.bExist!=="no") prob("t=1 时最大值取不取得到判断错了",
+      {chip:"q5.answers.bExist",tab:"q5-tab-fixed",label:"t=1 取得到/取不到"+FIX});
     var supp=numProb(a.bSup||"",rat(4),"t=1 时能无限接近的高度 ");
-    if(supp) probs.push(supp);
+    if(supp) prob(supp,{id:"q5-b-sup",tab:"q5-tab-fixed",label:"t=1 能无限接近的高度"+FIX});
     var condp=numProb(a.cond||"",rat(1),"双动等高条件 h = t + 后面的数 ");
-    if(condp) probs.push(condp);
+    if(condp) prob(condp,{id:"q5-cond",tab:"q5-tab-double",label:"双动等高条件 h = t + □"+DBL});
     var hasAtt=S.q5.instances.some(function(x){return x.attained;});
     var hasNot=S.q5.instances.some(function(x){return !x.attained;});
-    if(!hasAtt) evidenceProbs.push("缺一组「能取得」的半开实例");
-    if(!hasNot) evidenceProbs.push("缺一组「只能逼近」的半开实例");
-    if(!(S.q5.equalFrames||[]).length) evidenceProbs.push("还没有保存两端等高的证据帧");
-    if(!S.q5.predVerified) evidenceProbs.push("双动新位置预测还没有锁定并验证");
+    if(!hasAtt) evProb("缺一组「能取得」的半开实例",
+      {id:"q5-save-inst",tab:"q5-tab-fixed",label:"保存半开实例"+FIX});
+    if(!hasNot) evProb("缺一组「只能逼近」的半开实例",
+      {id:"q5-save-inst",tab:"q5-tab-fixed",label:"保存半开实例"+FIX});
+    if(!(S.q5.equalFrames||[]).length) evProb("还没有保存两端等高的证据帧",
+      {id:"q5-save-equal",tab:"q5-tab-double",label:"保存两端等高帧"+DBL});
+    if(!S.q5.predVerified) evProb("双动新位置预测还没有锁定并验证",
+      {id:(S.q5.equalFrames||[]).length?"q5-pred-h":"q5-save-equal",
+       tab:"q5-tab-double",label:"双动预测锁定与验证"+DBL});
     var okAll=probs.length===0&&evidenceProbs.length===0;
     markSubmit("q5",okAll);
-    if(probs.length){ showFeedback("bad","还差一点："+probs.join("；")+"。"); return; }
+    if(probs.length){ showFeedback("bad","还差一点："+probs.join("；")+"。",locates); return; }
     if(evidenceProbs.length){
       S.q5.resultOnly=true; save();
       record("q5","结果正确，缺操作证据："+evidenceProbs.join("；")+"。");
       save(); renderPanelKeepFeedback();
       showFeedback("info","答案结果正确，但缺操作证据："+evidenceProbs.join("；")
-        +"。亲手做完这些再交，才记深挖完成。");
+        +"。亲手做完这些再交，才记深挖完成。",evLocates);
       return;
     }
     S.q5.resultOnly=false;
@@ -5185,21 +5283,23 @@ function wireQ6(){
     $("ch-submit").addEventListener("click",function(){
       injectVerifyZone("ch","ch",parseMultiValues(bc.challenge.bounds).rats,"s","",
         $("ch-submit").parentNode);
-      var probs=[];
+      var probs=[], locates=[];
+      function prob(msg,loc){ probs.push(msg); locates.push(loc); }
       var bchk=valuesCheck(bc.challenge.bounds,[rat(-2),rat(-1,2),rat(1)],"s");
-      if(bchk.format) probs.push(bchk.probs[0]);
-      else if(bchk.probs.length) probs.push("最值换人时刻集合不对");
+      if(bchk.format) prob(bchk.probs[0],{id:"ch-0",label:"最值换人时 s"});
+      else if(bchk.probs.length) prob("最值换人时刻集合不对",{id:"ch-0",label:"最值换人时 s"});
       var maxvp=numProb(bc.challenge.maxv||"",rat(6),"s=−0.5 最大值 ");
-      if(maxvp) probs.push(maxvp);
+      if(maxvp) prob(maxvp,{id:"ch-maxv",label:"s=−0.5 最大值"});
       var maxxp=numProb(bc.challenge.maxx||"",rat(1),"s=−0.5 最大值取点 x ");
-      if(maxxp) probs.push(maxxp);
+      if(maxxp) prob(maxxp,{id:"ch-maxx",label:"s=−0.5 最大值取点 x"});
       var minvp=numProb(bc.challenge.minv||"",rat(15,4),"s=−0.5 最小值 ");
-      if(minvp) probs.push(minvp);
+      if(minvp) prob(minvp,{id:"ch-minv",label:"s=−0.5 最小值"});
       var mxchk=valuesCheck([bc.challenge.minx1||"",bc.challenge.minx2||""],[rat(-1,2),rat(5,2)],"x");
       var minxs=parseMultiValues([bc.challenge.minx1||"",bc.challenge.minx2||""]).rats;
-      if(mxchk.format) probs.push(mxchk.probs[0]);
-      else if(!ratSetEq(minxs,[rat(-1,2),rat(5,2)])) probs.push("s=−0.5 最小值取点没有找全");
-      if(probs.length){ showFeedback("bad","挑战还差一点："+probs.join("；")+"。"); return; }
+      if(mxchk.format) prob(mxchk.probs[0],{id:"ch-minx1",label:"s=−0.5 最小值取点 x"});
+      else if(!ratSetEq(minxs,[rat(-1,2),rat(5,2)]))
+        prob("s=−0.5 最小值取点没有找全",{id:"ch-minx1",label:"s=−0.5 最小值取点 x"});
+      if(probs.length){ showFeedback("bad","挑战还差一点："+probs.join("；")+"。",locates); return; }
       bc.challenge.done=true;
       record("q6","出口 C 换宽挑战完成：临界 s=−2、−1/2、1；s=−0.5 最大 6 在 x=1，最小 3.75 在 x=−0.5 与 2.5。");
       save(); renderPanelKeepFeedback();
@@ -5223,18 +5323,25 @@ function wireQ6(){
         [parseRat(ws.crit.c1||""),parseRat(ws.crit.c2||""),parseRat(ws.crit.c3||"")]
           .filter(function(r){ return r; }),"t","",$("ws-submit").parentNode);
       var h=parseRat(ws.h), wdt=parseRat(ws.w);
-      if(!h||!wdt){ showFeedback("bad","参数 h、w 没读懂。"); return; }
+      if(!h||!wdt){
+        showFeedback("bad","参数 h、w 没读懂。",[{id:!h?"ws-h":"ws-w",label:!h?"参数 h":"参数 w"}]);
+        return;
+      }
       var want={c1:ratSub(h,wdt),c2:ratSub(h,rat(wdt.n,wdt.d*2)),c3:h};
-      var probs=[];
+      var probs=[], locates=[];
+      var critName={c1:"右端碰轴 t",c2:"两端等距 t",c3:"左端碰轴 t"};
       ["c1","c2","c3"].forEach(function(k){
         var cp=numProb(ws.crit[k]||"",want[k],"有一处最值换人时的 t ");
-        if(cp) probs.push(cp);
+        if(cp){ probs.push(cp); locates.push({id:"ws-"+k,label:critName[k]}); }
       });
       ["k","absa","sign","hshift","wspace","mid"].forEach(function(k){
-        if(ws.claims[k]!=="yes") probs.push("有规律结论判断不对或未填");
+        if(ws.claims[k]!=="yes"){
+          probs.push("有规律结论判断不对或未填");
+          locates.push({chip:"b.b09.claims."+k,label:"规律结论（成立/不成立）"});
+        }
       });
       probs=probs.filter(function(v,i){ return probs.indexOf(v)===i; });
-      if(probs.length){ showFeedback("bad","还差一点："+probs.join("；")+"。换一组参数再拖窗验证。"); return; }
+      if(probs.length){ showFeedback("bad","还差一点："+probs.join("；")+"。换一组参数再拖窗验证。",locates); return; }
       ws.done=true;
       record("q6","四参数工坊结论成立：临界 t=h−w、h−w/2、h；改 k/|a| 不变，a 变号角色交换，改 h 同移，改 w 间距变，中间为中点。");
       save(); renderPanelKeepFeedback();
@@ -5291,19 +5398,27 @@ function wireQ6(){
       :("关键帧成立（t = "+fmtRat(S.tRat)+"）。"));
   });
   $("q6-submit-b").addEventListener("click",function(){
-    var probs=[];
+    var probs=[], locates=[];
+    function prob(msg,loc){ probs.push(msg); locates.push(loc); }
     var bchk=valuesCheck(b.bounds,[rat(-3),rat(-2),rat(-1)],"t");
-    if(bchk.format) probs.push(bchk.probs[0]);
+    if(bchk.format) prob(bchk.probs[0],{id:"bb-0",label:"最值换人时 t"});
     else if(bchk.probs.length)
-      probs.push("最值换人时刻集合不对——逐个拖窗找事件，不要照搬上一题的位置");
+      prob("最值换人时刻集合不对——逐个拖窗找事件，不要照搬上一题的位置",
+        {id:"bb-0",label:"最值换人时 t"});
     var okFrames=b.frames.filter(function(f){ return f.ok; });
     var hasOutside=okFrames.some(function(f){ return ratVal(f.tRat)>-1||ratVal(f.tRat)+2<-1; });
     var hasInside=okFrames.some(function(f){ return ratVal(f.tRat)<=-1&&ratVal(f.tRat)+2>=-1; });
     var hasParallel=okFrames.some(function(f){ return f.min.length===2||f.max.length===2; });
-    if(!hasOutside) probs.push("缺一帧顶点在窗外的关键帧");
-    if(!hasInside) probs.push("缺一帧顶点在窗内的关键帧");
-    if(!hasParallel) probs.push("缺一帧并列极值的关键帧（两处同为最值）");
-    probs=probs.concat(exitBReasonProbs());
+    if(!hasOutside) prob("缺一帧顶点在窗外的关键帧",{id:"b-frame-save",label:"保存关键帧"});
+    if(!hasInside) prob("缺一帧顶点在窗内的关键帧",{id:"b-frame-save",label:"保存关键帧"});
+    if(!hasParallel) prob("缺一帧并列极值的关键帧（两处同为最值）",
+      {id:"b-frame-save",label:"保存关键帧"});
+    if((b.reasonParts||{}).near!=="max")
+      prob("理由填空第一处不对：开口向下时离轴最近的点变成什么？",
+        {chip:"q6.b.reasonParts.near",label:"理由填空第一处"});
+    if((b.reasonParts||{}).far!=="min")
+      prob("理由填空第二处不对：离轴最远的端点变成什么？",
+        {chip:"q6.b.reasonParts.far",label:"理由填空第二处"});
     var ok=probs.length===0;
     S.q6.attempts.b++;
     if(S.q6.history.firstB===null) S.q6.history.firstB={ok:ok,at:Date.now()};
@@ -5322,7 +5437,7 @@ function wireQ6(){
     renderPanelKeepFeedback();
     showFeedback(ok?"good":"bad",ok
       ?("B 当前版本成立。"+(exitCurrentPassed()?"出口全部通过，手记已解锁，延迟复测已排期。":"继续完成 A。"))
-      :("B 还差一点："+probs.join("；")+"。当前作品未通过。"));
+      :("B 还差一点："+probs.join("；")+"。当前作品未通过。"),ok?null:locates);
     renderNav();
   });
 }
@@ -5422,25 +5537,29 @@ function wireRetest(){
   });
   var s1=$("r1-submit");
   if(s1) s1.addEventListener("click",function(){
-    var probs=[];
+    var probs=[], locates=[];
+    function prob(msg,loc){ probs.push(msg); locates.push(loc); }
     var rawCrit=r1Rows.map(function(v,i){ var el=$("r1-"+i); return el?el.value:""; });
     injectVerifyZone("r1","both",parseMultiValues(rawCrit).rats,"t","",
       $("r1-submit").parentNode);
     var cchk=valuesCheck(rawCrit,[rat(-2),rat(0),rat(2)],"t");
-    if(cchk.format) probs.push(cchk.probs[0]);
-    else if(cchk.probs.length) probs.push("最值换人时刻没有找全或位置不对——轴碰窗端点与两端等高是不同事件");
+    if(cchk.format) prob(cchk.probs[0],{id:"r1-0",label:"最值换人时 t"});
+    else if(cchk.probs.length)
+      prob("最值换人时刻没有找全或位置不对——轴碰窗端点与两端等高是不同事件",
+        {id:"r1-0",label:"最值换人时 t"});
     var minvp=numProb($("r1-minv").value,rat(-1),"t=0 最小值 ");
-    if(minvp) probs.push(minvp);
+    if(minvp) prob(minvp,{id:"r1-minv",label:"t=0 最小值"});
     var minxp=numProb($("r1-minx").value,rat(2),"t=0 最小值取点 x ");
-    if(minxp) probs.push(minxp);
+    if(minxp) prob(minxp,{id:"r1-minx",label:"t=0 最小值取点 x"});
     var maxvp=numProb($("r1-maxv").value,rat(3),"t=0 最大值 ");
-    if(maxvp) probs.push(maxvp);
+    if(maxvp) prob(maxvp,{id:"r1-maxv",label:"t=0 最大值"});
     var mxEl1=$("r1-maxx1"), mxEl2=$("r1-maxx2");
     var mxchk=valuesCheck([mxEl1?mxEl1.value:"",mxEl2?mxEl2.value:""],[rat(0),rat(4)],"x");
     var mxs=parseMultiValues([mxEl1?mxEl1.value:"",mxEl2?mxEl2.value:""]).rats;
-    if(mxchk.format) probs.push(mxchk.probs[0]);
-    else if(!ratSetEq(mxs,[rat(0),rat(4)])) probs.push("t=0 最大值的取点没有找全");
-    if(probs.length){ showFeedback("bad","还差一点："+probs.join("；")+"。"); return; }
+    if(mxchk.format) prob(mxchk.probs[0],{id:"r1-maxx1",label:"t=0 最大值取点 x"});
+    else if(!ratSetEq(mxs,[rat(0),rat(4)]))
+      prob("t=0 最大值的取点没有找全",{id:"r1-maxx1",label:"t=0 最大值取点 x"});
+    if(probs.length){ showFeedback("bad","还差一点："+probs.join("；")+"。",locates); return; }
     S.retest.done1=true;
     S.retest.records.push({t:Date.now(),test:testMode||undefined,
       text:"隔日复测本次通过：f=(x−2)²−1、窗 [t,t+4]，分界 t=−2、0、2；t=0 最小 −1 在 x=2，最大 3 在 x=0 与 4。"});
@@ -5475,17 +5594,24 @@ function wireRetest(){
     injectVerifyZone("r7","both",
       [parseRat($("r7-switch").value),parseRat(S.retest.r7lo||""),parseRat(S.retest.r7hi||"")]
         .filter(function(r){ return r; }),"h","",$("r7-submit").parentNode);
-    var probs=[];
-    if(!S.retest.d7frame) probs.push("还没有标出两端等距的那一帧");
+    var probs=[], locates=[];
+    function prob(msg,loc){ probs.push(msg); locates.push(loc); }
+    if(!S.retest.d7frame)
+      prob("还没有标出两端等距的那一帧",{id:"d7-save-equal",label:"标出两端等距的那一帧"});
     var swp=numProb($("r7-switch").value,rat(2),"最远点换人时的 h ");
-    if(swp) probs.push(swp);
-    if(S.retest.r7left!=="right") probs.push("h 较小时哪端更远判断错了");
-    if(S.retest.r7right!=="left") probs.push("h 较大时哪端更远判断错了");
+    if(swp) prob(swp,{id:"r7-switch",label:"最远点换人时的 h"});
+    if(S.retest.r7left!=="right")
+      prob("h 较小时哪端更远判断错了",{chip:"retest.r7left",label:"h 较小时哪端更远"});
+    if(S.retest.r7right!=="left")
+      prob("h 较大时哪端更远判断错了",{chip:"retest.r7right",label:"h 较大时哪端更远"});
     rangeProbs({lo:S.retest.r7lo,loOp:S.retest.r7ops.loOp,
         hi:S.retest.r7hi,hiOp:S.retest.r7ops.hiOp},
         {lo:rat(0),loOp:"≤",hi:rat(4),hiOp:"≤"})
-      .forEach(function(p){ probs.push("最小值为 0 的 h 范围："+p); });
-    if(probs.length){ showFeedback("bad","还差一点："+probs.join("；")+"。动轴和动窗方向相反，别照搬。"); return; }
+      .forEach(function(p){
+        prob("最小值为 0 的 h 范围："+p,
+          {id:p.indexOf("左端")>=0?"r7-lo":"r7-hi",label:"最小值为 0 的 h 范围"});
+      });
+    if(probs.length){ showFeedback("bad","还差一点："+probs.join("；")+"。动轴和动窗方向相反，别照搬。",locates); return; }
     S.retest.done7=true;
     S.retest.records.push({t:Date.now(),test:testMode||undefined,
       text:"隔周复测本次通过：[0,4] 上 g=(x−h)²，最远点在 h=2 切换且等距帧已标出；最小值为 0 当且仅当 0≤h≤4。"});

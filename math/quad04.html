@@ -599,7 +599,7 @@ function completeExp(expId){
 
 /* ============ 视图状态 ============ */
 var V={ mode:"drag", flags:{max:[],min:[]}, hRat:{n:1,d:1},
-  lowerMode:null, probeTq:null, showTruth:false, sourceMark:null, fitNonce:0,
+  lowerMode:null, probeTq:null, showTruth:false, sourceMark:null, fitNonce:0, b06Line:false,
   zoom:false, hideScale:false, q5Win:null, tSnap:null, tSnapOn:false,
   q2UndoStack:[], q2StripFb:null, q2Drag:null };
 /* 实验五双动 h 草稿存 S.q5.doubleH（随存档保留）；固定题恒锁 h=1、从不读草稿，
@@ -1461,6 +1461,68 @@ function updateB05Compare(){
   var pt=document.querySelector(".b05-wrong-pt"), v=b05Values();
   if(pt&&v){ pt.setAttribute("cx",lx(ratVal(S.tRat))); pt.setAttribute("cy",ly(Math.min(v.claimed,LY1))); }
 }
+/* B06 逆向拖线：水平线只在学生动过滑杆后画进下图（不污染作图/擦除图面），
+   交点按学生自己画的轨迹折线求，只圈交点、不标 t 数值，读数留给学生。 */
+function b06LevelShown(){
+  var raw=parseFloat(S.b.b06.level);
+  if(!isFinite(raw)) raw=4;
+  var clamped=Math.max(0,Math.min(9,raw));
+  return {raw:raw,level:clamped,clamped:clamped!==raw};
+}
+function trajLevelHits(pts,level){
+  var points=[],segs=[];
+  function addPoint(t){
+    for(var i=0;i<points.length;i++) if(Math.abs(points[i]-t)<1e-6) return;
+    points.push(t);
+  }
+  if(pts.length===1&&Math.abs(pts[0][1]/4-level)<1e-9) addPoint(pts[0][0]/4);
+  for(var i=0;i+1<pts.length;i++){
+    var t1=pts[i][0]/4,v1=pts[i][1]/4,t2=pts[i+1][0]/4,v2=pts[i+1][1]/4;
+    if(Math.abs(v1-level)<1e-9&&Math.abs(v2-level)<1e-9){
+      if(Math.abs(t2-t1)>1e-9) segs.push([Math.min(t1,t2),Math.max(t1,t2)]);
+      continue;
+    }
+    if((v1-level)*(v2-level)<=0&&Math.abs(v2-v1)>1e-9)
+      addPoint(t1+(level-v1)/(v2-v1)*(t2-t1));
+  }
+  /* 相邻重合段合并成一整段（如平台由多个点连成） */
+  segs.sort(function(a,b){ return a[0]-b[0]; });
+  var merged=[];
+  segs.forEach(function(sg){
+    var last=merged[merged.length-1];
+    if(last&&sg[0]<=last[1]+1e-6) last[1]=Math.max(last[1],sg[1]);
+    else merged.push(sg.slice());
+  });
+  segs=merged;
+  /* 与重合段端点重复的孤点不重复圈 */
+  points=points.filter(function(t){
+    return !segs.some(function(sg){ return t>=sg[0]-1e-6&&t<=sg[1]+1e-6; });
+  });
+  return {points:points,segs:segs};
+}
+function b06LineSVG(minPts,maxPts){
+  var info=b06LevelShown(), y=ly(info.level), s="";
+  s+='<line class="b06-level-line" data-level="'+info.level+'" x1="0" y1="'+y.toFixed(1)
+    +'" x2="'+LW+'" y2="'+y.toFixed(1)
+    +'" stroke="var(--accent)" stroke-width="2.6" stroke-dasharray="12 7" opacity="0.95"/>';
+  [["min",minPts],["max",maxPts]].forEach(function(pair){
+    var hits=trajLevelHits(pair[1],info.level);
+    hits.segs.forEach(function(sg){
+      s+='<line class="b06-hit-seg" data-kind="'+pair[0]+'" x1="'+lx(sg[0]).toFixed(1)
+        +'" y1="'+y.toFixed(1)+'" x2="'+lx(sg[1]).toFixed(1)+'" y2="'+y.toFixed(1)
+        +'" stroke="var(--accent)" stroke-width="7" stroke-linecap="round" opacity="0.55"/>';
+    });
+    hits.points.forEach(function(t){
+      s+='<circle class="b06-hit" data-kind="'+pair[0]+'" cx="'+lx(t).toFixed(1)
+        +'" cy="'+y.toFixed(1)+'" r="7.5" fill="var(--card)" stroke="var(--accent)" stroke-width="3"/>';
+    });
+  });
+  var labelY=Math.max(18,y-10);
+  s+='<text class="b06-level-label" x="'+(LW-12)+'" y="'+labelY.toFixed(1)
+    +'" font-size="16" font-weight="700" fill="var(--accent)" text-anchor="end">水平线 y='
+    +fmtNum(info.level)+(info.clamped?"（已钳制）":"")+"</text>";
+  return s;
+}
 function renderLower(){
   var box=$("lowerbox");
   var show=lowerVisible();
@@ -1533,13 +1595,18 @@ function renderLower(){
     if(wv) out+='<circle class="b05-wrong-pt" cx="'+lx(ratVal(S.tRat))+'" cy="'
       +ly(Math.min(wv.claimed,LY1))+'" r="7" fill="none" stroke="var(--target)" stroke-width="3"/>';
   }
+  if(!blind&&S.cur==="q4"&&V.b06Line) out+=b06LineSVG(minPts,maxPts);
   if(!blind&&S.b.b04.task) out+=b04ZoneSVG();
   if(V.probeTq!==null&&!blind)
     out+='<line x1="'+lx(V.probeTq/4)+'" y1="0" x2="'+lx(V.probeTq/4)+'" y2="'+LH+'" stroke="var(--predict)" stroke-width="2" stroke-dasharray="6 5"/>';
   svg.innerHTML=out;
   $("lowercap").textContent=blind
     ?"出口 A：原图和样本都收起来了。凭记忆在空白坐标系里画出两条轨迹，点按落点，系统不会替你连成结论。落点吸附四分之一格，坐标标在点旁。"
-    :"下图横轴是窗口左端 t，纵轴是最值高度。圆点是你自己保存的样本；轨迹由你逐点画出，连线只是你的猜测预览。落点吸附四分之一格，坐标标在点旁。";
+    :"下图横轴是窗口左端 t，纵轴是最值高度。圆点是你自己保存的样本；轨迹由你逐点画出，连线只是你的猜测预览。落点吸附四分之一格，坐标标在点旁。"
+      +((S.cur==="q4"&&V.b06Line)
+        ?"青色虚线是逆向拖线的水平线 y="+fmtNum(b06LevelShown().level)
+          +"，空心圈是它与你画的两条轨迹的交点，交点的 t 自己读。"
+        :"");
   renderProbeMini();
 }
 /* 反查浮窗：下图旁显示对应截取弧/两端/顶点/学生选择 */
@@ -2052,7 +2119,7 @@ function renderNav(){
   });
 }
 function gotoExp(id){
-  S.cur=id; V.flags={max:[],min:[]}; V.mode="drag"; V.lowerMode=null; V.probeTq=null; V.sourceMark=null;
+  S.cur=id; V.flags={max:[],min:[]}; V.mode="drag"; V.lowerMode=null; V.probeTq=null; V.sourceMark=null; V.b06Line=false;
   if(id==="q5") restoreQ5ViewH();
   save(); renderAll();
 }
@@ -3815,7 +3882,7 @@ function panelQ4(){
     +(S.b.b05.done?" 已完成 ✓":"")+"</div>"
     +b05WorkflowHTML()
     +"<h3>逆向拖线：给定最值，摆出所有窗口</h3>"
-    +'<div class="sub">拖动最值水平线（滑杆），再回答每个问题。M(t) 是最大值轨迹，m(t) 是最小值轨迹。</div>'
+    +'<div class="sub">拖动最值水平线（滑杆），左边下图会出现这条水平线并圈出它与两条轨迹的交点；读出交点的 t，再回答每个问题。M(t) 是最大值轨迹，m(t) 是最小值轨迹。</div>'
     +'<div class="inrow"><span>水平线高度</span>'
     +'<input type="range" id="b06-level" min="0" max="9" step="0.25" value="'+S.b.b06.level+'">'
     +'<span class="num" id="b06-level-read">'+S.b.b06.level+"</span></div>"
@@ -3968,11 +4035,24 @@ function wireQ4(){
     save(); renderPanelKeepFeedback();
     showFeedback("good","说理成立："+b05ReasonSentence()+"这一张错图已推翻并说清错因。");
   });
-  /* B06 逆向拖线 */
+  /* B06 逆向拖线：滑杆一动，左边下图水平线实时跟随（此前只改读数、图上没线） */
   var lvl=$("b06-level");
+  function b06ShowLine(){
+    V.b06Line=true; renderLower();
+  }
+  lvl.addEventListener("focus",b06ShowLine);
+  lvl.addEventListener("pointerdown",b06ShowLine);
   lvl.addEventListener("input",function(){
-    S.b.b06.level=parseFloat(lvl.value);
-    $("b06-level-read").textContent=lvl.value; save();
+    var raw=parseFloat(lvl.value);
+    if(!isFinite(raw)) raw=4;
+    var clamped=Math.max(0,Math.min(9,raw));
+    S.b.b06.level=clamped;
+    if(clamped!==raw){
+      lvl.value=String(clamped);
+      showFeedback("info","水平线高度超出范围，已钳制到 y="+fmtNum(clamped)+"。");
+    }
+    $("b06-level-read").textContent=fmtNum(clamped);
+    save(); b06ShowLine();
   });
   document.querySelectorAll(".b06-check").forEach(function(b){
     b.addEventListener("click",function(){

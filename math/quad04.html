@@ -91,6 +91,14 @@
     padding:9px 12px; margin:8px 0; line-height:1.7; }
   .sign-toggle{ min-width:48px; height:48px; font-size:18px; font-weight:700; border:2px solid var(--line);
     border-radius:8px; background:var(--card2); color:var(--ink); }
+  /* 范围答案结构化输入：数字框 + 不等号点选，免手写 −1<t<1 符号串（Pencil 识别差） */
+  .range-ans{ display:inline-flex; gap:6px; align-items:center; flex-wrap:wrap; }
+  .range-ans .slot-num{ width:84px; }
+  .range-op{ min-width:52px; height:48px; padding:0 8px; font-size:19px; font-weight:700;
+    border:2px solid var(--line); border-radius:8px; background:var(--card2); color:var(--ink); }
+  .range-op.unset{ font-size:14px; font-weight:600; color:var(--muted); border-style:dashed; }
+  .range-var{ font-size:18px; font-weight:700; padding:0 2px; }
+  .range-ans.off{ opacity:.4; }
   /* 数学符号键盘：聚焦表达式/理由框时内联出现在框后（推开下方内容，不遮挡提交按钮） */
   .mathkb{ display:none; flex:0 0 100%; width:100%; margin:6px 0 2px; padding:8px;
     border:1.5px solid var(--line); border-radius:10px; background:var(--card2); }
@@ -453,6 +461,31 @@ var EXP_NAMES={q1:"实验一 · 截出一段",q2:"实验二 · 最小值换人",
   q4:"实验四 · 把运动画成新函数",q5:"实验五 · 把窗打开一端（深挖）",q6:"实验六 · 出口",
   retest:"延迟复测"};
 function freshExp(){ return {done:false,skipped:false,hintMax:0,submits:0,firstSubmit:null,records:[]}; }
+/* B06 结构化答案：多值逐个数字框；范围=左数+不等号点选+t+不等号点选+右数；无解点选。
+   不等号默认未选（不预填、不泄露开闭），点选在 < 与 ≤ 间切换。 */
+function b06AnsDefault(){
+  return {m4:{vals:[""]},m1:{vals:[""]},
+    mlt4:{lo:"",loOp:"",hi:"",hiOp:""},
+    mlt1:{none:false,lo:"",loOp:"",hi:"",hiOp:""},
+    mz:{lo:"",loOp:"",hi:"",hiOp:""}};
+}
+function b06AnsNormalize(old){
+  var out=b06AnsDefault();
+  if(!old||typeof old!=="object") return out;
+  ["m4","m1"].forEach(function(k){
+    if(old[k]&&Array.isArray(old[k].vals)&&old[k].vals.length)
+      out[k].vals=old[k].vals.map(function(v){ return String(v==null?"":v); });
+  });
+  ["mlt4","mlt1","mz"].forEach(function(k){
+    if(!old[k]) return;
+    ["lo","hi"].forEach(function(f){
+      if(old[k][f]!=null) out[k][f]=String(old[k][f]); });
+    ["loOp","hiOp"].forEach(function(f){
+      if(old[k][f]==="<"||old[k][f]==="≤") out[k][f]=old[k][f]; });
+  });
+  if(old.mlt1) out.mlt1.none=!!old.mlt1.none;
+  return out;
+}
 function freshState(){
   var s={version:2,lessonId:"quad04",cur:"q1",tRat:{n:-2,d:1},tq:-8,exps:{},frames:[],samples:[],
     q1:{classified:{}},
@@ -477,11 +510,12 @@ function freshState(){
        b05:{wrong:null,done:false,pred:{min:"",max:""},counter:{min:null,max:null},
             reason:{min:{fault:"",missing:"",when:""},max:{fault:"",shape:"",notShape:""}},
             doneBy:{min:false,max:false}},
-       b06:{done:{},level:4},
+       b06:{done:{},level:4,ans:b06AnsDefault()},
        b07:{chase:[],states:{},reason:"",parts:{belong:"",higher:""}},
        b08:{pred:{},done:{},why:"",parts:{len:""}},
        b09:{a:"1",h:"1",k:"0",w:"2",crit:{},claims:{},done:false}},
-    retest:{due1:null,due7:null,done1:false,done7:false,records:[],active:null,d7frame:false,d1frames:[]},
+    retest:{due1:null,due7:null,done1:false,done7:false,records:[],active:null,d7frame:false,d1frames:[],
+      r7lo:"",r7hi:"",r7ops:{loOp:"",hiOp:""}},
     notebookExtra:[]};
   EXP_IDS.forEach(function(id){ s.exps[id]=freshExp(); });
   return s;
@@ -551,6 +585,13 @@ function migrate(p){
     max:Object.assign({fault:"",shape:"",notShape:""},(oldB05.reason&&oldB05.reason.max)||{})};
   s.b.b05.doneBy=Object.assign({min:false,max:false},oldB05.doneBy||{});
   if(!Array.isArray(s.b.b04.got)) s.b.b04.got=[];
+  /* B06 结构化答案兼容：旧档只有 done/level 时补默认结构，已判对进度保留 */
+  s.b.b06.ans=b06AnsNormalize(p.b&&p.b.b06&&p.b.b06.ans);
+  if(!s.retest.r7ops||typeof s.retest.r7ops!=="object") s.retest.r7ops={loOp:"",hiOp:""};
+  ["loOp","hiOp"].forEach(function(f){
+    if(s.retest.r7ops[f]!=="<"&&s.retest.r7ops[f]!=="≤") s.retest.r7ops[f]=""; });
+  if(s.retest.r7lo==null) s.retest.r7lo="";
+  if(s.retest.r7hi==null) s.retest.r7hi="";
   syncTq();
   return s;
 }
@@ -1897,6 +1938,63 @@ function readRat(id){
   var el=$(id); if(!el) return null;
   return parseRat(el.value);
 }
+/* ---- 范围/多值答案结构化输入（免手写不等式串） ----
+   数字框只填纯数字（键盘/手写数字识别远好于符号串，带 ± 按钮）；
+   不等号点选切换 < / ≤；无解点选。判分绑字段，开闭严格判，错哪端点名哪端。 */
+function opToggleHTML(id,path,op){
+  return '<button type="button" class="range-op'+(op?"":" unset")+'" id="'+id
+    +'" data-op-path="'+path+'" data-op="'+(op||"")
+    +'" aria-label="点选不等号：小于，或小于等于（再点切换）">'
+    +(op||"&lt; / ≤")+"</button>";
+}
+function rangeAnsHTML(prefix,path,ans,varName){
+  return '<span class="range-ans'+(ans.none?" off":"")+'" id="'+prefix+'-range">'
+    +numInput(prefix+"-lo","",ans.lo)
+    +opToggleHTML(prefix+"-loop",path+".loOp",ans.loOp)
+    +'<span class="range-var">'+varName+"</span>"
+    +opToggleHTML(prefix+"-hiop",path+".hiOp",ans.hiOp)
+    +numInput(prefix+"-hi","",ans.hi)
+    +"</span>";
+}
+function valuesAnsHTML(prefix,vals,varName){
+  return '<span class="range-ans" id="'+prefix+'-vals">'
+    +vals.map(function(v,i){
+        return '<span class="inrow" style="margin:0"><span class="range-var">'+varName+" =</span>"
+          +numInput(prefix+"-v"+i,"",v)
+          +(vals.length>1
+            ?'<button type="button" class="btn small del" data-vals-del="'+prefix+":"+i+'">删</button>'
+            :"")
+          +"</span>";
+      }).join("")
+    +'<button type="button" class="btn small" data-vals-add="'+prefix+'">加一个值</button>'
+    +"</span>";
+}
+/* 范围判分：want={lo:rat,loOp,hi:rat,hiOp}，返回点名到端的错误清单 */
+function rangeProbs(ans,want){
+  var probs=[], lo=parseRat(ans.lo), hi=parseRat(ans.hi);
+  if(!lo) probs.push("左端数字还没填");
+  else if(!ratEq(lo,want.lo)) probs.push("左端数字不对");
+  if(!ans.loOp) probs.push("左端不等号还没点选");
+  else if(ans.loOp!==want.loOp)
+    probs.push("左端不等号不对：想想左端点处取不取得到");
+  if(!hi) probs.push("右端数字还没填");
+  else if(!ratEq(hi,want.hi)) probs.push("右端数字不对");
+  if(!ans.hiOp) probs.push("右端不等号还没点选");
+  else if(ans.hiOp!==want.hiOp)
+    probs.push("右端不等号不对：想想右端点处取不取得到");
+  return probs;
+}
+/* 多值判分：逐框数字，集合严格判 */
+function valuesProbs(vals,want){
+  var filled=vals.filter(function(v){ return String(v).trim()!==""; });
+  if(!filled.length) return ["还没填值"];
+  var parsed=filled.map(function(v){ return parseRat(v); });
+  if(parsed.some(function(r){ return !r; })) return ["有一个框里的数字没读懂，只填纯数字"];
+  if(ratSetEq(parsed,want)) return [];
+  if(parsed.length<want.length) return ["还缺一个值：点「加一个值」补上"];
+  if(parsed.length>want.length) return ["多填了值：删掉多余的框"];
+  return ["有一个值不对"];
+}
 /* ---- 理由减负：碎片点选拼句 ----
    孩子做判断不做打字：点选碎片填进句子，预览实时拼出；自由补充选填不拦提交。
    path 指向 S 内的字段，如 "q4.reasonParts.seg1"。 */
@@ -1947,6 +2045,20 @@ document.addEventListener("click",function(ev){
     }
     return;
   }
+});
+/* 不等号点选：未选 → < → ≤ → < …，原地更新不重渲染（不丢同面板已填数字） */
+document.addEventListener("click",function(ev){
+  var op=ev.target.closest?ev.target.closest("[data-op-path]"):null;
+  if(!op) return;
+  var parts=op.getAttribute("data-op-path").split("."), obj=S;
+  for(var i=0;i<parts.length-1;i++){ if(!obj[parts[i]]) obj[parts[i]]={}; obj=obj[parts[i]]; }
+  var cur=obj[parts[parts.length-1]];
+  var next=cur==="<"?"≤":"<";
+  obj[parts[parts.length-1]]=next;
+  op.setAttribute("data-op",next);
+  op.textContent=next;
+  op.classList.remove("unset");
+  save();
 });
 document.addEventListener("click",function(ev){
   var b=ev.target.closest?ev.target.closest("[data-sign-for]"):null;
@@ -3883,16 +3995,24 @@ function panelQ4(){
     +b05WorkflowHTML()
     +"<h3>用你画的轨迹求 t：最大值 M(t) 等于某个数时，t 是多少</h3>"
     +'<div class="sub">拖滑杆把横线放到要问的高度，看它和你画的轨迹交在哪些 t 上，读出来填。M(t) 是最大值轨迹，m(t) 是最小值轨迹。</div>'
+    +'<div class="sub">答案不用手写符号串：数字框只填纯数字（± 按钮切正负），范围题点选不等号（&lt; 或 ≤），没有解就点「无解」。</div>'
     +'<div class="inrow"><span>横线高度 y =</span>'
     +'<input type="range" id="b06-level" min="0" max="9" step="0.25" value="'+S.b.b06.level+'">'
     +'<span class="num" id="b06-level-read">'+S.b.b06.level+"</span></div>"
-    +[["m4","M(t) = 4 时，t 的值是多少（全部，逗号分隔）"],["m1","M(t) = 1 时，t 的值是多少（全部）"],
-      ["mlt4","M(t) < 4 时，t 的范围是多少"],["mlt1","M(t) < 1 时，t 的范围是多少（没有就填「无解」）"],
+    +[["m4","M(t) = 4 时，t 的值是多少（全部）"],["m1","M(t) = 1 时，t 的值是多少（全部）"],
+      ["mlt4","M(t) < 4 时，t 的范围是多少"],["mlt1","M(t) < 1 时，t 的范围是多少（没有就点「无解」）"],
       ["mz","m(t) = 0 时，t 的范围是多少"]].map(function(pair){
-        return '<div class="rowline"><span>'+pair[1]+'</span>'
-          +'<input class="slot-txt" id="b06-'+pair[0]+'" autocomplete="off" placeholder="填写答案">'
-          +'<button class="btn small b06-check" data-k="'+pair[0]+'">判这一问</button>'
-          +'<span class="sub">'+(S.b.b06.done[pair[0]]?"✓":"")+"</span></div>";
+        var k=pair[0], ans=S.b.b06.ans[k], ctrl;
+        if(k==="m4"||k==="m1") ctrl=valuesAnsHTML("b06-"+k,ans.vals,"t");
+        else{
+          ctrl=rangeAnsHTML("b06-"+k,"b.b06.ans."+k,ans,"t");
+          if(k==="mlt1")
+            ctrl+='<button type="button" class="frag-chip'+(ans.none?" sel":"")
+              +'" id="b06-mlt1-none" aria-pressed="'+!!ans.none+'">无解</button>';
+        }
+        return '<div class="rowline"><span>'+pair[1]+'</span>'+ctrl
+          +'<button class="btn small b06-check" data-k="'+k+'">判这一问</button>'
+          +'<span class="sub">'+(S.b.b06.done[k]?"✓":"")+"</span></div>";
       }).join("")
     +"<h3>改窗宽看平台</h3>"
     +'<div class="sub">窗宽由 2 改成 3、再改成 4。先预测最小值平台的长度，再验证。</div>'
@@ -4054,16 +4174,62 @@ function wireQ4(){
     $("b06-level-read").textContent=fmtNum(clamped);
     save(); b06ShowLine();
   });
+  /* B06 结构化答案接线：数字框存档、多值加删、无解点选 */
+  ["m4","m1"].forEach(function(k){
+    S.b.b06.ans[k].vals.forEach(function(_,i){
+      var el=$("b06-"+k+"-v"+i); if(!el) return;
+      el.addEventListener("input",function(){
+        S.b.b06.ans[k].vals[i]=el.value; save();
+      });
+    });
+  });
+  ["mlt4","mlt1","mz"].forEach(function(k){
+    ["lo","hi"].forEach(function(f){
+      var el=$("b06-"+k+"-"+f); if(!el) return;
+      el.addEventListener("input",function(){
+        S.b.b06.ans[k][f]=el.value; save();
+      });
+    });
+  });
+  document.querySelectorAll("[data-vals-add]").forEach(function(b){
+    b.addEventListener("click",function(){
+      var k=b.getAttribute("data-vals-add").replace("b06-","");
+      if(!S.b.b06.ans[k]) return;
+      S.b.b06.ans[k].vals.push("");
+      save(); renderPanelKeepFeedback();
+    });
+  });
+  document.querySelectorAll("[data-vals-del]").forEach(function(b){
+    b.addEventListener("click",function(){
+      var parts=b.getAttribute("data-vals-del").split(":");
+      var k=parts[0].replace("b06-",""), i=parseInt(parts[1],10);
+      if(!S.b.b06.ans[k]) return;
+      S.b.b06.ans[k].vals.splice(i,1);
+      if(!S.b.b06.ans[k].vals.length) S.b.b06.ans[k].vals.push("");
+      save(); renderPanelKeepFeedback();
+    });
+  });
+  var b06None=$("b06-mlt1-none");
+  if(b06None) b06None.addEventListener("click",function(){
+    S.b.b06.ans.mlt1.none=!S.b.b06.ans.mlt1.none;
+    save(); renderPanelKeepFeedback();
+  });
   document.querySelectorAll(".b06-check").forEach(function(b){
     b.addEventListener("click",function(){
-      var k=b.getAttribute("data-k"), v=($("b06-"+k).value||"").replace(/\s+/g,"").replace(/−/g,"-");
-      var ok=false;
-      if(k==="m4") ok=(v==="-1,1"||v==="1,-1");
-      else if(k==="m1") ok=(v==="0");
-      else if(k==="mlt4") ok=(v==="-1<t<1");
-      else if(k==="mlt1") ok=(v==="无解"||v==="none"||v==="∅");
-      else if(k==="mz") ok=(v==="-1≤t≤1"||v==="-1<=t<=1");
-      if(!ok){ showFeedback("bad","这一问还不对。对照你画的轨迹与横线的交点再想。"); return; }
+      var k=b.getAttribute("data-k"), ans=S.b.b06.ans[k], probs=[];
+      if(k==="m4") probs=valuesProbs(ans.vals,[rat(-1),rat(1)]);
+      else if(k==="m1") probs=valuesProbs(ans.vals,[rat(0)]);
+      else if(k==="mlt4") probs=rangeProbs(ans,{lo:rat(-1),loOp:"<",hi:rat(1),hiOp:"<"});
+      else if(k==="mz") probs=rangeProbs(ans,{lo:rat(-1),loOp:"≤",hi:rat(1),hiOp:"≤"});
+      else if(k==="mlt1"){
+        if(!ans.none)
+          probs=["还没对：要么点「无解」，要么把范围填全——对照横线 y=1 和最大值轨迹的最低处再想"];
+      }
+      if(probs.length){
+        showFeedback("bad","这一问还不对："+probs.join("；")
+          +"。对照你画的轨迹与横线的交点再想。");
+        return;
+      }
       S.b.b06.done[k]=true;
       record("q4","用你画的轨迹求 t："+({m4:"M(t) = 4",m1:"M(t) = 1",mlt4:"M(t) < 4",mlt1:"M(t) < 1",mz:"m(t) = 0"}[k]||k)+" 时 t 的值回答成立。");
       save(); renderPanelKeepFeedback();
@@ -4812,7 +4978,10 @@ function panelRetest(){
         +'<span>h 大于换人时的值时更远的是</span>'
         +'<select class="slot-sel" id="r7-right"><option value="">选一端</option><option value="left">左端 x=0</option><option value="right">右端 x=4</option></select></div>'
         +'<div class="rowline"><span>最小值为 0 当且仅当</span>'
-        +numInput("r7-lo","")+'<span>≤ h ≤</span>'+numInput("r7-hi","")+"</div>"
+        +rangeAnsHTML("r7","retest.r7ops",
+            {lo:S.retest.r7lo,loOp:S.retest.r7ops.loOp,hi:S.retest.r7hi,hiOp:S.retest.r7ops.hiOp},"h")
+        +"</div>"
+        +'<div class="sub">范围不用手写符号串：数字框只填纯数字，不等号点选（&lt; 或 ≤）。</div>'
         +'<div class="inrow"><button class="btn primary" id="r7-submit">提交隔周复测</button></div>';
     }
   }
@@ -4877,6 +5046,12 @@ function wireRetest(){
     save(); renderPanelKeepFeedback();
     showFeedback("good","等距帧已标出：h = 2 时两端离轴一样远。");
   });
+  ["lo","hi"].forEach(function(f){
+    var el=$("r7-"+f); if(!el) return;
+    el.addEventListener("input",function(){
+      S.retest[f==="lo"?"r7lo":"r7hi"]=el.value; save();
+    });
+  });
   var s7=$("r7-submit");
   if(s7) s7.addEventListener("click",function(){
     var probs=[];
@@ -4885,8 +5060,10 @@ function wireRetest(){
     if(!sw||!ratEq(sw,rat(2))) probs.push("最远点换人时的 h 不对");
     if($("r7-left").value!=="right") probs.push("h 较小时哪端更远判断错了");
     if($("r7-right").value!=="left") probs.push("h 较大时哪端更远判断错了");
-    var lo=readRat("r7-lo"),hi=readRat("r7-hi");
-    if(!lo||!ratEq(lo,rat(0))||!hi||!ratEq(hi,rat(4))) probs.push("最小值为 0 的 h 范围不对");
+    rangeProbs({lo:S.retest.r7lo,loOp:S.retest.r7ops.loOp,
+        hi:S.retest.r7hi,hiOp:S.retest.r7ops.hiOp},
+        {lo:rat(0),loOp:"≤",hi:rat(4),hiOp:"≤"})
+      .forEach(function(p){ probs.push("最小值为 0 的 h 范围："+p); });
     if(probs.length){ showFeedback("bad","还差一点："+probs.join("；")+"。动轴和动窗方向相反，别照搬。"); return; }
     S.retest.done7=true;
     S.retest.records.push({t:Date.now(),test:testMode||undefined,

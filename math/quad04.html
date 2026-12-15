@@ -74,6 +74,7 @@
   .known{ background:#fdf6dd; border:1.5px solid #dfc26a; border-radius:10px; padding:9px 14px; margin:10px 0;
     line-height:1.65; font-size:14.5px; color:#4d3f10; }
   @media (prefers-color-scheme: dark){ .known{ background:#33300f; color:#ecdfae; border-color:#6b5d1e; } }
+  .verify-zone{ border:1.5px dashed var(--target); border-radius:10px; padding:9px 14px; margin:10px 0; }
   .inrow{ display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin:8px 0; }
   .slot-num{ width:104px; height:48px; font-size:18px; text-align:center; border:2px solid var(--line);
     border-radius:8px; background:var(--card); color:var(--ink); font-variant-numeric:tabular-nums; }
@@ -674,7 +675,7 @@ function completeExp(expId){
 /* ============ 视图状态 ============ */
 var V={ mode:"drag", flags:{max:[],min:[]}, hRat:{n:1,d:1},
   lowerMode:null, probeTq:null, showTruth:false, sourceMark:null, fitNonce:0, b06Line:false,
-  b08View:null, b08Msg:{},
+  b08View:null, b08Msg:{}, verifyShown:{}, verifyPred:{}, verifyMark:null, verifyRecorded:{},
   zoom:false, hideScale:false, q5Win:null, tSnap:null, tSnapOn:false,
   q2UndoStack:[], q2StripFb:null, q2Drag:null };
 /* 实验五双动 h 草稿存 S.q5.doubleH（随存档保留）；固定题恒锁 h=1、从不读草稿，
@@ -881,6 +882,22 @@ function renderMain(){
   }
   V.flags.max.forEach(function(x){ out+=flag(x,"max"); });
   V.flags.min.forEach(function(x){ out+=flag(x,"min"); });
+  /* 拖窗验证：学生亲手拖窗时，最高/最低点高亮+读数实时跟随（系统只报读数，不代拖） */
+  if(V.verifyMark){
+    var ve=ctxExtrema(ctx);
+    [["max",ve.maxX,ve.maxV,"最大值","var(--curve)"],["min",ve.minX,ve.minV,"最小值","var(--orig)"]]
+    .forEach(function(spec){
+      if(V.verifyMark.kind!=="both"&&V.verifyMark.kind!==spec[0]) return;
+      spec[1].forEach(function(xRat){
+        var vx=ratVal(xRat), vy=ctx.fn(vx);
+        out+='<circle class="verify-pt verify-'+spec[0]+'-pt" cx="'+mx(vx)+'" cy="'+my(vy)
+          +'" r="12" fill="none" stroke="'+spec[4]+'" stroke-width="3.5"/>';
+        out+='<text class="verify-label" x="'+mx(vx)+'" y="'+(my(vy)+(spec[0]==="max"?-20:34))
+          +'" font-size="15" font-weight="800" fill="'+spec[4]+'" text-anchor="middle">'
+          +spec[3]+" "+fmtRat(spec[2])+"</text>";
+      });
+    });
+  }
   svg.innerHTML=out;
   /* t 控件同步（读数/滑杆/输入一致） */
   var tc=$("tcontrols");
@@ -948,7 +965,7 @@ function setTRat(r,keepFlags,fromDrag){
     if(!_last||Math.abs(_last-_mx)>0.02){ S.q2.trail.push(Math.round(_mx*100)/100);
       if(S.q2.trail.length>400) S.q2.trail.shift(); }
   }
-  renderMain(); save(); updateB05Compare();
+  renderMain(); save(); updateB05Compare(); updateVerifyReadouts();
   if(S.cur==="q2") updateParamStripNeedle();
   updateSegStripNeedles();
   if(retracted){
@@ -1378,6 +1395,7 @@ function lowerHover(ev){
       renderMain();
       var hr=$("d7-hread"); if(hr) hr.textContent="h = "+fmtRat(V.hRat);
       var hs=$("d7-hslider"); if(hs&&document.activeElement!==hs) hs.value=String(ratVal(V.hRat));
+      updateVerifyReadouts();
     }else{
       var v=ratVal(drag.startT)+dx;
       setTDrag(v); /* 笔/手指拖窗磁吸整数与半整数；贴笔尖无滞后 */
@@ -1536,6 +1554,87 @@ function updateB05Compare(){
   var pt=document.querySelector(".b05-wrong-pt"), v=b05Values();
   if(pt&&v){ pt.setAttribute("cx",lx(ratVal(S.tRat))); pt.setAttribute("cy",ly(Math.min(v.claimed,LY1))); }
 }
+/* ============ 预测后亲手拖窗验证（通用模式） ============
+   提交预测后解锁：学生自己亲手拖窗（或拖轴）到预测位置，上图最高/最低点
+   高亮+读数实时跟随，亲眼对照。系统只报读数、不代拖、不判分、不拦进度。 */
+function verifyPosLabel(ctx,xRat){
+  var t=ctxT(ctx);
+  if(ratEq(xRat,t)) return "左端";
+  if(ratEq(xRat,ratAdd(t,rat(ctx.width)))) return "右端";
+  if(ratEq(xRat,ctx.axis)) return "顶点";
+  return "窗内";
+}
+function verifyReadoutText(kind){
+  if(kind==="ch"){ /* 出口 C1：q(x)=6−(x−1)² 窗 [s,s+3]，s 借当前 t 拖动读数 */
+    var ce=extremaGen(S.tRat,3,rat(1),-1,rat(6));
+    function cpos(x){ return ratEq(x,S.tRat)?"左端":(ratEq(x,ratAdd(S.tRat,rat(3)))?"右端":"顶点"); }
+    return "现在 s = "+fmtRat(S.tRat)+"，窗 ["+fmtRat(S.tRat)+", "+fmtRat(ratAdd(S.tRat,rat(3)))
+      +"]，最大值 "+fmtRat(ce.maxV)+"，在"
+      +ce.maxX.map(function(x){ return cpos(x)+" x="+fmtRat(x); }).join(" 和 ")
+      +"；最小值 "+fmtRat(ce.minV)+"，在"
+      +ce.minX.map(function(x){ return cpos(x)+" x="+fmtRat(x); }).join(" 和 ")+"。";
+  }
+  var ctx=getCtx(), e=ctxExtrema(ctx), t=ctxT(ctx);
+  var head=ctx.fixedWin?("h = "+fmtRat(V.hRat)+"，区间")
+    :("现在 t = "+fmtRat(t)+"，窗");
+  var parts=[];
+  if(kind==="max"||kind==="both")
+    parts.push("最大值 "+fmtRat(e.maxV)+"，在"
+      +e.maxX.map(function(x){ return verifyPosLabel(ctx,x)+" x="+fmtRat(x); }).join(" 和 "));
+  if(kind==="min"||kind==="both")
+    parts.push("最小值 "+fmtRat(e.minV)+"，在"
+      +e.minX.map(function(x){ return verifyPosLabel(ctx,x)+" x="+fmtRat(x); }).join(" 和 "));
+  return head+" ["+fmtRat(t)+", "+fmtRat(ratAdd(t,rat(ctx.width)))+"]，"+parts.join("；")+"。";
+}
+function verifyKindNoun(kind){ return kind==="max"?"最大值":(kind==="min"?"最小值":"最值"); }
+function verifyZoneHTML(id,kind,rats,varName,goalText){
+  if(!V.verifyShown[id]) return "";
+  var seen={}, uniq=(rats||[]).filter(function(r){
+    var k=r.n+"/"+r.d; if(seen[k]) return false; seen[k]=true; return true; });
+  var predText=uniq.length?uniq.map(function(r){ return varName+"="+fmtRat(r); }).join("、"):"你预测的位置";
+  var dragWhat=varName==="h"?"亲手拖轴":(varName==="s"?"亲手拖上图的窗（读数按 s 算）":"亲手拖上图的窗");
+  return '<div class="verify-zone" id="verify-zone-'+id+'">'
+    +'<div><strong>拖窗验证你的预测</strong></div>'
+    +'<div class="sub">'+dragWhat+"到 "+esc(predText)+"，亲眼看"+verifyKindNoun(kind)
+    +(goalText?"是不是 "+esc(goalText):"是多少")
+    +"。也可以自由拖到别处对照。系统只报读数，不代拖、不判分。</div>"
+    +'<div class="sub verify-readout" id="verify-read-'+id+'" data-kind="'+kind+'">'
+    +esc(verifyReadoutText(kind))+"</div>"
+    +'<div class="inrow"><button class="btn small verify-record" data-verify-id="'+id
+    +'" data-kind="'+kind+'">我拖到预测位置了</button>'
+    +'<span class="sub" id="verify-recorded-'+id+'">'
+    +(V.verifyRecorded[id]?esc(V.verifyRecorded[id]):"")+"</span></div></div>";
+}
+function injectVerifyZone(id,kind,rats,varName,goalText,anchorEl){
+  unlockVerify(id,kind,rats);
+  var html=verifyZoneHTML(id,kind,rats,varName,goalText);
+  var old=$("verify-zone-"+id);
+  if(old){ old.outerHTML=html; }
+  else if(anchorEl){ anchorEl.insertAdjacentHTML("afterend",html); }
+  renderMain(); updateVerifyReadouts();
+}
+function unlockVerify(id,kind,rats){
+  V.verifyShown[id]=true;
+  V.verifyPred[id]=rats||[];
+  V.verifyMark=(kind==="ch")?null:{kind:kind};
+}
+function updateVerifyReadouts(){
+  document.querySelectorAll(".verify-readout").forEach(function(el){
+    el.textContent=verifyReadoutText(el.getAttribute("data-kind")||"both");
+  });
+}
+document.addEventListener("click",function(ev){
+  var btn=ev.target.closest?ev.target.closest(".verify-record"):null;
+  if(!btn) return;
+  var id=btn.getAttribute("data-verify-id"), kind=btn.getAttribute("data-kind")||"both";
+  var text="拖窗验证记录："+verifyReadoutText(kind);
+  V.verifyRecorded[id]="已记录："+verifyReadoutText(kind);
+  if(S.exps[S.cur]) record(S.cur,text);
+  else if(S.cur==="retest") S.retest.records.push({t:Date.now(),test:testMode||undefined,text:text});
+  save();
+  var el=$("verify-recorded-"+id); if(el) el.textContent=V.verifyRecorded[id];
+  showFeedback("info","已记入手记："+verifyReadoutText(kind));
+});
 /* B06 用轨迹求 t：横线只在学生动过滑杆后画进下图（不污染作图/擦除图面），
    交点按学生自己画的轨迹折线求，只圈交点、不标 t 数值，读数留给学生。 */
 function b06LevelShown(){
@@ -2472,7 +2571,7 @@ function renderNav(){
   });
 }
 function gotoExp(id){
-  S.cur=id; V.flags={max:[],min:[]}; V.mode="drag"; V.lowerMode=null; V.probeTq=null; V.sourceMark=null; V.b06Line=false; V.b08View=null;
+  S.cur=id; V.flags={max:[],min:[]}; V.mode="drag"; V.lowerMode=null; V.probeTq=null; V.sourceMark=null; V.b06Line=false; V.b08View=null; V.verifyMark=null;
   if(id==="q5") restoreQ5ViewH();
   save(); renderAll();
 }
@@ -4258,9 +4357,12 @@ function panelQ4(){
             ctrl+='<button type="button" class="frag-chip'+(ans.none?" sel":"")
               +'" id="b06-mlt1-none" aria-pressed="'+!!ans.none+'">无解</button>';
         }
+        var vkind=(k==="mz")?"min":"max";
+        var vgoal=(k==="m4")?"4":((k==="m1")?"1":((k==="mz")?"0":""));
         return '<div class="rowline"><span>'+pair[1]+'</span>'+ctrl
           +'<button class="btn small b06-check" data-k="'+k+'">判这一问</button>'
-          +'<span class="sub">'+(S.b.b06.done[k]?"✓":"")+"</span></div>";
+          +'<span class="sub">'+(S.b.b06.done[k]?"✓":"")+"</span></div>"
+          +verifyZoneHTML("b06-"+k,vkind,V.verifyPred["b06-"+k],"t",vgoal);
       }).join("")
     +"<h3>改窗宽看平台</h3>"
     +'<div class="sub">窗宽由 2 改成 3、再改成 4。先预测最小值平台的长度，点「验证」后左边下图会叠加新窗宽的最小值轨迹，和你画的轨迹同图对照，平台段和你预测的标尺并排显示。</div>'
@@ -4282,7 +4384,8 @@ function panelQ4(){
     +'<div class="sub">窗宽仍是 2。若窗内最大值恰好为 4，窗可能停在哪些位置？把全部 t 列出来（可加行，也可在一行里用逗号分隔多个，如 -1,1）。</div>'
     +'<div id="extra-rows"></div>'
     +'<div class="inrow"><button class="btn small" id="extra-add">加一行</button>'
-    +'<button class="btn" id="extra-submit">交出全部位置</button></div>';
+    +'<button class="btn" id="extra-submit">交出全部位置</button></div>'
+    +verifyZoneHTML("extra","max",V.verifyPred.extra,"t","4");
   return panelShell("实验四 · 把运动画成新函数",
     "f(x) = (x−1)²；窗口 [t, t+2]。下图横轴换成 t：一个点代表一整扇窗。圆点是你前几实验保存的样本。作图工具在下图下方。",
     "<p>如果横轴换成窗的左端 t，能画出最大值和最小值两条轨迹吗？</p>"
@@ -4475,6 +4578,12 @@ function wireQ4(){
         if(!ans.none)
           probs=["还没对：要么点「无解」，要么把范围填全——对照横线 y=1 和最大值轨迹的最低处再想"];
       }
+      var predRats=(k==="m4"||k==="m1")?parseMultiValues(ans.vals).rats
+        :[parseRat(ans.lo||""),parseRat(ans.hi||"")].filter(function(r){ return r; });
+      if(k==="mlt1"&&ans.none) predRats=[rat(0)];
+      injectVerifyZone("b06-"+k,(k==="mz")?"min":"max",predRats,"t",
+        (k==="m4")?"4":((k==="m1")?"1":((k==="mz")?"0":"")),
+        b.closest?b.closest(".rowline"):b.parentNode);
       if(probs.length){
         if(vchk&&vchk.format){ showFeedback("bad",probs.join("；")+"。"); return; }
         showFeedback("bad","这一问还不对："+probs.join("；")
@@ -4538,6 +4647,8 @@ function wireQ4(){
       var el=$("extra-"+i); raw.push(el?el.value:"");
     }
     var chk=valuesCheck(raw,[rat(-1),rat(1)],"t");
+    injectVerifyZone("extra","max",parseMultiValues(raw).rats,"t","4",
+      $("extra-submit").parentNode);
     if(chk.format){ showFeedback("bad",chk.probs.join("；")+"。"); return; }
     if(chk.probs.length){
       showFeedback("bad","还不对（"+chk.probs.join("；")
@@ -4944,7 +5055,8 @@ function panelQ6(){
       +'<textarea class="slot-txt" data-tpl="" id="b-reason" rows="1" placeholder="选填补充：一句话即可，不写也能交">'+esc(b.reason||"")+"</textarea>"
       +'<div class="sub">拼出的理由和补充会记入手记。</div>'
       +'<div class="inrow"><button class="btn primary" id="q6-submit-b">提交 B</button>'
-      +'<span class="sub">'+bStatusText()+"</span></div>";
+      +'<span class="sub">'+bStatusText()+"</span></div>"
+      +verifyZoneHTML("q6b","both",V.verifyPred.q6b,"t","");
   }
   if(tab==="C"){
     var b2=S.q6.b, ws=S.b.b09;
@@ -4965,6 +5077,7 @@ function panelQ6(){
       +numInput("ch-minx1","在 x =",b2.challenge.minx1||"")
       +numInput("ch-minx2","和 x =",b2.challenge.minx2||"")
       +'<button class="btn" id="ch-submit">提交挑战</button></div>'
+      +verifyZoneHTML("ch","ch",V.verifyPred.ch,"s","")
       +"<h3>C2 · 四参数自由研究工坊（选做）</h3>"
       +'<div class="sub">f(x) = a(x−h)²+k，窗 [t, t+w]。自由改 a（≠0）、h、k、w，上图实时跟随。'
       +"找出三处最值换人时刻（右端碰轴、两端等距、左端碰轴）在当前参数下的 t，并提交规律结论。</div>"
@@ -4983,7 +5096,8 @@ function panelQ6(){
           +chipGroup("b.b09.claims."+pair[0],[["yes","成立"],["no","不成立"]],cur)+"</div>";
       }).join("")
       +'<div class="inrow"><button class="btn primary" id="ws-submit">提交工坊结论</button>'
-      +'<span class="sub">'+(ws.done?"工坊结论已成立 ✓":"")+"</span></div>";
+      +'<span class="sub">'+(ws.done?"工坊结论已成立 ✓":"")+"</span></div>"
+      +verifyZoneHTML("ws","both",V.verifyPred.ws,"t","");
   }
   return panelShell("实验六 · 出口",
     "A：原图 f(x)=(x−1)² 的两条最值轨迹，空白复画。B：g(x) = 4−(x+1)²，闭窗 [t, t+2]，独立研究。",
@@ -5069,6 +5183,8 @@ function wireQ6(){
       el.addEventListener("input",function(){ bc.challenge[k]=el.value; save(); });
     });
     $("ch-submit").addEventListener("click",function(){
+      injectVerifyZone("ch","ch",parseMultiValues(bc.challenge.bounds).rats,"s","",
+        $("ch-submit").parentNode);
       var probs=[];
       var bchk=valuesCheck(bc.challenge.bounds,[rat(-2),rat(-1,2),rat(1)],"s");
       if(bchk.format) probs.push(bchk.probs[0]);
@@ -5103,6 +5219,9 @@ function wireQ6(){
       el.addEventListener("input",function(){ ws.crit[k]=el.value; save(); });
     });
     $("ws-submit").addEventListener("click",function(){
+      injectVerifyZone("ws","both",
+        [parseRat(ws.crit.c1||""),parseRat(ws.crit.c2||""),parseRat(ws.crit.c3||"")]
+          .filter(function(r){ return r; }),"t","",$("ws-submit").parentNode);
       var h=parseRat(ws.h), wdt=parseRat(ws.w);
       if(!h||!wdt){ showFeedback("bad","参数 h、w 没读懂。"); return; }
       var want={c1:ratSub(h,wdt),c2:ratSub(h,rat(wdt.n,wdt.d*2)),c3:h};
@@ -5198,6 +5317,7 @@ function wireQ6(){
       record("q6","出口 B 当前版本提交通过（"+kind+"，第 "+S.q6.attempts.b+" 次提交）。理由（拼句）："
         +exitBReasonSentence()+supplementNote(b.reason));
     }
+    unlockVerify("q6b","both",parseMultiValues(b.bounds).rats);
     save(); maybeFinishExit();
     renderPanelKeepFeedback();
     showFeedback(ok?"good":"bad",ok
@@ -5245,7 +5365,8 @@ function panelRetest(){
         +'<div class="rowline">'+numInput("r1-minv","t=0 最小值 =")+numInput("r1-minx","在 x =")+"</div>"
         +'<div class="rowline">'+numInput("r1-maxv","t=0 最大值 =")
         +'<span class="sub">在 x =（两处都填）</span>'+numInput("r1-maxx1","")+numInput("r1-maxx2","")+"</div>"
-        +'<div class="inrow"><button class="btn primary" id="r1-submit">提交隔日复测</button></div>';
+        +'<div class="inrow"><button class="btn primary" id="r1-submit">提交隔日复测</button></div>'
+        +verifyZoneHTML("r1","both",V.verifyPred.r1,"t","");
     }
   }else{
     if(S.retest.done7) body+='<div class="sub">隔周复测已完成 ✓（本次成绩已记录）。</div>';
@@ -5268,7 +5389,8 @@ function panelRetest(){
             {lo:S.retest.r7lo,loOp:S.retest.r7ops.loOp,hi:S.retest.r7hi,hiOp:S.retest.r7ops.hiOp},"h")
         +"</div>"
         +'<div class="sub">范围不用手写符号串：数字框只填纯数字，不等号点选（&lt; 或 ≤）。</div>'
-        +'<div class="inrow"><button class="btn primary" id="r7-submit">提交隔周复测</button></div>';
+        +'<div class="inrow"><button class="btn primary" id="r7-submit">提交隔周复测</button></div>'
+        +verifyZoneHTML("r7","both",V.verifyPred.r7,"h","");
     }
   }
   return panelShell("延迟复测",null,
@@ -5302,6 +5424,8 @@ function wireRetest(){
   if(s1) s1.addEventListener("click",function(){
     var probs=[];
     var rawCrit=r1Rows.map(function(v,i){ var el=$("r1-"+i); return el?el.value:""; });
+    injectVerifyZone("r1","both",parseMultiValues(rawCrit).rats,"t","",
+      $("r1-submit").parentNode);
     var cchk=valuesCheck(rawCrit,[rat(-2),rat(0),rat(2)],"t");
     if(cchk.format) probs.push(cchk.probs[0]);
     else if(cchk.probs.length) probs.push("最值换人时刻没有找全或位置不对——轴碰窗端点与两端等高是不同事件");
@@ -5327,7 +5451,7 @@ function wireRetest(){
   if(hs) hs.addEventListener("input",function(){
     V.hRat=rat(Math.round(parseFloat(hs.value)*100),100);
     $("d7-hread").textContent="h = "+fmtRat(V.hRat);
-    renderMain();
+    renderMain(); updateVerifyReadouts();
   });
   var saveEq=$("d7-save-equal");
   if(saveEq) saveEq.addEventListener("click",function(){
@@ -5348,6 +5472,9 @@ function wireRetest(){
   });
   var s7=$("r7-submit");
   if(s7) s7.addEventListener("click",function(){
+    injectVerifyZone("r7","both",
+      [parseRat($("r7-switch").value),parseRat(S.retest.r7lo||""),parseRat(S.retest.r7hi||"")]
+        .filter(function(r){ return r; }),"h","",$("r7-submit").parentNode);
     var probs=[];
     if(!S.retest.d7frame) probs.push("还没有标出两端等距的那一帧");
     var swp=numProb($("r7-switch").value,rat(2),"最远点换人时的 h ");

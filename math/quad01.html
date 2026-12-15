@@ -631,8 +631,8 @@ function panelHTML(){
       (q.records.length>=2?"，记录够了。":"，还缺 "+(2-q.records.length)+" 个不同高度。")+'</p>'+
     '<div class="inrow"><button class="btn" data-act="q2-record">记录这一对等高点</button></div>'+
     '<h3>第二步：你来放镜线</h3>'+
-    '<p class="big-q">点图放下你认为的对称轴（镜线）'+
-      (q.axisX!=null?"，当前在 x="+fmt(q.axisX):"")+'。再点图可改位置。</p>'+
+    '<p class="big-q">点一下图放下你认为的对称轴（镜线）'+
+      (q.axisX!=null?"，当前在 x="+fmt(q.axisX):"")+'。再点一下可改位置；拖动是移等高点。</p>'+
     (q.records.length>=2?
     '<h3>第三步：破坏它</h3>'+
     '<p class="big-q">图上灰点 A(−2,4) 与 B(3,9) 不一样高。它们中点的横坐标是多少？</p>'+
@@ -1170,7 +1170,13 @@ function bindGraph(){
       ui.curStroke=[pt];drawDraft();ev.preventDefault();return;
     }
     var mx=invX(pt[0]),my=invY(pt[1]);
-    if(isDragExp()){
+    if(S.exp==="q2"){
+      /* 实验二点按与拖动分工：点按放镜线，拖动移等高点。
+         先记落点，移动超阈值才算拖动，抬起时未拖动按点按放镜线。 */
+      ui.q2Down={x:pt[0],y:pt[1],mx:mx,my:my,moved:false};
+      ui.drag=true;
+      try{svg.setPointerCapture(ev.pointerId);}catch(err){}
+    }else if(isDragExp()){
       ui.drag=true;
       try{svg.setPointerCapture(ev.pointerId);}catch(err){}
       graphDrag(mx,my);
@@ -1184,11 +1190,20 @@ function bindGraph(){
     if(ui.curStroke){ui.curStroke.push(pt);drawDraft();return;}
     if(!ui.drag)return;
     if(ev.pointerType==="touch"&&Date.now()-ui.lastPenAt<350)return;
+    if(ui.q2Down&&!ui.q2Down.moved){
+      var dx=pt[0]-ui.q2Down.x,dy=pt[1]-ui.q2Down.y;
+      if(dx*dx+dy*dy<36)return; /* 6px 内仍算点按 */
+      ui.q2Down.moved=true;
+    }
     graphDrag(invX(pt[0]),invY(pt[1]));
   });
   function endPointer(ev){
     if(ui.curStroke){ui.strokes.push(ui.curStroke);ui.curStroke=null;drawDraft();}
-    if(ui.drag){ui.drag=false;save();render();}
+    if(ui.q2Down){
+      var down=ui.q2Down;ui.q2Down=null;ui.drag=false;
+      if(!down.moved&&ev.type==="pointerup")graphClick(down.mx,down.my);
+      else{save();render();}
+    }else if(ui.drag){ui.drag=false;save();render();}
     if(ev.pointerType==="pen")ui.penCount=0;
     diag();
   }

@@ -474,7 +474,9 @@ function freshState(){
        b02:{frames:{}},
        b03:{samples:[],dGuess:"",why:"",whyParts:{cancel:"",remain:""},dDone:false,proj:false},
        b04:{task:null,done:false,snapshot:null,got:[]},
-       b05:{wrong:null,done:false},
+       b05:{wrong:null,done:false,pred:{min:"",max:""},counter:{min:null,max:null},
+            reason:{min:{fault:"",missing:"",when:""},max:{fault:"",shape:"",notShape:""}},
+            doneBy:{min:false,max:false}},
        b06:{done:{},level:4},
        b07:{chase:[],states:{},reason:"",parts:{belong:"",higher:""}},
        b08:{pred:{},done:{},why:"",parts:{len:""}},
@@ -539,6 +541,15 @@ function migrate(p){
   s.b.b03.whyParts=Object.assign({cancel:"",remain:""},(p.b&&p.b.b03&&p.b.b03.whyParts)||{});
   s.b.b07.parts=Object.assign({belong:"",higher:""},(p.b&&p.b.b07&&p.b.b07.parts)||{});
   s.b.b08.parts=Object.assign({len:""},(p.b&&p.b.b08&&p.b.b08.parts)||{});
+  /* B05 提问重设计兼容：旧档只有 wrong/done 时补预测、反例与说理字段；
+     旧档已完成成绩保留，不要求重做。 */
+  var oldB05=(p.b&&p.b.b05)||{};
+  s.b.b05.pred=Object.assign({min:"",max:""},oldB05.pred||{});
+  s.b.b05.counter=Object.assign({min:null,max:null},oldB05.counter||{});
+  s.b.b05.reason={
+    min:Object.assign({fault:"",missing:"",when:""},(oldB05.reason&&oldB05.reason.min)||{}),
+    max:Object.assign({fault:"",shape:"",notShape:""},(oldB05.reason&&oldB05.reason.max)||{})};
+  s.b.b05.doneBy=Object.assign({min:false,max:false},oldB05.doneBy||{});
   if(!Array.isArray(s.b.b04.got)) s.b.b04.got=[];
   syncTq();
   return s;
@@ -1338,8 +1349,112 @@ function b05Values(){
 }
 function b05CompareText(){
   var v=b05Values(); if(!v) return "";
-  return "现在 t = "+fmtRat(S.tRat)+"：这扇窗的真实"+v.name+"是 "+fmtNum(v.truth)
-    +"，错图声称"+v.name+"是 "+fmtNum(v.claimed)+"。你判断：这两个数对得上吗？";
+  return "仪器读数：现在 t = "+fmtRat(S.tRat)+"，真实"+v.name+" "+fmtNum(v.truth)
+    +"，错图声称"+v.name+" "+fmtNum(v.claimed)+"。";
+}
+/* B05 提问重设计：思考量放在先选推翻位置类别、再说清错图错因；
+   双数只作仪器读数，不再问显而易见的数值判断。 */
+var B05_PRED_OPTS={
+  min:[["cover","窗罩住顶点时"],["left","窗全在轴左时"],["right","窗全在轴右时"],["any","任何位置都行"]],
+  max:[["leftFar","左端离轴更远时"],["rightFar","右端离轴更远时"],["equalDist","两端离轴等距时"],["any","任何位置都行"]]
+};
+var B05_REASON_OPTS={
+  min:{
+    fault:[["parabola","把最小值画成普通抛物线"],["broken","把最小值画成折线"],["maxSource","把最大值来源当成最小值"]],
+    missing:[["platform","平台段"],["cusp","尖点"],["rising","上升段"]],
+    when:[["cover","窗罩住顶点"],["away","窗远离顶点"],["left","窗全在轴左"]]
+  },
+  max:{
+    fault:[["broken","把弯曲的最大值轨迹画成折线"],["platform","漏掉最大值平台段"],["minTrack","把最小值轨迹当成最大值轨迹"]],
+    shape:[["parabolas","两段抛物线"],["lines","两段直线"],["flat","一段水平线"]],
+    notShape:[["broken","折线"],["platform","平台段"],["bowl","尖底碗"]]
+  }
+};
+var B05_REASON_KEYS={min:["fault","missing","when"],max:["fault","shape","notShape"]};
+var B05_REASON_OK={
+  min:{fault:"parabola",missing:"platform",when:"cover"},
+  max:{fault:"broken",shape:"parabolas",notShape:"broken"}
+};
+function b05OptLabel(opts,val){
+  for(var i=0;i<opts.length;i++) if(opts[i][0]===val) return opts[i][1];
+  return "";
+}
+function b05ActualCategory(which){
+  var t=ratVal(S.tRat);
+  if(which==="min") return t<-1?"left":(t>1?"right":"cover");
+  return t<0?"leftFar":(t>0?"rightFar":"equalDist");
+}
+function b05CategoryLabel(which,val){
+  return b05OptLabel(B05_PRED_OPTS[which],val)||val;
+}
+function b05PredSentence(){
+  var which=S.b.b05.wrong; if(!which) return "";
+  var pred=S.b.b05.pred[which];
+  return pred?"我的预测：把窗拖到"+esc(b05CategoryLabel(which,pred))+"推翻它。"
+             :"我的预测：＿＿（先选一类位置）";
+}
+function b05ReasonSentence(){
+  var which=S.b.b05.wrong; if(!which) return "";
+  var r=S.b.b05.reason[which], o=B05_REASON_OPTS[which];
+  function lab(key){ return r[key]?esc(b05OptLabel(o[key],r[key])):"＿＿"; }
+  if(which==="min")
+    return "错图错在"+lab("fault")+"：它没有"+lab("missing")
+      +"，而真实轨迹在"+lab("when")+"时恒为 0。";
+  return "错图错在"+lab("fault")+"：真实最大值轨迹是"+lab("shape")
+    +"，不是"+lab("notShape")+"。";
+}
+function b05ReasonHTML(which){
+  var r=S.b.b05.reason[which], o=B05_REASON_OPTS[which];
+  if(which==="min"){
+    return '<div class="frag-row"><span>错图错在</span>'
+      +chipGroup("b.b05.reason.min.fault",o.fault,r.fault)+"</div>"
+      +'<div class="frag-row"><span>它没有</span>'
+      +chipGroup("b.b05.reason.min.missing",o.missing,r.missing)+"</div>"
+      +'<div class="frag-row"><span>而真实轨迹在</span>'
+      +chipGroup("b.b05.reason.min.when",o.when,r.when)
+      +"<span>时恒为 0。</span></div>";
+  }
+  return '<div class="frag-row"><span>错图错在</span>'
+    +chipGroup("b.b05.reason.max.fault",o.fault,r.fault)+"</div>"
+    +'<div class="frag-row"><span>真实最大值轨迹是</span>'
+    +chipGroup("b.b05.reason.max.shape",o.shape,r.shape)+"</div>"
+    +'<div class="frag-row"><span>不是</span>'
+    +chipGroup("b.b05.reason.max.notShape",o.notShape,r.notShape)
+    +"<span>。</span></div>";
+}
+function b05WorkflowHTML(){
+  var which=S.b.b05.wrong;
+  if(!which) return "";
+  var counter=S.b.b05.counter[which], doneBy=S.b.b05.doneBy[which];
+  var out='<div class="sub" id="b05-compare">'+b05CompareText()+"</div>";
+  if(counter||doneBy){
+    var pred=S.b.b05.pred[which];
+    out+='<div class="sub">已承诺预测：把窗拖到'
+      +esc(pred?b05CategoryLabel(which,pred):"所选位置")+"推翻它。</div>";
+    if(counter){
+      out+='<div class="sub">反例已成立：t = '+esc(counter.tText)
+        +" 时真实"+esc(counter.name)+"是 "+esc(counter.truthText)
+        +"，错图声称是 "+esc(counter.claimedText)+"。</div>";
+    }
+    if(doneBy){
+      out+='<div class="frag-preview" id="b05-reason-preview">'+b05ReasonSentence()+"</div>"
+        +'<div class="sub">这一张错图已推翻并说清错因 ✓</div>';
+    }else{
+      out+="<div><strong>再说清它错在哪</strong></div>"
+        +b05ReasonHTML(which)
+        +'<div class="frag-preview" id="b05-reason-preview">'+b05ReasonSentence()+"</div>"
+        +'<div class="inrow"><button class="btn primary" id="b05-reason-submit">交出说理</button></div>';
+    }
+    return out;
+  }
+  out+="<div><strong>先承诺预测：你打算把窗拖到哪类位置推翻它？</strong></div>"
+    +'<div class="frag-row">'
+    +chipGroup("b.b05.pred."+which,B05_PRED_OPTS[which],S.b.b05.pred[which])
+    +"</div>"
+    +'<div class="frag-preview" id="b05-pred-preview">'+b05PredSentence()+"</div>"
+    +'<div class="sub">拖窗探索不受限制；提交时实际位置须与预测类别一致。</div>'
+    +'<div class="inrow"><button class="btn" id="b05-submit">用当前这扇窗作反例</button></div>';
+  return out;
 }
 function updateB05Compare(){
   var el=$("b05-compare"); if(el) el.textContent=b05CompareText();
@@ -1746,6 +1861,9 @@ document.addEventListener("click",function(ev){
       "q4.reasonParts":["q4-reason-preview",q4ReasonSentence],
       "b.b08.parts":["b08-preview",b08Sentence],
       "b.b07.parts":["b07-preview",b07Sentence],
+      "b.b05.pred":["b05-pred-preview",b05PredSentence],
+      "b.b05.reason.min":["b05-reason-preview",b05ReasonSentence],
+      "b.b05.reason.max":["b05-reason-preview",b05ReasonSentence],
       "q6.b.reasonParts":["b-reason-preview",exitBReasonSentence]};
     var pv=previews[parts.slice(0,-1).join(".")];
     if(pv&&$(pv[0])) $(pv[0]).innerHTML=pv[1]();
@@ -3692,11 +3810,10 @@ function panelQ4(){
     +'<div class="sub" id="b05-desc">'+(!S.b.b05.wrong
         ?"先点一张错图：下图会叠加画出它声称的轨迹，和你画的真轨迹同图对照。再点一次可取消。"
         :(S.b.b05.wrong==="min"
-          ?"错图甲声称：最小值轨迹是 y=t²（下图紫色点划线）。把上图窗拖到一个位置，让真实最小值和错图说的值对不上，再点「用当前这扇窗作反例」。"
-          :"错图乙声称：最大值轨迹是折线 y=1+4|t|（下图紫色点划线）。把上图窗拖到一个位置，让真实最大值和错图说的值对不上，再点「用当前这扇窗作反例」。"))
-    +(S.b.b05.done?" 已推翻 ✓":"")+"</div>"
-    +'<div class="sub" id="b05-compare">'+b05CompareText()+"</div>"
-    +'<div class="inrow"><button class="btn" id="b05-submit">用当前这扇窗作反例</button></div>'
+          ?"错图甲声称：最小值轨迹是 y=t²（下图紫色点划线）。先预测哪类窗位置能推翻它，再拖窗摆出反例，最后说清它错在哪。"
+          :"错图乙声称：最大值轨迹是折线 y=1+4|t|（下图紫色点划线）。先预测哪类窗位置能推翻它，再拖窗摆出反例，最后说清它错在哪。"))
+    +(S.b.b05.done?" 已完成 ✓":"")+"</div>"
+    +b05WorkflowHTML()
     +"<h3>逆向拖线：给定最值，摆出所有窗口</h3>"
     +'<div class="sub">拖动最值水平线（滑杆），再回答每个问题。M(t) 是最大值轨迹，m(t) 是最小值轨迹。</div>'
     +'<div class="inrow"><span>水平线高度</span>'
@@ -3786,27 +3903,70 @@ function wireQ4(){
     S.b.b05.wrong=(S.b.b05.wrong===which)?null:which;
     save(); renderLower(); renderPanelKeepFeedback();
     if(S.b.b05.wrong) showFeedback("info","已选错图"+(which==="min"?"甲":"乙")
-      +"：下图紫色点划线是它声称的轨迹。把上图窗拖到真实值和错图说的值对不上的位置，再提交反例。");
+      +"：下图紫色点划线是它声称的轨迹。先承诺预测你打算把窗拖到哪类位置推翻它，再摆窗提交反例。");
   }
   $("b05-wrong-min").addEventListener("click",function(){ b05Pick("min"); });
   $("b05-wrong-max").addEventListener("click",function(){ b05Pick("max"); });
-  $("b05-submit").addEventListener("click",function(){
-    if(!S.b.b05.wrong){ showFeedback("info","先点一张错图（甲或乙），下图会出现它声称的轨迹，再摆窗提交反例。"); return; }
+  var b05Submit=$("b05-submit");
+  if(b05Submit) b05Submit.addEventListener("click",function(){
+    var which=S.b.b05.wrong;
+    if(!which){ showFeedback("info","先点一张错图（甲或乙），下图会出现它声称的轨迹，再预测并摆窗提交反例。"); return; }
+    var pred=S.b.b05.pred[which];
+    if(!pred){
+      showFeedback("bad","先承诺预测：你打算把窗拖到哪类位置推翻它？选定一类后才能提交反例；拖窗探索不受限制。");
+      return;
+    }
+    var actual=b05ActualCategory(which);
     var t=ratVal(S.tRat), e=extremaMainT(S.tRat);
     var claimed, truth, name;
-    if(S.b.b05.wrong==="min"){ claimed=t*t; truth=ratVal(e.minV); name="最小值"; }
+    if(which==="min"){ claimed=t*t; truth=ratVal(e.minV); name="最小值"; }
     else{ claimed=1+4*Math.abs(t); truth=ratVal(e.maxV); name="最大值"; }
+    if(pred==="any"){
+      showFeedback("bad","你预测任何位置都行，实际摆在"+b05CategoryLabel(which,actual)
+        +"；但并非任何位置都能推翻：t = 0 时错图声称"+name+"是 "
+        +(which==="min"?"0":"1")+"，真实也是 "+(which==="min"?"0":"1")
+        +"。改预测为你实际摆的类别，或换位置再试。");
+      return;
+    }
+    if(pred!==actual){
+      showFeedback("bad","你预测在"+b05CategoryLabel(which,pred)+"推翻，实际摆在"
+        +b05CategoryLabel(which,actual)+"。改预测或换位置，让预测与行动对上。");
+      return;
+    }
     if(Math.abs(claimed-truth)<1e-9){
       showFeedback("bad","这扇窗推翻不了：t = "+fmtRat(S.tRat)+" 时错图声称"+name+"是 "+fmtNum(claimed)
         +"，真实也是 "+fmtNum(truth)+"，两者恰好一致。换一扇窗。");
       return;
     }
-    S.b.b05.done=true;
-    record("q4","错图反例：t="+fmtRat(S.tRat)+" 时错图声称"+name+" "+fmtNum(claimed)
-      +"，真实 "+fmtNum(truth)+"，一窗推翻。");
+    S.b.b05.counter[which]={
+      tText:fmtRat(S.tRat),name:name,
+      claimedText:fmtNum(claimed),truthText:fmtNum(truth),category:actual};
+    record("q4","错图反例：预测在"+b05CategoryLabel(which,pred)+"推翻；t="+fmtRat(S.tRat)
+      +" 时错图声称"+name+" "+fmtNum(claimed)+"，真实 "+fmtNum(truth)+"，一窗推翻。");
     save(); renderPanelKeepFeedback();
-    showFeedback("good","一窗推翻：t = "+fmtRat(S.tRat)+" 时错图说"+name+"是 "+fmtNum(claimed)
-      +"，但这扇窗的真实"+name+"是 "+fmtNum(truth)+"。");
+    showFeedback("good","反例成立：t = "+fmtRat(S.tRat)+" 时错图说"+name+"是 "+fmtNum(claimed)
+      +"，但这扇窗的真实"+name+"是 "+fmtNum(truth)+"。还差一步：点碎片说清这张错图错在哪。");
+  });
+  var b05ReasonSubmit=$("b05-reason-submit");
+  if(b05ReasonSubmit) b05ReasonSubmit.addEventListener("click",function(){
+    var which=S.b.b05.wrong;
+    if(!which||!S.b.b05.counter[which]){
+      showFeedback("info","先选一张错图、承诺预测并提交成立的反例，再说清错因。");
+      return;
+    }
+    var keys=B05_REASON_KEYS[which], wrongAt=[];
+    keys.forEach(function(key,i){
+      if(S.b.b05.reason[which][key]!==B05_REASON_OK[which][key]) wrongAt.push("第 "+(i+1)+" 处");
+    });
+    if(wrongAt.length){
+      showFeedback("bad","说理"+wrongAt.join("、")+"还不对。回到下图对照真轨迹与紫色错图，再改这几处。");
+      return;
+    }
+    S.b.b05.doneBy[which]=true;
+    S.b.b05.done=true;
+    record("q4","错图说理："+b05ReasonSentence());
+    save(); renderPanelKeepFeedback();
+    showFeedback("good","说理成立："+b05ReasonSentence()+"这一张错图已推翻并说清错因。");
   });
   /* B06 逆向拖线 */
   var lvl=$("b06-level");

@@ -473,7 +473,7 @@ function freshState(){
     b:{b01:{shade:false,special:false,minClaim:"",minReason:"",minParts:{dist:"",count:""}},
        b02:{frames:{}},
        b03:{samples:[],dGuess:"",why:"",whyParts:{cancel:"",remain:""},dDone:false,proj:false},
-       b04:{task:null,done:false,snapshot:null},
+       b04:{task:null,done:false,snapshot:null,got:[]},
        b05:{wrong:"min",done:false},
        b06:{done:{},level:4},
        b07:{chase:[],states:{},reason:"",parts:{belong:"",higher:""}},
@@ -539,6 +539,7 @@ function migrate(p){
   s.b.b03.whyParts=Object.assign({cancel:"",remain:""},(p.b&&p.b.b03&&p.b.b03.whyParts)||{});
   s.b.b07.parts=Object.assign({belong:"",higher:""},(p.b&&p.b.b07&&p.b.b07.parts)||{});
   s.b.b08.parts=Object.assign({len:""},(p.b&&p.b.b08&&p.b.b08.parts)||{});
+  if(!Array.isArray(s.b.b04.got)) s.b.b04.got=[];
   syncTq();
   return s;
 }
@@ -1386,6 +1387,7 @@ function renderLower(){
   }
   out+=drawTraj(minPts,minBr,"var(--orig)","最小值轨迹");
   out+=drawTraj(maxPts,maxBr,"var(--curve)","最大值轨迹");
+  if(!blind&&S.b.b04.task) out+=b04ZoneSVG();
   if(V.probeTq!==null&&!blind)
     out+='<line x1="'+lx(V.probeTq/4)+'" y1="0" x2="'+lx(V.probeTq/4)+'" y2="'+LH+'" stroke="var(--predict)" stroke-width="2" stroke-dasharray="6 5"/>';
   svg.innerHTML=out;
@@ -1436,6 +1438,7 @@ function lowerClick(ev){
   var tq=Math.round(invLx(p.x)*4), vq=Math.round(invLy(p.y)*4);
   tq=Math.max(-10,Math.min(10,tq)); vq=Math.max(0,Math.min(40,vq));
   var blind=(S.cur==="q6");
+  if(!blind&&S.b.b04.task){ b04RepairClick(tq,vq); return; }
   if(V.lowerMode==="probe"&&!blind){
     V.probeTq=tq; setTq(tq); renderLower();
     showFeedback("info","已反查 t = "+fmtRat(rat(tq,4))+"：上图窗口、读数、滑杆、输入框已同步，下图旁浮窗显示这一扇窗的截取弧。");
@@ -1552,6 +1555,119 @@ function judgeTraj(pts,breaks,kind){
   }
   if(bad>2) problems.push("有几处轨迹高度与真实最值对不上");
   return problems.filter(function(v,i){ return problems.indexOf(v)===i; });
+}
+
+/* ---- B04 擦除修复精简模式 ----
+   单动作：开始后只点下图虚线框补回；无关工具锁定，补齐自动判定，
+   不必切换工具、不必点提交。系统承担整理，孩子只做补回判断。 */
+function b04Targets(){
+  var task=S.b.b04.task;
+  if(task==="最小值中间平台")
+    return [-4,-2,0,2,4].map(function(tq){
+      return {key:"min"+tq,kind:"min",tq:tq,vq:0,
+        label:"平台还缺 t="+fmtRat(rat(tq,4))+" 附近一个点"}; });
+  if(task==="最大值右侧一段")
+    return [[2,9],[4,16],[6,25],[8,36]].map(function(pr){
+      return {key:"max"+pr[0],kind:"max",tq:pr[0],vq:pr[1],
+        label:"右侧一段还缺 t="+fmtRat(rat(pr[0],4))+" 附近一个点"}; });
+  if(task==="分界点")
+    return [{key:"bmin-4",kind:"break-min",tq:-4,vq:0,label:"还缺最小值轨迹 t=−1 处的分界点，点回原处"},
+            {key:"bmin4",kind:"break-min",tq:4,vq:0,label:"还缺最小值轨迹 t=1 处的分界点，点回原处"},
+            {key:"bmax0",kind:"break-max",tq:0,vq:4,label:"还缺最大值轨迹 t=0 处的分界点，点回原处"}];
+  if(task==="参数刻度")
+    return [-8,-4,0,4,8].map(function(tq){
+      return {key:"scale"+tq,kind:"scale",tq:tq,vq:0,
+        label:"参数刻度还缺 t="+fmtRat(rat(tq,4))+" 这一格，点横轴该处补回"}; });
+  return [];
+}
+function b04TargetDone(tg){
+  if(tg.kind==="min"||tg.kind==="max"){
+    var pts=tg.kind==="min"?S.q4.minPts:S.q4.maxPts;
+    return pts.some(function(pt){ return pt[0]===tg.tq&&pt[1]===tg.vq; });
+  }
+  if(tg.kind==="break-min") return S.q4.minBreaks.indexOf(tg.tq)>=0;
+  if(tg.kind==="break-max") return S.q4.maxBreaks.indexOf(tg.tq)>=0;
+  return (S.b.b04.got||[]).indexOf(tg.key)>=0;
+}
+function b04Missing(){ return b04Targets().filter(function(tg){ return !b04TargetDone(tg); }); }
+function b04MissingText(){
+  var m=b04Missing();
+  if(!m.length) return "已补齐";
+  return m[0].label+(m.length>1?"（共还缺 "+m.length+" 处）":"");
+}
+function b04ToolLabel(){
+  var task=S.b.b04.task;
+  if(task==="最小值中间平台") return "补平台点（点虚线框）";
+  if(task==="最大值右侧一段") return "补右侧轨迹点（点虚线框）";
+  if(task==="分界点") return "点回分界点原处";
+  if(task==="参数刻度") return "补参数刻度（点横轴）";
+  return "擦除修复";
+}
+function b04ZoneSVG(){
+  var task=S.b.b04.task, s="";
+  function zone(x0,x1,yTop,yBot,labelY){
+    return '<rect class="b04-zone" x="'+lx(x0)+'" y="'+ly(yTop)+'" width="'+(lx(x1)-lx(x0))
+      +'" height="'+(ly(yBot)-ly(yTop))+'" fill="var(--accent-soft)" fill-opacity="0.45"'
+      +' stroke="var(--accent)" stroke-width="2.5" stroke-dasharray="9 6" rx="10"/>'
+      +'<text class="b04-zone-label" x="'+((lx(x0)+lx(x1))/2)+'" y="'+labelY
+      +'" font-size="16" font-weight="700" fill="var(--accent)" text-anchor="middle">'
+      +"这里被擦掉了，点图补回来</text>";
+  }
+  if(task==="最小值中间平台") s+=zone(-1.2,1.2,1.15,-0.55,ly(1.15)+24);
+  else if(task==="最大值右侧一段") s+=zone(0.1,2.25,9.8,-0.55,ly(9.8)+24);
+  else if(task==="参数刻度") s+=zone(-2.25,2.25,0.55,-0.75,ly(0.55)-8);
+  else if(task==="分界点"){
+    b04Missing().forEach(function(tg){
+      s+='<circle class="b04-zone" cx="'+lx(tg.tq/4)+'" cy="'+ly(tg.vq/4)+'" r="24"'
+        +' fill="var(--accent-soft)" fill-opacity="0.45" stroke="var(--accent)"'
+        +' stroke-width="2.5" stroke-dasharray="7 5"/>';
+    });
+    s+='<text class="b04-zone-label" x="'+lx(0)+'" y="'+ly(5.6)
+      +'" font-size="16" font-weight="700" fill="var(--accent)" text-anchor="middle">'
+      +"分界点被擦掉了，点回原处补回来</text>";
+  }
+  return s;
+}
+function b04Complete(){
+  var task=S.b.b04.task;
+  S.b.b04.done=true; S.b.b04.task=null; S.b.b04.got=[];
+  V.hideScale=false; V.lowerMode=null;
+  record("q4","擦除修复完成："+task+"。");
+  save(); renderAll();
+  showFeedback("good","修复完成：「"+task+"」已补回，不用再点提交。");
+}
+function b04RepairClick(tq,vq){
+  var missing=b04Missing();
+  if(!missing.length){ b04Complete(); return; }
+  var best=null,bestD=1e9;
+  missing.forEach(function(tg){
+    var dt=Math.abs(tq-tg.tq), dv=Math.abs(vq-tg.vq);
+    if(dt<=1&&dv<=2&&dt*4+dv<bestD){ best=tg; bestD=dt*4+dv; }
+  });
+  if(!best){
+    showFeedback("info","还没补对位置。"+b04MissingText()+"。只点虚线框里靠近轨迹的位置即可。");
+    return;
+  }
+  if(best.kind==="min"||best.kind==="max"){
+    var pts=best.kind==="min"?S.q4.minPts:S.q4.maxPts;
+    var ex=-1;
+    pts.forEach(function(pt,i){ if(pt[0]===best.tq) ex=i; });
+    if(ex>=0) pts.splice(ex,1,[best.tq,best.vq]); else pts.push([best.tq,best.vq]);
+    pts.sort(function(a,b){ return a[0]-b[0]; });
+  }else if(best.kind==="break-min"||best.kind==="break-max"){
+    var breaks=best.kind==="break-min"?S.q4.minBreaks:S.q4.maxBreaks;
+    var tpts=best.kind==="break-min"?S.q4.minPts:S.q4.maxPts;
+    if(!tpts.some(function(pt){ return pt[0]===best.tq; })){
+      tpts.push([best.tq,best.vq]); tpts.sort(function(a,b){ return a[0]-b[0]; });
+    }
+    if(breaks.indexOf(best.tq)<0) breaks.push(best.tq);
+  }else{
+    if(!Array.isArray(S.b.b04.got)) S.b.b04.got=[];
+    if(S.b.b04.got.indexOf(best.key)<0) S.b.b04.got.push(best.key);
+  }
+  save(); renderLower(); refreshTrajTools();
+  if(!b04Missing().length){ b04Complete(); return; }
+  showFeedback("info","补回一处。"+b04MissingText()+"。");
 }
 
 /* ============ 通用 UI 件 ============ */
@@ -3309,14 +3425,16 @@ function wireQ3(){
 
 /* ---- Q04-04 把运动画成新函数（来源分配 + 摇窗验证 + 理由待核验） ---- */
 function trajToolsHTML(blind){
+  var repair=!blind&&!!S.b.b04.task, dis=repair?" disabled":"";
   return '<div class="inrow" role="group" aria-label="轨迹工具">'
-    +'<button class="btn small" data-lmode="min">画最小值轨迹</button>'
-    +'<button class="btn small" data-lmode="max">画最大值轨迹</button>'
-    +'<button class="btn small" data-lmode="break">标轨迹分界点（最值换人时刻）</button>'
-    +(blind?"":'<button class="btn small" data-lmode="probe">反查窗口</button>')
+    +(repair?'<button class="btn small sel" data-lmode="repair">'+b04ToolLabel()+"</button>":"")
+    +'<button class="btn small" data-lmode="min"'+dis+'>画最小值轨迹</button>'
+    +'<button class="btn small" data-lmode="max"'+dis+'>画最大值轨迹</button>'
+    +'<button class="btn small" data-lmode="break"'+dis+'>标轨迹分界点（最值换人时刻）</button>'
+    +(blind?"":'<button class="btn small" data-lmode="probe"'+dis+'>反查窗口</button>')
     +'</div><div class="sub" id="traj-status"></div>'
-    +'<div class="inrow"><button class="btn small" id="traj-undo">撤回最后一个点</button>'
-    +'<button class="btn small" id="traj-clear">清空当前轨迹</button></div>';
+    +'<div class="inrow"><button class="btn small" id="traj-undo"'+dis+'>撤回最后一个点</button>'
+    +'<button class="btn small" id="traj-clear"'+dis+'>清空当前轨迹</button></div>';
 }
 function trajCoverageText(pts){
   if(!pts.length) return "尚未落点";
@@ -3332,20 +3450,33 @@ function refreshTrajTools(){
   var blind=(S.cur==="q6");
   var minPts=blind?S.q6.a.minPts:S.q4.minPts, maxPts=blind?S.q6.a.maxPts:S.q4.maxPts;
   var minBr=blind?S.q6.a.minBreaks:S.q4.minBreaks, maxBr=blind?S.q6.a.maxBreaks:S.q4.maxBreaks;
-  st.textContent="最小值轨迹 "+minPts.length+" 个点（"+trajCoverageText(minPts)+"）、换人分界 "+minBr.length+" 处；最大值轨迹 "
+  var repair=!blind&&!!S.b.b04.task;
+  if(repair) V.lowerMode="repair";
+  st.textContent=(repair?("擦除修复中：只点下图虚线框补回，不用切换工具。"+b04MissingText()+"。"):"")
+    +"最小值轨迹 "+minPts.length+" 个点（"+trajCoverageText(minPts)+"）、换人分界 "+minBr.length+" 处；最大值轨迹 "
     +maxPts.length+" 个点（"+trajCoverageText(maxPts)+"）、换人分界 "+maxBr.length+" 处。"
     +"每条轨迹至少 5 个点、覆盖 t=−2 到 2 才能判分；每隔 0.5 打一个点、共 9 个，弯度才看得清。"
     +"点按在下图落点（吸附四分之一格），再点同一 t 可改高度，再点同点删除。";
   document.querySelectorAll("[data-lmode]").forEach(function(b){
     b.classList.toggle("sel",V.lowerMode===b.getAttribute("data-lmode"));
+    if(repair&&b.getAttribute("data-lmode")!=="repair") b.disabled=true;
+  });
+  ["traj-undo","traj-clear"].forEach(function(id){
+    var b=$(id); if(b&&repair) b.disabled=true;
   });
   var er=$("expr-rows"); if(er){ er.innerHTML=exprRowsHTML(); wireExprRows(); }
+  if(repair) document.querySelectorAll("[data-q4-break-clear]").forEach(function(b){ b.disabled=true; });
   var st6=$("q6-a-status");
   if(st6) st6.textContent=aStatusText();
 }
 function wireTrajTools(blind){
   document.querySelectorAll("[data-lmode]").forEach(function(b){
     b.addEventListener("click",function(){
+      if(!blind&&S.b.b04.task&&b.getAttribute("data-lmode")!=="repair"){
+        V.lowerMode="repair";
+        showFeedback("info","擦除修复中，工具已锁定：只点下图虚线框补回。"+b04MissingText()+"。");
+        refreshTrajTools(); return;
+      }
       V.lowerMode=b.getAttribute("data-lmode"); refreshTrajTools();
     });
   });
@@ -3355,10 +3486,12 @@ function wireTrajTools(blind){
     return blind?S.q6.a.minPts:S.q4.minPts;
   }
   if(undo) undo.addEventListener("click",function(){
+    if(!blind&&S.b.b04.task) return;
     curPts().pop(); if(blind) exitEdit("a");
     save(); renderLower(); refreshTrajTools();
   });
   if(clear) clear.addEventListener("click",function(){
+    if(!blind&&S.b.b04.task) return;
     var pts=curPts(); pts.length=0;
     if(V.lowerMode==="max"){ if(blind)S.q6.a.maxBreaks=[]; else S.q4.maxBreaks=[]; }
     else{ if(blind)S.q6.a.minBreaks=[]; else S.q4.minBreaks=[]; }
@@ -3512,11 +3645,11 @@ function panelQ4(){
     +'<div class="sub">拼出的理由和补充会记入手记供家长回看。</div>'
     +'<div class="inrow"><button class="btn primary" id="q4-submit">交出两条轨迹</button></div>'
     +"<h3>擦除修复</h3>"
-    +'<div class="sub">系统会随机擦掉一处（平台段 / 右侧一段 / 分界点 / 参数刻度），你修复它。可以回上图找证据。</div>'
-    +'<div class="inrow"><button class="btn" id="b04-start">开始擦除挑战</button>'
-    +'<button class="btn" id="b04-submit">提交修复</button>'
+    +'<div class="sub">系统会随机擦掉一处（平台段 / 右侧一段 / 分界点 / 参数刻度）。开始后不用切换工具：只点下图虚线框补回，补齐自动完成。</div>'
+    +'<div class="inrow"><button class="btn" id="b04-start"'+(S.b.b04.task?" disabled":"")+'>开始擦除挑战</button>'
+    +'<button class="btn" id="b04-submit">提交修复（兜底）</button>'
     +'<button class="btn small" id="b04-giveup">放弃并恢复</button>'
-    +'<span class="sub">'+(S.b.b04.done?"已修复 ✓":(S.b.b04.task?"擦除中："+esc(S.b.b04.task):""))+"</span></div>"
+    +'<span class="sub">'+(S.b.b04.done?"已修复 ✓":(S.b.b04.task?"擦除中："+esc(S.b.b04.task)+"。"+b04MissingText():""))+"</span></div>"
     +"<h3>故意画错，找反例</h3>"
     +'<div class="task"><p>这张图有人画错了。你能不能只移动一次窗口，就让我相信它是错的？</p></div>'
     +'<div class="inrow"><button class="btn small" id="b05-wrong-min">错图甲：最小值画成普通抛物线（无平台）</button>'
@@ -3566,6 +3699,7 @@ function panelQ4(){
     body,"q4");
 }
 function wireQ4(){
+  if(S.b.b04.task) V.lowerMode="repair";
   $("lowertools").innerHTML=trajToolsHTML(false);
   wireTrajTools(false);
   var reason=$("q4-reason");
@@ -3583,38 +3717,30 @@ function wireQ4(){
     var kind=kinds[Math.floor(Math.random()*kinds.length)];
     S.b.b04.snapshot=JSON.parse(JSON.stringify({
       minPts:S.q4.minPts,maxPts:S.q4.maxPts,minBreaks:S.q4.minBreaks,maxBreaks:S.q4.maxBreaks}));
-    S.b.b04.task=kind; S.b.b04.done=false;
+    S.b.b04.task=kind; S.b.b04.done=false; S.b.b04.got=[];
     if(kind==="最小值中间平台") S.q4.minPts=S.q4.minPts.filter(function(pt){ return Math.abs(pt[0])>4; });
     else if(kind==="最大值右侧一段") S.q4.maxPts=S.q4.maxPts.filter(function(pt){ return pt[0]<=0; });
     else if(kind==="分界点"){ S.q4.minBreaks=[]; S.q4.maxBreaks=[]; }
     else V.hideScale=true;
+    V.lowerMode="repair";
     save(); renderAll();
-    showFeedback("info","已擦掉："+kind+"。在下图修复它，可以回上图拖窗找证据。");
+    showFeedback("info","已擦掉："+kind+"。不用切换工具，只点下图虚线框补回，补齐自动完成。"+b04MissingText()+"。");
   });
   $("b04-submit").addEventListener("click",function(){
     if(!S.b.b04.task){ showFeedback("info","先开始擦除挑战。"); return; }
+    if(!b04Missing().length){ b04Complete(); return; }
+    /* 兜底：轨迹整体已判成立（如刻度擦除）也可提交完成 */
     var probs=judgeTraj(S.q4.minPts,S.q4.minBreaks,"min")
       .concat(judgeTraj(S.q4.maxPts,S.q4.maxBreaks,"max"));
-    if(S.b.b04.task==="参数刻度"){
-      /* 刻度擦除的修复：轨迹仍成立即恢复刻度 */
-      if(probs.length){ showFeedback("bad","轨迹本身还有问题："+probs.join("；")); return; }
-      V.hideScale=false;
-    }else if(probs.length){
-      showFeedback("bad","还没修好："+probs.join("；")+"。");
-      return;
-    }
-    S.b.b04.done=true;
-    record("q4","擦除修复完成："+S.b.b04.task+"。");
-    S.b.b04.task=null;
-    save(); renderAll();
-    showFeedback("good","修复成立。");
+    if(!probs.length){ b04Complete(); return; }
+    showFeedback("bad","还没修好。"+b04MissingText()+"。只点下图虚线框补回即可。");
   });
   $("b04-giveup").addEventListener("click",function(){
     if(S.b.b04.snapshot){
       S.q4.minPts=S.b.b04.snapshot.minPts; S.q4.maxPts=S.b.b04.snapshot.maxPts;
       S.q4.minBreaks=S.b.b04.snapshot.minBreaks; S.q4.maxBreaks=S.b.b04.snapshot.maxBreaks;
     }
-    V.hideScale=false; S.b.b04.task=null;
+    V.hideScale=false; S.b.b04.task=null; S.b.b04.got=[]; V.lowerMode=null;
     save(); renderAll();
   });
   /* B05 错图反例 */
@@ -4495,7 +4621,7 @@ window.__quad04={
   currentSegInfo:currentSegInfo, commitTInput:commitTInput,
   plantFlag:plantFlag, saveFrame:saveFrame, gotoExp:gotoExp,
   extremaMain:extremaMain, extremaMainT:extremaMainT, extremaG:extremaG, extremaGen:extremaGen,
-  judgeTraj:judgeTraj, judgeFlags:judgeFlags, judgeFlagsCtx:judgeFlagsCtx,
+  judgeTraj:judgeTraj, b04Missing:b04Missing, b04MissingText:b04MissingText, judgeFlags:judgeFlags, judgeFlagsCtx:judgeFlagsCtx,
   parseRat:parseRat, parsePoly:parsePoly, exprCheck:exprCheck, POLY:POLY,
   ratEq:ratEq, rat:rat, ratStr:ratStr, setTestMode:setTestMode,
   isTestMode:function(){ return testMode; },

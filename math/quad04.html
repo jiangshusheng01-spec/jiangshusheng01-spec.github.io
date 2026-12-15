@@ -336,7 +336,7 @@ function parseRat(s){
 function numProb(raw,want,label){
   if(raw===null||raw===undefined||String(raw).trim()==="") return label+"还没填";
   var v=parseRat(raw);
-  if(!v) return label+"格式没读懂（填一个数，如 -1、0.5 或 1/2）";
+  if(!v) return label+"格式没读懂（只填一个数，可用分数）";
   return ratEq(v,want)?"":label+"不对";
 }
 function fmtNum(v){ var r=Math.round(v*100)/100; return String(r).replace("-","−"); }
@@ -1541,7 +1541,8 @@ function b05WorkflowHTML(){
       out+="<div><strong>再说清它错在哪</strong></div>"
         +b05ReasonHTML(which)
         +'<div class="frag-preview" id="b05-reason-preview">'+b05ReasonSentence()+"</div>"
-        +'<div class="inrow"><button class="btn primary" id="b05-reason-submit">交出说理</button></div>';
+        +'<div class="inrow"><button class="btn primary" id="b05-reason-submit">交出说理</button></div>'
+        +'<div class="feedback" id="b05-result"></div>';
     }
     return out;
   }
@@ -1551,7 +1552,8 @@ function b05WorkflowHTML(){
     +"</div>"
     +'<div class="frag-preview" id="b05-pred-preview">'+b05PredSentence()+"</div>"
     +'<div class="sub">拖窗探索不受限制；提交时实际位置须与预测类别一致。</div>'
-    +'<div class="inrow"><button class="btn" id="b05-submit">用当前这扇窗作反例</button></div>';
+    +'<div class="inrow"><button class="btn" id="b05-submit">用当前这扇窗作反例</button></div>'
+    +'<div class="feedback" id="b05-result"></div>';
   return out;
 }
 function updateB05Compare(){
@@ -1909,9 +1911,10 @@ function lowerClick(ev){
     showFeedback("info","落点吸附在 (t, 高度) = ("+fmtRat(rat(tq,4))+", "+fmtRat(rat(vq,4))+")。");
     return;
   }
-  if(V.lowerMode==="break"){
-    var sets=blind?[[S.q6.a.minPts,S.q6.a.minBreaks],[S.q6.a.maxPts,S.q6.a.maxBreaks]]
-                   :[[S.q4.minPts,S.q4.minBreaks],[S.q4.maxPts,S.q4.maxBreaks]];
+  if(V.lowerMode==="break-min"||V.lowerMode==="break-max"){
+    var bk=V.lowerMode==="break-min"?"min":"max";
+    var sets=blind?[[bk==="min"?S.q6.a.minPts:S.q6.a.maxPts,bk==="min"?S.q6.a.minBreaks:S.q6.a.maxBreaks]]
+                   :[[bk==="min"?S.q4.minPts:S.q4.maxPts,bk==="min"?S.q4.minBreaks:S.q4.maxBreaks]];
     var hit=false;
     sets.forEach(function(pair){
       pair[0].forEach(function(pt){
@@ -1922,7 +1925,7 @@ function lowerClick(ev){
         }
       });
     });
-    if(!hit) showFeedback("info","先点在你已经画出的轨迹点上，才能把它标成分界。");
+    if(!hit) showFeedback("info","先点在你已经画出的"+(bk==="min"?"蓝线（最小值）":"橙线（最大值）")+"轨迹点上，才能把它标成分界。");
     else if(blind) exitEdit("a");
     save(); renderLower(); refreshTrajTools();
   }
@@ -1985,7 +1988,8 @@ function judgeTraj(pts,breaks,kind){
   var wantBreaks=kind==="min"?[-4,4]:[0];
   var problems=[];
   if(pts.length<5) problems.push("轨迹点太少，还看不出形状");
-  if(!sameSet(breaks,wantBreaks)) problems.push("分界位置不对或数目不对");
+  if(!breaks.length) problems.push("还没标换人分界（未作答）");
+  else if(!sameSet(breaks,wantBreaks)) problems.push("分界位置不对或数目不对");
   var cover=pts.length&&pts[0][0]<=-8&&pts[pts.length-1][0]>=8;
   if(!cover) problems.push("轨迹没有覆盖 t 从 −2 到 2");
   /* 关键点精确：必须有点恰落在 t=-2,-1,0,1,2 且高度精确 */
@@ -2133,8 +2137,8 @@ function locateBtnHTML(t){
     +(t.tab?' data-locate-tab="'+t.tab+'"':"")
     +">去填这一项"+(t.label?"："+esc(t.label):"")+"</button>";
 }
-function showFeedback(kind,msg,locates){
-  var fb=$("feedback"); if(!fb) return;
+function showFeedbackAt(id,kind,msg,locates){
+  var fb=$(id); if(!fb) return;
   var seen={}, btns=[];
   (locates||[]).forEach(function(t){
     var key=(t.id||"")+"|"+(t.chip||"")+"|"+(t.sel||"")+"|"+(t.tab||"");
@@ -2142,6 +2146,12 @@ function showFeedback(kind,msg,locates){
   });
   fb.className="feedback show "+kind;
   fb.innerHTML=msg+(btns.length?'<div class="locate-row">'+btns.join("")+"</div>":"");
+}
+function showFeedback(kind,msg,locates){ showFeedbackAt("feedback",kind,msg,locates); }
+/* 就地反馈：结果同时写到当前段/当前题旁的结果区，不要求翻页找页尾反馈 */
+function showLocalFeedback(id,kind,msg,locates){
+  showFeedbackAt(id,kind,msg,locates);
+  showFeedback(kind,msg,locates);
 }
 function locateTargetEl(id,chip,sel){
   if(id) return $(id);
@@ -2222,20 +2232,20 @@ function valuesAnsHTML(prefix,vals,varName){
 function rangeProbs(ans,want){
   var probs=[], lo=parseRat(ans.lo), hi=parseRat(ans.hi);
   if(String(ans.lo==null?"":ans.lo).trim()==="") probs.push("左端数字还没填");
-  else if(!lo) probs.push("左端数字格式没读懂（只填一个数，如 -1 或 0.5）");
+  else if(!lo) probs.push("左端数字格式没读懂（只填一个数，可用分数）");
   else if(!ratEq(lo,want.lo)) probs.push("左端数字不对");
   if(!ans.loOp) probs.push("左端不等号还没点选");
   else if(ans.loOp!==want.loOp)
     probs.push("左端不等号不对：想想左端点处取不取得到");
   if(String(ans.hi==null?"":ans.hi).trim()==="") probs.push("右端数字还没填");
-  else if(!hi) probs.push("右端数字格式没读懂（只填一个数，如 1 或 0.5）");
+  else if(!hi) probs.push("右端数字格式没读懂（只填一个数，可用分数）");
   else if(!ratEq(hi,want.hi)) probs.push("右端数字不对");
   if(!ans.hiOp) probs.push("右端不等号还没点选");
   else if(ans.hiOp!==want.hiOp)
     probs.push("右端不等号不对：想想右端点处取不取得到");
   return probs;
 }
-/* 多值容错解析：一框可填多个值——「-1,1」「(-1,1)」「-1、1」「-1 1」
+/* 多值容错解析：一框可填多个值——逗号、括号、顿号、空格分隔均可
    自动拆开判分（答案对、格式不同不该判错，更不该误导成数学错）。
    返回 {rats, bad:有读不懂的写法, multi:某框拆出了多个值}。 */
 function parseMultiValues(vals){
@@ -2256,14 +2266,14 @@ function parseMultiValues(vals){
   return {rats:rats,bad:bad,multi:multi};
 }
 function valuesFormatMsg(varName){
-  return "格式没读懂：这一行填一个 "+(varName||"t")+" 值，或用逗号分隔多个（如 -1,1）";
+  return "格式没读懂：这一行填一个 "+(varName||"t")+" 值，或用逗号分隔多个";
 }
 /* 多值判分：集合严格判；格式问题与数学错误分开报。
    返回 {probs, format:是否格式问题, multi, count}。 */
 function valuesCheck(vals,want,varName){
   var got=parseMultiValues(vals);
   if(got.bad) return {probs:[valuesFormatMsg(varName)],format:true,multi:got.multi,count:got.rats.length};
-  if(!got.rats.length) return {probs:["还没填值"],format:false,multi:false,count:0};
+  if(!got.rats.length) return {probs:["还没作答：还没填值"],format:false,multi:false,count:0};
   if(ratSetEq(got.rats,want)) return {probs:[],format:false,multi:got.multi,count:got.rats.length,rats:got.rats};
   if(got.rats.length<want.length)
     return {probs:["还缺一个值：点「加一个值」补上，或在一框里用逗号分隔多个"],format:false,multi:got.multi,count:got.rats.length};
@@ -2688,7 +2698,7 @@ function notebookHTML(){
     }
     out+="</div>";
   });
-  if(S.extra.done) out+='<div class="nb-exp"><h3>学有余力</h3><div class="sub">已完成：窗内最大值恰好为 4 的全部窗口。</div></div>';
+  if(S.extra.done) out+='<div class="nb-exp"><h3>学有余力</h3><div class="sub">已完成：反过来求全部窗口位置。</div></div>';
   out+='<div class="nb-exp"><h3>延迟复测</h3><div class="sub">'
     +(S.retest.due1?("隔日复测到期 "+new Date(S.retest.due1).toLocaleDateString()+"；隔周复测到期 "+new Date(S.retest.due7).toLocaleDateString()+"。")
                     :"完成出口后，这里会出现隔日与隔周两次复测的到期时间。")
@@ -2883,26 +2893,34 @@ function b03ReasonProbs(){
   if(m.remain!=="lin") probs.push("理由填空第二处不对：只剩哪一项？");
   return probs;
 }
+/* 理由自动带入：已标分界、已选来源直接引用，不再重填 3 个分界数、重选来源；
+   只追问新理由——最大值换人时两端是什么关系。 */
+function q4CarriedReason(){
+  var minBr=(S.q4.minBreaks||[]).slice().sort(function(a,b){return a-b;});
+  var maxBr=(S.q4.maxBreaks||[]).slice().sort(function(a,b){return a-b;});
+  var seg=function(key){ var v=(S.q4.sources||{})[key];
+    return v==="right"?"右端点":(v==="vertex"?"顶点":(v==="left"?"左端点":"")); };
+  return {minBr:minBr,maxBr:maxBr,
+    minT1:minBr.length>0?fmtRat(rat(minBr[0],4)):"",
+    minT2:minBr.length>1?fmtRat(rat(minBr[1],4)):"",
+    maxT:maxBr.length>0?fmtRat(rat(maxBr[0],4)):"",
+    seg1:seg("min-0"),seg2:seg("min-1"),seg3:seg("min-2")};
+}
 function q4ReasonSentence(){
-  var m=S.q4.reasonParts||{};
-  var seg=function(v){ return v==="right"?"右端点":(v==="vertex"?"顶点":(v==="left"?"左端点":"")); };
-  return "最小值换人发生在 t="+fragBlank(m.minT1)+" 和 t="+fragBlank(m.minT2)
-    +"，三段依次由"+fragBlank(seg(m.seg1))+"、"+fragBlank(seg(m.seg2))+"、"+fragBlank(seg(m.seg3))
-    +"负责，盖住全部 t；最大值换人在 t="+fragBlank(m.maxT)+"，因为两端"
+  var m=S.q4.reasonParts||{}, c=q4CarriedReason();
+  return "最小值换人发生在 t="+fragBlank(c.minT1)+" 和 t="+fragBlank(c.minT2)
+    +"，三段依次由"+fragBlank(c.seg1)+"、"+fragBlank(c.seg2)+"、"+fragBlank(c.seg3)
+    +"负责，盖住全部 t；最大值换人在 t="+fragBlank(c.maxT)+"，因为两端"
     +fragBlank(m.maxWhy==="eq"?"等距同高":(m.maxWhy==="far"?"离轴更远":""))+"。";
 }
 function q4ReasonProbs(){
-  var m=S.q4.reasonParts||{}, probs=[];
-  var p1=numProb(m.minT1,rat(-1),"理由填空：最小值第一个换人时刻 t ");
-  if(p1) probs.push(p1);
-  var p2=numProb(m.minT2,rat(1),"理由填空：最小值第二个换人时刻 t ");
-  if(p2) probs.push(p2);
-  if(m.seg1!=="right") probs.push("理由填空：最小值第一段由谁负责选错了");
-  if(m.seg2!=="vertex") probs.push("理由填空：最小值中间段由谁负责选错了");
-  if(m.seg3!=="left") probs.push("理由填空：最小值第三段由谁负责选错了");
-  var pm=numProb(m.maxT,rat(0),"理由填空：最大值换人时刻 t ");
-  if(pm) probs.push(pm);
-  if(m.maxWhy!=="eq") probs.push("理由填空：最大值换人时两端是什么关系选错了");
+  var m=S.q4.reasonParts||{}, c=q4CarriedReason(), probs=[];
+  if(c.minBr.length<2||c.maxBr.length<1)
+    probs.push("还没作答：先在下图把两条轨迹的换人分界标出来，理由会自动带入");
+  if(!c.seg1||!c.seg2||!c.seg3)
+    probs.push("还没作答：先给最小值三段选来源，理由会自动带入");
+  if(!m.maxWhy) probs.push("还没作答：最大值换人时两端是什么关系，还没选");
+  else if(m.maxWhy!=="eq") probs.push("最大值换人时两端是什么关系选错了");
   return probs;
 }
 function b07Sentence(){
@@ -2917,7 +2935,13 @@ function b07ReasonProbs(){
   if(m.higher!=="higher") probs.push("理由填空第二处不对：任选一点，右边总有什么样的合法点？");
   return probs;
 }
+function b08PredSubmitted(){
+  var b=S.b.b08||{};
+  return !!((b.pred&&(b.pred[3]||b.pred[4]))||(b.done&&(b.done[3]||b.done[4])));
+}
 function b08Sentence(){
+  if(!b08PredSubmitted())
+    return "先预测一个窗宽的平台长并点验证，再来拼理由——结论不在预测前出现。";
   var m=S.b.b08.parts||{};
   return "顶点留在窗内的 t 范围长度正好是"+fragBlank(m.len==="w"?"窗宽":(m.len==="half"?"窗宽的一半":(m.len==="two"?"2":"")))
     +"，所以平台长等于窗宽。";
@@ -4161,7 +4185,8 @@ function trajToolsHTML(blind){
     +(repair?'<button class="btn small sel" data-lmode="repair">'+b04ToolLabel()+"</button>":"")
     +'<button class="btn small" data-lmode="min"'+dis+'>画最小值轨迹</button>'
     +'<button class="btn small" data-lmode="max"'+dis+'>画最大值轨迹</button>'
-    +'<button class="btn small" data-lmode="break"'+dis+'>标轨迹分界点（最值换人时刻）</button>'
+    +'<button class="btn small" data-lmode="break-min"'+dis+'>标蓝线分界（最小值换人）</button>'
+    +'<button class="btn small" data-lmode="break-max"'+dis+'>标橙线分界（最大值换人）</button>'
     +(blind?"":'<button class="btn small" data-lmode="probe"'+dis+'>反查窗口</button>')
     +'</div><div class="sub" id="traj-status"></div>'
     +'<div class="inrow"><button class="btn small" id="traj-undo"'+dis+'>撤回最后一个点</button>'
@@ -4187,7 +4212,9 @@ function refreshTrajTools(){
     +"最小值轨迹 "+minPts.length+" 个点（"+trajCoverageText(minPts)+"）、换人分界 "+minBr.length+" 处；最大值轨迹 "
     +maxPts.length+" 个点（"+trajCoverageText(maxPts)+"）、换人分界 "+maxBr.length+" 处。"
     +"每条轨迹至少 5 个点、覆盖 t=−2 到 2 才能判分；每隔 0.5 打一个点、共 9 个，弯度才看得清。"
-    +"点按在下图落点（吸附四分之一格），再点同一 t 可改高度，再点同点删除。";
+    +"点按在下图落点（吸附四分之一格），再点同一 t 可改高度，再点同点删除。"
+    +(V.lowerMode==="break-min"?"当前工具：标蓝线分界，只点蓝线（最小值）上的点。"
+      :(V.lowerMode==="break-max"?"当前工具：标橙线分界，只点橙线（最大值）上的点。":""));
   document.querySelectorAll("[data-lmode]").forEach(function(b){
     b.classList.toggle("sel",V.lowerMode===b.getAttribute("data-lmode"));
     if(repair&&b.getAttribute("data-lmode")!=="repair") b.disabled=true;
@@ -4196,6 +4223,7 @@ function refreshTrajTools(){
     var b=$(id); if(b&&repair) b.disabled=true;
   });
   var er=$("expr-rows"); if(er){ er.innerHTML=exprRowsHTML(); wireExprRows(); enhanceAnswerFields(er); }
+  var rp=$("q4-reason-preview"); if(rp) rp.innerHTML=q4ReasonSentence();
   if(repair) document.querySelectorAll("[data-q4-break-clear]").forEach(function(b){ b.disabled=true; });
   var st6=$("q6-a-status");
   if(st6) st6.textContent=aStatusText();
@@ -4275,6 +4303,7 @@ function exprRowsHTML(){
             return '<option value="'+v+'"'+(src===v?" selected":"")+">"+SOURCE_NAME[v]+"</option>";
           }).join("")+"</select>"
         +'<button class="btn small shake-btn" data-kind="'+kind+'" data-i="'+i+'">回上图摇窗验证这一段</button></div>'
+        +'<div class="feedback shake-result" id="shake-result-'+kind+'-'+i+'"></div>'
         +'<div class="rowline"><span>表达式：</span>'
         +'<input class="slot-txt expr-in" data-key="'+key+'" autocomplete="off" data-tpl="(t−1)²|(t+1)²|0|t²" placeholder="点符号键盘拼，或写关于 t 的式子" value="'
         +esc(S.q4.exprs[key]||"")+'"></div>';
@@ -4313,13 +4342,13 @@ function wireExprRows(){
       var kind=b.getAttribute("data-kind"), i=parseInt(b.getAttribute("data-i"),10);
       var breaks=(kind==="min"?S.q4.minBreaks:S.q4.maxBreaks).slice().sort(function(a,b2){return a-b2;});
       var src=S.q4.sources[kind+"-"+i];
-      if(!src){ showFeedback("info","先给这一段选一个来源（左端、顶点或右端），再摇窗验证。"); return; }
+      if(!src){ showLocalFeedback("shake-result-"+kind+"-"+i,"info","还没作答：先给这一段选一个来源（左端、顶点或右端），再摇窗验证。"); return; }
       var ce=sourceCounterexample(kind,breaks,i,src);
       if(ce){
         setTRat(ce.t);
         V.sourceMark={x:ce.sx,label:SOURCE_NAME[src]};
         renderMain();
-        showFeedback("bad","找到反例：摇到 t = "+fmtRat(ce.t)+"，你选的来源「"+SOURCE_NAME[src]
+        showLocalFeedback("shake-result-"+kind+"-"+i,"bad","找到反例：摇到 t = "+fmtRat(ce.t)+"，你选的来源「"+SOURCE_NAME[src]
           +"」高度是 "+fmtNum(ce.sh)+"，但这一段轨迹的高度是 "+fmtNum(ce.truth)
           +"。这一段不是由它产生的，换个来源再摇。");
       }else{
@@ -4328,7 +4357,7 @@ function wireExprRows(){
         setTRat(mid);
         V.sourceMark={x:src==="left"?mid:(src==="right"?ratAdd(mid,rat(2)):rat(1)),label:SOURCE_NAME[src]};
         renderMain();
-        showFeedback("good","摇遍整段（抽查 9 个位置）都成立：这一段确实由「"+SOURCE_NAME[src]+"」产生。");
+        showLocalFeedback("shake-result-"+kind+"-"+i,"good","摇遍整段（抽查 9 个位置）都成立：这一段确实由「"+SOURCE_NAME[src]+"」产生。");
       }
     });
   });
@@ -4353,22 +4382,8 @@ function renderExtraRows(){
 function panelQ4(){
   var body='<div id="expr-rows"></div>'
     +"<h3>为什么没有漏段？</h3>"
-    +'<div class="sub">不用写长句：填数字、点碎片，把理由拼出来。</div>'
-    +'<div class="frag-row"><span>最小值换人发生在</span>'
-    +numInput("q4-r-min1","t =",S.q4.reasonParts.minT1)
-    +'<span>和</span>'+numInput("q4-r-min2","t =",S.q4.reasonParts.minT2)+"</div>"
-    +'<div class="frag-row"><span>三段依次由</span>'
-    +chipGroup("q4.reasonParts.seg1",[["right","右端点"],["vertex","顶点"],["left","左端点"]],S.q4.reasonParts.seg1)
-    +"</div>"
-    +'<div class="frag-row"><span>中间段由</span>'
-    +chipGroup("q4.reasonParts.seg2",[["right","右端点"],["vertex","顶点"],["left","左端点"]],S.q4.reasonParts.seg2)
-    +"</div>"
-    +'<div class="frag-row"><span>第三段由</span>'
-    +chipGroup("q4.reasonParts.seg3",[["right","右端点"],["vertex","顶点"],["left","左端点"]],S.q4.reasonParts.seg3)
-    +'<span>负责，盖住全部 t。</span></div>'
-    +'<div class="frag-row"><span>最大值换人在</span>'
-    +numInput("q4-r-max","t =",S.q4.reasonParts.maxT)
-    +'<span>，因为两端</span>'
+    +'<div class="sub">你已标的分界、已选的来源会自动带入下面这句，不用重填；只补一个新理由：最大值换人时两端是什么关系。</div>'
+    +'<div class="frag-row"><span>最大值换人时，两端</span>'
     +chipGroup("q4.reasonParts.maxWhy",[["eq","等距同高"],["far","离轴更远"]],S.q4.reasonParts.maxWhy)
     +"</div>"
     +'<div class="frag-preview" id="q4-reason-preview">'+q4ReasonSentence()+"</div>"
@@ -4376,6 +4391,7 @@ function panelQ4(){
     +esc(S.q4.reason||"")+"</textarea>"
     +'<div class="sub">拼出的理由和补充会记入手记供家长回看。</div>'
     +'<div class="inrow"><button class="btn primary" id="q4-submit">交出两条轨迹</button></div>'
+    +'<div class="feedback" id="q4-submit-result"></div>'
     +"<h3>擦除修复</h3>"
     +'<div class="sub">系统会随机擦掉一处（平台段 / 右侧一段 / 分界点 / 参数刻度）。开始后不用切换工具：只点下图虚线框补回，补齐自动完成。</div>'
     +'<div class="inrow"><button class="btn" id="b04-start"'+(S.b.b04.task?" disabled":"")+'>开始擦除挑战</button>'
@@ -4419,6 +4435,7 @@ function panelQ4(){
         return '<div class="rowline"><span>'+pair[1]+'</span>'+ctrl
           +'<button class="btn small b06-check" data-k="'+k+'">判这一问</button>'
           +'<span class="sub">'+(S.b.b06.done[k]?"✓":"")+"</span></div>"
+          +'<div class="feedback" id="b06-result-'+k+'"></div>'
           +verifyZoneHTML("b06-"+k,vkind,V.verifyPred["b06-"+k],"t",vgoal);
       }).join("")
     +"<h3>改窗宽看平台</h3>"
@@ -4431,22 +4448,25 @@ function panelQ4(){
           +'<span class="sub">'+(S.b.b08.done[wd]?"✓ 平台在 t∈["+(1-wd)+", 1]":"")+"</span></div>"
           +(msg?'<div class="feedback show '+msg.kind+'" id="b08-result-'+wd+'">'+msg.text+"</div>":"");
       }).join("")
-    +'<div class="frag-row"><span>平台长为什么等于窗宽？顶点留在窗内的 t 范围长度正好是</span>'
-    +chipGroup("b.b08.parts.len",[["w","窗宽"],["half","窗宽的一半"],["two","2"]],S.b.b08.parts.len)
-    +"</div>"
+    +(b08PredSubmitted()
+      ?'<div class="frag-row"><span>平台长和窗宽是什么关系？顶点留在窗内的 t 范围长度正好是</span>'
+        +chipGroup("b.b08.parts.len",[["w","窗宽"],["half","窗宽的一半"],["two","2"]],S.b.b08.parts.len)
+        +"</div>"
+      :'<div class="sub">先预测一个窗宽的平台长并点验证，再来拼理由。</div>')
     +'<div class="frag-preview" id="b08-preview">'+b08Sentence()+"</div>"
     +'<textarea class="slot-txt" data-tpl="" id="b08-why" rows="1" placeholder="选填补充：一句话即可，不写不影响进度">'
     +esc(S.b.b08.why||"")+"</textarea>"
     +"<h3>学有余力 · 反过来问</h3>"
-    +'<div class="sub">窗宽仍是 2。若窗内最大值恰好为 4，窗可能停在哪些位置？把全部 t 列出来（可加行，也可在一行里用逗号分隔多个，如 -1,1）。</div>'
+    +'<div class="sub">窗宽仍是 2。若窗内最大值恰好为 25/4（即 6.25），窗可能停在哪些位置？把全部 t 列出来（可加行，也可在一行里用逗号分隔多个）。</div>'
     +'<div id="extra-rows"></div>'
     +'<div class="inrow"><button class="btn small" id="extra-add">加一行</button>'
     +'<button class="btn" id="extra-submit">交出全部位置</button></div>'
-    +verifyZoneHTML("extra","max",V.verifyPred.extra,"t","4");
+    +'<div class="feedback" id="extra-result"></div>'
+    +verifyZoneHTML("extra","max",V.verifyPred.extra,"t","6.25");
   return panelShell("实验四 · 把运动画成新函数",
     "f(x) = (x−1)²；窗口 [t, t+2]。下图横轴换成 t：一个点代表一整扇窗。圆点是你前几实验保存的样本。作图工具在下图下方。",
     "<p>如果横轴换成窗的左端 t，能画出最大值和最小值两条轨迹吗？</p>"
-    +"<p>系统不会替你连线。看着你自己的样本，在下图逐点画出两条轨迹，自己标分界；"
+    +"<p>下图的折线只是草图，点同一列能改高度。看着你自己的样本，在下图逐点画出两条轨迹，自己标分界（蓝线标最小值换人、橙线标最大值换人）；"
     +"先把左端、顶点、右端分配给每一段并摇窗验证，再写表达式。点「反查窗口」再点下图任意 t，上图复现那扇窗，下图旁浮窗对照。</p>",
     body,"q4");
 }
@@ -4456,13 +4476,6 @@ function wireQ4(){
   wireTrajTools(false);
   var reason=$("q4-reason");
   reason.addEventListener("input",function(){ S.q4.reason=reason.value; save(); });
-  [["q4-r-min1","minT1"],["q4-r-min2","minT2"],["q4-r-max","maxT"]].forEach(function(pair){
-    var el=$(pair[0]); if(!el) return;
-    el.addEventListener("input",function(){
-      S.q4.reasonParts[pair[1]]=el.value; save();
-      var pv=$("q4-reason-preview"); if(pv) pv.innerHTML=q4ReasonSentence();
-    });
-  });
   /* B04 擦除修复 */
   $("b04-start").addEventListener("click",function(){
     var kinds=["最小值中间平台","最大值右侧一段","分界点","参数刻度"];
@@ -4499,7 +4512,7 @@ function wireQ4(){
   function b05Pick(which){
     S.b.b05.wrong=(S.b.b05.wrong===which)?null:which;
     save(); renderLower(); renderPanelKeepFeedback();
-    if(S.b.b05.wrong) showFeedback("info","已选错图"+(which==="min"?"甲":"乙")
+    if(S.b.b05.wrong) showLocalFeedback("b05-result","info","已选错图"+(which==="min"?"甲":"乙")
       +"：下图紫色点划线是它声称的轨迹。先承诺预测你打算把窗拖到哪类位置推翻它，再摆窗提交反例。");
   }
   $("b05-wrong-min").addEventListener("click",function(){ b05Pick("min"); });
@@ -4507,10 +4520,10 @@ function wireQ4(){
   var b05Submit=$("b05-submit");
   if(b05Submit) b05Submit.addEventListener("click",function(){
     var which=S.b.b05.wrong;
-    if(!which){ showFeedback("info","先点一张错图（甲或乙），下图会出现它声称的轨迹，再预测并摆窗提交反例。"); return; }
+    if(!which){ showLocalFeedback("b05-result","info","还没作答：先点一张错图（甲或乙），下图会出现它声称的轨迹，再预测并摆窗提交反例。"); return; }
     var pred=S.b.b05.pred[which];
     if(!pred){
-      showFeedback("bad","先承诺预测：你打算把窗拖到哪类位置推翻它？选定一类后才能提交反例；拖窗探索不受限制。");
+      showLocalFeedback("b05-result","bad","还没作答：先承诺预测——你打算把窗拖到哪类位置推翻它？选定一类后才能提交反例；拖窗探索不受限制。");
       return;
     }
     var actual=b05ActualCategory(which);
@@ -4519,19 +4532,19 @@ function wireQ4(){
     if(which==="min"){ claimed=t*t; truth=ratVal(e.minV); name="最小值"; }
     else{ claimed=1+4*Math.abs(t); truth=ratVal(e.maxV); name="最大值"; }
     if(pred==="any"){
-      showFeedback("bad","你预测任何位置都行，实际摆在"+b05CategoryLabel(which,actual)
+      showLocalFeedback("b05-result","bad","你预测任何位置都行，实际摆在"+b05CategoryLabel(which,actual)
         +"；但并非任何位置都能推翻：t = 0 时错图声称"+name+"是 "
         +(which==="min"?"0":"1")+"，真实也是 "+(which==="min"?"0":"1")
         +"。改预测为你实际摆的类别，或换位置再试。");
       return;
     }
     if(pred!==actual){
-      showFeedback("bad","你预测在"+b05CategoryLabel(which,pred)+"推翻，实际摆在"
+      showLocalFeedback("b05-result","bad","你预测在"+b05CategoryLabel(which,pred)+"推翻，实际摆在"
         +b05CategoryLabel(which,actual)+"。改预测或换位置，让预测与行动对上。");
       return;
     }
     if(Math.abs(claimed-truth)<1e-9){
-      showFeedback("bad","这扇窗推翻不了：t = "+fmtRat(S.tRat)+" 时错图声称"+name+"是 "+fmtNum(claimed)
+      showLocalFeedback("b05-result","bad","这扇窗推翻不了：t = "+fmtRat(S.tRat)+" 时错图声称"+name+"是 "+fmtNum(claimed)
         +"，真实也是 "+fmtNum(truth)+"，两者恰好一致。换一扇窗。");
       return;
     }
@@ -4541,29 +4554,32 @@ function wireQ4(){
     record("q4","错图反例：预测在"+b05CategoryLabel(which,pred)+"推翻；t="+fmtRat(S.tRat)
       +" 时错图声称"+name+" "+fmtNum(claimed)+"，真实 "+fmtNum(truth)+"，一窗推翻。");
     save(); renderPanelKeepFeedback();
-    showFeedback("good","反例成立：t = "+fmtRat(S.tRat)+" 时错图说"+name+"是 "+fmtNum(claimed)
+    showLocalFeedback("b05-result","good","反例成立：t = "+fmtRat(S.tRat)+" 时错图说"+name+"是 "+fmtNum(claimed)
       +"，但这扇窗的真实"+name+"是 "+fmtNum(truth)+"。还差一步：点碎片说清这张错图错在哪。");
   });
   var b05ReasonSubmit=$("b05-reason-submit");
   if(b05ReasonSubmit) b05ReasonSubmit.addEventListener("click",function(){
     var which=S.b.b05.wrong;
     if(!which||!S.b.b05.counter[which]){
-      showFeedback("info","先选一张错图、承诺预测并提交成立的反例，再说清错因。");
+      showLocalFeedback("b05-result","info","还没作答：先选一张错图、承诺预测并提交成立的反例，再说清错因。");
       return;
     }
-    var keys=B05_REASON_KEYS[which], wrongAt=[];
+    var keys=B05_REASON_KEYS[which], wrongAt=[], blankAt=[];
     keys.forEach(function(key,i){
-      if(S.b.b05.reason[which][key]!==B05_REASON_OK[which][key]) wrongAt.push("第 "+(i+1)+" 处");
+      if(!S.b.b05.reason[which][key]) blankAt.push("第 "+(i+1)+" 处");
+      else if(S.b.b05.reason[which][key]!==B05_REASON_OK[which][key]) wrongAt.push("第 "+(i+1)+" 处");
     });
-    if(wrongAt.length){
-      showFeedback("bad","说理"+wrongAt.join("、")+"还不对。回到下图对照真轨迹与紫色错图，再改这几处。");
+    if(blankAt.length||wrongAt.length){
+      showLocalFeedback("b05-result","bad",
+        (blankAt.length?"还没作答：说理"+blankAt.join("、")+"还没选。":"")
+        +(wrongAt.length?"说理"+wrongAt.join("、")+"选错了。回到下图对照真轨迹与紫色错图，再改这几处。":""));
       return;
     }
     S.b.b05.doneBy[which]=true;
     S.b.b05.done=true;
     record("q4","错图说理："+b05ReasonSentence());
     save(); renderPanelKeepFeedback();
-    showFeedback("good","说理成立："+b05ReasonSentence()+"这一张错图已推翻并说清错因。");
+    showLocalFeedback("b05-result","good","说理成立："+b05ReasonSentence()+"这一张错图已推翻并说清错因。");
   });
   /* B06 用轨迹求 t：滑杆一动，左边下图横线实时跟随（此前只改读数、图上没线） */
   var lvl=$("b06-level");
@@ -4633,7 +4649,7 @@ function wireQ4(){
       else if(k==="mz") probs=rangeProbs(ans,{lo:rat(-1),loOp:"≤",hi:rat(1),hiOp:"≤"});
       else if(k==="mlt1"){
         if(!ans.none)
-          probs=["还没对：要么点「无解」，要么把范围填全——对照横线 y=1 和最大值轨迹的最低处再想"];
+          probs=["还没作答：要么点「无解」，要么把范围填全——对照横线 y=1 和最大值轨迹的最低处再想"];
       }
       var predRats=(k==="m4"||k==="m1")?parseMultiValues(ans.vals).rats
         :[parseRat(ans.lo||""),parseRat(ans.hi||"")].filter(function(r){ return r; });
@@ -4642,15 +4658,16 @@ function wireQ4(){
         (k==="m4")?"4":((k==="m1")?"1":((k==="mz")?"0":"")),
         b.closest?b.closest(".rowline"):b.parentNode);
       if(probs.length){
-        if(vchk&&vchk.format){ showFeedback("bad",probs.join("；")+"。"); return; }
-        showFeedback("bad","这一问还不对："+probs.join("；")
-          +"。对照你画的轨迹与横线的交点再想。");
+        if(vchk&&vchk.format){ showLocalFeedback("b06-result-"+k,"bad",probs.join("；")+"。"); return; }
+        showLocalFeedback("b06-result-"+k,"bad",
+          (probs.some(function(x){return x.indexOf("还没作答")===0;})?"":"这一问还不对：")
+          +probs.join("；")+"。对照你画的轨迹与横线的交点再想。");
         return;
       }
       S.b.b06.done[k]=true;
       record("q4","用你画的轨迹求 t："+({m4:"M(t) = 4",m1:"M(t) = 1",mlt4:"M(t) < 4",mlt1:"M(t) < 1",mz:"m(t) = 0"}[k]||k)+" 时 t 的值回答成立。");
       save(); renderPanelKeepFeedback();
-      showFeedback("good","这一问成立。"
+      showLocalFeedback("b06-result-"+k,"good","这一问成立。"
         +(vchk&&vchk.multi?"（已按 "+vchk.count+" 个值判。）":""));
     });
   });
@@ -4663,14 +4680,14 @@ function wireQ4(){
       S.b.b08.pred[wd]=$("b08-pred-"+wd).value;
       var lo=1-wd, chip=S.b.b08.parts.len, kind, text;
       var chipNote=(chip==="half"||chip==="two")
-        ?"理由碎片也选错了：顶点留在窗内的 t 范围长度正好是窗宽，不是"
+        ?"理由碎片选错了：顶点留在窗内的 t 范围长度正好是窗宽，不是"
           +(chip==="half"?"窗宽的一半":"2")+"——平台从 t="+fmtNum(lo)+" 到 t=1，量一量正是 "+wd+"。"
-        :(!chip?"再点选理由碎片：顶点留在窗内的 t 范围长度正好是几？":"");
+        :(!chip?"还没作答：再点选理由碎片——顶点留在窗内的 t 范围长度正好是几？":"");
       if(!pred){
         V.b08View=null;
         kind="bad"; text=$("b08-pred-"+wd).value.trim()
-          ?"预测的平台长度格式没读懂（不是算错）：只填一个数，如 3 或 0.5。"
-          :"先填预测的平台长度，再点验证——下图会叠加窗宽"+wd+"的最小值轨迹对照。";
+          ?"预测的平台长度格式没读懂（不是算错）：只填一个数，可用分数。"
+          :"还没作答：先填预测的平台长度，再点验证——下图会叠加窗宽"+wd+"的最小值轨迹对照。";
       }else{
         V.b08View={w:wd,pred:ratVal(pred)};
         if(!ratEq(pred,rat(wd))){
@@ -4703,19 +4720,21 @@ function wireQ4(){
     for(var i=0;i<extraRows.length;i++){
       var el=$("extra-"+i); raw.push(el?el.value:"");
     }
-    var chk=valuesCheck(raw,[rat(-1),rat(1)],"t");
-    injectVerifyZone("extra","max",parseMultiValues(raw).rats,"t","4",
+    var chk=valuesCheck(raw,[rat(-3,2),rat(3,2)],"t");
+    injectVerifyZone("extra","max",parseMultiValues(raw).rats,"t","6.25",
       $("extra-submit").parentNode);
-    if(chk.format){ showFeedback("bad",chk.probs.join("；")+"。"); return; }
+    if(chk.format){ showLocalFeedback("extra-result","bad",chk.probs.join("；")+"。"); return; }
     if(chk.probs.length){
-      showFeedback("bad","还不对（"+chk.probs.join("；")
-        +"）。最大值由离轴更远的那一端负责；让那一端的高度等于 4，解出 t，再检查另一端有没有更高。");
+      var blank=chk.probs.some(function(x){return x.indexOf("还没作答")===0;});
+      showLocalFeedback("extra-result","bad",
+        (blank?"":"还不对（")+chk.probs.join("；")+(blank?"。":"）")
+        +(blank?"":"。最大值由离轴更远的那一端负责；让那一端的高度等于 25/4，解出 t，再检查另一端有没有更高。"));
       return;
     }
     S.extra.done=true;
-    record("q4","学有余力：窗内最大值恰好为 4 时 t=−1 或 t=1，两次最高旗分属不同端点。");
+    record("q4","学有余力：窗内最大值恰好为 25/4 时 t=−3/2 或 t=3/2，两次最高旗分属不同端点。");
     save();
-    showFeedback("good","全部找齐：t = −1 与 t = 1。"
+    showLocalFeedback("extra-result","good","全部找齐：t = −3/2 与 t = 3/2。"
       +(chk.multi?"（已按 "+chk.count+" 个值判。）":"")
       +"两次最高旗分属不同端点——这正是最大值换人的另一面。");
   });
@@ -4732,7 +4751,7 @@ function wireQ4(){
       var breaks=(kind==="min"?S.q4.minBreaks:S.q4.maxBreaks).slice().sort(function(a,b){return a-b;});
       var src=S.q4.sources[key];
       if(!src){
-        probs.push("有一段还没有分配来源");
+        probs.push("还没作答：有一段还没有分配来源");
         locates.push({sel:".src-sel[data-key='"+key+"']",label:"这一段的来源"});
       }else if(src!==wantSrc[key]){
         var ce=sourceCounterexample(kind,breaks,i,src);
@@ -4751,12 +4770,12 @@ function wireQ4(){
       }
     });
     var reasonProbs=q4ReasonProbs();
-    if(reasonProbs.length) locates.push({id:"q4-r-min1",label:"为什么没有漏段（理由拼句）"});
+    if(reasonProbs.length) locates.push({chip:"q4.reasonParts.maxWhy",label:"最大值换人时两端的关系"});
     probs=probs.concat(reasonProbs);
     probs=probs.filter(function(v,i){ return probs.indexOf(v)===i; });
     markSubmit("q4",probs.length===0&&!unparsed);
     if(unparsed&&!probs.length){
-      showFeedback("info",exprEmpty
+      showLocalFeedback("q4-submit-result","info",exprEmpty
         ?"有一段表达式还没填。点符号键盘拼，或直接写关于 t 的式子。"
         :"有表达式这种写法暂时无法识别（不是算错），输入已保留。点符号键盘拼，或用 t、数字、+ − * / ^ 和括号写。",
         unparsedLoc?[unparsedLoc]:null);
@@ -4764,7 +4783,7 @@ function wireQ4(){
     }
     if(probs.length){
       if(unparsed&&unparsedLoc) locates.push(unparsedLoc);
-      showFeedback("bad","还差一点："+probs.join("；")
+      showLocalFeedback("q4-submit-result","bad","还差一点："+probs.join("；")
         +(unparsed?(exprEmpty?"；另有一段表达式还没填":"；另有表达式写法暂时无法识别（不是算错，输入已保留）"):"")
         +"。折线连样本不算连续结论——检查换人分界两侧和恰好等于换人时刻处。",locates);
       return;
@@ -4774,7 +4793,7 @@ function wireQ4(){
     record("q4","图式正确：最小值轨迹分界 t=−1、1，最大值轨迹分界 t=0，五段来源与表达式成立。");
     record("q4","为什么没有漏段，理由（拼句）："+q4ReasonSentence()+supplementNote(S.q4.reason));
     save(); renderLower();
-    showFeedback("good","图式与来源成立，下图虚线叠了分段真曲线对照。注意 t=1/2 处：相邻样本直线插值是 5/2，"
+    showLocalFeedback("q4-submit-result","good","图式与来源成立，下图虚线叠了分段真曲线对照。注意 t=1/2 处：相邻样本直线插值是 5/2，"
       +"真实高度是 9/4——画对五个点还不够，弧段要对。理由已记入手记。下一实验把窗打开一端。");
     renderNav();
   });

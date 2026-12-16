@@ -46,6 +46,10 @@
   .btn.small{ min-height:44px; padding:6px 12px; font-size:14px; }
   .btn:disabled{ opacity:.45; cursor:not-allowed; }
   .btn.sel{ border-color:var(--accent); background:var(--accent-soft); font-weight:700; }
+  .btn.attn,.nav button.attn{ outline:3px solid var(--warn); outline-offset:2px;
+    animation:attn-pulse 1s ease-in-out 3; }
+  @keyframes attn-pulse{ 50%{ outline-color:transparent; } }
+  .nav button.locked{ opacity:.55; }
   .btn.warn-on{ border-color:var(--warn); background:var(--warn-soft); font-weight:700; }
   .wrap{ max-width:1240px; margin:0 auto; padding:12px 14px 44px; }
   .nav{ display:flex; gap:6px; flex-wrap:wrap; margin-bottom:12px; }
@@ -293,7 +297,8 @@ function freshState(){ return {
 };}
 var S=freshState();
 var ui={mode:null,drag:null,draftOn:false,strokes:[],curStroke:null,
-        lastPenAt:0,lastPointer:"—",lastAction:"—",penCount:0};
+        lastPenAt:0,lastPointer:"—",lastAction:"—",penCount:0,
+        q2FoldMsg:null,q2Attn:null,navAttn:null};
 var testSnapshot=null;
 function save(){ if(S.test)return;
   try{localStorage.setItem(LS_KEY,JSON.stringify(S));}catch(e){} }
@@ -702,8 +707,10 @@ function unlocked(e){
 function renderNav(){
   $("nav").innerHTML=EXPS.map(function(x){
     var lock=!unlocked(x[0]);
-    return '<button data-nav="'+x[0]+'" class="'+(S.exp===x[0]?"cur":"")+'"'+
-      (lock?" disabled":"")+'>'+esc(x[1])+(expDone(x[0])?' <span class="st">✓</span>':lock?" 🔒":"")+'</button>';
+    return '<button data-nav="'+x[0]+'" class="'+(S.exp===x[0]?"cur":"")+
+      (lock?" locked":"")+(ui.navAttn===x[0]?" attn":"")+'"'+
+      (lock?' aria-disabled="true" title="还没解锁，点一下看缺什么"':"")+'>'+
+      esc(x[1])+(expDone(x[0])?' <span class="st">✓</span>':lock?" 🔒":"")+'</button>';
   }).join("");
   var doneCount=EXPS.filter(function(x){return expDone(x[0]);}).length;
   $("statusbar").textContent="已完成 "+doneCount+" / 7 个部分"+
@@ -749,9 +756,10 @@ function panelHTML(){
     '<div class="exp-q">把曲线沿哪条竖线折过去，两边能重合？怎样把这句话推翻？</div>'+
     '<div class="known">已知条件：曲线是实验一补出的 y=x²。中点先藏着，不自动给反例。</div>'+
     '<h3>第一步：自放候选镜线，预测镜像，试折</h3>'+
-    '<div class="inrow"><button class="btn'+(q.mode==="axis"?" sel":"")+'" data-act="q2-mode" data-arg="axis">放候选镜线</button>'+
-    '<button class="btn'+(q.mode==="mirror"?" sel":"")+'" data-act="q2-mode" data-arg="mirror">预测 ('+fmt((q.foldPoint||[2,4])[0])+','+fmt((q.foldPoint||[2,4])[1])+') 的镜像</button>'+
+    '<div class="inrow"><button class="btn'+(q.mode==="axis"?" sel":"")+(ui.q2Attn==="axis"?" attn":"")+'" data-act="q2-mode" data-arg="axis">放候选镜线</button>'+
+    '<button class="btn'+(q.mode==="mirror"?" sel":"")+(ui.q2Attn==="mirror"?" attn":"")+'" data-act="q2-mode" data-arg="mirror">预测 ('+fmt((q.foldPoint||[2,4])[0])+','+fmt((q.foldPoint||[2,4])[1])+') 的镜像</button>'+
     '<button class="btn" data-act="q2-fold">试折</button></div>'+
+    (ui.q2FoldMsg?'<div class="feedback show info" id="q2-fold-feedback" role="status">'+esc(ui.q2FoldMsg)+'</div>':"")+
     '<p class="big-q">我猜的镜线：'+(q.axisX!=null?"x="+fmt(q.axisX):"还没放")+
       '；预测镜像：'+(q.mirrorPred?"("+fmt(q.mirrorPred[0])+","+fmt(q.mirrorPred[1])+")":"还没点")+
       (q.folded?"。试折落点已在图上，没落回曲线就移动镜线再试。":"。点图操作，再点试折看落点。")+'</p>'+
@@ -1042,6 +1050,12 @@ function panelHTML(){
 function feedback(kind,text){
   var el=$("feedback");el.className="feedback show "+kind;el.textContent=text;
   ui.lastAction=text.slice(0,40);diag();
+  /* 反馈在面板末尾，点按钮时常在屏幕外：不在视口内就滚到可见处，避免「点了没反应」 */
+  try{
+    var r=el.getBoundingClientRect();
+    if((r.bottom<0||r.top>window.innerHeight)&&el.scrollIntoView)
+      el.scrollIntoView({block:"nearest",behavior:"smooth"});
+  }catch(e){}
 }
 function clearFeedback(){$("feedback").className="feedback";$("feedback").textContent="";}
 var HINTS={
@@ -1116,12 +1130,21 @@ var ACTIONS={
     feedback("good","对了。高度差是连续奇数，曲线 y=x² 长出来了，左半边与右半边等高。");
     render();
   },
-  "q2-mode":function(arg){S.q2.mode=arg;render();},
+  "q2-mode":function(arg){S.q2.mode=arg;ui.q2FoldMsg=null;ui.q2Attn=null;render();},
   "q2-view":function(arg){S.q2.view=arg;if(arg==="transfer")S.q2.mode="axis2";render();},
   "q2-fold":function(){
     var q=S.q2,fp=q.foldPoint||[2,4];
-    if(q.axisX==null){feedback("info","先自放一条候选镜线。");return;}
-    if(!q.mirrorPred){feedback("info","先点图预测 ("+fmt(fp[0])+","+fmt(fp[1])+") 折过去落在哪里。");return;}
+    /* 试折永远可点：缺哪步就地（按钮正下方）点名，并高亮+切到对应按钮 */
+    if(q.axisX==null){
+      q.mode="axis";ui.q2Attn="axis";
+      ui.q2FoldMsg="还不能试折：先点「放候选镜线」，在图上点一下放下镜线，再预测镜像。";
+      feedback("info",ui.q2FoldMsg);render();return;}
+    if(!q.mirrorPred){
+      q.mode="mirror";ui.q2Attn="mirror";
+      ui.q2FoldMsg="还不能试折：镜线已放，先点「预测 ("+fmt(fp[0])+","+fmt(fp[1])+
+        ") 的镜像」，在图上点出你预测的落点，再点试折。";
+      feedback("info",ui.q2FoldMsg);render();return;}
+    ui.q2FoldMsg=null;ui.q2Attn=null;
     if(Math.abs(q.axisX-fp[0])<0.13){
       q.foldSpecial=true;q.folded=false;
       note("q2","试折点 ("+fmt(fp[0])+","+fmt(fp[1])+") 刚好在折线 x="+fmt(q.axisX)+" 上，换离轴点再验。");
@@ -1541,6 +1564,7 @@ function graphClick(mx,my){
     }
     if(q2.mode==="mirror"){q2.mirrorPred=[snap(mx,0.5),snap(my,0.5)];q2.folded=false;}
     else{q2.axisX=snap(mx,0.25);q2.folded=false;}
+    ui.q2FoldMsg=null;ui.q2Attn=null;
     q2.done=false;
     ui.lastAction="实验二点图 "+fmt(mx)+","+fmt(my);
     render();return;
@@ -1970,7 +1994,19 @@ function render(){
 function bindEvents(){
   document.addEventListener("click",function(ev){
     var nav=ev.target.closest("[data-nav]");
-    if(nav){S.exp=nav.getAttribute("data-nav");ui.mode=null;clearFeedback();render();return;}
+    if(nav){
+      var target=nav.getAttribute("data-nav");
+      if(!unlocked(target)){
+        /* 锁定导航也可点：就地点名先完成哪个实验，并高亮它，不再禁用无反馈 */
+        var order=EXPS.map(function(x){return x[0];}),ti=order.indexOf(target);
+        var prev=EXPS[ti-1];
+        ui.navAttn=prev?prev[0]:null;renderNav();
+        feedback("info","「"+EXPS[ti][1]+"」还没解锁：先完成「"+(prev?prev[1]:"上一个实验")+
+          "」，完成一个实验解锁下一个。");
+        return;
+      }
+      ui.navAttn=null;
+      S.exp=target;ui.mode=null;clearFeedback();render();return;}
     var chip=ev.target.closest("[data-chip]");
     if(chip){
       var parts=chip.getAttribute("data-chip").split(":");

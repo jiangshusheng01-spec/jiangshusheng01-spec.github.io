@@ -493,8 +493,8 @@ function drawGraph(){
     var qMerge=q3.pred.Q&&Math.abs(q3.pred.Q[0]-qNow[0])<0.6&&Math.abs(q3.pred.Q[1]-qNow[1])<0.6;
     var vMerge=Math.abs(ox-2)<0.6&&Math.abs(oy+1)<0.6;
     s+=ptSVG(ox,oy,"var(--target)","顶点 ("+fmt(ox)+","+fmt(oy)+")"+(vMerge?" · 目标顶点重合":""),8);
-    s+=ptSVG(pNow[0],pNow[1],"var(--curve)","P 现在"+(pMerge?" · 预测 P′重合":""));
-    s+=ptSVG(qNow[0],qNow[1],"var(--curve)","Q 现在"+(qMerge?" · 预测 Q′重合":""));
+    s+=ptSVG(pNow[0],pNow[1],"var(--curve)","P 现在"+(pMerge?" · P′ 针重合":""));
+    s+=ptSVG(qNow[0],qNow[1],"var(--curve)","Q 现在"+(qMerge?" · Q′ 针重合":""));
     if(ox||oy){
       s+=lineSVG(0,0,ox,oy,"var(--target)","3 4",2.4);
       s+=lineSVG(-2,4,-2+ox,4+oy,"var(--target)","3 4",2.4);
@@ -503,8 +503,8 @@ function drawGraph(){
       s+='<text x="'+alp.x+'" y="'+alp.y+'" font-size="15" text-anchor="'+alp.anchor+'" fill="var(--target)">位移箭头</text>';
     }
     if(!vMerge)s+=ptSVG(2,-1,"var(--predict)","目标顶点 (2,−1)",7);
-    if(q3.pred.P&&!pMerge)s+=ptSVG(q3.pred.P[0],q3.pred.P[1],"var(--predict)","预测 P′",7);
-    if(q3.pred.Q&&!qMerge)s+=ptSVG(q3.pred.Q[0],q3.pred.Q[1],"var(--predict)","预测 Q′",7);
+    if(q3.pred.P&&!pMerge)s+=ptSVG(q3.pred.P[0],q3.pred.P[1],"var(--predict)",(q3.moved?(q3.challenge?"P′ 挑战针":"你的 P′ 针"):"预测 P′"),7);
+    if(q3.pred.Q&&!qMerge)s+=ptSVG(q3.pred.Q[0],q3.pred.Q[1],"var(--predict)",(q3.moved?(q3.challenge?"Q′ 挑战针":"你的 Q′ 针"):"预测 Q′"),7);
     if(q3.moved&&q3.arrow){
       var at=q3.arrow,ah=[at[0]+ox,at[1]+oy];
       s+=lineSVG(at[0],at[1],ah[0],ah[1],"var(--target)",null,3.4);
@@ -517,7 +517,7 @@ function drawGraph(){
       '<span><span class="sw" style="border-color:var(--predict)"></span>旧图与预测针</span>';
     $("maincap").textContent=!q3.moved?
       "先插 P′、Q′ 预测针，再抓住整图（拖曲线）把顶点送到 (2,−1)，P、Q 跟着同移。":
-      "整图已到位。两针都在曲线上不等于身份对：用位移箭头核对，亲手改针；再把新点 (4,3) 送回旧图。";
+      "整图已到位。第二步把两枚针移到各自该到的位置：箭尾放旧点，箭头终点就是那枚针该在的位置。";
   }
   if(e==="q4"){
     var q4=S.q4;
@@ -787,7 +787,7 @@ function expSteps(e){
   if(e==="q3"){var q=S.q3;
     return [
       {label:"第一步",done:!!q.moved,miss:"插两枚预测针并亲手拖整图到目标顶点"},
-      {label:"第二步",done:!!q.identityFixed,miss:"用位移箭头核对身份并亲手改针"},
+      {label:"第二步",done:!!q.identityFixed,miss:"把两枚针移到各自该到的位置"},
       {label:"第三步",done:!!(q.backPoint&&approx(q.backPoint[0],2,0.26)&&approx(q.backPoint[1],4,0.26)),
        miss:"把新点 (4,3) 送回旧图"},
       {label:"第四步",done:filled(q.eq.h)&&filled(q.eq.k),miss:"写新公式"}];
@@ -934,6 +934,13 @@ function panelHTML(){
   }
   if(e==="q3"){
     var q=S.q3,st=expSteps("q3");
+    var pinOk={P:!!(q.pred.P&&approx(q.pred.P[0],0,0.26)&&approx(q.pred.P[1],3,0.26)),
+               Q:!!(q.pred.Q&&approx(q.pred.Q[0],3,0.26)&&approx(q.pred.Q[1],0,0.26))};
+    var pinWhere=function(k){return q.pred[k]?"("+fmt(q.pred[k][0])+","+fmt(q.pred[k][1])+")":"还没插";};
+    var pinStatus=function(k){
+      var who=q.challenge?k+"′ 挑战针（系统换上的，不是你插的）":"你的 "+k+"′ 针";
+      return who+"现在在 "+pinWhere(k)+"，"+(pinOk[k]?"已在正确位置，不用改。":
+        "不在旧 "+k+" 按整图位移搬到的位置，所以要移。");};
     return '<span class="stage-tag">实验三 · 平移追踪</span>'+
     '<div class="exp-q">两针都在新曲线上，就一定摆对了吗？它是谁搬来的？</div>'+
     '<div class="known">已知条件：旧图 y=x²，顶点 (0,0)，老点 P(−2,4)、Q(1,1)。整图平移后顶点到 (2,−1)，形状不变。</div>'+
@@ -945,15 +952,26 @@ function panelHTML(){
       '；预测 Q′：'+(q.pred.Q?"("+fmt(q.pred.Q[0])+","+fmt(q.pred.Q[1])+")":"还没插")+
       '。预测可以错。两针插好后，抓住曲线把顶点拖到 (2,−1)，P、Q 会绕到轴另一边吗？</p>'
     :
-    stepH("第一步：先插预测针，再亲手拖整图",st[0].done)+stepH("第二步：用位移箭头核对身份，亲手改针",st[1].done)+
-    '<p class="big-q">'+(q.challenge?
-      "你的两针都对。现在看挑战针：它们都压在新曲线上，却身份错配。把顶点箭头平移到旧 P、旧 Q，亲手把针改到箭头终点。":
-      "把顶点的位移箭头平移到旧 P、旧 Q：箭头终点和你的针重合吗？不重合就亲手改针。")+
-      (q.identityFixed?" 身份已纠正。":"")+'</p>'+
-    '<div class="inrow"><button class="btn'+(q.mode==="fixP"?" sel":"")+'" data-act="q3-mode" data-arg="fixP">改 P′ 针</button>'+
-    '<button class="btn'+(q.mode==="fixQ"?" sel":"")+'" data-act="q3-mode" data-arg="fixQ">改 Q′ 针</button>'+
-    '<button class="btn'+(q.mode==="arrow"?" sel":"")+'" data-act="q3-mode" data-arg="arrow">独立搬位移箭头（不拖整图）</button></div>'+
-    '<p class="big-q">整图已锁定在目标顶点。选搬箭头后点图或拖动，只搬箭头核对终点，整图不动。</p>'+
+    stepH("第一步：先插预测针，再亲手拖整图",st[0].done)+stepH("第二步：把两枚针移到各自该到的位置",st[1].done)+
+    '<p class="big-q">'+(q.identityFixed?
+      "两枚针都已在正确位置，第二步完成，不用再改。":
+      (q.challenge?
+      "你的两枚预测针本来都对。系统另外换上两枚挑战针让你纠错——图上现在这两枚不是你插的。它们都压在新曲线上，但压在曲线上不等于对：只有旧点按整图位移搬到的位置，才是那枚针该在的位置。":
+      "图上两枚是你自己插的预测针。针压在新曲线上不等于对：只有旧点按整图位移搬到的位置，才是那枚针该在的位置。")+
+      "判断办法：把位移箭头的箭尾放在旧 P，箭头终点就是 P′ 该在的位置；箭尾放在旧 Q，终点就是 Q′ 该在的位置。哪枚不在终点，就把哪枚移过去。")+'</p>'+
+    '<p class="big-q">'+pinStatus("P")+"<br>"+pinStatus("Q")+'</p>'+
+    '<div class="inrow"><button class="btn'+(q.mode==="fixP"?" sel":"")+'" data-act="q3-mode" data-arg="fixP">'+
+      (pinOk.P?"✓ P′ 针已对，不用改":"把 P′ 针移到正确位置")+'</button>'+
+    '<button class="btn'+(q.mode==="fixQ"?" sel":"")+'" data-act="q3-mode" data-arg="fixQ">'+
+      (pinOk.Q?"✓ Q′ 针已对，不用改":"把 Q′ 针移到正确位置")+'</button>'+
+    '<button class="btn'+(q.mode==="arrow"?" sel":"")+'" data-act="q3-mode" data-arg="arrow">搬位移箭头看终点（不拖整图）</button></div>'+
+    '<p class="big-q">'+(q.mode==="fixP"&&!pinOk.P?
+      "已选 P′ 针：在图上点一下，把它放到你判断的正确位置（箭尾放在旧 P 时，箭头终点指的位置）。":
+      q.mode==="fixQ"&&!pinOk.Q?
+      "已选 Q′ 针：在图上点一下，把它放到你判断的正确位置（箭尾放在旧 Q 时，箭头终点指的位置）。":
+      q.mode==="arrow"?
+      "已选搬箭头：点图或拖动把箭尾放到旧 P 或旧 Q，看箭头终点指到哪；只搬箭头，整图不动。":
+      "整图已锁定在目标顶点，不会再动。")+'</p>'+
     stepH("第三步：倒着追",st[2].done)+
     '<p class="big-q">新图上的点 (4,3)，原来在哪里？点图把它送回旧图'+
       (q.backPoint?"，你送到 ("+fmt(q.backPoint[0])+","+fmt(q.backPoint[1])+")":"")+
@@ -1361,7 +1379,21 @@ var ACTIONS={
     feedback("good","对了。没有图也能定轴：等高点中点就是轴。");
     render();
   },
-  "q3-mode":function(arg){S.q3.mode=arg;render();},
+  "q3-mode":function(arg){
+      var q3=S.q3;
+      if(q3.moved&&(arg==="fixP"||arg==="fixQ")){
+        var k=arg==="fixP"?"P":"Q",tgt=k==="P"?[0,3]:[3,0];
+        if(q3.pred[k]&&approx(q3.pred[k][0],tgt[0],0.26)&&approx(q3.pred[k][1],tgt[1],0.26)){
+          feedback("info",k+"′ 针已在正确位置，不用改。"+(q3.identityFixed?"两枚都对了，去做第三步倒着追。":"去移另一枚针。"));
+          render();return;
+        }
+        q3.mode=arg;
+        feedback("info","已选 "+k+"′ 针：它现在在 ("+fmt(q3.pred[k][0])+","+fmt(q3.pred[k][1])+
+          ")，不在旧 "+k+" 搬到的位置。在图上点一下，把它移到箭尾放在旧 "+k+" 时箭头终点指的位置。");
+        render();return;
+      }
+      S.q3.mode=arg;render();
+    },
   "q3-deep":function(){
     var q=S.q3,probs=[];
     [["A′ 的 x",q.deep.ax,-3],["A′ 的 y",q.deep.ay,3],
@@ -1382,7 +1414,7 @@ var ACTIONS={
     if(!q.pred.P||!approx(q.pred.P[0],-2+q.offset.x,0.26)||!approx(q.pred.P[1],4+q.offset.y,0.26)||
        !q.pred.Q||!approx(q.pred.Q[0],1+q.offset.x,0.26)||!approx(q.pred.Q[1],1+q.offset.y,0.26))
       probs.push("两针与当前图象的对应点不一致");
-    if(!q.identityFixed)probs.push("两针身份还没用位移箭头核对并亲手纠正");
+    if(!q.identityFixed)probs.push("两枚针还没都移到各自该到的位置");
     if(!q.backPoint||!approx(q.backPoint[0],2,0.26)||!approx(q.backPoint[1],4,0.26)||
        !approx(q.backPoint[0]+q.offset.x,4,0.26)||!approx(q.backPoint[1]+q.offset.y,3,0.26))
       probs.push("新点 (4,3) 还没送回旧图正确位置，或与当前位移不一致");
@@ -1717,9 +1749,11 @@ function graphClick(mx,my){
       var pOk=q3.pred.P&&approx(q3.pred.P[0],0,0.26)&&approx(q3.pred.P[1],3,0.26);
       var qOk=q3.pred.Q&&approx(q3.pred.Q[0],3,0.26)&&approx(q3.pred.Q[1],0,0.26);
       if(pOk&&qOk){q3.identityFixed=true;
-        note("q3","用位移箭头核对并亲手纠正两针身份。");
-        feedback("good","两针身份对了：箭头终点认人，不看是否压在曲线上。现在倒着追新点 (4,3)。");
-      }else feedback("info","针已改。把顶点箭头平移到旧点，终点和针重合才算认对。");
+        note("q3","把两枚针移到各自该到的位置（箭尾放旧点，终点认人）。");
+        feedback("good","两枚针都移到正确位置了。现在做第三步：倒着追新点 (4,3)。");
+      }else if(key==="P"&&pOk)feedback("good","P′ 针已移到正确位置，不用再改。还剩 Q′ 针：箭尾放在旧 Q，终点就是它该在的位置。");
+      else if(key==="Q"&&qOk)feedback("good","Q′ 针已移到正确位置，不用再改。还剩 P′ 针：箭尾放在旧 P，终点就是它该在的位置。");
+      else feedback("info",key+"′ 针已移，但还不在正确位置。把箭尾放在旧 "+key+"，箭头终点就是 "+key+"′ 该在的位置，再点图移动。");
     }
     else if(q3.mode==="back"){
       q3.backPoint=p;
@@ -1730,7 +1764,7 @@ function graphClick(mx,my){
         feedback("bad","高度对了，但核对位移：从这里搬到 (4,3) 不是向右 2、向下 1。");
       }else feedback("info","还没送对。倒着走位移箭头：与平移方向相反。");
     }
-    else{feedback("info","先选改哪枚针，或选送回旧图。");return;}
+    else{feedback("info","先选要移哪枚针，或选送回旧图。");return;}
     ui.lastAction="实验三落点 ("+fmt(p[0])+","+fmt(p[1])+")";
     render();return;
   }
@@ -1832,7 +1866,7 @@ function graphDrag(mx,my){
       drawGraph();diag();return;
     }
     if(q3.moved){
-      feedback("info","整图已锁定在目标顶点。改针或独立搬箭头核对，整图不动。");
+      feedback("info","整图已锁定在目标顶点。移针或搬箭头看终点，整图不动。");
       return;
     }
     if(!q3.pred.P||!q3.pred.Q){
@@ -1851,9 +1885,9 @@ function graphDrag(mx,my){
       if(pOk&&qOk){
         q3.challenge=true;
         q3.pred.P=[4,3];q3.pred.Q=[1,0];
-        feedback("info","整图到位，你的预测本来都对。现在挑战针都压在曲线上却身份错配，用箭头亲手改对。");
+        feedback("info","整图到位，你的预测本来都对。系统换上两枚挑战针：把每枚移到旧点按整图位移该到的位置。");
       }else{
-        feedback("info","整图到位。两针都在曲线上不等于身份对，用位移箭头核对并亲手改针。");
+        feedback("info","整图到位。把你的两枚预测针逐枚核对：不在旧点搬到位置的那枚，移到正确位置。");
       }
     }
     ui.lastAction="拖整图，顶点 ("+fmt(q3.offset.x)+","+fmt(q3.offset.y)+")";

@@ -272,14 +272,18 @@ function approx(a,b,tol){return a!=null&&Math.abs(a-b)<=(tol==null?0.26:tol);}
 function freshState(){ return {
   exp:"q1", test:false, hintLevel:{},
   q1:{rises:{r1:"",r2:"",r3:""},pts:{},reason:{diff:"",left:""},extra:"",done:false,note:[]},
-  q2:{pairX:2,records:[],axisX:null,mid:"",reason:"",extra:"",done:false,note:[]},
-  q3:{mode:"P",pred:{P:null,Q:null},moved:false,id:{P:null,Q:null},eq:{h:"",k:""},back:"",done:false,note:[]},
+  q2:{pairX:2,records:[],axisX:null,mode:"axis",mirrorPred:null,folded:false,
+      free:false,freeA:null,freeB:null,counter:false,restored:false,
+      view:"main",axis2:null,dPoint:null,transfer:false,abs:{axis:"",form:"",done:false},extra:"",done:false,note:[]},
+  q3:{mode:"P",pred:{P:null,Q:null},offset:{x:0,y:0},moved:false,challenge:false,
+      identityFixed:false,backPoint:null,eq:{h:"",k:""},deep:{ax:"",ay:"",cx:"",cy:"",u:"",done:false},done:false,note:[]},
   q4:{a:1,curA:null,pred:"",records:{},mirrorY:null,reason:{zero:"",vertex:""},extra:"",done:false,note:[]},
   q5:{mode:"root",r2:3,k:-1,states:{},cards:{roots:"",vertex:"",intercept:""},
+      axisPred:"",axisLocked:false,axisChecked:false,trace:[],traceGuess:"",traceDone:false,
       conv:{h:"",r1:"",r2:""},done:false,note:[]},
-  q6:{tab:"A",stageA:1,a1:"",a2:"",ptsA:[],axisA:"",doneA:false,
-      ptsB:[],axisB:"",doneB:false,note:[]},
-  retest:{tab:"d1",pts1:[],done1:false,pts7:[],done7:false,note:[]}
+  q6:{tab:"A",stageA:1,a1:"",a2:"",keepCount:"",ptsA:[],undoA:[],axisA:"",doneA:false,
+      ptsB:[],undoB:[],axisB:"",doneB:false,note:[]},
+  retest:{tab:"d1",pts1:[],undo1:[],done1:false,pts7:[],undo7:[],attempts7:0,done7:false,note:[]}
 };}
 var S=freshState();
 var ui={mode:null,drag:null,draftOn:false,strokes:[],curStroke:null,
@@ -376,45 +380,77 @@ function drawGraph(){
     $("maincap").textContent="已知这是一条二次函数的图象，只露出右边四个点。点图补点：横、纵坐标都会自动对齐到整数格；再点同一横坐标可改高度。";
   }
   if(e==="q2"){
-    s+=curveSVG(function(x){return x*x;},"var(--orig)",3);
-    var px=S.q2.pairX,py=px*px;
-    s+=lineSVG(-px,py,px,py,"rgba(0,0,0,0)",null,30); /* 等高线粗热区，拖线本身可移 */
-    s+=lineSVG(-px,py,px,py,"var(--curve)",null,2.4);
-    s+=ptSVG(-px,py,"var(--curve)","("+fmt(-px)+","+fmt(py)+")");
-    s+=ptSVG(px,py,"var(--curve)","("+fmt(px)+","+fmt(py)+")");
-    s+=ptSVG(0,py,"var(--target)","中点",9);
-    if(S.q2.axisX!=null)s+=vlineSVG(S.q2.axisX,"var(--target)","7 6","你放的镜线 x="+fmt(S.q2.axisX));
-    if(S.q2.records.length>=2){
-      s+=ptSVG(-2,4,"var(--predict)","A(−2,4)",7);
-      s+=ptSVG(3,9,"var(--predict)","B(3,9)",7);
-      s+=lineSVG(-2,4,3,9,"var(--predict)","4 5",2);
-      s+=ptSVG(0.5,6.5,"var(--predict)","AB 中点",7);
+    var q2=S.q2;
+    if(q2.view==="transfer"){
+      if(q2.transfer)s+=curveSVG(function(x){return x*x+x-2;},"var(--orig)",3);
+      s+=ptSVG(-3,4,"var(--curve)","A(−3,4)");
+      s+=ptSVG(2,4,"var(--curve)","B(2,4)");
+      s+=ptSVG(0,-2,"var(--target)","C(0,−2)");
+      if(q2.axis2!=null)s+=vlineSVG(q2.axis2,"var(--target)","7 6","你放的轴 x="+fmt(q2.axis2));
+      if(q2.dPoint)s+=ptSVG(q2.dPoint[0],q2.dPoint[1],"var(--predict)","你补的 D",8);
+      $("legend").innerHTML='<span>偏轴小题：曲线先藏起来，只给三个点</span>';
+      $("maincap").textContent="A、B 一样高。先放轴，再给 C 补一个同高伙伴 D；交出后才揭开曲线。";
+    }else{
+      s+=curveSVG(function(x){return x*x;},"var(--orig)",3);
+      q2.records.forEach(function(r){
+        var rx=(typeof r==="number")?Math.sqrt(r):r.x, ry=rx*rx;
+        s+=lineSVG(-rx,ry,rx,ry,"var(--predict)","4 5",2);
+        s+=ptSVG(-rx,ry,"var(--predict)","",6);s+=ptSVG(rx,ry,"var(--predict)","",6);
+        if(typeof r==="object"&&r.mid)s+=ptSVG(0,ry,"var(--target)","中点",8);
+      });
+      if(q2.free){
+        var ax=q2.freeA,bx=q2.freeB;
+        s+=lineSVG(ax,ax*ax,bx,bx*bx,"var(--curve)",null,2.4);
+        s+=ptSVG(ax,ax*ax,"var(--curve)","A 锁住 ("+fmt(ax)+","+fmt(ax*ax)+")");
+        s+=ptSVG(bx,bx*bx,"var(--curve)","B 拖我 ("+fmt(bx)+","+fmt(bx*bx)+")");
+        s+=ptSVG((ax+bx)/2,(ax*ax+bx*bx)/2,"var(--target)","新中点",9);
+        if(q2.counter)s+=ptSVG(0,(ax*ax+bx*bx)/2,"var(--predict)","旧中点淡影",6);
+      }else{
+        var px=q2.pairX,py=px*px;
+        s+=lineSVG(-px,py,px,py,"rgba(0,0,0,0)",null,30);
+        s+=lineSVG(-px,py,px,py,"var(--curve)",null,2.4);
+        s+=ptSVG(-px,py,"var(--curve)","("+fmt(-px)+","+fmt(py)+")");
+        s+=ptSVG(px,py,"var(--curve)","("+fmt(px)+","+fmt(py)+")");
+      }
+      s+=ptSVG(2,4,"var(--predict)","挑中的点 (2,4)",7);
+      if(q2.mirrorPred)s+=ptSVG(q2.mirrorPred[0],q2.mirrorPred[1],"var(--predict)","你预测的镜像",8);
+      if(q2.folded&&q2.axisX!=null){
+        var fx=2*q2.axisX-2;
+        s+=ptSVG(fx,4,"var(--target)","试折落点 ("+fmt(fx)+",4)",9);
+      }
+      if(q2.axisX!=null)s+=vlineSVG(q2.axisX,"var(--target)","7 6","我猜的镜线 x="+fmt(q2.axisX));
+      $("legend").innerHTML='<span><span class="sw" style="border-color:var(--curve)"></span>等高线（拖线本身或任一橙点）</span>'+
+        '<span>中点先藏着，留中点后才出现</span>';
+      $("maincap").textContent=q2.free?
+        "已松开等高：A 锁住，单拖 B 沿曲线移动，自己造一个中点偏离轴的反例，再拖回恢复。":
+        "先自放候选镜线、预测 (2,4) 的镜像，再试折；拖等高线留两条弦，点留中点才出现中点。";
     }
-    $("legend").innerHTML='<span><span class="sw" style="border-color:var(--curve)"></span>等高线（拖线本身或任一橙点）</span>'+
-      '<span><span class="sw" style="border-color:var(--target)"></span>橙色两点连线的中点'+(S.q2.axisX!=null?" / 你放的镜线":"")+'</span>';
-    $("maincap").textContent="拖等高线本身上下移动，或拖任一橙点，两点始终一样高；短按图面放镜线。紫点是连线中点。";
   }
   if(e==="q3"){
-    if(!S.q3.moved){
-      s+=curveSVG(function(x){return x*x;},"var(--orig)",3.5);
-      s+=ptSVG(-2,4,"var(--curve)","P(−2,4)");
-      s+=ptSVG(1,1,"var(--curve)","Q(1,1)");
-      s+=ptSVG(0,0,"var(--target)","顶点 (0,0)",7);
-      s+=ptSVG(2,-1,"var(--predict)","新顶点 (2,−1)",7);
-    }else{
-      s+=curveSVG(function(x){return x*x;},"var(--predict)",2.2,"6 6");
-      s+=curveSVG(function(x){var d=x-2;return d*d-1;},"var(--orig)",3.5);
-      s+=ptSVG(2,-1,"var(--target)","新顶点 (2,−1)",7);
-      s+=ptSVG(0,3,"var(--curve)","P′ 真位置");
-      s+=ptSVG(3,0,"var(--curve)","Q′ 真位置");
+    var q3=S.q3,ox=q3.offset.x,oy=q3.offset.y;
+    s+=curveSVG(function(x){return x*x;},"var(--predict)",2.2,"6 6");
+    s+=curveSVG(function(x){var d=x-ox;return d*d+oy;},"var(--orig)",3.5);
+    s+=ptSVG(-2,4,"var(--predict)","旧 P(−2,4)",7);
+    s+=ptSVG(1,1,"var(--predict)","旧 Q(1,1)",7);
+    s+=ptSVG(ox,oy,"var(--target)","顶点 ("+fmt(ox)+","+fmt(oy)+")",8);
+    s+=ptSVG(-2+ox,4+oy,"var(--curve)","P 现在");
+    s+=ptSVG(1+ox,1+oy,"var(--curve)","Q 现在");
+    if(ox||oy){
+      s+=lineSVG(0,0,ox,oy,"var(--target)","3 4",2.4);
+      s+=lineSVG(-2,4,-2+ox,4+oy,"var(--target)","3 4",2.4);
+      s+=lineSVG(1,1,1+ox,1+oy,"var(--target)","3 4",2.4);
+      s+='<text x="'+X(ox/2)+'" y="'+(Y(oy/2)-12)+'" font-size="15" fill="var(--target)">位移箭头</text>';
     }
-    if(S.q3.pred.P)s+=ptSVG(S.q3.pred.P[0],S.q3.pred.P[1],"var(--predict)","预测 P′",7);
-    if(S.q3.pred.Q)s+=ptSVG(S.q3.pred.Q[0],S.q3.pred.Q[1],"var(--predict)","预测 Q′",7);
-    $("legend").innerHTML='<span><span class="sw" style="border-color:var(--orig)"></span>图象</span>'+
-      '<span><span class="sw" style="border-color:var(--predict)"></span>你的预测针</span>';
-    $("maincap").textContent=S.q3.moved?
-      "整图已平移：灰针是你的预测，橙点是 P′、Q′ 真正搬到的位置，直接对照，不用再点一遍。":
-      "先插预测针：点图放下 P′、Q′ 的预测位置（落点自动对齐到半格），再平移整图对照。";
+    s+=ptSVG(2,-1,"var(--predict)","目标顶点 (2,−1)",7);
+    if(q3.pred.P)s+=ptSVG(q3.pred.P[0],q3.pred.P[1],"var(--predict)","预测 P′",7);
+    if(q3.pred.Q)s+=ptSVG(q3.pred.Q[0],q3.pred.Q[1],"var(--predict)","预测 Q′",7);
+    if(q3.moved&&q3.identityFixed)s+=ptSVG(4,3,"var(--target)","新点 (4,3) 送回旧图",8);
+    if(q3.backPoint)s+=ptSVG(q3.backPoint[0],q3.backPoint[1],"var(--target)","你送回的位置",8);
+    $("legend").innerHTML='<span><span class="sw" style="border-color:var(--orig)"></span>整图（抓住拖动）</span>'+
+      '<span><span class="sw" style="border-color:var(--predict)"></span>旧图与预测针</span>';
+    $("maincap").textContent=!q3.moved?
+      "先插 P′、Q′ 预测针，再抓住整图（拖曲线）把顶点送到 (2,−1)，P、Q 跟着同移。":
+      "整图已到位。两针都在曲线上不等于身份对：用位移箭头核对，亲手改针；再把新点 (4,3) 送回旧图。";
   }
   if(e==="q4"){
     var a=S.q4.a;
@@ -422,24 +458,23 @@ function drawGraph(){
     s+=curveSVG(function(x){var d=x-1;return a*d*d+1;},"var(--orig)",3.5);
     s+=ptSVG(1,1,"var(--target)","固定点 (1,1)",7);
     var ty=a*4+1;
-    s+=ptSVG(3,ty,"var(--curve)","x=3 处");
-    if(S.q4.mirrorY!=null)s+=hlineSVG(S.q4.mirrorY,"var(--target)","7 6","你放的镜线 y="+fmt(S.q4.mirrorY));
+    if(S.q4.records[String(a)]!=null)s+=ptSVG(3,ty,"var(--curve)","x=3 处");
+    if(Object.keys(S.q4.records).length>=4&&S.q4.mirrorY!=null)
+      s+=hlineSVG(S.q4.mirrorY,"var(--target)","7 6","你放的镜线 y="+fmt(S.q4.mirrorY));
     $("legend").innerHTML='<span><span class="sw" style="border-color:var(--orig)"></span>y=a(x−1)²+1</span>'+
       '<span><span class="sw" style="border-color:var(--curve)"></span>追踪点 x=3</span>';
-    $("maincap").textContent="顶点固定在 (1,1)，只改变 a。橙点是 x=3 处的高度，先预测再记录。";
+    $("maincap").textContent="顶点固定在 (1,1)。连续拖曲线改变 a；预测阶段不显示 x=3 橙点和镜线，记录后才出现。";
   }
   if(e==="q5"){
-    var q=S.q5,fn,h,k,r1,r2;
-    if(q.mode==="root"){r1=1;r2=q.r2;h=(r1+r2)/2;k=-((r2-r1)/2)*((r2-r1)/2);
-      fn=function(x){return (x-r1)*(x-r2);};}
-    else{h=2;k=q.k;fn=function(x){var d=x-2;return d*d+k;};
-      r1=k<0?2-Math.sqrt(-k):null;r2=k<0?2+Math.sqrt(-k):null;}
+    var q=S.q5,pp=q5Params(),fn=pp.fn,h=pp.h,k=pp.k,r1=pp.r1,r2=pp.r2;
     s+=curveSVG(fn,"rgba(0,0,0,0)",30); /* 曲线粗热区，可直接拖曲线本体 */
     s+=curveSVG(fn,"var(--orig)",3.5);
     if(r1!=null){s+=ptSVG(r1,0,"var(--curve)","根 "+fmt(r1),7);
       if(Math.abs(r2-r1)>0.01)s+=ptSVG(r2,0,"var(--curve)","根 "+fmt(r2),7);}
     s+=ptSVG(h,k,"var(--target)","顶点 ("+fmt(h)+","+fmt(k)+")",7);
     s+=ptSVG(0,fn(0),"var(--predict)","纵截距 "+fmt(fn(0)),7);
+    (q.trace||[]).forEach(function(tp){s+=ptSVG(tp[0],tp[1],"var(--curve)","",5);});
+    if(q.traceDone)s+=curveSVG(function(x){var d=x-1;return -d*d;},"var(--curve)",2.4,"6 5");
     $("legend").innerHTML='<span><span class="sw" style="border-color:var(--orig)"></span>当前曲线（a=1 锁定）</span>'+
       '<span><span class="sw" style="border-color:var(--curve)"></span>根</span>';
     $("maincap").textContent=q.mode==="root"?
@@ -467,7 +502,7 @@ function drawGraph(){
       if(pts.length>1){var sorted=pts.slice().sort(function(m,n){return m[0]-n[0];});
         var d="";sorted.forEach(function(p,i){d+=(i?"L":"M")+X(p[0])+" "+Y(p[1])+" ";});
         s+='<path d="'+d+'" fill="none" stroke="var(--orig)" stroke-width="2.4" stroke-dasharray="5 4"/>';}
-      $("maincap").textContent="参照曲线已收起。点图逐点画出你的曲线（落点自动对齐到四分之一格），虚线只是你的落点连线；再点同一点可删。";
+      $("maincap").textContent="参照曲线已收起。点图逐点画出你的曲线（落点自动对齐到四分之一格），同列再点改高度，再点同一点可删，可撤回。";
     }
     $("legend").innerHTML='<span><span class="sw" style="border-color:var(--orig)"></span>你的曲线 / 落点</span>'+
       '<span><span class="sw" style="border-color:var(--predict)"></span>给定条件</span>';
@@ -513,6 +548,24 @@ function slotNum(path,val,label){
 function numInput(path,val,label){
   return '<label class="pt-lab">'+esc(label)+' '+slotNum(path,val,label)+'</label>';
 }
+
+function signedTerm(v,varName){
+  if(Math.abs(v)<1e-9)return "";
+  var mag=Math.abs(v)===1&&varName?"":fmt(Math.abs(v));
+  return (v<0?"−":"+")+mag+(varName||"");
+}
+function q5Params(){
+  var q=S.q5,h,k,r1,r2;
+  if(q.mode==="root"){r1=1;r2=q.r2;h=(r1+r2)/2;k=-Math.pow((r2-r1)/2,2);}
+  else{h=2;k=q.k;r1=k<0?2-Math.sqrt(-k):(k===0?2:null);r2=k<0?2+Math.sqrt(-k):(k===0?2:null);}
+  var b=-2*h,c=h*h+k;
+  var general="y=x²"+signedTerm(b,"x")+signedTerm(c,"");
+  var vertex="y=(x"+signedTerm(-h,"")+")²"+signedTerm(k,"");
+  if(h===0)vertex="y=x²"+signedTerm(k,"");
+  var factored=(r1==null)?"无实根":"y=(x"+signedTerm(-r1,"")+")(x"+signedTerm(-r2,"")+")";
+  return {h:h,k:k,r1:r1,r2:r2,general:general,vertex:vertex,factored:factored,
+    fn:function(x){var d=x-h;return d*d+k;}};
+}
 function fragPreview(text){
   return '<div class="frag-preview">你拼的理由：'+esc(text)+'</div>';
 }
@@ -550,7 +603,7 @@ function fragRow(path,options,current,prefix,suffix){
   return s;
 }
 function doneBanner(text){return '<div class="done-banner">✓ '+esc(text)+'</div>';}
-function ptsStatus(pts,min,exact){
+function ptsStatus(pts,min,exact,axis){
   var n=pts.length;
   var head="已落 "+n+" 个点"+(exact?" / "+min+" 个":"（至少 "+min+" 个")+
     (exact?(n<min?"，还差 "+(min-n)+" 个":n>min?"，多了 "+(n-min)+" 个，点掉多余的":"，个数够了"):"")+
@@ -562,9 +615,12 @@ function ptsStatus(pts,min,exact){
     var gap=0;for(var i=1;i<xs.length;i++)gap=Math.max(gap,xs[i]-xs[i-1]);
     cov+="，相邻落点最大横向间隔 "+fmt(Math.round(gap*100)/100);
   }
-  var left=xs.filter(function(x){return x<0;}).length,
-      right=xs.filter(function(x){return x>0;}).length;
-  cov+="；纵轴左边 "+left+" 个、右边 "+right+" 个";
+  var ax=(axis==null?0:axis);
+  var left=xs.filter(function(x){return x<ax-0.01;}).length,
+      right=xs.filter(function(x){return x>ax+0.01;}).length,
+      onAxis=xs.filter(function(x){return Math.abs(x-ax)<=0.01;}).length;
+  cov+="；对称轴 x="+fmt(ax)+" 左边 "+left+" 个、右边 "+right+" 个"+
+    (onAxis?"、轴上（顶点）"+onAxis+" 个":"");
   if(left===0||right===0)cov+="，有一侧还没落点";
   return head+cov+"。";
 }
@@ -609,6 +665,7 @@ function panelHTML(){
     numInput("q1.rises.r3",q.rises.r3,"x 从 2 到 3，升高")+'</div>'+
     '<h3>第二步：补点</h3>'+
     '<p class="big-q">点图补出 x=4、x=5 的点，再补左半边 x=−1、−2、−3 的点。已补 '+placed.length+' / 5 个'+(placed.length<5?'，还缺 x='+need.filter(function(x){return q.pts[x]==null;}).map(fmt).join('、')+' 的点':'，个数够了')+'。</p>'+
+    (placed.length<5?'<h3>第三步：说规律</h3><p class="big-q">先把五个点补出来（你的预测），规律选项随后开放。</p>':
     '<h3>第三步：说规律</h3>'+
     fragRow("q1.reason.diff",[["odd","1、3、5、7、9 这样的奇数"],["same","每次都升一样高"],["double","每次升高翻倍"]],
       q.reason.diff,"相邻高度差依次是","。")+
@@ -617,63 +674,108 @@ function panelHTML(){
     fragPreview("相邻高度差依次是"+
       ({odd:"1、3、5、7、9 这样的奇数",same:"每次都升一样高",double:"每次升高翻倍"}[q.reason.diff]||"＿＿")+
       "。左半边的点"+
-      ({same:"和右边对应点一样高",lower:"比右边对应点低",higher:"比右边对应点高"}[q.reason.left]||"＿＿")+"。")+
+      ({same:"和右边对应点一样高",lower:"比右边对应点低",higher:"比右边对应点高"}[q.reason.left]||"＿＿")+"。"))+
     supplementHTML("q1.extra",q.extra)+
     '<div class="inrow"><button class="btn primary" data-act="q1-submit">交出补点与规律</button></div>'+
     (q.done?doneBanner("实验一完成：高度差 1、3、5、7、9，曲线是 y=x²，左右等高。"):"");
   }
   if(e==="q2"){
     var q=S.q2;
+    var recRows=q.records.map(function(r,i){
+      var rx=(typeof r==="number")?Math.sqrt(r):r.x, ry=rx*rx;
+      return '<li>弦 '+(i+1)+'：高度 '+fmt(ry)+'，两端 ('+fmt(-rx)+','+fmt(ry)+')、('+fmt(rx)+','+fmt(ry)+') '+
+        ((typeof r==="object"&&r.mid)?'中点已留（在 x=0 上）':
+          '<button class="btn small" data-act="q2-mid" data-arg="'+i+'">留中点</button>')+'</li>';
+    }).join("");
     return '<span class="stage-tag">实验二 · 寻找对称轴</span>'+
-    '<div class="exp-q">两点一样高，把它们的中点留下，会出现什么？怎样破坏它？</div>'+
-    '<div class="known">已知条件：曲线是实验一补出的 y=x²。橙色两点始终一样高，紫点是它们连线的中点。</div>'+
-    '<h3>第一步：拖等高线，记录两个不同高度</h3>'+
-    '<p class="big-q">当前这对点高度 y='+fmt(q.pairX*q.pairX)+'。已记录 '+q.records.length+
-      ' / 2 个不同高度'+(q.records.length?"（"+q.records.map(fmt).join("、")+"）":"")+
-      (q.records.length>=2?"，记录够了。":"，还缺 "+(2-q.records.length)+" 个不同高度。")+'</p>'+
-    '<div class="inrow"><button class="btn" data-act="q2-record">记录这一对等高点</button></div>'+
-    '<h3>第二步：你来放镜线</h3>'+
-    '<p class="big-q">点一下图放下你认为的对称轴（镜线）'+
-      (q.axisX!=null?"，当前在 x="+fmt(q.axisX):"")+'。再点一下可改位置；拖动等高线是移等高点。</p>'+
-    (q.records.length>=2?
-    '<h3>第三步：破坏它</h3>'+
-    '<p class="big-q">图上灰点 A(−2,4) 与 B(3,9) 不一样高。它们中点的横坐标是多少？</p>'+
-    '<div class="inrow">'+numInput("q2.mid",q.mid,"AB 中点的横坐标 x =")+'</div>'+
-    fragRow("q2.reason",[["off","中点偏离了镜线，等高才保证中点在轴上"],
-      ["on","中点还在镜线上，不等高也没关系"]],q.reason,"所以","。")+
-    fragPreview("所以"+
-      ({off:"中点偏离了镜线，等高才保证中点在轴上",on:"中点还在镜线上，不等高也没关系"}[q.reason]||"＿＿")+"。")+
-    supplementHTML("q2.extra",q.extra):"")+
-    '<div class="inrow"><button class="btn primary" data-act="q2-submit">交出镜线与反例</button></div>'+
-    (q.done?doneBanner("实验二完成：等高点的中点都在 x=0 上，对称轴是 x=0；不等高时中点偏离。"):"");
+    '<div class="exp-q">把曲线沿哪条竖线折过去，两边能重合？怎样把这句话推翻？</div>'+
+    '<div class="known">已知条件：曲线是实验一补出的 y=x²。中点先藏着，不自动给反例。</div>'+
+    '<h3>第一步：自放候选镜线，预测镜像，试折</h3>'+
+    '<div class="inrow"><button class="btn'+(q.mode==="axis"?" sel":"")+'" data-act="q2-mode" data-arg="axis">放候选镜线</button>'+
+    '<button class="btn'+(q.mode==="mirror"?" sel":"")+'" data-act="q2-mode" data-arg="mirror">预测 (2,4) 的镜像</button>'+
+    '<button class="btn" data-act="q2-fold">试折</button></div>'+
+    '<p class="big-q">我猜的镜线：'+(q.axisX!=null?"x="+fmt(q.axisX):"还没放")+
+      '；预测镜像：'+(q.mirrorPred?"("+fmt(q.mirrorPred[0])+","+fmt(q.mirrorPred[1])+")":"还没点")+
+      (q.folded?"。试折落点已在图上，没落回曲线就移动镜线再试。":"。点图操作，再点试折看落点。")+'</p>'+
+    '<h3>第二步：拖等高线，留两条弦</h3>'+
+    '<p class="big-q">当前高度 y='+fmt(q.pairX*q.pairX)+'。已留 '+q.records.length+' / 2 条不同高度的弦。</p>'+
+    '<div class="inrow"><button class="btn" data-act="q2-record">留下这条弦</button></div>'+
+    (recRows?'<ul class="framelist">'+recRows+'</ul>':"")+
+    '<h3>第三步：松开等高，自己造反例再恢复</h3>'+
+    (!q.free?
+      '<div class="inrow"><button class="btn" data-act="q2-free">松开等高（锁住 A，单拖 B）</button></div>'+
+      '<p class="big-q">任取两点，中点总在轴上吗？松开后单拖 B，把中点拖离轴，再拖回与 A 等高。</p>'
+      :
+      '<p class="big-q">A 锁在 x='+fmt(q.freeA)+'，B 现在 x='+fmt(q.freeB)+
+        '，新中点横坐标 '+fmt((q.freeA+q.freeB)/2)+'。'+
+        (q.counter?"反例已保存；把 B 拖回与 A 等高（且不是同一点）恢复。":"把中点拖离轴后保存反例。")+
+        (q.restored?" 已恢复等高。":"")+'</p>'+
+      '<div class="inrow"><button class="btn" data-act="q2-counter">保存当前反例</button></div>')+
+    '<h3>第四步：偏轴迁移</h3>'+
+    '<div class="inrow"><button class="btn'+(q.view==="transfer"?" sel":"")+'" data-act="q2-view" data-arg="transfer">去偏轴小题（只给 A、B、C）</button>'+
+    '<button class="btn'+(q.view==="main"?" sel":"")+'" data-act="q2-view" data-arg="main">回主图</button></div>'+
+    (q.view==="transfer"?
+      '<p class="big-q">A(−3,4)、B(2,4)、C(0,−2) 在同一条竖直轴抛物线上。轴在哪里？只添一个点，给 C 找同高伙伴。</p>'+
+      '<div class="inrow"><button class="btn'+(q.mode==="axis2"?" sel":"")+'" data-act="q2-mode" data-arg="axis2">放轴</button>'+
+      '<button class="btn'+(q.mode==="d"?" sel":"")+'" data-act="q2-mode" data-arg="d">补 D 点</button>'+
+      '<button class="btn" data-act="q2-transfer">交出轴与 D，揭开曲线</button></div>'+
+      '<p class="big-q">你放的轴：'+(q.axis2!=null?"x="+fmt(q.axis2):"还没放")+
+        '；D：'+(q.dPoint?"("+fmt(q.dPoint[0])+","+fmt(q.dPoint[1])+")":"还没补")+'。</p>':"")+
+    '<h3>选做深挖 · 抽象函数</h3>'+
+    '<p class="big-q">没有图：f(−3)=f(7)，对称轴 x = ? 再由 f(1)=f(3) 推出一般写法。</p>'+
+    '<div class="inrow">'+numInput("q2.abs.axis",q.abs.axis,"对称轴 x =")+'</div>'+
+    fragRow("q2.abs.form",[["sym","f(h−t)=f(h+t)"],["same","f(h−t)=f(t−h)"],["shift","f(h−t)=f(h−t)+t"]],
+      q.abs.form,"轴为 x=h 时，","。")+
+    '<div class="inrow"><button class="btn" data-act="q2-abs">交出抽象深挖（选做）</button></div>'+
+    (q.abs.done?doneBanner("抽象深挖完成：f(−3)=f(7) 给出轴 x=2；等高即 f(h−t)=f(h+t)。"):"")+
+    supplementHTML("q2.extra",q.extra)+
+    '<div class="inrow"><button class="btn primary" data-act="q2-submit">交出对称轴探究</button></div>'+
+    (q.done?doneBanner("实验二完成：等高弦中点在 x=0；自造反例中点偏离；偏轴小题轴 x=−0.5、D(−1,−2)。"):"");
   }
   if(e==="q3"){
     var q=S.q3;
     return '<span class="stage-tag">实验三 · 平移追踪</span>'+
-    '<div class="exp-q">顶点要搬到 (2,−1)，两个指定的老点会落在哪里？</div>'+
+    '<div class="exp-q">两针都在新曲线上，就一定摆对了吗？它是谁搬来的？</div>'+
     '<div class="known">已知条件：旧图 y=x²，顶点 (0,0)，老点 P(−2,4)、Q(1,1)。整图平移后顶点到 (2,−1)，形状不变。</div>'+
     (!q.moved?
-    '<h3>第一步：先插预测针</h3>'+
+    '<h3>第一步：先插预测针，再亲手拖整图</h3>'+
     '<div class="inrow"><button class="btn'+(q.mode==="P"?" sel":"")+'" data-act="q3-mode" data-arg="P">预测 P′ 的位置</button>'+
     '<button class="btn'+(q.mode==="Q"?" sel":"")+'" data-act="q3-mode" data-arg="Q">预测 Q′ 的位置</button></div>'+
     '<p class="big-q">预测 P′：'+(q.pred.P?"("+fmt(q.pred.P[0])+","+fmt(q.pred.P[1])+")":"还没插")+
-      '；预测 Q′：'+(q.pred.Q?"("+fmt(q.pred.Q[0])+","+fmt(q.pred.Q[1])+")":"还没插")+'。预测可以错，先留下你的判断。</p>'+
-    '<div class="inrow"><button class="btn primary" data-act="q3-move">平移整图，对照预测</button></div>'
+      '；预测 Q′：'+(q.pred.Q?"("+fmt(q.pred.Q[0])+","+fmt(q.pred.Q[1])+")":"还没插")+
+      '。预测可以错。两针插好后，抓住曲线把顶点拖到 (2,−1)，P、Q 会绕到轴另一边吗？</p>'
     :
-    '<h3>第二步：对照你的预测</h3>'+
-    '<p class="big-q">你预测 P′ 在 ('+fmt(q.pred.P[0])+','+fmt(q.pred.P[1])+')，真位置是 (0,3)；'+
-      '预测 Q′ 在 ('+fmt(q.pred.Q[0])+','+fmt(q.pred.Q[1])+')，真位置是 (3,0)。'+
-      '灰针和橙点差在哪？每个点都向右 2、向下 1。</p>'+
-    '<h3>第三步：写新公式，回查旧输入</h3>'+
+    '<h3>第二步：用位移箭头核对身份，亲手改针</h3>'+
+    '<p class="big-q">'+(q.challenge?
+      "你的两针都对。现在看挑战针：它们都压在新曲线上，却身份错配。把顶点箭头平移到旧 P、旧 Q，亲手把针改到箭头终点。":
+      "把顶点的位移箭头平移到旧 P、旧 Q：箭头终点和你的针重合吗？不重合就亲手改针。")+
+      (q.identityFixed?" 身份已纠正。":"")+'</p>'+
+    '<div class="inrow"><button class="btn'+(q.mode==="fixP"?" sel":"")+'" data-act="q3-mode" data-arg="fixP">改 P′ 针</button>'+
+    '<button class="btn'+(q.mode==="fixQ"?" sel":"")+'" data-act="q3-mode" data-arg="fixQ">改 Q′ 针</button></div>'+
+    '<h3>第三步：倒着追</h3>'+
+    '<p class="big-q">新图上的点 (4,3)，原来在哪里？点图把它送回旧图'+
+      (q.backPoint?"，你送到 ("+fmt(q.backPoint[0])+","+fmt(q.backPoint[1])+")":"")+
+      '。送对后一般式 g(x)=f(x−2)−1 才出现。</p>'+
+    '<div class="inrow"><button class="btn'+(q.mode==="back"?" sel":"")+'" data-act="q3-mode" data-arg="back">送回旧图</button></div>'+
+    (q.backPoint&&approx(q.backPoint[0],2,0.26)&&approx(q.backPoint[1],4,0.26)?
+      '<p class="big-q">一般式：g(x)=f(x−2)−1。向右搬 2 格，查旧输入要往左回 2 格。</p>':"")+
+    '<h3>第四步：写新公式</h3>'+
     '<div class="inrow"><span class="pt-lab">新图 y=(x−</span>'+
     slotNum("q3.eq.h",q.eq.h,"公式中的 h")+
     '<span class="pt-lab">)²+</span>'+
     slotNum("q3.eq.k",q.eq.k,"公式中的 k")+
     '<span class="pt-lab">（k 带符号填，正负点 ± 按钮）</span></div>'+
     '<div class="frag-preview" id="q3-eq-preview">'+esc(q3EqPreview())+'</div>'+
-    '<div class="inrow">'+numInput("q3.back",q.back,"新图上的点 (3,0)，在旧图上是 x =")+'</div>'+
+    '<h3>选做挑战 · 陌生折线与换输入</h3>'+
+    '<p class="big-q">无公式折线 A(−2,1)、B(0,3)、C(3,−1)，只告诉你 B 搬到 (−1,5)。A、C 搬到哪里？</p>'+
+    '<div class="inrow">'+numInput("q3.deep.ax",q.deep.ax,"A′ 的 x =")+numInput("q3.deep.ay",q.deep.ay,"A′ 的 y =")+
+    numInput("q3.deep.cx",q.deep.cx,"C′ 的 x =")+numInput("q3.deep.cy",q.deep.cy,"C′ 的 y =")+'</div>'+
+    fragRow("q3.deep.u",[["half","(u+3)/2"],["minus","u−3"],["double","2u−3"]],
+      q.deep.u,"f(2x−3) 中旧输入 u 对应新输入 x =","。")+
+    '<div class="inrow"><button class="btn" data-act="q3-deep">交出选做挑战</button></div>'+
+    (q.deep.done?doneBanner("选做完成：A′(−3,3)、C′(2,1)，定义域 [−3,2]；f(2x−3) 中 x=(u+3)/2，不是纯平移。"):"")+
     '<div class="inrow"><button class="btn primary" data-act="q3-submit">交出平移结果</button></div>')+
-    (q.done?doneBanner("实验三完成：P′=(0,3)，Q′=(3,0)，新图 y=(x−2)²−1。每个点都跟着顶点一起搬。"):"");
+    (q.done?doneBanner("实验三完成：P′=(0,3)，Q′=(3,0)，新图 y=(x−2)²−1；新点 (4,3) 原来在 (2,4)。"):"");
   }
   if(e==="q4"){
     var q=S.q4,vals=[2,0.5,0,-2];
@@ -712,13 +814,14 @@ function panelHTML(){
     var q=S.q5;
     var noRoots=q.mode==="vertex"&&q.k>0, doubleRoot=q.mode==="vertex"&&q.k===0;
     var paired=!!(q.cards.roots&&q.cards.vertex&&q.cards.intercept);
-    var cards='<div class="cards">'+
-      '<div class="fcard"><h4>一般式</h4><div class="eq">y=x²−4x+3</div>'+
+    var pp=q5Params();
+    var cards='<p class="sub">当前曲线的三张式卡（随拖动同源更新）：</p><div class="cards">'+
+      '<div class="fcard"><h4>一般式</h4><div class="eq">'+pp.general+'</div>'+
         (paired?'<div>一眼能看：纵截距</div>':"")+'</div>'+
-      '<div class="fcard"><h4>顶点式</h4><div class="eq">y=(x−2)²−1</div>'+
+      '<div class="fcard"><h4>顶点式</h4><div class="eq">'+pp.vertex+'</div>'+
         (paired?'<div>一眼能看：轴与最值</div>':"")+'</div>'+
       '<div class="fcard'+(noRoots?" off":"")+'"><h4>因式分解式</h4><div class="eq">'+
-        (noRoots?"（无实根，这张卡收起）":"y=(x−1)(x−3)")+'</div>'+
+        (noRoots?"无实根":pp.factored)+'</div>'+
         (paired?'<div>一眼能看：零点</div>':"")+'</div></div>'+
       (paired?'<p class="sub">三处都选完了，卡片说明打开了，和你的选择对一对。</p>':
         '<p class="sub">卡片只给式子：三处都选完，你的判断留下后，说明才会打开。</p>');
@@ -739,14 +842,19 @@ function panelHTML(){
       "；想一眼看出纵截距，用"+
       ({general:"一般式",vertex:"顶点式",factored:"因式分解式"}[q.cards.intercept]||"＿＿")+"。")+
     cards+
-    '<h3>第二步：拖图，记录三种状态</h3>'+
+    '<h3>第二步：先猜轴，再拖图记录三种状态</h3>'+
+    '<p class="big-q">左根锁在 1。右根从 3 拖到 4 之前先猜：轴会移到 x = ?'+
+      (q.axisLocked?" 已锁定猜测 x="+fmt(parseNum(q.axisPred))+"，现在拖右根到 4 对照。":"")+
+      (q.axisChecked?" 已对照：轴到 x=2.5。":"")+'</p>'+
+    '<div class="inrow">'+numInput("q5.axisPred",q.axisPred,"我猜轴移到 x =")+
+    '<button class="btn" data-act="q5-axis-lock">锁定猜测</button></div>'+
     '<div class="inrow"><button class="btn'+(q.mode==="root"?" sel":"")+'" data-act="q5-mode" data-arg="root">拖根（锁 a 和左根）</button>'+
     '<button class="btn'+(q.mode==="vertex"?" sel":"")+'" data-act="q5-mode" data-arg="vertex">拖顶点上下（锁 a 和轴）</button></div>'+
     '<p class="big-q">当前状态：'+(noRoots?"没有实根":doubleRoot?"两个根重合（相切）":"两个不同的根")+
       '。已记录：'+(["two","double","none"].filter(function(k){return q.states[k];})
         .map(function(k){return {two:"两根",double:"重根",none:"无实根"}[k];}).join("、")||"还没有")+'。</p>'+
     '<div class="inrow"><button class="btn" data-act="q5-record">记录当前状态</button></div>'+
-    '<h3>第三步：把原式换两种写法</h3>'+
+    '<h3>第三步：起始图的原式换两种写法</h3><p class="sub">起始图：y=x²−4x+3（与上面当前式卡分开）。</p>'+
     '<div class="inrow"><span class="pt-lab">x²−4x+3 = (x−</span>'+
     slotNum("q5.conv.h",q.conv.h,"顶点式中的 h")+
     '<span class="pt-lab">)²−1 = (x−</span>'+
@@ -755,6 +863,12 @@ function panelHTML(){
     slotNum("q5.conv.r2",q.conv.r2,"第二个根")+
     '<span class="pt-lab">)</span></div>'+
     '<div class="frag-preview" id="q5-conv-preview">'+esc(q5ConvPreview())+'</div>'+
+    '<h3>选做深挖 · 顶点轨迹</h3>'+
+    '<p class="big-q">左根固定拖右根，顶点在图上留痕（已留 '+q.trace.length+' 个位置）。顶点 (h,k) 走的是哪条轨迹？先猜再揭示。</p>'+
+    fragRow("q5.traceGuess",[["neg","k=−(h−1)²"],["pos","k=(h−1)²"],["line","k=−h+1"]],
+      q.traceGuess,"顶点轨迹是","。")+
+    '<div class="inrow"><button class="btn" data-act="q5-trace">揭示轨迹（选做）</button></div>'+
+    (q.traceDone?doneBanner("顶点轨迹深挖完成：左根固定时 k=−(h−1)²，顶点沿一条开口向下的抛物线走。"):"")+
     '<div class="inrow"><button class="btn primary" data-act="q5-submit">交出三式联动</button></div>'+
     (q.done?doneBanner("实验五完成：x²−4x+3=(x−2)²−1=(x−1)(x−3)；上移相切、再上移无实根，因式卡收起。"):"");
   }
@@ -769,8 +883,9 @@ function panelHTML(){
       '<div class="known">已知条件：两条曲线共用零点 −1 和 3。先构造两条不同的曲线。</div>'+
       '<div class="inrow">'+numInput("q6.a1",q.a1,"第一条曲线的 a =")+
       numInput("q6.a2",q.a2,"第二条曲线的 a =")+'</div>'+
-      '<p class="big-q">a 不能为 0，两条曲线的 a 不能相同。根相同，图可以完全不同。</p>'+
-      '<div class="inrow"><button class="btn primary" data-act="q6-lock">两条曲线都经过 (0,3) 时，哪条留下？</button></div>'+
+      '<p class="big-q">a 不能为 0，两条曲线的 a 不能相同。根相同，图可以完全不同。允许两条都不经过 (0,3)；如果一条也没有，请调出一条。</p>'+
+      fragRow("q6.keepCount",[["0","0 条"],["1","1 条"],["2","2 条"]],q.keepCount,"加上经过 (0,3)，能留下","。")+
+      '<div class="inrow"><button class="btn primary" data-act="q6-lock">加上经过 (0,3)，你造的曲线有几条能留下？</button></div>'+
       (q.doneA?doneBanner("作品 A 已完成。"):"");
     }
     if(q.tab==="A"){
@@ -778,7 +893,7 @@ function panelHTML(){
       '<div class="known">已知条件：零点 −1、3，并且经过 (0,3)。参照曲线已收起，凭理解复画唯一的那条。</div>'+
       '<p class="big-q">点图逐点画出曲线：至少 5 个点，要包含两个零点、顶点和两对等高点。'+ptsStatus(q.ptsA,5)+'</p>'+
       '<div class="inrow">'+numInput("q6.axisA",q.axisA,"这条曲线的对称轴 x =")+
-      '<button class="btn" data-act="q6-clear" data-arg="A">清空落点</button></div>'+
+      '<button class="btn" data-act="q6-undo" data-arg="A">撤回落点</button><button class="btn" data-act="q6-clear" data-arg="A">清空落点</button></div>'+
       '<div class="inrow"><button class="btn primary" data-act="q6-submitA">交出作品 A</button></div>'+
       (q.doneA?doneBanner("作品 A 完成：加点后曲线被锁定，顶点 (1,4)，开口向下。"):"");
     }
@@ -786,7 +901,7 @@ function panelHTML(){
     '<div class="known">已知条件：零点 −2、4，并且经过 (0,−4)。空图重建，不要照抄 A。</div>'+
     '<p class="big-q">点图逐点画出曲线：至少 5 个点，要包含两个零点、顶点和两对等高点。'+ptsStatus(q.ptsB,5)+'</p>'+
     '<div class="inrow">'+numInput("q6.axisB",q.axisB,"这条曲线的对称轴 x =")+
-    '<button class="btn" data-act="q6-clear" data-arg="B">清空落点</button></div>'+
+    '<button class="btn" data-act="q6-undo" data-arg="B">撤回落点</button><button class="btn" data-act="q6-clear" data-arg="B">清空落点</button></div>'+
     '<div class="inrow"><button class="btn primary" data-act="q6-submitB">交出作品 B</button></div>'+
     (q.doneB?doneBanner("作品 B 完成：轴 x=1，顶点 (1,−4.5)，开口向上。"):"");
   }
@@ -800,15 +915,15 @@ function panelHTML(){
     if(q.tab==="d1"){
       return head+
       '<div class="known">已知条件：顶点 (−2,1)，经过 (0,−7)。</div>'+
-      '<p class="big-q">点图逐点复画这条曲线，并找出与 (0,−7) 一样高的另一个点。'+ptsStatus(q.pts1,5)+'</p>'+
-      '<div class="inrow"><button class="btn" data-act="rt-clear" data-arg="d1">清空落点</button>'+
+      '<p class="big-q">点图逐点复画这条曲线，并找出与 (0,−7) 一样高的另一个点。'+ptsStatus(q.pts1,5,false,-2)+'</p>'+
+      '<div class="inrow"><button class="btn" data-act="rt-undo" data-arg="d1">撤回落点</button><button class="btn" data-act="rt-clear" data-arg="d1">清空落点</button>'+
       '<button class="btn primary" data-act="rt-submit1">交出 D+1 复测</button></div>'+
       (q.done1?doneBanner("D+1 完成：另一个等高点是 (−4,−7)。"):"");
     }
     return head+
     '<div class="known">已知条件：折线 f 定义在 [−3,5]，折点 (−3,1)、(1,4)、(5,0)。画 g(x)=f(x+2)−1。</div>'+
     '<p class="big-q">点图落下 g 的三个折点。注意：定义域也跟着平移。'+ptsStatus(q.pts7,3,true)+'</p>'+
-    '<div class="inrow"><button class="btn" data-act="rt-clear" data-arg="d7">清空落点</button>'+
+    '<div class="inrow"><button class="btn" data-act="rt-undo" data-arg="d7">撤回落点</button><button class="btn" data-act="rt-clear" data-arg="d7">清空落点</button>'+
     '<button class="btn primary" data-act="rt-submit7">交出 D+7 复测</button></div>'+
     (q.done7?doneBanner("D+7 完成：新折点 (−5,0)、(−1,3)、(3,−1)，定义域 [−5,3]。"):"");
   }
@@ -893,49 +1008,112 @@ var ACTIONS={
     feedback("good","对了。高度差是连续奇数，曲线 y=x² 长出来了，左半边与右半边等高。");
     render();
   },
+  "q2-mode":function(arg){S.q2.mode=arg;render();},
+  "q2-view":function(arg){S.q2.view=arg;if(arg==="transfer")S.q2.mode="axis2";render();},
+  "q2-fold":function(){
+    var q=S.q2;
+    if(q.axisX==null){feedback("info","先自放一条候选镜线。");return;}
+    if(!q.mirrorPred){feedback("info","先点图预测 (2,4) 折过去落在哪里。");return;}
+    q.folded=true;
+    var fx=2*q.axisX-2,on=Math.abs(fx*fx-4)<0.01;
+    note("q2","候选镜线 x="+fmt(q.axisX)+"，预测镜像 ("+fmt(q.mirrorPred[0])+","+fmt(q.mirrorPred[1])+")，试折落点 ("+fmt(fx)+",4)。");
+    feedback(on?"good":"info",on?
+      "试折落回曲线了。这条线先记作我猜的镜线，再用两条弦验证。":
+      "试折落点 ("+fmt(fx)+",4) 没落回曲线。保留这条错轴，移动它再试。");
+    render();
+  },
   "q2-record":function(){
     var q=S.q2,h=Math.round(q.pairX*q.pairX*100)/100;
-    if(q.records.some(function(r){return Math.abs(r-h)<0.01;})){
-      feedback("info","这个高度已经记录过了，拖到另一个高度再记录——同一对点左右互换不算新证据。");return;}
-    q.records.push(h);
-    note("q2","记录等高点一对，高度 "+fmt(h)+"。");
-    feedback("good","已记录高度 "+fmt(h)+" 的一对等高点。看紫色中点落在什么位置。"+
-      (q.records.length>=2?"现在图上出现了一对不等高的点 A、B，去第三步破坏它。":"再拖一个不同高度记录。"));
+    if(q.records.some(function(r){var rh=(typeof r==="number")?r:r.x*r.x;return Math.abs(rh-h)<0.01;})){
+      feedback("info","这个高度已经留过弦了，拖到另一个高度再留——左右互换不算新证据。");return;}
+    q.records.push({x:q.pairX,mid:false});
+    note("q2","留下等高弦一对，高度 "+fmt(h)+"。");
+    feedback("good","已留下高度 "+fmt(h)+" 的弦。中点还藏着，点留中点才出现。");
+    render();
+  },
+  "q2-mid":function(arg){
+    var r=S.q2.records[Number(arg)];
+    if(r&&typeof r==="object"){r.mid=true;
+      feedback("good","中点留下了：它在 x=0 上。换个高度还对得上吗？");}
+    render();
+  },
+  "q2-free":function(){
+    var q=S.q2;q.free=true;q.freeA=-q.pairX;q.freeB=q.pairX;
+    feedback("info","已松开等高：A 锁住，单拖 B 沿曲线移动，自己把中点拖离轴。");
+    render();
+  },
+  "q2-counter":function(){
+    var q=S.q2,mid=(q.freeA+q.freeB)/2;
+    if(Math.abs(q.freeB-q.freeA)<0.01){feedback("bad","A、B 重合不算一对异点，拖开 B。");return;}
+    if(Math.abs(mid)<0.13){feedback("bad","中点还在轴上，这还不是反例。单拖 B 让中点偏离。");return;}
+    q.counter=true;
+    note("q2","自造反例 A x="+fmt(q.freeA)+"、B x="+fmt(q.freeB)+"，中点横坐标 "+fmt(mid)+" 偏离轴。");
+    feedback("good","反例成立：中点偏离了轴。现在不动 A，把 B 拖回与 A 等高。");
+    render();
+  },
+  "q2-transfer":function(){
+    var q=S.q2,probs=[];
+    if(q.axis2==null||!approx(q.axis2,-0.5,0.13))probs.push("轴还没放对：A、B 中点在哪");
+    if(!q.dPoint||!approx(q.dPoint[0],-1,0.26)||!approx(q.dPoint[1],-2,0.26))
+      probs.push("D 还没补对：C 的同高伙伴关于轴对称");
+    if(probs.length){feedback("bad","偏轴小题还差一点："+probs.join("；")+"。曲线仍藏着。");return;}
+    q.transfer=true;
+    note("q2","偏轴迁移：轴 x=−0.5，补 D(−1,−2)，揭开 y=x²+x−2。");
+    feedback("good","对了。轴 x=−0.5，D(−1,−2)，曲线 y=x²+x−2 揭开。");
     render();
   },
   "q2-submit":function(){
     var q=S.q2,probs=[];
-    if(q.records.length<2)probs.push("需要两个不同高度的等高点记录");
-    if(q.axisX==null)probs.push("镜线还没放");
-    else if(!approx(q.axisX,0,0.26))probs.push("镜线位置不对：看中点排在哪条线上");
-    {var pr2=numProb(q.mid,0.5,"AB 中点的横坐标还没算对","AB 中点的横坐标");if(pr2)probs.push(pr2);}
-    if(q.reason!=="off")probs.push("不等高时中点怎样，还没选对");
+    if(q.axisX==null||!approx(q.axisX,0,0.13))probs.push("候选镜线还没试折落回曲线");
+    if(!q.folded)probs.push("还没试折");
+    if(q.records.length<2)probs.push("需要留下两条不同高度的弦");
+    else if(q.records.some(function(r){return typeof r!=="object"||!r.mid;}))
+      probs.push("每条弦都要点留中点");
+    if(!q.counter)probs.push("还没自造中点偏离轴的反例");
+    if(!q.restored)probs.push("反例后还没把 B 拖回等高恢复");
+    if(!q.transfer)probs.push("偏轴小题还没完成");
     if(probs.length){feedback("bad","还差一点："+probs.join("；")+"。");return;}
     noteExtra("q2");q.done=true;
-    note("q2","镜线放在 x=0；不等高反例 A(−2,4)、B(3,9) 中点横坐标 0.5，偏离镜线。");
-    feedback("good","对了。对称轴是 x=0；不等高时中点偏离镜线，这正是等高条件的作用。");
+    note("q2","已验证对称轴 x=0；不等高时中点偏离，等高才保证中点在轴上。");
+    feedback("good","对了。等高弦中点在轴上；自造反例说明不等高就偏离；偏轴图也能独立放轴补点。");
+    render();
+  },
+  "q2-abs":function(){
+    var q=S.q2,probs=[];
+    {var pr=numProb(q.abs.axis,2,"轴不对：−3 与 7 的中点是几","对称轴");if(pr)probs.push(pr);}
+    if(q.abs.form!=="sym")probs.push("一般写法还没选对：轴两侧等距点等高");
+    if(probs.length){feedback("bad","抽象深挖还差一点："+probs.join("；")+"。");return;}
+    q.abs.done=true;
+    note("q2","抽象深挖：f(−3)=f(7) 给出轴 x=2；f(1)=f(3) 同轴，一般式 f(h−t)=f(h+t)。");
+    feedback("good","对了。没有图也能定轴：等高点中点就是轴。");
     render();
   },
   "q3-mode":function(arg){S.q3.mode=arg;render();},
-  "q3-move":function(){
-    var q=S.q3;
-    if(!q.pred.P||!q.pred.Q){feedback("info","先把 P′、Q′ 两枚预测针都插好，再平移对照。");return;}
-    q.moved=true;q.mode="P";
-    note("q3","预测 P′=("+fmt(q.pred.P[0])+","+fmt(q.pred.P[1])+")，Q′=("+fmt(q.pred.Q[0])+","+fmt(q.pred.Q[1])+")。");
-    feedback("info","整图已平移。灰针是你的预测，橙点是真位置，直接对照差在哪，不用再点一遍。");
+  "q3-deep":function(){
+    var q=S.q3,probs=[];
+    [["A′ 的 x",q.deep.ax,-3],["A′ 的 y",q.deep.ay,3],
+     ["C′ 的 x",q.deep.cx,2],["C′ 的 y",q.deep.cy,1]].forEach(function(t){
+      var pr=numProb(t[1],t[2],t[0]+" 不对：先由 B 求位移",t[0]);if(pr)probs.push(pr);});
+    if(q.deep.u!=="half")probs.push("f(2x−3) 的对应还没选对：令 2x−3=u 解 x");
+    if(probs.length){feedback("bad","选做挑战还差一点："+probs.join("；")+"。");return;}
+    q.deep.done=true;
+    note("q3","陌生折线迁移 A′(−3,3)、C′(2,1)；f(2x−3) 中 x=(u+3)/2。");
+    feedback("good","对了。陌生折线靠位移搬；f(2x−3) 还压缩了输入，不是纯平移。");
     render();
   },
   "q3-submit":function(){
     var q=S.q3,probs=[];
-    if(!q.pred.P||!q.pred.Q)probs.push("预测针还没插齐");
+    if(!q.moved)probs.push("还没亲手把整图拖到目标顶点");
+    if(!q.identityFixed)probs.push("两针身份还没用位移箭头核对并亲手纠正");
+    if(!q.backPoint||!approx(q.backPoint[0],2,0.26)||!approx(q.backPoint[1],4,0.26))
+      probs.push("新点 (4,3) 还没送回旧图正确位置");
     [["公式里 (x−h) 的 h",q.eq.h,2,"公式里 (x−h) 的 h 不对"],
-     ["公式末尾的 k",q.eq.k,-1,"公式末尾的 k 不对（带符号）"],
-     ["回查旧输入",q.back,1,"回查旧输入不对：新图 x=3 对应旧图哪个 x？"]]
+     ["公式末尾的 k",q.eq.k,-1,"公式末尾的 k 不对（带符号）"]]
       .forEach(function(t){var pr=numProb(t[1],t[2],t[3],t[0]);if(pr)probs.push(pr);});
     if(probs.length){feedback("bad","还差一点："+probs.join("；")+"。");return;}
     q.done=true;
-    note("q3","P′=(0,3)，Q′=(3,0)，新图 y=(x−2)²−1；新图 (3,0) 回查旧输入 x=1。");
-    feedback("good","对了。每个点都向右 2、向下 1，公式里变成 (x−2)。");
+    note("q3","P′=(0,3)，Q′=(3,0)，新图 y=(x−2)²−1；新点 (4,3) 原来在 (2,4)，g(x)=f(x−2)−1。");
+    feedback("good","对了。每个点同移一位移；都在曲线上不等于身份对，箭头终点才认人。");
     render();
   },
   "q4-choose":function(arg){
@@ -972,6 +1150,24 @@ var ACTIONS={
     render();
   },
   "q5-mode":function(arg){S.q5.mode=arg;render();},
+  "q5-axis-lock":function(){
+    var q=S.q5,v=parseNum(q.axisPred);
+    if(String(q.axisPred).trim()===""){feedback("info","先猜轴会移到哪里，再锁定。");return;}
+    if(v==null){feedback("info","猜测的写法没认出来（格式问题：只填一个纯数字）。");return;}
+    q.axisLocked=true;
+    note("q5","拖根前猜轴移到 x="+fmt(v)+"。");
+    feedback("info","猜测已锁定 x="+fmt(v)+"。现在拖右根到 4，看轴实际到哪。");
+    render();
+  },
+  "q5-trace":function(){
+    var q=S.q5;
+    if(q.trace.length<3){feedback("info","先拖右根让顶点留至少 3 个位置，再猜轨迹。");return;}
+    if(q.traceGuess!=="neg"){feedback("bad","轨迹猜测不对：看留痕点在轴上方还是下方、弯向哪边。");return;}
+    q.traceDone=true;
+    note("q5","顶点轨迹 k=−(h−1)²（左根固定拖右根留痕揭示）。");
+    feedback("good","对了。顶点沿 k=−(h−1)² 走，虚线已揭示。");
+    render();
+  },
   "q5-record":function(){
     var q=S.q5,state=q.mode==="vertex"&&q.k>0?"none":
       q.mode==="vertex"&&q.k===0?"double":"two";
@@ -987,6 +1183,9 @@ var ACTIONS={
     if(q.cards.roots!=="factored")probs.push("看零点用哪种写法，还没选对");
     if(q.cards.vertex!=="vertex")probs.push("看轴和最值用哪种写法，还没选对");
     if(q.cards.intercept!=="general")probs.push("看纵截距用哪种写法，还没选对");
+    if(!q.axisLocked)probs.push("拖根前还没锁定轴位置猜测");
+    else if(!q.axisChecked)probs.push("还没把右根拖到 4 对照轴猜测");
+    else if(!approx(parseNum(q.axisPred),2.5,0.01))probs.push("轴猜测不对：右根 3→4 时轴 2→2.5，改猜测再对照");
     ["two","double","none"].forEach(function(k){
       if(!q.states[k])probs.push("还没记录「"+{two:"两根",double:"重根",none:"无实根"}[k]+"」状态");});
     {var pr5=numProb(q.conv.h,2,"顶点式 (x−h)²−1 的 h 不对","顶点式 (x−h)²−1 的 h");
@@ -1020,14 +1219,28 @@ var ACTIONS={
       if(a1===a2)probs.push("两条曲线的 a 相同，就是同一条曲线；要构造两条不同的");
     }
     if(probs.length){feedback("bad","还差一点："+probs.join("；")+"。");return;}
+    var keep=(approx(a1,-1,0.01)?1:0)+(approx(a2,-1,0.01)?1:0);
+    if(q.keepCount===""){feedback("info","先判断：加上经过 (0,3)，你造的曲线有几条能留下？允许 0 条。");return;}
+    if(Number(q.keepCount)!==keep){
+      feedback("bad","条数判断不对：分别把 x=0 代入两条曲线看高度。两条不同曲线不可能都留下。");return;}
+    note("q6","用 a="+fmt(a1)+" 与 a="+fmt(a2)+" 构造两条共用零点 −1、3 的曲线；加 (0,3) 后能留 "+keep+" 条。");
+    if(keep===0){
+      feedback("info","判断对：一条也没有。请调出一条能经过 (0,3) 的，再交。");
+      render();return;
+    }
     q.stageA=2;
-    note("q6","用 a="+fmt(a1)+" 与 a="+fmt(a2)+" 构造了两条共用零点 −1、3 的不同曲线。");
-    feedback("info","两条不同曲线构造好了。现在两条都要经过 (0,3)——参照收起，复画被锁定的那条。");
+    feedback("info","判断对：只剩一条。参照收起，复画被锁定的那条。");
+    render();
+  },
+  "q6-undo":function(arg){
+    var q=S.q6;
+    if(arg==="A"){if(q.undoA.length)q.ptsA=q.undoA.pop();q.doneA=false;}
+    else{if(q.undoB.length)q.ptsB=q.undoB.pop();q.doneB=false;}
     render();
   },
   "q6-clear":function(arg){
-    if(arg==="A"){S.q6.ptsA=[];S.q6.doneA=false;}
-    else{S.q6.ptsB=[];S.q6.doneB=false;}
+    if(arg==="A"){S.q6.undoA.push(S.q6.ptsA.slice());S.q6.ptsA=[];S.q6.doneA=false;}
+    else{S.q6.undoB.push(S.q6.ptsB.slice());S.q6.ptsB=[];S.q6.doneB=false;}
     render();
   },
   "q6-submitA":function(){
@@ -1053,9 +1266,15 @@ var ACTIONS={
     render();
   },
   "rt-tab":function(arg){S.retest.tab=arg;render();},
+  "rt-undo":function(arg){
+    var q=S.retest;
+    if(arg==="d1"){if(q.undo1.length)q.pts1=q.undo1.pop();q.done1=false;}
+    else{if(q.undo7.length)q.pts7=q.undo7.pop();q.done7=false;}
+    render();
+  },
   "rt-clear":function(arg){
-    if(arg==="d1"){S.retest.pts1=[];S.retest.done1=false;}
-    else{S.retest.pts7=[];S.retest.done7=false;}
+    if(arg==="d1"){S.retest.undo1.push(S.retest.pts1.slice());S.retest.pts1=[];S.retest.done1=false;}
+    else{S.retest.undo7.push(S.retest.pts7.slice());S.retest.pts7=[];S.retest.done7=false;}
     render();
   },
   "rt-submit1":function(){
@@ -1073,10 +1292,12 @@ var ACTIONS={
     if(q.pts7.length!==3)probs.push("需要恰好 3 个折点");
     target.forEach(function(t){
       var hit=q.pts7.some(function(p){return approx(p[0],t[0],0.26)&&approx(p[1],t[1],0.26);});
-      if(!hit)probs.push("有折点位置不对（想想每个折点横坐标减 2、纵坐标减 1）");
+      if(!hit)probs.push("有折点位置不符");
     });
     probs=probs.filter(function(v,i){return probs.indexOf(v)===i;});
-    if(probs.length){q.done7=false;feedback("bad","D+7 还差一点："+probs.join("；")+"。");render();return;}
+    if(probs.length){q.done7=false;q.attempts7=(q.attempts7||0)+1;
+      feedback("bad","D+7 还差一点："+probs.join("；")+"。原稿保留，自己改；需要时主动求助再比较旧输入和新输入。");
+      render();return;}
     q.done7=true;
     note("retest","D+7 折点 (−5,0)、(−1,3)、(3,−1)，定义域 [−5,3]。");
     feedback("good","D+7 通过。每个折点都搬了，定义域也跟着平移。");
@@ -1101,18 +1322,47 @@ function graphClick(mx,my){
     render();return;
   }
   if(e==="q2"){
-    S.q2.axisX=snap(mx,0.25);S.q2.done=false;
-    ui.lastAction="放镜线 x="+fmt(S.q2.axisX);
+    var q2=S.q2;
+    if(q2.view==="transfer"){
+      if(q2.mode==="d")q2.dPoint=[snap(mx,0.5),snap(my,0.5)];
+      else q2.axis2=snap(mx,0.25);
+      q2.done=false;render();return;
+    }
+    if(q2.mode==="mirror"){q2.mirrorPred=[snap(mx,0.5),snap(my,0.5)];q2.folded=false;}
+    else{q2.axisX=snap(mx,0.25);q2.folded=false;}
+    q2.done=false;
+    ui.lastAction="实验二点图 "+fmt(mx)+","+fmt(my);
     render();return;
   }
   if(e==="q3"){
-    var p=[snap(mx,0.5),snap(my,0.5)];
-    if(!S.q3.moved)S.q3.pred[S.q3.mode]=p;
-    else{feedback("info","已经平移对照了，预测针留在原地和真位置比，不用再点。");return;}
-    ui.lastAction="落点 ("+fmt(p[0])+","+fmt(p[1])+")";
+    var q3=S.q3,p=[snap(mx,0.5),snap(my,0.5)];
+    if(!q3.moved){q3.pred[q3.mode]=p;}
+    else if(q3.mode==="fixP"||q3.mode==="fixQ"){
+      var key=q3.mode==="fixP"?"P":"Q";
+      q3.pred[key]=p;
+      var pOk=q3.pred.P&&approx(q3.pred.P[0],0,0.26)&&approx(q3.pred.P[1],3,0.26);
+      var qOk=q3.pred.Q&&approx(q3.pred.Q[0],3,0.26)&&approx(q3.pred.Q[1],0,0.26);
+      if(pOk&&qOk){q3.identityFixed=true;
+        note("q3","用位移箭头核对并亲手纠正两针身份。");
+        feedback("good","两针身份对了：箭头终点认人，不看是否压在曲线上。现在倒着追新点 (4,3)。");
+      }else feedback("info","针已改。把顶点箭头平移到旧点，终点和针重合才算认对。");
+    }
+    else if(q3.mode==="back"){
+      q3.backPoint=p;
+      if(approx(p[0],2,0.26)&&approx(p[1],4,0.26)){
+        note("q3","新点 (4,3) 送回旧图 (2,4)。");
+        feedback("good","送回对了：(4,3) 原来在 (2,4)。一般式 g(x)=f(x−2)−1。");
+      }else if(approx(p[0],-2,0.26)&&approx(p[1],4,0.26)){
+        feedback("bad","高度对了，但核对位移：从这里搬到 (4,3) 不是向右 2、向下 1。");
+      }else feedback("info","还没送对。倒着走位移箭头：与平移方向相反。");
+    }
+    else{feedback("info","先选改哪枚针，或选送回旧图。");return;}
+    ui.lastAction="实验三落点 ("+fmt(p[0])+","+fmt(p[1])+")";
     render();return;
   }
   if(e==="q4"){
+    if(Object.keys(S.q4.records).length<4){
+      feedback("info","预测阶段先不放镜线。四个 a 记录完再放。");return;}
     S.q4.mirrorY=snap(my,0.5);S.q4.done=false;
     ui.lastAction="放镜线 y="+fmt(S.q4.mirrorY);
     render();return;
@@ -1127,9 +1377,18 @@ function graphClick(mx,my){
       if(S.retest.tab==="d7")step=0.5;
     }
     var p2=[snap(mx,step),snap(my,step)];
-    var idx=-1;
-    pts.forEach(function(p,i){if(p[0]===p2[0]&&p[1]===p2[1])idx=i;});
-    if(idx>=0)pts.splice(idx,1);else pts.push(p2);
+    var undoArr=null;
+    if(e==="q6")undoArr=S.q6.tab==="A"?S.q6.undoA:S.q6.undoB;
+    else undoArr=S.retest.tab==="d1"?S.retest.undo1:S.retest.undo7;
+    if(undoArr)undoArr.push(pts.map(function(p){return p.slice();}));
+    var idx=-1,sameCol=-1;
+    pts.forEach(function(p,i){
+      if(p[0]===p2[0]&&p[1]===p2[1])idx=i;
+      else if(p[0]===p2[0])sameCol=i;
+    });
+    if(idx>=0)pts.splice(idx,1);
+    else if(sameCol>=0)pts[sameCol]=p2; /* 同列改高度，不并存两点 */
+    else pts.push(p2);
     if(e==="q6"){if(S.q6.tab==="A")S.q6.doneA=false;else S.q6.doneB=false;}
     else{if(S.retest.tab==="d1")S.retest.done1=false;else S.retest.done7=false;}
     ui.lastAction="落点 ("+fmt(p2[0])+","+fmt(p2[1])+")";
@@ -1139,24 +1398,83 @@ function graphClick(mx,my){
 function graphDrag(mx,my){
   var e=S.exp;
   if(e==="q2"){
+    if(S.q2.view==="transfer")return;
+    if(S.q2.free){
+      S.q2.freeB=clamp(snap(mx,0.25),-3.5,3.5);
+      if(S.q2.counter&&Math.abs(S.q2.freeB+S.q2.freeA)<0.13&&
+         Math.abs(S.q2.freeB-S.q2.freeA)>0.01&&!S.q2.restored){
+        S.q2.restored=true;
+        note("q2","把 B 拖回与 A 等高，中点回到轴上。");
+        feedback("good","恢复了：B 与 A 等高，中点回到轴上。");
+      }
+      ui.lastAction="单拖 B x="+fmt(S.q2.freeB);
+      drawGraph();renderPanelOnly();diag();return;
+    }
     var px;
     if(ui.q2Down&&ui.q2Down.moved){
       var dx=Math.abs(mx)-Math.abs(ui.q2Down.mx),dy=my-ui.q2Down.my;
       px=Math.abs(dy)>Math.abs(dx)
         ?ui.q2Down.pairX0+(Math.sqrt(Math.max(my,0))-Math.sqrt(Math.max(ui.q2Down.my,0)))
-        :Math.abs(mx); /* 横拖：等高点跟到指针横坐标；竖拖线：按高度增量 */
+        :Math.abs(mx);
     }else if(Math.abs(mx)<0.75){
-      px=Math.sqrt(Math.max(my,0.25)); /* 拖线中段：按高度定等高对 */
+      px=Math.sqrt(Math.max(my,0.25));
     }else px=Math.abs(mx);
     S.q2.pairX=clamp(snap(px,0.25),0.5,3.5);
     ui.lastAction="拖等高线 x=±"+fmt(S.q2.pairX);
     drawGraph();diag();return;
   }
+  if(e==="q3"){
+    var q3=S.q3;
+    if(!q3.pred.P||!q3.pred.Q){
+      feedback("info","先把 P′、Q′ 两枚预测针都插好，再拖整图。");return;}
+    var ox,oy;
+    if(ui.q3Down&&ui.q3Down.moved){
+      ox=ui.q3Down.ox+(mx-ui.q3Down.mx);oy=ui.q3Down.oy+(my-ui.q3Down.my);
+    }else{ox=mx;oy=my;}
+    q3.offset.x=clamp(snap(ox,0.5),-1,3);
+    q3.offset.y=clamp(snap(oy,0.5),-2,1);
+    if(approx(q3.offset.x,2,0.01)&&approx(q3.offset.y,-1,0.01)&&!q3.moved){
+      q3.moved=true;q3.mode="fixP";
+      var pOk=approx(q3.pred.P[0],0,0.26)&&approx(q3.pred.P[1],3,0.26);
+      var qOk=approx(q3.pred.Q[0],3,0.26)&&approx(q3.pred.Q[1],0,0.26);
+      note("q3","预测 P′=("+fmt(q3.pred.P[0])+","+fmt(q3.pred.P[1])+")，Q′=("+fmt(q3.pred.Q[0])+","+fmt(q3.pred.Q[1])+")；亲手拖整图到顶点 (2,−1)。");
+      if(pOk&&qOk){
+        q3.challenge=true;
+        q3.pred.P=[4,3];q3.pred.Q=[1,0];
+        feedback("info","整图到位，你的预测本来都对。现在挑战针都压在曲线上却身份错配，用箭头亲手改对。");
+      }else{
+        feedback("info","整图到位。两针都在曲线上不等于身份对，用位移箭头核对并亲手改针。");
+      }
+    }
+    ui.lastAction="拖整图，顶点 ("+fmt(q3.offset.x)+","+fmt(q3.offset.y)+")";
+    drawGraph();renderPanelOnly();diag();return;
+  }
+  if(e==="q4"){
+    var na=ui.q4Down?clamp(snap(ui.q4Down.a+(my-ui.q4Down.my)/2,0.5),-2,2)
+      :clamp(snap((my-1)/4,0.5),-2,2); /* 直接调用按 x=3 高度反推 a */
+    S.q4.a=na;
+    if([2,0.5,0,-2].indexOf(na)>=0&&S.q4.curA!==na){S.q4.curA=na;S.q4.pred="";}
+    ui.lastAction="连续拖动 a="+fmt(na);
+    drawGraph();renderPanelOnly();diag();return;
+  }
   if(e==="q5"){
     if(S.q5.mode==="root"){
-      /* 拖曲线本体横向：按横向位移推右根；直接调用（无起始记录）按落点横坐标 */
       var nr2=ui.q5Down?ui.q5Down.r2+(mx-ui.q5Down.mx):mx;
-      S.q5.r2=clamp(snap(nr2,0.25),1.25,4.5);
+      nr2=clamp(snap(nr2,0.25),1.25,4.5);
+      if(!S.q5.axisLocked&&Math.abs(nr2-3)>0.01){
+        feedback("info","先猜轴会移到哪里并锁定，再拖右根对照。");
+        return;
+      }
+      S.q5.r2=nr2;
+      var th=(1+nr2)/2,tk=-Math.pow((nr2-1)/2,2);
+      if(!S.q5.trace.some(function(tp){return Math.abs(tp[0]-th)<0.01;}))
+        S.q5.trace.push([Math.round(th*100)/100,Math.round(tk*100)/100]);
+      if(S.q5.axisLocked&&approx(nr2,4,0.01)&&!S.q5.axisChecked){
+        S.q5.axisChecked=true;
+        note("q5","右根拖到 4，轴实际到 x=2.5（猜测 x="+fmt(parseNum(S.q5.axisPred))+"）。");
+        feedback(approx(parseNum(S.q5.axisPred),2.5,0.01)?"good":"info",
+          "对照：右根到 4，轴实际在 x=2.5，你猜 x="+fmt(parseNum(S.q5.axisPred))+"。");
+      }
       ui.lastAction="拖曲线，右根 x="+fmt(S.q5.r2);
     }else{
       var nk=ui.q5Down?ui.q5Down.k+(my-ui.q5Down.my):my;
@@ -1167,7 +1485,7 @@ function graphDrag(mx,my){
     drawGraph();renderPanelOnly();diag();return;
   }
 }
-function isDragExp(){return S.exp==="q2"||S.exp==="q5";}
+function isDragExp(){return S.exp==="q2"||S.exp==="q3"||S.exp==="q4"||S.exp==="q5";}
 
 function bindGraph(){
   var svg=$("main");
@@ -1182,10 +1500,11 @@ function bindGraph(){
       ui.curStroke=[pt];drawDraft();ev.preventDefault();return;
     }
     var mx=invX(pt[0]),my=invY(pt[1]);
-    if(S.exp==="q2"){
-      /* 实验二点按与拖动分工：点按放镜线，拖动移等高点。
-         先记落点，移动超阈值才算拖动，抬起时未拖动按点按放镜线。 */
+    if(S.exp==="q2"||S.exp==="q3"||S.exp==="q4"){
+      /* 点按与拖动分工：短按落点，移动超阈值才拖动。 */
       ui.q2Down={x:pt[0],y:pt[1],mx:mx,my:my,moved:false,pairX0:S.q2.pairX};
+      ui.q3Down={mx:mx,my:my,ox:S.q3.offset.x,oy:S.q3.offset.y,moved:false};
+      ui.q4Down={my:my,a:S.q4.a};
       ui.drag=true;
       try{svg.setPointerCapture(ev.pointerId);}catch(err){}
     }else if(isDragExp()){
@@ -1207,13 +1526,14 @@ function bindGraph(){
       var dx=pt[0]-ui.q2Down.x,dy=pt[1]-ui.q2Down.y;
       if(dx*dx+dy*dy<36)return; /* 6px 内仍算点按 */
       ui.q2Down.moved=true;
+      if(ui.q3Down)ui.q3Down.moved=true;
     }
     graphDrag(invX(pt[0]),invY(pt[1]));
   });
   function endPointer(ev){
     if(ui.curStroke){ui.strokes.push(ui.curStroke);ui.curStroke=null;drawDraft();}
     if(ui.q2Down){
-      var down=ui.q2Down;ui.q2Down=null;ui.drag=false;
+      var down=ui.q2Down;ui.q2Down=null;ui.q3Down=null;ui.q4Down=null;ui.drag=false;
       if(!down.moved&&ev.type==="pointerup")graphClick(down.mx,down.my);
       else{save();render();}
     }else if(ui.drag){ui.drag=false;ui.q5Down=null;save();render();}

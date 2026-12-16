@@ -358,10 +358,31 @@ function curveSVG(fn,color,width,dash){
   return '<path d="'+d+'" fill="none" stroke="'+color+'" stroke-width="'+(width||3.5)+'"'+
     (dash?' stroke-dasharray="'+dash+'"':"")+' stroke-linecap="round"/>';
 }
+var labelBoxes=[];
+function labelW(t){var w=0;for(var i=0;i<t.length;i++)w+=t.charCodeAt(i)>255?16:9;return w;}
+function boxHit(b){return labelBoxes.some(function(o){
+  return b[0]<o[2]+2&&b[2]>o[0]-2&&b[1]<o[3]+2&&b[3]>o[1]-2;});}
+function placeLabel(px,py,label){
+  var w=labelW(label),cands=[[13,-11,"start"],[13,24,"start"],[-13,-11,"end"],
+    [-13,24,"end"],[13,-32,"start"],[13,45,"start"],[-13,-32,"end"],[-13,45,"end"],
+    [0,-16,"middle"],[0,34,"middle"],[13,-53,"start"],[13,66,"start"]],fallback=null;
+  for(var i=0;i<cands.length;i++){var c=cands[i],
+    x0=c[2]==="start"?px+c[0]:c[2]==="end"?px+c[0]-w:px+c[0]-w/2,
+    box=[x0,py+c[1]-16,x0+w,py+c[1]+4];
+    if(boxHit(box))continue;
+    if(!fallback)fallback={x:px+c[0],y:py+c[1],anchor:c[2],box:box};
+    if(box[0]>=2&&box[2]<=W-2&&box[1]>=2&&box[3]<=H-2){
+      labelBoxes.push(box);return fallback.box===box?fallback:{x:px+c[0],y:py+c[1],anchor:c[2]};}
+  }
+  if(fallback){labelBoxes.push(fallback.box);return fallback;}
+  var fb={x:px+13,y:py-11-labelBoxes.length*20,anchor:"start"};
+  labelBoxes.push([fb.x,fb.y-16,fb.x+w,fb.y+4]);return fb;
+}
 function ptSVG(x,y,color,label,r){
   var s='<circle cx="'+X(x)+'" cy="'+Y(y)+'" r="'+(r||8)+'" fill="'+color+
     '" stroke="var(--card)" stroke-width="2.5"/>';
-  if(label)s+='<text x="'+(X(x)+13)+'" y="'+(Y(y)-11)+'" font-size="16" font-weight="600" fill="'+color+'">'+esc(label)+'</text>';
+  if(label){var p=placeLabel(X(x),Y(y),label);
+    s+='<text x="'+p.x+'" y="'+p.y+'" font-size="16" font-weight="600" text-anchor="'+p.anchor+'" fill="'+color+'">'+esc(label)+'</text>';}
   return s;
 }
 function lineSVG(x1,y1,x2,y2,color,dash,width){
@@ -370,17 +391,29 @@ function lineSVG(x1,y1,x2,y2,color,dash,width){
 }
 function vlineSVG(x,color,dash,label){
   var v=view(),s=lineSVG(x,v.ymin,x,v.ymax,color,dash||"7 6",2.4);
-  if(label)s+='<text x="'+(X(x)+8)+'" y="30" font-size="16" font-weight="600" fill="'+color+'">'+esc(label)+'</text>';
+  if(label){var lx=X(x)+8,w=labelW(label),anchor="start";
+    if(lx+w>W-2){lx=X(x)-8;anchor="end";}
+    var ly=30,box=[anchor==="start"?lx:lx-w,ly-16,anchor==="start"?lx+w:lx,ly+4];
+    while(boxHit(box)&&ly<H-30){ly+=22;box[1]+=22;box[3]+=22;}
+    labelBoxes.push(box);
+    s+='<text x="'+lx+'" y="'+ly+'" font-size="16" font-weight="600" text-anchor="'+anchor+'" fill="'+color+'">'+esc(label)+'</text>';}
   return s;
 }
 function hlineSVG(y,color,dash,label){
   var v=view(),s=lineSVG(v.xmin,y,v.xmax,y,color,dash||"7 6",2.4);
-  if(label)s+='<text x="'+(W-150)+'" y="'+(Y(y)-10)+'" font-size="16" font-weight="600" fill="'+color+'">'+esc(label)+'</text>';
+  if(label){var w=labelW(label),lx=Math.min(W-150,W-4-w),ly=Y(y)-10;
+    if(ly<20)ly=Y(y)+24;
+    var box=[lx,ly-16,lx+w,ly+4],guard=0;
+    while(boxHit(box)&&guard++<8){ly+=22;if(ly>H-6)ly=Y(y)-32-guard*4;
+      box=[lx,ly-16,lx+w,ly+4];}
+    labelBoxes.push(box);
+    s+='<text x="'+lx+'" y="'+ly+'" font-size="16" font-weight="600" fill="'+color+'">'+esc(label)+'</text>';}
   return s;
 }
 
 /* ---------- 各实验画布 ---------- */
 function drawGraph(){
+  labelBoxes=[];
   var s=gridSVG(),e=S.exp;
   if(e==="q1"){
     var given=[[0,0],[1,1],[2,4],[3,9]];
@@ -434,12 +467,12 @@ function drawGraph(){
         var fx=2*q2.axisX-fp[0];
         s+=ptSVG(fx,fp[1],"var(--target)","试折落点 ("+fmt(fx)+","+fmt(fp[1])+")",9);
       }
-      if(q2.axisX!=null)s+=vlineSVG(q2.axisX,"var(--target)","7 6","我猜的镜线 x="+fmt(q2.axisX));
+      if(q2.axisX!=null)s+=vlineSVG(q2.axisX,"var(--target)","7 6","我猜的对称轴 x="+fmt(q2.axisX));
       $("legend").innerHTML='<span><span class="sw" style="border-color:var(--curve)"></span>等高线（拖线本身或任一橙点）</span>'+
         '<span>中点先藏着，留中点后才出现</span>';
       $("maincap").textContent=q2.free?
         "已松开连接：A 锁住，单拖 B 沿曲线移动，自己造一个中点偏离轴的反例，再想办法把中点送回轴上。":
-        "先自放候选镜线、预测 (2,4) 的镜像，再试折；拖等高线留两条弦，点留中点才出现中点。";
+        "先自放候选对称轴、预测 (2,4) 的镜像，再试折；拖等高线留两条弦，点留中点才出现中点。";
     }
   }
   if(e==="q3"){
@@ -459,7 +492,8 @@ function drawGraph(){
       s+=lineSVG(0,0,ox,oy,"var(--target)","3 4",2.4);
       s+=lineSVG(-2,4,-2+ox,4+oy,"var(--target)","3 4",2.4);
       s+=lineSVG(1,1,1+ox,1+oy,"var(--target)","3 4",2.4);
-      s+='<text x="'+X(ox/2)+'" y="'+(Y(oy/2)-12)+'" font-size="15" fill="var(--target)">位移箭头</text>';
+      var alp=placeLabel(X(ox/2),Y(oy/2),"位移箭头");
+      s+='<text x="'+alp.x+'" y="'+alp.y+'" font-size="15" text-anchor="'+alp.anchor+'" fill="var(--target)">位移箭头</text>';
     }
     if(!vMerge)s+=ptSVG(2,-1,"var(--predict)","目标顶点 (2,−1)",7);
     if(q3.pred.P&&!pMerge)s+=ptSVG(q3.pred.P[0],q3.pred.P[1],"var(--predict)","预测 P′",7);
@@ -486,11 +520,11 @@ function drawGraph(){
       s+=ptSVG(1,-2,"var(--target)","固定点 (1,−2)",7);
       s+=ptSVG(3,2,"var(--predict)","a=1 时的点 (3,2)",7);
       if(q4.transfer.mirrorY!=null)
-        s+=hlineSVG(q4.transfer.mirrorY,"var(--target)","7 6","你放的镜线 y="+fmt(q4.transfer.mirrorY));
+        s+=hlineSVG(q4.transfer.mirrorY,"var(--target)","7 6","你放的对称线 y="+fmt(q4.transfer.mirrorY));
       if(q4.transfer.pred)s+=ptSVG(q4.transfer.pred[0],q4.transfer.pred[1],"var(--predict)","你预测的对应点",8);
       if(q4.transfer.construct)s+=ptSVG(q4.transfer.construct[0],q4.transfer.construct[1],"var(--curve)","你构造的对应点",8);
       $("legend").innerHTML='<span><span class="sw" style="border-color:var(--orig)"></span>y=a(x−1)²−2，当前 a='+fmt(ta)+'</span>';
-      $("maincap").textContent="迁移图：固定点 (1,−2)，a=1 时过 (3,2)。镜线和对应点都由你先放，系统不预先标出；锁定预测后再拖 a 翻面验证。";
+      $("maincap").textContent="迁移图：固定点 (1,−2)，a=1 时过 (3,2)。对称线和对应点都由你先放，系统不预先标出；锁定预测后再拖 a 翻面验证。";
     }else{
       var a=q4.a;
       s+=curveSVG(function(x){var d=x-1;return a*d*d+1;},"var(--orig)",3.5);
@@ -499,12 +533,12 @@ function drawGraph(){
       var ty=a*4+1;
       if(q4.records[String(a)]!=null)s+=ptSVG(3,ty,"var(--curve)","x=3 处");
       if(q4.mirrorY!=null)
-        s+=hlineSVG(q4.mirrorY,"var(--target)","7 6","你放的镜线 y="+fmt(q4.mirrorY));
+        s+=hlineSVG(q4.mirrorY,"var(--target)","7 6","你放的对称线 y="+fmt(q4.mirrorY));
       if(q4.constructPlus)s+=ptSVG(q4.constructPlus[0],q4.constructPlus[1],"var(--curve)","构造点（a=2）",8);
       if(q4.constructMinus)s+=ptSVG(q4.constructMinus[0],q4.constructMinus[1],"var(--curve)","构造点（a=−2）",8);
       $("legend").innerHTML='<span><span class="sw" style="border-color:var(--orig)"></span>y=a(x−1)²+1，当前 a='+fmt(a)+'</span>'+
         '<span><span class="sw" style="border-color:var(--curve)"></span>追踪点 x=3</span>';
-      $("maincap").textContent="顶点固定在 (1,1)。连续拖曲线改变 a，穿过 0 看它翻面；镜线由你先放，系统不预先标出。";
+      $("maincap").textContent="顶点固定在 (1,1)。连续拖曲线改变 a，穿过 0 看它翻面；对称线由你先放，系统不预先标出。";
     }
   }
   if(e==="q5"){
@@ -755,14 +789,14 @@ function panelHTML(){
     return '<span class="stage-tag">实验二 · 寻找对称轴</span>'+
     '<div class="exp-q">把曲线沿哪条竖线折过去，两边能重合？怎样把这句话推翻？</div>'+
     '<div class="known">已知条件：曲线是实验一补出的 y=x²。中点先藏着，不自动给反例。</div>'+
-    '<h3>第一步：自放候选镜线，预测镜像，试折</h3>'+
-    '<div class="inrow"><button class="btn'+(q.mode==="axis"?" sel":"")+(ui.q2Attn==="axis"?" attn":"")+'" data-act="q2-mode" data-arg="axis">放候选镜线</button>'+
+    '<h3>第一步：自放候选对称轴，预测镜像，试折</h3>'+
+    '<div class="inrow"><button class="btn'+(q.mode==="axis"?" sel":"")+(ui.q2Attn==="axis"?" attn":"")+'" data-act="q2-mode" data-arg="axis">放候选对称轴</button>'+
     '<button class="btn'+(q.mode==="mirror"?" sel":"")+(ui.q2Attn==="mirror"?" attn":"")+'" data-act="q2-mode" data-arg="mirror">预测 ('+fmt((q.foldPoint||[2,4])[0])+','+fmt((q.foldPoint||[2,4])[1])+') 的镜像</button>'+
     '<button class="btn" data-act="q2-fold">试折</button></div>'+
     (ui.q2FoldMsg?'<div class="feedback show info" id="q2-fold-feedback" role="status">'+esc(ui.q2FoldMsg)+'</div>':"")+
-    '<p class="big-q">我猜的镜线：'+(q.axisX!=null?"x="+fmt(q.axisX):"还没放")+
+    '<p class="big-q">我猜的对称轴：'+(q.axisX!=null?"x="+fmt(q.axisX):"还没放")+
       '；预测镜像：'+(q.mirrorPred?"("+fmt(q.mirrorPred[0])+","+fmt(q.mirrorPred[1])+")":"还没点")+
-      (q.folded?"。试折落点已在图上，没落回曲线就移动镜线再试。":"。点图操作，再点试折看落点。")+'</p>'+
+      (q.folded?"。试折落点已在图上，没落回曲线就移动对称轴再试。":"。点图操作，再点试折看落点。")+'</p>'+
     '<h3>第二步：拖等高线，留两条弦</h3>'+
     '<p class="big-q">当前高度 y='+fmt(q.pairX*q.pairX)+'。已留 '+q.records.length+' / 2 条不同高度的弦。</p>'+
     '<div class="inrow"><button class="btn" data-act="q2-record">留下这条弦</button></div>'+
@@ -774,8 +808,10 @@ function panelHTML(){
       :
       '<p class="big-q">A 锁在 x='+fmt(q.freeA)+'，B 现在 x='+fmt(q.freeB)+
         '，新中点横坐标 '+fmt((q.freeA+q.freeB)/2)+'。'+
-        (q.counter?"反例已保存；不动 A，怎样把中点送回轴上？":"把中点拖离轴后保存反例。")+
-        (q.restored?" 中点已回到轴上。":"")+'</p>'+
+        (!q.counter?"把中点拖离轴后保存反例。":
+          Math.abs(q.freeA+q.freeB)<0.13?"反例已保存；中点现在回到轴上了。":
+          q.restored?"反例已保存；中点曾经送回过，现在又偏离轴了。不动 A，怎样把中点送回轴上？":
+          "反例已保存；不动 A，怎样把中点送回轴上？")+'</p>'+
       '<div class="inrow"><button class="btn" data-act="q2-counter">保存当前反例</button></div>')+
     '<h3>第四步：偏轴迁移</h3>'+
     '<div class="inrow"><button class="btn'+(q.view==="transfer"?" sel":"")+'" data-act="q2-view" data-arg="transfer">去偏轴小题（只给 A、B、C）</button>'+
@@ -860,23 +896,23 @@ function panelHTML(){
     if(q.view==="transfer"){
       return head+
       '<div class="known">已知条件：y=a(x−1)²−2，固定点 (1,−2)；a=1 时过 (3,2)。翻面保持开口宽度（a 变为 −1）。</div>'+
-      '<h3>先放镜线、预测对应点，再拖 a 验证</h3>'+
-      '<p class="big-q">当前 a='+fmt(tr.a)+'。你放的镜线：'+(tr.mirrorY!=null?"y="+fmt(tr.mirrorY):"还没放")+
+      '<h3>先放对称线、预测对应点，再拖 a 验证</h3>'+
+      '<p class="big-q">当前 a='+fmt(tr.a)+'。你放的对称线：'+(tr.mirrorY!=null?"y="+fmt(tr.mirrorY):"还没放")+
         '；你预测的对应点：'+(tr.pred?"("+fmt(tr.pred[0])+","+fmt(tr.pred[1])+")":"还没点")+
-        (tr.locked?"。预测已锁定，连续拖曲线把 a 拖到 −1 验证。":"。先放镜线、点预测点，再锁定。")+'</p>'+
-      '<div class="inrow"><button class="btn'+(q.mode==="tmirror"?" sel":"")+'" data-act="q4-mode" data-arg="tmirror">放翻折镜线</button>'+
+        (tr.locked?"。预测已锁定，连续拖曲线把 a 拖到 −1 验证。":"。先放对称线、点预测点，再锁定。")+'</p>'+
+      '<div class="inrow"><button class="btn'+(q.mode==="tmirror"?" sel":"")+'" data-act="q4-mode" data-arg="tmirror">放翻折对称线</button>'+
       '<button class="btn'+(q.mode==="tpred"?" sel":"")+'" data-act="q4-mode" data-arg="tpred">预测对应点</button>'+
       '<button class="btn" data-act="q4-transfer-lock">锁定预测</button></div>'+
       (tr.needConstruct?
-        '<p class="big-q">预测没对上。独立构造验证：a 已翻到 −1，亲手在 x=3 处构造对应点，构造对了才能重放镜线，不能沿现成线蒙混。</p>'+
+        '<p class="big-q">预测没对上。独立构造验证：a 已翻到 −1，亲手在 x=3 处构造对应点，构造对了才能重放对称线，不能沿现成线蒙混。</p>'+
         '<div class="inrow"><button class="btn'+(q.mode==="tconstruct"?" sel":"")+'" data-act="q4-mode" data-arg="tconstruct">独立构造对应点</button>'+
         '<button class="btn" data-act="q4-transfer-check">交出迁移验证</button></div>':
         '<div class="inrow"><button class="btn" data-act="q4-transfer-check">交出迁移验证</button></div>')+
-      (tr.done?doneBanner("迁移完成：镜线 y=−2，(3,2) 翻到 (3,−6)，固定点 (1,−2) 原地不动。"):"")+
+      (tr.done?doneBanner("迁移完成：对称线 y=−2，(3,2) 翻到 (3,−6)，固定点 (1,−2) 原地不动。"):"")+
       '<div class="inrow"><button class="btn" data-act="q4-view" data-arg="main">回主图交卷</button></div>';
     }
     return head+
-    '<div class="known">已知条件：y=a(x−1)²+1，顶点固定在 (1,1)，只改变 a。追踪 x=3 处的高度。镜线由你先放，系统不预先标出。</div>'+
+    '<div class="known">已知条件：y=a(x−1)²+1，顶点固定在 (1,1)，只改变 a。追踪 x=3 处的高度。对称线由你先放，系统不预先标出。</div>'+
     '<h3>第一步：连续拖 a，穿过 0</h3>'+
     '<p class="big-q">抓住曲线连续拖动，当前 a='+fmt(q.a)+'。慢慢变宽、接近零、穿过零翻面，自己看它怎样变。</p>'+
     '<ul class="framelist">'+
@@ -895,11 +931,11 @@ function panelHTML(){
     '<div class="inrow">'+numInput("q4.throughPred",q.throughPred,"我预测 a =")+
     '<button class="btn" data-act="q4-through">锁定过定点</button>'+
     (q.throughDone?'<span>✓ 已过定点</span>':"")+'</div>'+
-    '<h3>第四步：你来放翻折的镜线</h3>'+
-    '<p class="big-q">a=2 与 a=−2 的两条曲线关于哪条水平线对称？点图放下这条镜线'+
+    '<h3>第四步：你来放翻折的对称线</h3>'+
+    '<p class="big-q">a=2 与 a=−2 的两条曲线关于哪条水平线对称？点图放下这条对称线'+
       (q.mirrorY!=null?"，当前在 y="+fmt(q.mirrorY):"")+'。</p>'+
     (q.needConstruct?
-      '<p class="big-q">镜线没对上。独立构造验证：亲手构造 a=2 与 a=−2 在 x=3 处的两个对应点，构造对了才能重放镜线。</p>'+
+      '<p class="big-q">对称线没对上。独立构造验证：亲手构造 a=2 与 a=−2 在 x=3 处的两个对应点，构造对了才能重放对称线。</p>'+
       '<div class="inrow"><button class="btn'+(q.mode==="cplus"?" sel":"")+'" data-act="q4-mode" data-arg="cplus">构造 a=2 对应点</button>'+
       '<button class="btn'+(q.mode==="cminus"?" sel":"")+'" data-act="q4-mode" data-arg="cminus">构造 a=−2 对应点</button></div>':"")+
     '<h3>第五步：a=0 时发生了什么</h3>'+
@@ -912,11 +948,11 @@ function panelHTML(){
       "，这时"+
       ({none:"没有唯一的顶点",same:"顶点还是 (1,1) 唯一"}[q.reason.vertex]||"＿＿")+"。")+
     '<h3>第六步：迁移图独立翻面</h3>'+
-    '<p class="big-q">去迁移图 y=a(x−1)²−2：先放镜线、预测对应点，再拖 a 验证。'+
+    '<p class="big-q">去迁移图 y=a(x−1)²−2：先放对称线、预测对应点，再拖 a 验证。'+
       (tr.done?"迁移已完成。":"迁移还没完成。")+'</p>'+
     supplementHTML("q4.extra",q.extra)+
     '<div class="inrow"><button class="btn primary" data-act="q4-submit">交出开口实验</button></div>'+
-    (q.done?doneBanner("实验四完成：a=2、0.5、0、−2 时 x=3 处高度 9、3、1、−7；等大反号关于 y=1 对称；迁移镜线 y=−2，(3,2) 翻到 (3,−6)。"):"");
+    (q.done?doneBanner("实验四完成：a=2、0.5、0、−2 时 x=3 处高度 9、3、1、−7；等大反号关于 y=1 对称；迁移对称线 y=−2，(3,2) 翻到 (3,−6)。"):"");
   }
   if(e==="q5"){
     var q=S.q5;
@@ -1070,7 +1106,7 @@ var HINTS={
       "P′=(0,3)，Q′=(3,0)，新图 y=(x−2)²−1。"],
   q4:["量追踪点与固定点所在水平线之间的有向距离，比较改号前后。",
       "x=3 处高度 = a×(3−1)²+1 = 4a+1。",
-      "a=2、0.5、0、−2 时高度 9、3、1、−7，镜线是 y=1。"],
+      "a=2、0.5、0、−2 时高度 9、3、1、−7，对称线是 y=1。"],
   q5:["先找两个零点的中点，它和顶点横坐标对齐。",
       "顶点上移 1 时相切，再上移就没有实根。",
       "x²−4x+3=(x−2)²−1=(x−1)(x−3)。"],
@@ -1137,11 +1173,11 @@ var ACTIONS={
     /* 试折永远可点：缺哪步就地（按钮正下方）点名，并高亮+切到对应按钮 */
     if(q.axisX==null){
       q.mode="axis";ui.q2Attn="axis";
-      ui.q2FoldMsg="还不能试折：先点「放候选镜线」，在图上点一下放下镜线，再预测镜像。";
+      ui.q2FoldMsg="还不能试折：先点「放候选对称轴」，在图上点一下放下对称轴，再预测镜像。";
       feedback("info",ui.q2FoldMsg);render();return;}
     if(!q.mirrorPred){
       q.mode="mirror";ui.q2Attn="mirror";
-      ui.q2FoldMsg="还不能试折：镜线已放，先点「预测 ("+fmt(fp[0])+","+fmt(fp[1])+
+      ui.q2FoldMsg="还不能试折：对称轴已放，先点「预测 ("+fmt(fp[0])+","+fmt(fp[1])+
         ") 的镜像」，在图上点出你预测的落点，再点试折。";
       feedback("info",ui.q2FoldMsg);render();return;}
     ui.q2FoldMsg=null;ui.q2Attn=null;
@@ -1154,9 +1190,9 @@ var ACTIONS={
     }
     q.folded=true;
     var fx=2*q.axisX-fp[0],on=Math.abs(fx*fx-fp[1])<0.01;
-    note("q2","候选镜线 x="+fmt(q.axisX)+"，预测镜像 ("+fmt(q.mirrorPred[0])+","+fmt(q.mirrorPred[1])+")，试折落点 ("+fmt(fx)+","+fmt(fp[1])+")。");
+    note("q2","候选对称轴 x="+fmt(q.axisX)+"，预测镜像 ("+fmt(q.mirrorPred[0])+","+fmt(q.mirrorPred[1])+")，试折落点 ("+fmt(fx)+","+fmt(fp[1])+")。");
     feedback(on?"good":"info",on?
-      "试折落回曲线了。这条线先记作我猜的镜线，再用两条弦验证。":
+      "试折落回曲线了。这条线先记作我猜的对称轴，再用两条弦验证。":
       "试折落点 ("+fmt(fx)+","+fmt(fp[1])+") 没落回曲线。保留这条错轴，移动它再试。");
     render();
   },
@@ -1203,7 +1239,7 @@ var ACTIONS={
   },
   "q2-submit":function(){
     var q=S.q2,probs=[];
-    if(q.axisX==null||!approx(q.axisX,0,0.13))probs.push("候选镜线还没试折落回曲线");
+    if(q.axisX==null||!approx(q.axisX,0,0.13))probs.push("候选对称轴还没试折落回曲线");
     if(!q.folded)probs.push("还没试折");
     if(q.records.length<2)probs.push("需要留下两条不同高度的弦");
     else if(q.records.some(function(r){return typeof r!=="object"||!r.mid;}))
@@ -1278,9 +1314,9 @@ var ACTIONS={
   "q4-transfer-lock":function(){
     var tr=S.q4.transfer;
     if(tr.mirrorY==null||!tr.pred){
-      feedback("info","先放镜线、预测对应点，再锁定。");return;}
+      feedback("info","先放对称线、预测对应点，再锁定。");return;}
     tr.locked=true;
-    note("q4","迁移预测：镜线 y="+fmt(tr.mirrorY)+"，对应点 ("+fmt(tr.pred[0])+","+fmt(tr.pred[1])+")，锁定后拖 a 验证。");
+    note("q4","迁移预测：对称线 y="+fmt(tr.mirrorY)+"，对应点 ("+fmt(tr.pred[0])+","+fmt(tr.pred[1])+")，锁定后拖 a 验证。");
     feedback("info","预测已锁定。连续拖曲线把 a 从 1 拖到 −1，看对应点落在哪。");
     render();
   },
@@ -1292,11 +1328,11 @@ var ACTIONS={
     var consOk=tr.construct&&approx(tr.construct[0],3,0.26)&&approx(tr.construct[1],-6,0.26);
     if(tr.needConstruct&&!consOk)probs.push("预测错后还没独立构造对应点");
     if(!predOk&&!consOk)probs.push("对应点还没对上：检查固定点 (1,−2) 是否原地不动");
-    if(tr.mirrorY==null||!approx(tr.mirrorY,-2,0.26))probs.push("镜线还没放对");
+    if(tr.mirrorY==null||!approx(tr.mirrorY,-2,0.26))probs.push("对称线还没放对");
     if(probs.length){feedback("bad","迁移还差一点："+probs.join("；")+"。");render();return;}
     tr.done=true;tr.needConstruct=false;
-    note("q4","迁移完成：镜线 y=−2，(3,2) 翻到 (3,−6)。");
-    feedback("good","迁移对了：镜线 y=−2，(3,2) 翻到 (3,−6)，固定点 (1,−2) 不动。回主图交卷。");
+    note("q4","迁移完成：对称线 y=−2，(3,2) 翻到 (3,−6)。");
+    feedback("good","迁移对了：对称线 y=−2，(3,2) 翻到 (3,−6)，固定点 (1,−2) 不动。回主图交卷。");
     render();
   },
   "q4-choose":function(arg){
@@ -1325,17 +1361,17 @@ var ACTIONS={
     if(!vis.wide||!vis.nearZero||!vis.crossed||!vis.negative)
       probs.push("还没连续拖 a 走完变宽→接近零→穿过零→翻面");
     if(!q.throughDone)probs.push("还没调 a 过定点 (3,2)");
-    if(q.mirrorY==null)probs.push("翻折镜线还没放");
+    if(q.mirrorY==null)probs.push("翻折对称线还没放");
     else if(!approx(q.mirrorY,1,0.26)){
-      probs.push("镜线位置不对：a=2 与 a=−2 关于哪条水平线对称？注意不是横轴");
+      probs.push("对称线位置不对：a=2 与 a=−2 关于哪条水平线对称？注意不是横轴");
       q.needConstruct=true;
     }
     if(q.reason.zero!=="line")probs.push("a=0 时图象变成什么，还没选对");
     if(q.reason.vertex!=="none")probs.push("a=0 时顶点怎样，还没选对");
-    if(!q.transfer.done)probs.push("迁移图还没完成（先放镜线预测，再拖 a 验证）");
+    if(!q.transfer.done)probs.push("迁移图还没完成（先放对称线预测，再拖 a 验证）");
     if(probs.length){feedback("bad","还差一点："+probs.join("；")+"。");render();return;}
     noteExtra("q4");q.done=true;
-    note("q4","翻折镜线 y=1；a=0 时是水平线，无唯一顶点。");
+    note("q4","翻折对称线 y=1；a=0 时是水平线，无唯一顶点。");
     feedback("good","对了。等大反号关于 y=1 对称；a=0 时压成水平线，抛物线消失。");
     render();
   },
@@ -1609,11 +1645,11 @@ function graphClick(mx,my){
       }else if(q4.mode==="tconstruct"){
         tr.construct=[snap(mx,0.5),snap(my,0.5)];
         if(approx(tr.construct[0],3,0.26)&&approx(tr.construct[1],-6,0.26))
-          feedback("good","构造点对了。现在重放镜线，再交出迁移验证。");
+          feedback("good","构造点对了。现在重放对称线，再交出迁移验证。");
         else feedback("info","构造点已放。a=−1 时 x=3 处的高度是多少？");
       }else{
         if(tr.needConstruct&&!(tr.construct&&approx(tr.construct[0],3,0.26)&&approx(tr.construct[1],-6,0.26))){
-          feedback("info","预测错后先独立构造对应点，构造对了才能重放镜线。");return;}
+          feedback("info","预测错后先独立构造对应点，构造对了才能重放对称线。");return;}
         tr.mirrorY=snap(my,0.5);
       }
       q4.done=false;render();return;
@@ -1624,14 +1660,14 @@ function graphClick(mx,my){
       var plusOk=q4.constructPlus&&approx(q4.constructPlus[0],3,0.26)&&approx(q4.constructPlus[1],9,0.26);
       var minusOk=q4.constructMinus&&approx(q4.constructMinus[0],3,0.26)&&approx(q4.constructMinus[1],-7,0.26);
       if(plusOk&&minusOk){q4.needConstruct=false;q4.mode="mirror";
-        feedback("good","两个对应点构造对了：中点高度就是镜线。现在重放镜线。");}
-      else feedback("info","构造点已放。两个对应点都构造对了才能重放镜线。");
+        feedback("good","两个对应点构造对了：中点高度就是对称线。现在重放对称线。");}
+      else feedback("info","构造点已放。两个对应点都构造对了才能重放对称线。");
       render();return;
     }
     if(q4.needConstruct){
-      feedback("info","镜线错后先独立构造 a=2 与 a=−2 的对应点，再重放镜线。");return;}
+      feedback("info","对称线错后先独立构造 a=2 与 a=−2 的对应点，再重放对称线。");return;}
     q4.mirrorY=snap(my,0.5);q4.done=false;
-    ui.lastAction="放镜线 y="+fmt(q4.mirrorY);
+    ui.lastAction="放对称线 y="+fmt(q4.mirrorY);
     render();return;
   }
   if(e==="q6"||e==="retest"){
@@ -1729,7 +1765,7 @@ function graphDrag(mx,my){
     var q4=S.q4;
     if(q4.view==="transfer"){
       var tr=q4.transfer;
-      if(!tr.locked){feedback("info","先放镜线、预测对应点并锁定，再拖 a 验证。");return;}
+      if(!tr.locked){feedback("info","先放对称线、预测对应点并锁定，再拖 a 验证。");return;}
       var ta=ui.q4Down?clamp(snap(ui.q4Down.a+(my-ui.q4Down.my)/2,0.05),-2,2)
         :clamp(snap((my+2)/4,0.05),-2,2); /* 直接调用按 x=3 高度反推 a */
       tr.a=ta;
@@ -1737,11 +1773,11 @@ function graphDrag(mx,my){
         var predOk=tr.pred&&approx(tr.pred[0],3,0.26)&&approx(tr.pred[1],-6,0.26);
         if(predOk&&approx(tr.mirrorY,-2,0.26)&&!tr.done){
           tr.done=true;
-          note("q4","迁移预测对上：镜线 y=−2，(3,2) 翻到 (3,−6)。");
-          feedback("good","翻面验证对上了：对应点 (3,−6)，镜线 y=−2。回主图交卷。");
+          note("q4","迁移预测对上：对称线 y=−2，(3,2) 翻到 (3,−6)。");
+          feedback("good","翻面验证对上了：对应点 (3,−6)，对称线 y=−2。回主图交卷。");
         }else if(!predOk&&!tr.needConstruct){
           tr.needConstruct=true;q4.mode="tconstruct";
-          feedback("bad","预测没对上：a=−1 时 x=3 处不在你预测的位置。独立构造对应点，构造对了才能重放镜线。");
+          feedback("bad","预测没对上：a=−1 时 x=3 处不在你预测的位置。独立构造对应点，构造对了才能重放对称线。");
         }
       }
       ui.lastAction="迁移连续拖动 a="+fmt(ta);

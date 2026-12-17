@@ -540,7 +540,7 @@ function freshState(){
         history:{firstA:null,firstB:null,passedAt:null},
         attempts:{a:0,b:0},hintUsedB:false,feedbackSeenB:false},
     extra:{done:false},
-    b:{b01:{shade:false,special:false,minClaim:"",minReason:"",minParts:{dist:"",count:""}},
+    b:{b01:{shade:false,special:false,done:false,minClaim:"",minReason:"",minParts:{dist:"",count:""}},
        b02:{frames:{}},
        b03:{samples:[],dGuess:"",why:"",whyParts:{cancel:"",remain:""},dDone:false,proj:false},
        b04:{task:null,done:false,snapshot:null,got:[]},
@@ -609,6 +609,7 @@ function migrate(p){
     (p.q4&&p.q4.reasonParts)||{});
   s.q6.b.reasonParts=Object.assign({near:"",far:""},(p.q6&&p.q6.b&&p.q6.b.reasonParts)||{});
   s.b.b01.minParts=Object.assign({dist:"",count:""},(p.b&&p.b.b01&&p.b.b01.minParts)||{});
+  if(!s.b.b01.done&&s.exps.q1.records.some(function(r){return r.text.indexOf("特殊帧结论")===0;})) s.b.b01.done=true;
   s.b.b03.whyParts=Object.assign({cancel:"",remain:""},(p.b&&p.b.b03&&p.b.b03.whyParts)||{});
   s.b.b07.parts=Object.assign({belong:"",higher:""},(p.b&&p.b.b07&&p.b.b07.parts)||{});
   s.b.b08.parts=Object.assign({len:""},(p.b&&p.b.b08&&p.b.b08.parts)||{});
@@ -2838,10 +2839,48 @@ function framesListHTML(expId){
       +parts.join("，")+(f.ok?"":"（未成立，保留原样）")+"</li>";
   }).join("")+"</ul>";
 }
+/* 统一完成进度反馈（2026-12-17 核心标准复核）：每实验顶部常驻，
+   已完成打勾、未完成点名还差哪几步；只报当前事实，改错后立即回退。 */
+function expSteps(expId){
+  if(expId==="q1"){
+    var okF=S.frames.filter(function(f){return f.exp==="q1"&&f.ok;});
+    var cats={}; okF.forEach(function(f){cats[f.cat]=true;});
+    var reps=q1RepFrames(okF);
+    var classifiedOk=reps.length===3&&reps.every(function(r){return S.q1.classified[r.i]===r.f.cat;});
+    return [["保存三类位置的帧样例",!!(cats.left&&cats.cross&&cats.right)],
+      ["归类整理",!!(S.exps.q1.done&&classifiedOk)],
+      ["找到最高点两处并列的特殊帧",!!S.b.b01.special],
+      ["最低点能否两处并列的结论",!!(S.b.b01.done&&S.b.b01.minClaim==="no"&&!b01ReasonProbs().length)]];
+  }
+  if(expId==="q2"){
+    var st=S.q2.stage||1, done=S.exps.q2.done;
+    return [["寻找最低点",done||st>1],["追踪轨迹",done||st>2],
+      ["标记变化时刻",done||st>3],["翻译成数学语言",!!done]];
+  }
+  if(expId==="q3") return [["两位置同高对照帧",!!S.q3.contrast],
+    ["高度差 D(t) 猜想",!!S.b.b03.dDone],
+    ["宽 3 预测锁定",!!S.q3.prediction],
+    ["宽 3 结论与帧",!!S.exps.q3.done]];
+  if(expId==="q4") return [["画两条轨迹",!!(S.q4.minPts.length&&S.q4.maxPts.length)],
+    ["标分界",!!(S.q4.minBreaks.length&&S.q4.maxBreaks.length)],
+    ["交出两条轨迹",!!S.exps.q4.done]];
+  if(expId==="q5") return [["深挖（可跳过）",!!(S.exps.q5.done||S.exps.q5.skipped)]];
+  if(expId==="q6") return [["A 当前版本通过",!!(S.q6.aSub&&S.q6.aSub.ok&&S.q6.aSub.ver===S.q6.aVer)],
+    ["B 当前版本通过",!!(S.q6.bSub&&S.q6.bSub.ok&&S.q6.bSub.ver===S.q6.bVer)]];
+  return null;
+}
+function progressHTML(expId){
+  var steps=expSteps(expId); if(!steps) return "";
+  var missing=steps.filter(function(x){return !x[1];}).map(function(x){return x[0];});
+  return '<div class="sub" id="exp-progress">本实验进度：'
+    +steps.map(function(x){return (x[1]?"✓ ":"○ ")+x[0];}).join(" · ")
+    +(missing.length?"；还差："+missing.join("、"):"；全部完成 ✓")+"</div>";
+}
 function panelShell(title,known,task,body,expId){
   return '<div class="card"><h1>'+title+'</h1>'
     +(known?'<div class="known"><b>已知条件</b>　'+known+'</div>':"")
     +'<div class="task">'+task+'</div>'
+    +progressHTML(expId)
     +body
     +'<div class="feedback" id="feedback"></div>'
     +hintBlock(expId)
@@ -2963,15 +3002,21 @@ function supplementNote(txt){
 }
 
 /* ---- Q04-01 截出一段（首屏不剧透分类，观察后整理） ---- */
+/* 操作减负：每类只归一帧代表，其余同类帧不重复归类（帧越多操作不越重） */
+function q1RepFrames(okFrames){
+  var seen={}, reps=[];
+  okFrames.forEach(function(f,i){ if(!seen[f.cat]){ seen[f.cat]=true; reps.push({f:f,i:i}); } });
+  return reps;
+}
 function panelQ1(){
   var okFrames=S.frames.filter(function(f){ return f.exp==="q1"&&f.ok; });
   var body='<div class="inrow"><button class="btn primary" id="q1-shutter">📷 快门：保存这一帧</button></div>'
     +"<h3>已保存的帧</h3>"+framesListHTML("q1");
   if(okFrames.length>=3){
     body+="<h3>整理你的样例</h3>"
-      +'<div class="sub">你已经留下了几帧。回头看：按窗口和对称轴的位置关系，给每一帧成立的样例归类。</div>'
-      +okFrames.map(function(f,i){
-          var cur=S.q1.classified[i]||"";
+      +'<div class="sub">你已经留下了几帧。回头看：按窗口和对称轴的位置关系，归类——每类只归一帧代表，其余同类帧不用重复归类。</div>'
+      +q1RepFrames(okFrames).map(function(r){
+          var f=r.f, i=r.i, cur=S.q1.classified[i]||"";
           return '<div class="rowline"><span>帧 '+(i+1)+"（t = "+fmtRat(f.tRat)+"）：</span>"
             +'<select class="slot-sel q1-class" data-i="'+i+'"><option value="">选一类</option>'
             +["left","cross","right"].map(function(c){
@@ -3056,17 +3101,19 @@ function wireQ1(){
     }
     var rprobs=b01ReasonProbs();
     if(rprobs.length){ showFeedback("bad",rprobs.join("；")+"。"); return; }
+    S.b.b01.done=true;
     record("q1","特殊帧结论：最高点可两处并列；最低点不可能两处并列。理由（拼句）："+b01Sentence()
       +supplementNote(S.b.b01.minReason));
     save();
     showFeedback("good","结论成立，理由已记入手记。");
+    renderPanelKeepFeedback();
   });
   var sub=$("q1-submit");
   if(sub) sub.addEventListener("click",function(){
     var okFrames=S.frames.filter(function(f){ return f.exp==="q1"&&f.ok; });
     var probs=[], covered={};
-    okFrames.forEach(function(f,i){
-      var c=S.q1.classified[i];
+    q1RepFrames(okFrames).forEach(function(r){
+      var f=r.f, c=S.q1.classified[r.i];
       if(!c) probs.push("有帧还没有归类");
       else if(c!==f.cat) probs.push("有一帧归错了类——对照窗和对称轴的位置再看");
       else covered[c]=true;
@@ -3081,7 +3128,7 @@ function wireQ1(){
     record("q1","整理出三类样例：窗全在轴左、跨轴、全在轴右，归类与旗的位置都成立。");
     save();
     showFeedback("good","整理成立。窗的位置不同，最高旗和最低旗的身份在换。下一实验专门追最低旗什么时候换人。");
-    renderNav();
+    renderPanelKeepFeedback(); renderNav();
   });
 }
 
@@ -3578,9 +3625,7 @@ function updateSegStripNeedles(){
    参数条只在阶段4出现；最高点同高对照已移入实验三。 */
 function q2CatOf(t){ var v=ratVal(t); return v<-1?"left":(v>1?"right":"cross"); }
 function q2StageHead(n,title){
-  return '<h3>阶段 '+n+' · '+title+'</h3>'
-    +'<div class="sub">进度：'+["寻找最低点","追踪轨迹","标记变化时刻","翻译成数学语言"]
-      .map(function(x,i){ return (i+1===n?"<b>":"")+(i+1)+" "+x+(i+1===n?"</b>":""); }).join(" → ")+"</div>";
+  return '<h3>阶段 '+n+' · '+title+'</h3>'; /* 进度统一由 panelShell 顶部行报 */
 }
 function q2ReplayHTML(){
   /* 证据帧/临界前中后由系统按标记自动生成回放，不手动记录、不计必做 */
@@ -3980,8 +4025,8 @@ function panelQ3(){
       +'<div class="inrow"><button class="btn small" id="b03-proj">'
       +(S.b.b03.proj?"关闭高度投影":"手动开启高度投影")+"</button></div>"
       +"<h3>两位置同高对照</h3>"
-      +'<div class="sub">把窗停在宽 2 的窗最高点换人时（t = 0），插两面最高旗，记录两个不同位置同高的对照帧。</div>'
-      +'<div class="inrow"><button class="btn" id="q3-contrast">记录 t=0 两位置同高对照帧</button>'
+      +'<div class="sub">自己拖窗找到宽 2 的窗最高点换人的那一刻，插两面最高旗，记录两个不同位置同高的对照帧。</div>'
+      +'<div class="inrow"><button class="btn" id="q3-contrast">记录两位置同高对照帧</button>'
       +'<span class="sub">'+(S.q3.contrast?"已记录 ✓":"还没有")+"</span></div>"
       +"<h3>自记高度差 D(t) = f(t) − f(t+2)</h3>"
       +'<div class="sub">把窗停在不同 t，读两端高度，自己算差并记录样本（至少 3 个，含正、负 t），在小坐标系里画出来。</div>'
@@ -4041,12 +4086,12 @@ function wireQ3(){
     });
     $("q3-contrast").addEventListener("click",function(){
       if(!ratEq(S.tRat,rat(0))){
-        showFeedback("info","把窗停在 t=0 再记录对照帧。当前 t = "+fmtRat(S.tRat)+"。");
+        showFeedback("info","还没到最高点换人的时刻：对照两端高度，拖到两端一样高再记录。当前 t = "+fmtRat(S.tRat)+"。");
         return;
       }
       var e=extremaMainT(rat(0));
       if(!sameRatSet(V.flags.max,e.maxX)){
-        showFeedback("bad","对照帧还没插对：t=0 时最高处有几处？把最高旗都插上再记录。");
+        showFeedback("bad","对照帧还没插对：这一刻最高处有几处？把最高旗都插上再记录。");
         return;
       }
       S.q3.contrast=true;
@@ -4089,7 +4134,7 @@ function wireQ3(){
       if(chk!=="ok"){ showFeedback("bad","猜想与你的样本对不上。把样本点连起来看形状。"); return; }
       var rprobs=b03ReasonProbs();
       if(rprobs.length){ showFeedback("bad",rprobs.join("；")+"。"); return; }
-      if(!S.q3.contrast){ showFeedback("bad","还差 t=0 两位置同高的对照帧，记录后再交。"); return; }
+      if(!S.q3.contrast){ showFeedback("bad","还差两位置同高的对照帧，记录后再交。"); return; }
       S.b.b03.dDone=true;
       record("q3","D(t)=f(t)−f(t+2)=−4t 由自记样本发现。为什么成直线，理由（拼句）："+b03Sentence()
         +supplementNote(S.b.b03.why));
@@ -4174,7 +4219,7 @@ function wireQ3(){
     record("q3","结论：宽 3 的窗 f(t)−f(t+3)=−6t−3，t=−0.5 两端同高。原预测 t="+S.q3.prediction+"。");
     save();
     showFeedback("good","成立。对照你的原预测（t = "+esc(S.q3.prediction)+"）：最高点换人发生在两端离轴一样远的时刻，窗宽变了，位置跟着变。下一实验把这些帧画成新函数。");
-    renderNav();
+    renderPanelKeepFeedback(); renderNav();
   });
 }
 

@@ -283,6 +283,16 @@ function snap(v,step){return Math.round(v/step)*step;}
 function clamp(v,a,b){return Math.max(a,Math.min(b,v));}
 function approx(a,b,tol){return a!=null&&Math.abs(a-b)<=(tol==null?0.26:tol);}
 function F(x){return -x*x+2*x+3;}
+/* 实验四一族曲线：经过点 (0,3)、(3,0) 得 c=3、b=−3a−1 */
+function fam(a,x){return a*x*x-(3*a+1)*x+3;}
+function famVertex(a){var h=(3*a+1)/(2*a);return [h,fam(a,h)];}
+/* 实验五：水平线 y=k 与 f 在 [0,4] 上的交点个数 */
+function countK04(k){
+  if(k>4||k<-5)return 0;
+  if(approx(k,4,0.001))return 1;
+  if(k>=3)return 2;
+  return 1;
+}
 
 function freshState(){ return {
   exp:"q1", test:false, hintLevel:{},
@@ -293,12 +303,17 @@ function freshState(){ return {
   q3:{mode:"amb",place:{amb:null,apb:null,four:null},
       read:{amb:"",apb:"",four:""},diff:"",diffEq:"",
       deepT:"",deepDiffVal:"",deepFormula:"",identity:"",whySame:"",deepDone:false,done:false,note:[]},
-  q4:{stage:1,a1:"",a2:"",aFinal:"",keepBoth:"",survivor:"",reason:"",redundant:"",redundantNote:"",reasonNote:"",
-      condAxis:true,condPair:true,condThird:false,switchChoice:"",switchDone:false,axisTry:1,redrawCount:"",done:false,note:[]},
-  q5:{otherX:null,checked:false,revealed:false,limited:false,decideDisplay:"",decideDomain:"",
-      choice:"",reason:"",reasonNote:"",done:false,skipped:false,note:[]},
+  q4:{stage:1,aTry:-1,extDown:null,extUp:null,invariant:"",degenerate:"",
+      pred:{c:"",f1:"",max:"",none:""},predSnap:null,predLocked:false,
+      verifySel:"max",aVerify:-1,foundTwo:[],combo1:"",combo2:"",
+      done:false,note:[]},
+  q5:{axisSide:"",vertexPos:"",axisX:"",revealed:false,k:3,crit:"",compare:"",
+      range04:"",range24:"",fneg:"",t:0,monoOK:false,rangeOK:false,rootOK:false,
+      pTry:0.5,pairOK:false,compEnd:"",compHole:"",compOpen:"",compShift:"",done:false,skipped:false,note:[]},
   q6:{tab:"A",ptsA:[],axisA:"",doneA:false,attA:0,attB:0,histA:[],histB:[],
-      ptsB:[],axisB:"",exprB:"",exprForm:"",exprP:"",exprQ:"",exprR:"",doneB:false,note:[]},
+      ptsB:[],axisB:"",exprB:"",exprForm:"",exprP:"",exprQ:"",exprR:"",doneB:false,
+      migUnlocked:false,kTry:1,savedK:[],thirdKind:"",restoreSel:"",infoUseful:"",doneC:false,
+      ptsD:[],histD:[],noRootWhy:"",doneD:false,attD:0,note:[]},
   retest:{tab:"d1",pts1:[],done1:false,att1:0,att7:0,hist1:[],hist7:[],stage7:1,a1:"",a2:"",pts7:[],done7:false,note:[]}
 };}
 var S=freshState();
@@ -323,9 +338,9 @@ function load(){ try{var raw=localStorage.getItem(LS_KEY);
  }catch(e){ S=freshState(); } }
 function note(exp,text){ var a=S[exp].note; if(a.indexOf(text)<0)a.push(text); }
 function clearDoneFor(path){
-  if(/deep|switch|cond|rulerX|axisTry|oppT/.test(path))return; /* 选做拓展不撤销主任务完成状态 */
+  if(/deep|switch|cond|rulerX|axisTry|aTry|aVerify|verifySel|oppT|q5\.k|q5\.t|q6\.kTry|q5\.pTry/.test(path))return; /* 选做拓展与验证拖动不撤销主任务完成状态，判分不按拖动次数 */
   var e=path.split(".")[0];
-  if(e==="q6"){ if(S.q6.tab==="A")S.q6.doneA=false; else S.q6.doneB=false; }
+  if(e==="q6"){ if(S.q6.tab==="A")S.q6.doneA=false; else if(S.q6.tab==="B")S.q6.doneB=false; else if(S.q6.tab==="C")S.q6.doneC=false; else S.q6.doneD=false; }
   else if(e==="retest"){ if(S.retest.tab==="d1")S.retest.done1=false; else S.retest.done7=false; }
   else if(S[e]&&"done" in S[e])S[e].done=false;
 }
@@ -472,53 +487,99 @@ function drawGraph(){
   }
   if(e==="q4"){
     var q=S.q4;
-    s+=vlineSVG(1,"var(--predict)","7 6","已知对称轴 x=1");
     s+=ptSVG(0,3,"var(--predict)","已知点 (0,3)",7);
-    s+=ptSVG(2,3,"var(--predict)","已知点 (2,3)",7);
+    s+=ptSVG(3,0,"var(--predict)","已知点 (3,0)",7);
     if(q.stage===1){
-      var a1=parseNum(q.a1),a2=parseNum(q.a2);
-      if(a1)s+=curveSVG(function(x){var d=x-1;return a1*d*d+3-a1;},"var(--orig)",3);
-      if(a2)s+=curveSVG(function(x){var d=x-1;return a2*d*d+3-a2;},"var(--curve)",3);
-      $("maincap").textContent="不显示原来的曲线，只给出三个条件。改变两条曲线的 a，观察它们是否都满足全部条件；a 不能为 0。";
+      if(q.extDown!=null)s+=curveSVG(function(x){return fam(q.extDown,x);},"var(--predict)",2.2,"6 5");
+      if(q.extUp!=null)s+=curveSVG(function(x){return fam(q.extUp,x);},"var(--predict)",2.2,"6 5");
+      var a=q.aTry;
+      s+=curveSVG(function(x){return fam(a,x);},"var(--orig)",3.5);
+      if(a!==0){var v=famVertex(a);
+        if(v[0]>view().xmin&&v[0]<view().xmax&&v[1]>view().ymin&&v[1]<view().ymax)
+          s+=ptSVG(v[0],v[1],"var(--target)","顶点 ("+fmt(Math.round(v[0]*100)/100)+","+fmt(Math.round(v[1]*100)/100)+")",7);}
+      else s+=labelSVG(X(1.5),Y(1.5),"a=0：图象是直线，不是抛物线","var(--bad)");
+      $("maincap").textContent="只给出两个已知点。改变 a，观察这一族曲线：哪些点始终不动，顶点怎样移动；a=0 时图象变成什么。";
+    }else if(!q.predLocked){
+      $("maincap").textContent="先预测四类第三个条件分别使满足全部条件的抛物线有几条，并锁定预测；锁定后才显示验证图象。";
+    }else if(q.verifySel==="max"){
+      s+=lineSVG(view().xmin,4,view().xmax,4,"var(--target)","4 5",1.8);
+      s+=labelSVG(X(4.2),Y(4),"y=4","var(--target)");
+      q.foundTwo.forEach(function(av){
+        s+=curveSVG(function(x){return fam(av,x);},"var(--predict)",2.4,"6 5");});
+      var av2=q.aVerify;
+      s+=curveSVG(function(x){return fam(av2,x);},"var(--orig)",3.5);
+      if(av2!==0){var v2=famVertex(av2);
+        s+=ptSVG(v2[0],v2[1],"var(--target)","顶点纵坐标 "+fmt(Math.round(v2[1]*100)/100),7);}
+      $("maincap").textContent="验证「最大值为 4」：改变 a（保持开口向下），使顶点纵坐标等于 4，保存两条不同的曲线。";
+    }else if(q.verifySel==="unique"){
+      s+=curveSVG(function(x){return fam(-1,x);},"var(--orig)",3.5);
+      s+=ptSVG(1,4,"var(--target)","新增条件：经过点 (1,4)",8);
+      $("maincap").textContent="验证「f(1)=4」：满足全部条件的曲线只有 a=−1 这一条。";
+    }else if(q.verifySel==="redundant"){
+      s+=curveSVG(function(x){return fam(-1,x);},"var(--orig)",3);
+      s+=curveSVG(function(x){return fam(1,x);},"var(--curve)",3);
+      $("maincap").textContent="验证「c=3」：两条不同的曲线都经过点 (0,3)，c 本来就等于 3，这个条件没有增加新信息。";
     }else{
-      s+=ptSVG(3,0,"var(--target)","新增条件：经过点 (3,0)",8);
-      var ca1=parseNum(q.a1),ca2=parseNum(q.a2);
-      if(ca1)s+=curveSVG(function(x){var d=x-1;return ca1*d*d+3-ca1;},"var(--orig)",3);
-      if(ca2)s+=curveSVG(function(x){var d=x-1;return ca2*d*d+3-ca2;},"var(--curve)",3);
-      $("maincap").textContent="图上是你在第一步构造的两条曲线。分别检查它们在 x=3 处的函数值，判断哪一条仍满足全部条件。";
+      s+=curveSVG(function(x){return fam(0.5,x);},"var(--orig)",3.5);
+      s+=ptSVG(1,1,"var(--target)","新增条件：经过点 (1,1)",8);
+      $("maincap").textContent="验证「经过点 (1,1) 且开口向下」：经过点 (1,1) 的曲线 a=0.5，开口向上，与开口向下矛盾。";
     }
-    $("legend").innerHTML='<span><span class="sw" style="border-color:var(--orig)"></span>你构造的曲线</span>'+
-      '<span><span class="sw" style="border-color:var(--predict)"></span>已知条件</span>';
+    $("legend").innerHTML='<span><span class="sw" style="border-color:var(--orig)"></span>当前曲线</span>'+
+      '<span><span class="sw" style="border-color:var(--predict)"></span>已知点与你保存的曲线</span>';
   }
   if(e==="q5"){
     var q=S.q5;
     if(!q.revealed){
-      s+='<rect x="0" y="0" width="'+X(0)+'" height="'+H+'" fill="var(--predict)" opacity="0.16"/>';
-      s+='<text x="'+(X(0)/2)+'" y="40" font-size="16" fill="var(--muted)" text-anchor="middle">暂时不显示 x<0 的部分</text>';
-      s+=curveSVG(F,"var(--orig)",3.5,null,0,null);
-    }else if(q.limited){
-      s+='<rect x="0" y="0" width="'+X(0)+'" height="'+H+'" fill="var(--bad)" opacity="0.10"/>';
-      s+='<text x="'+(X(0)/2)+'" y="40" font-size="16" fill="var(--bad)" text-anchor="middle">不在定义域内</text>';
-      s+=curveSVG(F,"var(--orig)",3.5,null,0,null);
-      s+=curveSVG(F,"var(--predict)",2,"4 6",null,0);
+      s+='<rect x="0" y="0" width="'+X(2)+'" height="'+H+'" fill="var(--predict)" opacity="0.16"/>';
+      s+='<rect x="'+X(4)+'" y="0" width="'+(W-X(4))+'" height="'+H+'" fill="var(--predict)" opacity="0.16"/>';
+      s+='<text x="'+(X(2)/2)+'" y="40" font-size="16" fill="var(--muted)" text-anchor="middle">不显示</text>';
+      s+='<text x="'+((X(4)+W)/2)+'" y="40" font-size="16" fill="var(--muted)" text-anchor="middle">不显示</text>';
+      s+=curveSVG(F,"var(--orig)",3.5,null,2,4);
+      s+=ptSVG(2,F(2),"var(--predict)","x=2 处的点",7);
+      s+=ptSVG(4,F(4),"var(--predict)","x=4 处的点",7);
+      $("maincap").textContent="只显示 x∈[2,4] 的一段图象，顶点不在这一段上。仅凭这一段，判断对称轴在可见段的哪一侧、顶点可能藏在哪里。";
     }else{
-      s+=curveSVG(F,"var(--orig)",3.5);
+      s+=curveSVG(F,"var(--predict)",2,"4 6");
+      s+=curveSVG(F,"var(--orig)",3.5,null,0,4);
+      s+=vlineSVG(1,"var(--muted)","2 6","原抛物线的对称轴 x=1");
+      s+=lineSVG(view().xmin,q.k,view().xmax,q.k,"var(--target)","4 5",1.8);
+      s+=labelSVG(X(5.2),Y(q.k),"y=k，k="+fmt(q.k),"var(--target)");
+      s+=curveSVG(F,"var(--curve)",5,null,q.t,q.t+2);
+      s+=ptSVG(0,3,"var(--predict)","(0,3)",7);
+      s+=ptSVG(1,4,"var(--predict)","顶点 (1,4)",7);
+      s+=ptSVG(4,-5,"var(--predict)","(4,−5)",7);
+      var pp=q.pTry,qq=2-pp;
+      s+=ptSVG(pp,F(pp),"var(--target)","P（x="+fmt(pp)+"）",8);
+      if(qq>=0)s+=ptSVG(qq,F(qq),"var(--curve)","Q（x="+fmt(qq)+"）",8);
+      else s+=labelSVG(X(qq),Y(F(qq)),"Q 已不在定义域 x≥0 内","var(--bad)");
+      $("maincap").textContent="完整图象已显示。实线为定义域 [0,4] 上的图象，虚线部分不在定义域内；橙色粗线为区间 [t,t+2] 上的一段。移动水平线 y=k 与区间 [t,t+2] 验证你的判断。";
     }
-    s+=vlineSVG(1,"var(--target)","7 6","已知对称轴 x=1");
-    s+=ptSVG(4,F(4),"var(--predict)","x=4 处的点",7);
-    s+=lineSVG(view().xmin,F(4),view().xmax,F(4),"var(--predict)","4 5",1.8);
-    if(q.otherX!=null)s+=ptSVG(q.otherX,F(4),"var(--curve)",
-      "你标出的点 x="+fmt(q.otherX));
     $("legend").innerHTML='<span><span class="sw" style="border-color:var(--orig)"></span>当前显示的图象</span>'+
-      '<span><span class="sw" style="border-color:var(--curve)"></span>你标出的位置</span>';
-    $("maincap").textContent=q.limited?
-      "现在不是限制图象显示范围，而是规定定义域为 x≥0。虚线部分不在定义域内。":
-      q.revealed?"完整图象已显示。":
-      "图象暂时只显示 x≥0 的部分。在图上单击，标出横坐标为负数、函数值与 x=4 处相同的点（横坐标自动对齐到半格）。";
+      '<span><span class="sw" style="border-color:var(--curve)"></span>区间 [t,t+2] 上的一段</span>';
   }
   if(e==="q6"){
     var q=S.q6;
-    if(q.tab==="A"){
+    if(q.tab==="C"){
+      q.savedK.forEach(function(k){
+        s+=curveSVG(function(x){var d=x+2;return (3-k)*d*d/4+k;},"var(--predict)",2.2,"6 5");});
+      var kk=q.kTry;
+      s+=curveSVG(function(x){var d=x+2;return (3-kk)*d*d/4+kk;},"var(--orig)",3.5);
+      s+=ptSVG(-4,3,"var(--predict)","已知点 (−4,3)",7);
+      s+=ptSVG(0,3,"var(--predict)","已知点 (0,3)",7);
+      s+=ptSVG(-2,kk,"var(--target)","顶点 (−2,"+fmt(kk)+")",7);
+      if(q.restoreSel)s+=ptSVG(-1,0,"var(--curve)","恢复的已知点 (−1,0)",8);
+      $("maincap").textContent="撤回已知点 (−1,0)，只保留 (−4,3)、(0,3)，开口向上。移动顶点纵坐标 k，保存与横轴公共点个数不同的曲线；不显示二次项系数。";
+      $("legend").innerHTML='<span><span class="sw" style="border-color:var(--orig)"></span>当前曲线</span>'+
+        '<span><span class="sw" style="border-color:var(--predict)"></span>你保存的曲线与已知点</span>';
+    }else if(q.tab==="D"){
+      s+=vlineSVG(1,"var(--predict)","7 6","已知对称轴 x=1");
+      s+=ptSVG(0,1.5,"var(--predict)","已知点 (0,1.5)",7);
+      s+=ptSVG(3,3,"var(--predict)","已知点 (3,3)",7);
+      s+=ptsSVG(q.ptsD,"var(--orig)",[[0,1.5],[3,3]]);
+      $("maincap").textContent="这张图只给出对称轴 x=1 和已知点 (0,1.5)、(3,3)，不显示参照曲线。补出两点各自关于对称轴的同伴、顶点和 x=4 处的点。";
+      $("legend").innerHTML='<span><span class="sw" style="border-color:var(--orig)"></span>你放置的点</span>'+
+        '<span><span class="sw" style="border-color:var(--predict)"></span>已知条件</span>';
+    }else if(q.tab==="A"){
       s+=ptSVG(0,3,"var(--predict)","已知点 (0,3)",7);
       s+=ptSVG(2,3,"var(--predict)","已知点 (2,3)",7);
       s+=ptSVG(3,0,"var(--predict)","已知点 (3,0)",7);
@@ -625,7 +686,7 @@ var EXPS=[
   ["q4","实验四 · 条件够不够"],["q5","实验五 · 图象显示范围与定义域（拓展）"],["q6","实验六 · 根据条件独立作图"],
   ["retest","延迟复测"]];
 function expDone(e){
-  if(e==="q6")return S.q6.doneA&&S.q6.doneB;
+  if(e==="q6")return S.q6.doneA&&S.q6.doneB&&S.q6.doneC&&S.q6.doneD;
   if(e==="retest")return S.retest.done1&&S.retest.done7;
   return !!S[e].done;
 }
@@ -660,6 +721,10 @@ function stepH(title,done){
     (done?"✓ 已完成":"未完成")+'</span></h3>';
 }
 function filled(v){return v!=null&&String(v).trim()!=="";}
+function unionCount(pts,known){
+  var xs={};(known||[]).concat(pts).forEach(function(p){xs[Math.round(p[0]*1000)]=true;});
+  return Object.keys(xs).length;
+}
 function expSteps(e){
   if(e==="q1"){var q=S.q1,sub=[];
     if(!q.intercept)sub.push("标出与 y 轴的交点");
@@ -697,41 +762,71 @@ function expSteps(e){
       {label:"第二步",done:sub2.length===0,miss:sub2.join("、")}];
   }
   if(e==="q4"){var q=S.q4;
-    var built=filled(q.a1)&&filled(q.a2)&&!!q.redundant;
+    var sub1=[];
+    if(q.extDown==null)sub1.push("改变 a，保存一条开口向下、最高点的纵坐标大于 5 的曲线");
+    if(q.extUp==null)sub1.push("保存一条开口向上、最低点在 x 轴下方的曲线");
+    if(!q.invariant)sub1.push("判断 a 改变时什么保持不变");
+    if(!q.degenerate)sub1.push("判断 a=0 时图象是什么");
     var sub2=[];
-    if(!q.keepBoth)sub2.push("判断增加新条件后是否仍能有两条不同的曲线满足全部条件");
-    if(!q.survivor)sub2.push("根据你构造的两条曲线，判断增加新条件后哪一条仍满足全部条件");
-    if(!filled(q.aFinal))sub2.push("填写满足全部条件的曲线的 a 值");
-    if(!q.redrawCount)sub2.push("判断允许重新画时还有几条不同的曲线满足全部条件");
-    if(!q.reason)sub2.push("选择使不满足新增条件的曲线被排除的是哪一条条件");
+    if(!q.predLocked)sub2.push("先预测四类第三个条件分别使满足全部条件的抛物线有几条，并锁定预测再验证");
+    else{
+      if(q.foundTwo.length<2)sub2.push("验证「最大值为 4」：改变 a，保存两条不同的、最大值为 4 的曲线（已保存 "+q.foundTwo.length+" / 2 条）");
+    }
+    var sub3=[];
+    if(!q.combo1)sub3.push("把条件 f(1)−f(−1)=4 翻译成系数或函数值的信息");
+    if(!q.combo2)sub3.push("把条件 a+b+c=4 翻译成函数值的信息");
     return [
       {label:"第一步",done:q.stage===2||!!q.done,
-       miss:built?"点「两条曲线都满足条件后，再增加一个条件」进入第二步":
-         "填写两个不同的 a 值，并选择哪一条条件是重复信息"},
-      {label:"第二步",done:sub2.length===0,
-       miss:q.stage===1?"第二步（增加新条件后）："+sub2.join("、"):sub2.join("、")}];
+       miss:q.stage===1?(sub1.length?sub1.join("、"):"点「进入第二步」"):""},
+      {label:"第二步",done:q.predLocked&&q.foundTwo.length>=2,
+       miss:q.stage===1?"第二步（预测第三个条件）："+sub2.join("、"):sub2.join("、")},
+      {label:"第三步",done:sub3.length===0,miss:sub3.join("、")}];
   }
   if(e==="q5"){var q=S.q5;
+    var sub2=[];
+    if(!q.crit)sub2.push("判断水平线 y=k 与图象交点个数改变的临界值");
+    if(!q.compare)sub2.push("比较完整定义域与定义域 [0,4] 上交点个数的差别");
+    if(!q.range04)sub2.push("判断定义域 [0,4] 上的值域");
+    if(!q.range24)sub2.push("判断定义域 [2,4] 上的值域");
+    if(!q.fneg)sub2.push("判断在定义域 [0,4] 下 f(−1) 是否有定义");
+    var sub3=[];
+    if(!q.monoOK)sub3.push("移动区间 [t,t+2]，使函数在其上单调递减并保存");
+    if(!q.rangeOK)sub3.push("移动区间 [t,t+2]，使值域恰好为 [3,4] 并保存");
+    if(!q.rootOK)sub3.push("移动区间 [t,t+2]，使方程 f(x)=3 恰有一个解并保存");
+    var sub4=[];
+    if(!q.pairOK)sub4.push("在 x≥0 上保存一对纵坐标相同、横坐标不同的点");
+    if(!q.compEnd)sub4.push("判断右边的点最远能走到哪里");
+    if(!q.compHole)sub4.push("判断区间 [0,2] 中哪个位置没有同伴");
+    if(!q.compOpen)sub4.push("判断定义域改为 x>0 后哪些位置失去同伴");
+    if(!q.compShift)sub4.push("独立预测定义域 x≥0.5 时有同伴的位置集合");
     return [
-      {label:"第一步",done:!!q.checked,
-       miss:q.otherX==null?"在图上单击标出横坐标为负数、函数值与 x=4 处相同的点，再提交位置核对":
-         "点「先提交这个位置，再显示完整图象核对」"},
-      {label:"第二步",done:!!q.limited,
-       miss:!q.checked?"显示完整图象，再改为定义域 x≥0":
-         !q.revealed?"点「显示完整图象」":"点「改为定义域 x≥0」"},
-      {label:"第三步",done:!!(q.decideDomain&&q.choice&&q.reason),
-       miss:"先决定原来的点在定义域 x≥0 下保留还是移除，再选择定义域内是否还有另一个函数值相同的点，并选择限制显示范围与限制定义域的区别"}];
+      {label:"第一步",done:!!q.revealed,
+       miss:"只看 x∈[2,4] 的一段图象，判断对称轴的位置与顶点可能在哪里，再根据纵坐标相同的信息求对称轴"},
+      {label:"第二步",done:!!q.revealed&&sub2.length===0,
+       miss:q.revealed?sub2.join("、"):"先完成第一步显示完整图象，再在定义域 [0,4] 上移动水平线 y=k"},
+      {label:"第三步",done:sub3.length===0,miss:sub3.join("、")},
+      {label:"第四步",done:sub4.length===0,miss:sub4.join("、")}];
   }
   if(e==="q6"){var q=S.q6;
     var exprDone=q.exprForm?(filled(q.exprP)&&filled(q.exprQ)&&filled(q.exprR)):filled(q.exprB);
+    var uA=unionCount(q.ptsA,[[0,3],[2,3],[3,0]]),uB=unionCount(q.ptsB,[[-4,3],[0,3],[-1,0]]);
     return [
       {label:"任务 A",done:!!q.doneA,
-       miss:q.ptsA.length<6?"任务 A：逐点画出满足已知条件的抛物线（已放置 "+q.ptsA.length+" / 6 个点起）":
+       miss:uA<6?"任务 A：补出顶点、缺失的零点和独立验证点（已知点与你放置的点合计 "+uA+" / 6 个不同横坐标）":
          !filled(q.axisA)?"任务 A：填写对称轴方程，再提交":"任务 A：提交确认"},
       {label:"任务 B",done:!!q.doneB,
-       miss:q.ptsB.length<6?"任务 B：逐点画出满足已知条件的抛物线（已放置 "+q.ptsB.length+" / 6 个点起）":
+       miss:uB<6?"任务 B：补出顶点、缺失的零点和独立验证点（已知点与你放置的点合计 "+uB+" / 6 个不同横坐标）":
          !filled(q.axisB)?"任务 B：填写对称轴方程":
-         !exprDone?"任务 B：写表达式（选形式填三个数字，或自己写完整解析式）":"任务 B：提交确认"}];
+         !exprDone?"任务 B：写表达式（选形式填三个数字，或自己写完整解析式）":"任务 B：提交确认"},
+      {label:"构造反例",done:!!q.doneC,
+       miss:!q.migUnlocked?"先完成任务 B，再撤回一条条件构造反例":!q.infoUseful?"判断哪条信息真正有用（对称轴、经过点 (−1,0)、经过点 (−1,3)）":
+         q.savedK.length<2?"撤回点 (−1,0) 后，保存两条与横轴公共点个数不同的开口向上的抛物线":
+         !q.thirdKind?"判断还能不能造出第三种公共点个数的情况":
+         !q.restoreSel?"恢复点 (−1,0) 后，判断你保存的曲线中哪一条能保留":"提交构造反例确认"},
+      {label:"迁移任务",done:!!q.doneD,
+       miss:!q.migUnlocked?"先完成任务 B，再做没有现成纵坐标相同点的迁移任务":
+         q.ptsD.length<4?"在迁移任务中补出两个已知点的同伴、顶点和 x=4 处的点（已放置 "+q.ptsD.length+" / 4 个）":
+         !q.noRootWhy?"说明这条曲线为什么与横轴没有公共点":"提交迁移任务确认"}];
   }
   var q=S.retest;
   return [
@@ -882,108 +977,173 @@ function panelHTML(){
   if(e==="q4"){
     var q=S.q4,st=expSteps("q4");
     var head='<span class="stage-tag">实验四 · 条件够不够</span>'+
-    '<div class="exp-q">只知道对称轴为直线 x=1，且抛物线经过点 (0,3) 和 (2,3)，能否构造两条不同的抛物线？</div>';
+    '<div class="exp-q">只知道抛物线经过点 (0,3) 和 (3,0)，满足条件的抛物线有几条？再增加一个条件，又会剩下几条？</div>';
     if(q.stage===1){
+      var a=q.aTry,v=a!==0?famVertex(a):null;
       return head+
-      '<div class="known">已知条件：抛物线的对称轴为直线 x=1，并且经过点 (0,3) 和 (2,3)。不显示原来的曲线。要做的是：填写两个不同的 a 值，构造两条都满足全部条件的不同抛物线，并判断三个条件中哪一条是重复信息。</div>'+
-      stepH("第一步：构造两条不同的、满足全部条件的曲线",st[0].done)+
-      '<div class="inrow">'+numInput("q4.a1",q.a1,"第一条曲线的 a =")+
-      numInput("q4.a2",q.a2,"第二条曲线的 a =")+'</div>'+
-      '<p class="big-q">两条曲线都必须满足全部条件，a 不能为 0，两条曲线不能相同。改变 a，观察开口方向和开口大小怎样变化。</p>'+
-      fragRow("q4.redundant",[["axis-new","对称轴为直线 x=1 是一条新的独立信息"],
-        ["axis-redundant","两个纵坐标相同的点已经确定对称轴，因此对称轴这一条件是重复信息"],
-        ["points-redundant","两个已知点是重复信息，对称轴才能确定曲线"]],
-        q.redundant,"这三个条件里","。")+
-      supplementInput("q4.redundantNote",q.redundantNote)+
-      '<h3>条件开关探究（选做，不影响进入第二步）</h3>'+
-      '<p class="big-q">亲手做一次条件取舍：先保留点 (0,3)、(2,3)，去掉「已知对称轴为直线 x=1」，还能把对称轴挪走吗？再去掉两个纵坐标相同的点这一组条件，试着移动对称轴；最后恢复原条件。分别保留或去掉条件后，判断抛物线是否被唯一确定，并想一想：你刚才去掉的哪一条信息真正改变了结果？</p>'+
-      (!q.condPair?'<div class="inrow"><span class="pt-lab">试着移动对称轴：x = <span id="q4-aread">'+fmt(q.axisTry)+'</span></span>'+
-      '<input type="range" min="-2" max="4" step="0.5" value="'+q.axisTry+'" data-range="q4.axisTry" aria-label="试着移动对称轴"></div>'+
-      '<p class="big-q">去掉两个纵坐标相同的点后，对称轴可以移动到 x='+fmt(q.axisTry)+'；保留这两个点时，对称轴只能是它们中点所在的直线 x=1，挪不走。</p>':"")+
-      '<div class="inrow">'+
-      '<button class="btn'+(q.condAxis?" sel":"")+'" data-act="q4-cond" data-arg="condAxis">对称轴为直线 x=1：'+(q.condAxis?"保留":"去掉")+'</button>'+
-      '<button class="btn'+(q.condPair?" sel":"")+'" data-act="q4-cond" data-arg="condPair">经过点 (0,3)、(2,3)：'+(q.condPair?"保留":"去掉")+'</button>'+
-      '<button class="btn'+(q.condThird?" sel":"")+'" data-act="q4-cond" data-arg="condThird">增加经过点 (3,0)：'+(q.condThird?"已增加":"未增加")+'</button></div>'+
-      fragRow("q4.switchChoice",[["unique","抛物线被唯一确定"],
-        ["not","抛物线仍不能被唯一确定"]],q.switchChoice,
-        "在当前保留的条件下，","。")+
-      '<div class="inrow"><button class="btn" data-act="q4-switch">提交条件开关判断</button></div>'+
-      '<div class="inrow"><button class="btn primary" data-act="q4-lock">两条曲线都满足条件后，再增加一个条件</button></div>'+
+      '<div class="known">已知条件：抛物线经过点 (0,3) 和 (3,0)，不给出对称轴，也不给出解析式。要做的是：改变二次项系数 a，观察这一族曲线，保存两条极端情形的曲线，并判断 a 改变时什么保持不变、a=0 时图象是什么。</div>'+
+      stepH("第一步：改变 a，观察这一族曲线",st[0].done)+
+      '<div class="inrow"><span class="pt-lab">当前 a = <span id="q4-aread">'+fmt(a)+'</span></span>'+
+      '<input type="range" min="-3" max="3" step="0.25" value="'+a+'" data-range="q4.aTry" aria-label="改变二次项系数 a"></div>'+
+      '<p class="big-q">当前曲线在 x=0 处的函数值为 '+fmt(fam(a,0))+'，在 x=3 处的函数值为 '+fmt(fam(a,3))+
+      (a===0?'。a=0 时图象是直线 y=−x+3。':'；顶点为 ('+fmt(Math.round(v[0]*100)/100)+','+fmt(Math.round(v[1]*100)/100)+')，开口'+(a>0?'向上':'向下')+'。')+'</p>'+
+      '<div class="inrow"><button class="btn" data-act="q4-save-extreme" data-arg="down">保存为开口向下、最高点的纵坐标大于 5 的曲线</button>'+
+      '<button class="btn" data-act="q4-save-extreme" data-arg="up">保存为开口向上、最低点在 x 轴下方的曲线</button></div>'+
+      '<p class="big-q">已保存：开口向下且最高点的纵坐标大于 5 的曲线 '+(q.extDown!=null?'a='+fmt(q.extDown)+' ✓':'还没有')+
+      '；开口向上且最低点在 x 轴下方的曲线 '+(q.extUp!=null?'a='+fmt(q.extUp)+' ✓':'还没有')+'。</p>'+
+      fragRow("q4.invariant",[["axis","对称轴始终是直线 x=1"],
+        ["c3","曲线始终经过点 (0,3) 和 (3,0)，且 c=3 始终不变"],
+        ["vertex","顶点位置始终不变"]],q.invariant,
+        "a 改变时保持不变的是","。")+
+      fragRow("q4.degenerate",[["parabola","仍是抛物线，只是开口大小改变"],
+        ["none","图象不存在"],
+        ["line","图象是直线 y=−x+3，已经不是二次函数的图象"]],q.degenerate,
+        "a=0 时","。")+
+      '<div class="inrow"><button class="btn primary" data-act="q4-to2">进入第二步：预测第三个条件</button></div>'+
       (q.done?doneBanner("实验四已完成。"):"");
     }
+    var counts=[["many","许多条"],["one","恰好一条"],["two","恰好两条"],["zero","一条也没有"]];
+    var counts2=[["one","恰好一条"],["zero","一条也没有"],["many","许多条"],["two","恰好两条"]];
+    var counts3=[["two","恰好两条"],["many","许多条"],["zero","一条也没有"],["one","恰好一条"]];
+    var counts4=[["zero","一条也没有"],["two","恰好两条"],["one","恰好一条"],["many","许多条"]];
+    var predRows=
+      fragRow("q4.pred.c",counts,q.pred.c,"再增加条件「c=3」，满足全部条件的抛物线有","；")+
+      fragRow("q4.pred.f1",counts2,q.pred.f1,"再增加条件「f(1)=4」，满足全部条件的抛物线有","；")+
+      fragRow("q4.pred.max",counts3,q.pred.max,"再增加条件「最大值为 4」，满足全部条件的抛物线有","；")+
+      fragRow("q4.pred.none",counts4,q.pred.none,"再增加条件「经过点 (1,1) 且开口向下」，满足全部条件的抛物线有","。");
+    var verify="";
+    if(q.predLocked){
+      var av=q.aVerify,vv=av!==0?famVertex(av):null;
+      verify='<p class="big-q">预测已锁定。逐个验证：单击下面的条件，图上显示相应的验证图象。</p>'+
+      '<div class="inrow">'+
+      '<button class="btn'+(q.verifySel==="redundant"?" sel":"")+'" data-act="q4-verify" data-arg="redundant">验证 c=3</button>'+
+      '<button class="btn'+(q.verifySel==="unique"?" sel":"")+'" data-act="q4-verify" data-arg="unique">验证 f(1)=4</button>'+
+      '<button class="btn'+(q.verifySel==="max"?" sel":"")+'" data-act="q4-verify" data-arg="max">验证最大值为 4</button>'+
+      '<button class="btn'+(q.verifySel==="none"?" sel":"")+'" data-act="q4-verify" data-arg="none">验证经过点 (1,1) 且开口向下</button></div>';
+      if(q.verifySel==="max"){
+        verify+='<div class="inrow"><span class="pt-lab">当前 a = <span id="q4-vread">'+fmt(av)+'</span>'+
+        '，顶点纵坐标（最大值）为 <span id="q4-vmax">'+(vv?fmt(Math.round(vv[1]*100)/100):"—")+'</span></span>'+
+        '<input type="range" min="-2" max="-0.02" step="0.01" value="'+av+'" data-range="q4.aVerify" aria-label="改变 a 验证最大值"></div>'+
+        '<div class="inrow"><button class="btn" data-act="q4-save-max">保存当前这条最大值为 4 的曲线</button></div>'+
+        '<p class="big-q">已保存最大值为 4 的曲线对应的 a 值：'+(q.foundTwo.length?q.foundTwo.map(fmt).join("、"):"还没有")+
+        '（需要两条不同的曲线）。改变 a 时最大值先怎样变化，再想一想为什么会有两条。</p>';
+      }else if(q.verifySel==="redundant"){
+        verify+='<p class="big-q">图上两条不同的曲线都经过点 (0,3)，所以 c 本来就等于 3。条件「c=3」没有增加新信息，满足全部条件的抛物线仍有许多条。</p>';
+      }else if(q.verifySel==="unique"){
+        verify+='<p class="big-q">由经过点 (0,3)、(3,0) 可写出 f(1)=2−2a。令 f(1)=4 得 a=−1，满足全部条件的抛物线恰好一条。</p>';
+      }else{
+        verify+='<p class="big-q">经过点 (1,1) 要求 f(1)=2−2a=1，得 a=0.5，开口向上，与「开口向下」矛盾，满足全部条件的抛物线一条也没有。</p>';
+      }
+    }
     return head+
-    '<div class="known">已知条件：对称轴为直线 x=1，抛物线经过点 (0,3)、(2,3)，再增加条件“经过点 (3,0)”。要做的是：判断增加这一条件后是否仍能有两条不同的抛物线满足全部条件，并填写满足全部条件的抛物线的 a 值。</div>'+
-    stepH("第二步：增加条件“经过点 (3,0)”后，还能有两条不同的曲线满足全部条件吗",st[1].done)+
-    fragRow("q4.keepBoth",[["yes","能，两条不同的曲线仍都能满足全部条件"],["no","不能，只剩一条曲线满足全部条件"]],
-      q.keepBoth,"增加新条件后","。")+
-    '<p class="big-q">你构造的第一条曲线 a='+esc(q.a1)+'，第二条曲线 a='+esc(q.a2)+
-      '。分别把 x=3 代入这两条曲线，判断增加条件“经过点 (3,0)”后，哪一条仍满足全部条件。</p>'+
-    fragRow("q4.survivor",[["first","只有第一条仍满足全部条件"],
-      ["second","只有第二条仍满足全部条件"],
-      ["neither","两条都不满足全部条件"],
-      ["both","两条都满足全部条件"]],q.survivor,
-      "根据我构造的两条曲线，","。")+
-    fragRow("q4.redrawCount",[["none","没有一条能满足全部条件"],
-      ["one","只有一条能满足全部条件"],
-      ["many","仍有许多条能满足全部条件"]],q.redrawCount,
-      "允许重新画时，在所有可能的抛物线中","。")+
-    '<div class="inrow">'+numInput("q4.aFinal",q.aFinal,"满足全部条件的曲线的 a =")+'</div>'+
-    fragRow("q4.reason",[["axis","是对称轴为直线 x=1 这一条件"],
-      ["newpoint","是新增条件“经过点 (3,0)”"],
-      ["oldpoints","是原来的两个已知点"]],
-      q.reason,"使不满足新增条件的曲线被排除的是","。")+
-    supplementInput("q4.reasonNote",q.reasonNote)+
-    submitMissingHTML("q4")+'<div class="inrow"><button class="btn" data-act="q4-back">回到第一步修改构造</button>'+
-    '<button class="btn primary" data-act="q4-submit">提交唯一确定的曲线</button></div>'+
-    (q.done?doneBanner("实验四完成：增加条件前有许多条曲线 a(x−1)²+3−a（a≠0）满足条件；增加条件“经过点 (3,0)”后得 3a+3=0，a 唯一确定为 −1。"):"");
+    '<div class="known">已知条件：抛物线经过点 (0,3) 和 (3,0)。要做的是：先预测下面四类第三个条件分别使满足全部条件的抛物线有几条，锁定预测后再逐个验证；其中「最大值为 4」要亲手保存两条不同的曲线。最后把两个组合条件翻译成系数或函数值的信息。</div>'+
+    stepH("第二步：先预测第三个条件，再逐个验证",st[1].done)+
+    predRows+
+    (q.predLocked?verify:
+      '<div class="inrow"><button class="btn primary" data-act="q4-pred-lock">锁定预测并验证</button></div>')+
+    stepH("第三步：把组合条件翻译成图上信息",st[2].done)+
+    fragRow("q4.combo1",[["f1","等价于 f(1)=4"],
+      ["b2","等价于 2b=4，即 b=2，是独立条件，能唯一确定抛物线"],
+      ["redundant","等价于 c=3，是重复信息"]],q.combo1,
+      "条件 f(1)−f(−1)=4","。")+
+    fragRow("q4.combo2",[["redundant","等价于 c=3，是重复信息"],
+      ["f1","等价于 f(1)=4，是独立条件，能唯一确定抛物线"],
+      ["b2","等价于 b=2"]],q.combo2,
+      "条件 a+b+c=4","。")+
+    submitMissingHTML("q4")+
+    '<div class="inrow"><button class="btn" data-act="q4-back">回到第一步</button>'+
+    '<button class="btn primary" data-act="q4-submit">提交预测与结论</button></div>'+
+    (q.done?doneBanner("实验四完成：经过点 (0,3)、(3,0) 的抛物线构成一族，c=3 始终不变，a=0 时退化为直线。第三个条件中，c=3 是重复信息（许多条），f(1)=4 唯一确定（a=−1），最大值为 4 有两条（a=−1 或 a=−1/9），经过点 (1,1) 且开口向下无解。组合条件 f(1)−f(−1)=4 等价于 b=2，a+b+c=4 等价于 f(1)=4，都是独立条件。"):"");
   }
   if(e==="q5"){
     var q=S.q5,st=expSteps("q5");
-    return '<span class="stage-tag">实验五 · 图象显示范围与定义域（拓展，可跳过）</span>'+
-    '<div class="exp-q">图象只显示 x≥0 的部分时，能否找到与 x=4 处函数值相同、但横坐标为负数的点？</div>'+
-    '<div class="known">已知条件：抛物线的对称轴为直线 x=1，图象暂时只显示 x≥0 的部分，x=4 处的点已标出。要做的是：在图上单击，标出与 x=4 处函数值相同、且横坐标为负数的点。</div>'+
-    stepH("第一步：标出横坐标为负数、函数值与 x=4 处相同的点",st[0].done)+
-    '<p class="big-q">你标出的点的横坐标：'+(q.otherX!=null?"x="+fmt(q.otherX):"还没有标出，请在图上单击放置标记（可以放置在暂时不显示的区域）")+'。只需单击确定横坐标，纵坐标自动与 x=4 处的函数值对齐。</p>'+
-    '<div class="inrow"><button class="btn" data-act="q5-check">先提交这个位置，再显示完整图象核对</button>'+
-    (q.checked&&!q.revealed?'<button class="btn primary" data-act="q5-reveal">显示完整图象</button>':"")+'</div>'+
-    (q.revealed&&!q.limited?
-    stepH("第二步：改为限制定义域",st[1].done)+
-    fragRow("q5.decideDisplay",[["retain","原来的点还在，保留这枚标记"],
-      ["remove","原来的点不在了，移除这枚标记"]],q.decideDisplay,
-      "把遮挡移开后，","。")+
-    '<p class="big-q">现在把题目改为：函数的定义域为 x≥0。先不要看解释，自己作出决定。</p>'+
-    '<div class="inrow"><button class="btn primary" data-act="q5-limit">改为定义域 x≥0</button></div>':"")+
-    (q.limited?
-    stepH("第三步：定义域内还有另一个函数值相同的点吗",st[2].done)+
-    fragRow("q5.decideDisplay",[["retain","原来的点还在，保留这枚标记"],
-      ["remove","原来的点不在了，移除这枚标记"]],q.decideDisplay,
-      "把遮挡移开后，","。")+
-    fragRow("q5.decideDomain",[["retain","保留原来的点，它仍算数"],
-      ["remove","移除原来的点，它不再算数"]],q.decideDomain,
-      "把允许输入的范围改成 x≥0 后，","。")+
-    fragRow("q5.choice",[["still","有，刚才那个点仍在定义域内"],
-      ["none","定义域内没有另一个函数值相同的点了"],
-      ["itself","有，x=4 本身就算另一个"]],
-      q.choice,"规定定义域为 x≥0 后","。")+
-    fragRow("q5.reason",[["viewport","限制图象显示范围和限制定义域是一回事"],
-      ["domain","限制图象显示范围只是暂时看不见，限制定义域才使那个点不在定义域内"]],
-      q.reason,"两者的区别在于","。")+
-    supplementInput("q5.reasonNote",q.reasonNote)+
-    submitMissingHTML("q5")+'<div class="inrow"><button class="btn primary" data-act="q5-submit">提交判断</button></div>':"")+
-    '<div class="inrow"><button class="btn" data-act="q5-skip">跳过拓展题（可返回）</button></div>'+
-    (q.done?doneBanner("实验五完成：另一个函数值相同的点横坐标为 x=−2，两处函数值都是 −5；规定定义域为 x≥0 后，定义域内没有另一个函数值相同的点。"):"");
+    var head='<span class="stage-tag">实验五 · 图象显示范围与定义域（拓展，可跳过）</span>'+
+    '<div class="exp-q">只看见图象的一段时，哪些性质还不能确定？把定义域限制为 [0,4] 后，交点个数、值域和单调性怎样改变？</div>';
+    if(!q.revealed){
+      return head+
+      '<div class="known">已知条件：图上只显示某条抛物线在 x∈[2,4] 上的一段，顶点不在这一段上，不给出解析式。要做的是：仅凭这一段判断对称轴在可见段的哪一侧、顶点可能在哪里；然后根据「x=2 处的函数值与 x=0 处的函数值相同」求对称轴。</div>'+
+      stepH("第一步：只看一段图象，判断看不见的部分",st[0].done)+
+      fragRow("q5.axisSide",[["right","对称轴在可见段的右侧"],
+        ["inside","对称轴在可见段内部"],["left","对称轴在可见段的左侧"]],q.axisSide,
+        "这一段图象开口向下，且随 x 增大而减小。仅凭这一段，对称轴","。")+
+      fragRow("q5.vertexPos",[["visible","顶点一定在可见段上"],
+        ["hidden","顶点可能在看不见的区域，仅凭这一段不能确定它的确切位置"],
+        ["none","这条抛物线没有顶点"]],q.vertexPos,
+        "顶点的位置","。")+
+      '<p class="big-q">现在补充一条信息：x=2 处的函数值与 x=0 处的函数值相同。纵坐标相同的两个点的中点在对称轴上。</p>'+
+      '<div class="inrow">'+numInput("q5.axisX",q.axisX,"由此得对称轴 x =")+
+      '<button class="btn primary" data-act="q5-reveal">提交判断并显示完整图象</button></div>'+
+      '<div class="inrow"><button class="btn" data-act="q5-skip">跳过拓展题（可返回）</button></div>';
+    }
+    return head+
+    '<div class="known">已知条件：完整图象已显示，函数为 f(x)=−x²+2x+3，对称轴为直线 x=1，顶点为 (1,4)。现在把定义域限制为 [0,4]。要做的是：移动水平线 y=k，找出交点个数改变的临界值；判断两个定义域上的值域；再移动区间 [t,t+2] 满足给定的单调性、值域与方程解的个数要求。</div>'+
+    stepH("第二步：定义域 [0,4] 上移动水平线 y=k",st[1].done)+
+    '<div class="inrow"><span class="pt-lab">当前 k = <span id="q5-kread">'+fmt(q.k)+'</span>'+
+    '，水平线 y=k 与定义域 [0,4] 上图象的交点个数为 <span id="q5-kcount">'+countK04(q.k)+'</span></span>'+
+    '<input type="range" min="-6" max="5" step="0.5" value="'+q.k+'" data-range="q5.k" aria-label="移动水平线 y 等于 k"></div>'+
+    fragRow("q5.crit",[["k3","k=3 时交点由 2 个变为 1 个"],
+      ["k4","k=4 时交点恰有 1 个，3≤k<4 时有 2 个，−5≤k<3 时有 1 个，k<−5 或 k>4 时没有交点"],
+      ["kneg5","k=−5 时交点由 2 个变为 1 个，其余情形都有 2 个"]],q.crit,
+      "在定义域 [0,4] 上，","。")+
+    fragRow("q5.compare",[["same","两种定义域下交点个数始终相同"],
+      ["diff","完整定义域上 k=−5 时有 2 个交点，定义域 [0,4] 上只有 1 个，因为另一个交点的横坐标不在 [0,4] 内"],
+      ["more","定义域 [0,4] 上交点个数更多"]],q.compare,
+      "与完整定义域相比，","。")+
+    fragRow("q5.range04",[["endpoints","值域为 [−5,3]，最大值在端点处取得"],
+      ["vertex","值域为 [−5,4]，最大值在顶点处取得，不在端点处"],
+      ["all","值域为全体实数"]],q.range04,
+      "定义域为 [0,4] 时，","。")+
+    fragRow("q5.range24",[["vertex","值域为 [−5,4]，最大值仍在顶点处取得"],
+      ["endpoints","值域为 [−5,3]，这一段不包含顶点，函数单调递减，最大值在左端点处取得"],
+      ["same","值域与定义域 [0,4] 时相同"]],q.range24,
+      "定义域改为 [2,4] 时，","。")+
+    fragRow("q5.fneg",[["zero","f(−1)=0，代入解析式算得出，所以有定义"],
+      ["undefined","f(−1) 无定义：−1 不在定义域 [0,4] 内，式子代入算得出不等于函数在此处有定义"],
+      ["three","f(−1)=3"]],q.fneg,
+      "在定义域 [0,4] 下，","。")+
+    stepH("第三步：移动区间 [t,t+2]，满足给定要求",st[2].done)+
+    '<div class="inrow"><span class="pt-lab">当前区间为 [<span id="q5-tread">'+fmt(q.t)+'</span>, '+
+    '<span id="q5-tread2">'+fmt(q.t+2)+'</span>]</span>'+
+    '<input type="range" min="-3" max="3" step="0.5" value="'+q.t+'" data-range="q5.t" aria-label="移动区间左端点 t"></div>'+
+    '<div class="inrow"><button class="btn" data-act="q5-save-rev" data-arg="mono">保存：函数在此区间上单调递减'+(q.monoOK?" ✓":"")+'</button>'+
+    '<button class="btn" data-act="q5-save-rev" data-arg="range">保存：值域恰好为 [3,4]'+(q.rangeOK?" ✓":"")+'</button>'+
+    '<button class="btn" data-act="q5-save-rev" data-arg="root">保存：方程 f(x)=3 恰有一个解'+(q.rootOK?" ✓":"")+'</button></div>'+
+    '<p class="big-q">橙色粗线是区间 [t,t+2] 上的一段。分别移动区间满足三个要求并保存；保存时系统只判断当前区间是否满足要求。</p>'+
+    stepH("第四步：定义域 x≥0 时，哪些位置还有纵坐标相同的同伴",st[3].done)+
+    '<p class="big-q">有人说：只剩 x≥0，就再没有两个不同的点纵坐标相同了。移动 P，观察关于对称轴 x=1 的同伴 Q 反向移动，保存一对反驳这句话。</p>'+
+    '<div class="inrow"><span class="pt-lab">当前 P 的横坐标 x = <span id="q5-pread">'+fmt(q.pTry)+'</span>，同伴 Q 的横坐标为 '+(2-q.pTry>=0?fmt(2-q.pTry):fmt(2-q.pTry)+"（不在定义域内）")+'</span>'+
+    '<input type="range" min="0" max="3" step="0.5" value="'+q.pTry+'" data-range="q5.pTry" aria-label="移动点 P 的横坐标">'+
+    '<button class="btn" data-act="q5-save-pair">保存这一对同伴'+(q.pairOK?" ✓":"")+'</button></div>'+
+    fragRow("q5.compEnd",[["x2","右边的点最远走到 x=2，同伴在 x=0；再往右同伴横坐标为负，不在定义域内"],
+      ["x4","右边的点最远走到 x=4"],["inf","右边的点可以无限远"]],q.compEnd,
+      "右边的点最远能走到哪里还找得到同伴：","。")+
+    fragRow("q5.compHole",[["hole1","x=1 只有自己，没有不同的同伴；有同伴的位置是 [0,1)∪(1,2]"],
+      ["all","区间 [0,2] 中每个位置都有同伴"],["hole0","只有 x=0 没有同伴"]],q.compHole,
+      "区间 [0,2] 中，","。")+
+    fragRow("q5.compOpen",[["both","x=0 与 x=2 同时失去同伴，x=1 仍没有同伴；有同伴的位置是 (0,1)∪(1,2)"],
+      ["only0","只有 x=0 失去同伴，x=2 的同伴还在"],["none","没有位置失去同伴"]],q.compOpen,
+      "把定义域改为 x>0 后，","。")+
+    fragRow("q5.compShift",[["shift","有同伴的位置是 [0.5,1)∪(1,1.5]，右端随左端一起移动"],
+      ["same","有同伴的位置仍是 [0,1)∪(1,2]"],["right2","有同伴的位置是 [0.5,1)∪(1,2]"]],q.compShift,
+      "独立预测：定义域改为 x≥0.5 时，","。")+
+    submitMissingHTML("q5")+
+    '<div class="inrow"><button class="btn primary" data-act="q5-submit">提交判断</button>'+
+    '<button class="btn" data-act="q5-skip">跳过拓展题（可返回）</button></div>'+
+    (q.done?doneBanner("实验五完成：只看 x∈[2,4] 的一段，由开口向下且单调递减可判断对称轴在左侧（只知单调递减、不知道开口方向时不能这样判断），顶点确切位置不能确定；由纵坐标相同的信息得对称轴 x=1。定义域 [0,4] 上 k=4 时交点 1 个，3≤k<4 时 2 个，−5≤k<3 时 1 个，k<−5 或 k>4 时没有；值域为 [−5,4]，定义域 [2,4] 上值域为 [−5,3]；f(−1) 在定义域 [0,4] 下无定义。"):"");
   }
   if(e==="q6"){
     var q=S.q6;
     var head='<span class="stage-tag">实验六 · 根据条件独立作图</span>'+
     '<div class="exp-q">先根据已知条件画出刚才的抛物线。再给出三个点，能否确定另一条抛物线？</div>'+
     '<div class="tabs"><button class="btn'+(q.tab==="A"?" sel":"")+'" data-act="q6-tab" data-arg="A">任务 A'+(q.doneA?" ✓":"")+'</button>'+
-    '<button class="btn'+(q.tab==="B"?" sel":"")+'" data-act="q6-tab" data-arg="B">任务 B'+(q.doneB?" ✓":"")+'</button></div>';
+    '<button class="btn'+(q.tab==="B"?" sel":"")+'" data-act="q6-tab" data-arg="B">任务 B'+(q.doneB?" ✓":"")+'</button>'+
+    (q.migUnlocked?'<button class="btn'+(q.tab==="C"?" sel":"")+'" data-act="q6-tab" data-arg="C">构造反例'+(q.doneC?" ✓":"")+'</button>'+
+    '<button class="btn'+(q.tab==="D"?" sel":"")+'" data-act="q6-tab" data-arg="D">迁移任务'+(q.doneD?" ✓":"")+'</button>':"")+'</div>';
     if(q.tab==="A"){
       return head+
       stepH("任务 A：根据已知条件独立作图",q.doneA)+
       '<div class="known">已知条件：抛物线经过点 (0,3)、(2,3)、(3,0)。不显示参照曲线。要做的是：在图上单击逐点画出满足全部条件的抛物线，并填写其对称轴方程。</div>'+
-      '<p class="big-q">在图上单击逐点作图：至少放置 6 个点，其中应包含顶点、两个零点和一对纵坐标相同的点。第六个点要提供新证据：任选一个题目没有给出的横坐标（可以取半格），独立确定该处的纵坐标并放置，用来核对开口大小。同一横坐标再次单击不同纵坐标会替换原来的点，再次单击同一点可删除。'+ptsStatus(q.ptsA,6,false,1)+'</p>'+
+      '<p class="big-q">已知点已固定显示，不用重新单击。在图上补出顶点、缺失的零点、一对纵坐标相同的点（可以自选）和一个独立验证点：任选题目没有给出、也不是顶点和零点的横坐标（可以取半格），独立确定纵坐标。已知点与你放置的点合计至少 6 个不同横坐标。同一横坐标再次单击不同纵坐标会替换原来的点，再次单击同一点可删除。'+ptsStatus(q.ptsA,6,false,1)+'</p>'+
       '<div class="inrow">'+numInput("q6.axisA",q.axisA,"这条曲线的对称轴 x =")+
       '<button class="btn" data-act="pts-undo" data-arg="A">撤销上一步放置</button>'+
       '<button class="btn" data-act="q6-clear" data-arg="A">清除全部点</button></div>'+
@@ -991,10 +1151,47 @@ function panelHTML(){
       submitMissingHTML("q6")+'<div class="inrow"><button class="btn primary" data-act="q6-submitA">提交任务 A</button></div>'+
       (q.doneA?doneBanner("任务 A 完成：对称轴为直线 x=1，顶点为 (1,4)，两个零点为 −1、3，开口向下。"):"");
     }
+    if(q.tab==="C"){
+      var counts=q.savedK.map(function(k){return k<0?2:k===0?1:0;});
+      return head+
+      stepH("构造反例：撤回一条条件，让同一组已知点长出不同情况",q.doneC)+
+      '<div class="known">已知条件：撤回任务 B 的已知点 (−1,0)，只保留 (−4,3)、(0,3)，限定开口向上。有人说：两条开口向上的抛物线经过这两个点，与横轴的公共点个数一定相同。要做的是：移动顶点纵坐标 k，保存两条公共点个数不同的曲线推翻这句话；再判断第三种情况；最后恢复点 (−1,0) 判断哪一条能保留。</div>'+
+      '<div class="inrow"><span class="pt-lab">当前顶点纵坐标 k = <span id="q6-kread">'+fmt(q.kTry)+'</span></span>'+
+      '<input type="range" min="-2" max="2.5" step="0.5" value="'+q.kTry+'" data-range="q6.kTry" aria-label="移动顶点纵坐标 k">'+
+      '<button class="btn" data-act="q6-saveK">保存当前曲线</button></div>'+
+      '<p class="big-q">已保存 '+q.savedK.length+' 条曲线'+(q.savedK.length?"（顶点纵坐标分别为 "+q.savedK.map(fmt).join("、")+"，与横轴公共点个数分别为 "+counts.join("、")+"）":"")+'。保存时只判断公共点个数是否与已保存的不同，不按移动次数判分。</p>'+
+      fragRow("q6.thirdKind",[["yes","还能造出第三种情况：公共点个数可以是 2、1、0 三种"],
+        ["no","造不出第三种情况"]],q.thirdKind,"保存两条之后，","。")+
+      fragRow("q6.restoreSel",[["saved","恢复点 (−1,0) 后，我保存的曲线中有一条能保留"],
+        ["none","恢复点 (−1,0) 后，我保存的曲线都不行，需要重新移动顶点再保存一条"]],q.restoreSel,
+        "最后恢复已知点 (−1,0)：","。")+
+      fragRow("q6.infoUseful",[["combo","对称轴 x=−2 是重复信息；经过点 (−1,0) 能唯一确定；经过点 (−1,3) 时不存在满足条件的抛物线"],
+        ["axis","对称轴 x=−2 能唯一确定抛物线"],
+        ["both","经过点 (−1,0) 与经过点 (−1,3) 都能唯一确定抛物线"]],q.infoUseful,
+        "哪条信息真正有用：","。")+
+      '<p class="sub">若选「都不行」，把 k 移到能使曲线经过 (−1,0) 的位置再保存一条，然后提交。保存的曲线都有同一条对称轴 x=−2，想一想这条信息有没有继续缩小范围。</p>'+
+      submitMissingHTML("q6")+'<div class="inrow"><button class="btn primary" data-act="q6-submitC">提交构造反例</button></div>'+
+      (q.doneC?doneBanner("构造反例完成：只保留 (−4,3)、(0,3) 时，与横轴的公共点个数可以是 2、1、0；恢复点 (−1,0) 后只有顶点纵坐标 k=−1 的一条能保留。对称轴 x=−2 本来就由两个纵坐标相同的点决定，不能替代第三个点。"):"");
+    }
+    if(q.tab==="D"){
+      return head+
+      stepH("迁移任务：没有现成的纵坐标相同点",q.doneD)+
+      '<div class="known">已知条件：抛物线的对称轴为直线 x=1，并且经过点 (0,1.5)、(3,3)。不标顶点、不报开口方向、不显示参照曲线。要做的是：补出两个已知点各自关于对称轴的同伴、顶点和 x=4 处的点，并说明这条曲线与横轴有没有公共点。</div>'+
+      '<p class="big-q">在图上单击放置 4 个推导出的点。已知点已固定显示，不用重新单击。'+ptsStatus(q.ptsD,4,false,1)+'</p>'+
+      '<div class="inrow"><button class="btn" data-act="pts-undo" data-arg="D">撤销上一步放置</button>'+
+      '<button class="btn" data-act="q6-clear" data-arg="D">清除全部点</button></div>'+
+      (q.histD.length?'<p class="sub">被替换的原稿记录：'+esc(q.histD.join("；"))+'</p>':"")+
+      fragRow("q6.noRootWhy",[["vertex-pos","开口向上且顶点纵坐标大于 0，所以与横轴没有公共点"],
+        ["two-roots","开口向上，所以一定与横轴有两个公共点"],
+        ["axis","对称轴为直线 x=1，所以与横轴没有公共点"]],q.noRootWhy,
+        "这条曲线与横轴的公共点情况是：","。")+
+      submitMissingHTML("q6")+'<div class="inrow"><button class="btn primary" data-act="q6-submitD">提交迁移任务</button></div>'+
+      (q.doneD?doneBanner("迁移任务完成：同伴点为 (2,1.5)、(−1,3)，顶点为 (1,1)，x=4 处的点为 (4,5.5)，解析式为 y=½(x−1)²+1，开口向上且顶点纵坐标大于 0，与横轴没有公共点。"):"");
+    }
     return head+
     stepH("任务 B：由三个已知点确定抛物线",q.doneB)+
     '<div class="known">已知条件：抛物线经过点 (−4,3)、(0,3)、(−1,0)。不显示参照曲线。要做的是：在图上单击逐点画出满足全部条件的抛物线，填写对称轴方程，并写出抛物线的解析式。</div>'+
-    '<p class="big-q">在图上单击逐点作图：至少放置 6 个点，其中应包含顶点、一对纵坐标相同的点和两个零点。第六个点要提供新证据：任选一个题目没有给出的横坐标（可以取半格），独立确定该处的纵坐标并放置。同一横坐标再次单击不同纵坐标会替换原来的点，再次单击同一点可删除。'+ptsStatus(q.ptsB,6,false,-2)+'只填写解析式不能代替作图。</p>'+
+    '<p class="big-q">已知点已固定显示，不用重新单击。在图上补出顶点、缺失的零点、一对纵坐标相同的点（可以自选）和一个独立验证点。已知点与你放置的点合计至少 6 个不同横坐标。同一横坐标再次单击不同纵坐标会替换原来的点，再次单击同一点可删除。'+ptsStatus(q.ptsB,6,false,-2)+'只填写解析式不能代替作图。</p>'+
     '<div class="inrow">'+numInput("q6.axisB",q.axisB,"这条曲线的对称轴 x =")+
     '<button class="btn" data-act="pts-undo" data-arg="B">撤销上一步放置</button>'+
     '<button class="btn" data-act="q6-clear" data-arg="B">清除全部点</button></div>'+
@@ -1067,18 +1264,24 @@ var HINTS={
   q3:["把每个表达式与 ax²+bx+c 逐项对照，观察各项系数。",
       "把表达式与 a·x²+b·x+c 逐项对照，先确定 x 的值，再读取函数值。",
       "a+b+c=f(1)=4，a−b+c=f(−1)=0，4a+2b+c=f(2)=3。"],
-  q4:["先判断两个已知点是否已经包含对称轴的信息，再尝试改变开口大小。",
-      "两个纵坐标相同的点确定对称轴；开口大小还没有被确定，请尝试两个不同的 a 值。",
-      "满足原有条件的曲线为 a(x−1)²+3−a；增加条件“经过点 (3,0)”后得 a=−1。"],
-  q5:["比较该点与对称轴的水平距离，并检查题目对定义域的限制。",
-      "考虑对称轴 x=1 左侧与 x=4 到对称轴距离相同的横坐标。",
-      "另一个点的横坐标为 x=−2，函数值为 −5；规定定义域为 x≥0 后，定义域内没有另一个函数值相同的点。"],
+  q4:["先写出经过点 (0,3)、(3,0) 的抛物线中 c 与 b、a 的关系，再逐个判断第三个条件。",
+      "c 由点 (0,3) 决定；f(1)=2−2a；最大值为 4 时顶点纵坐标等于 4，关于 a 的方程可能有两个解。",
+      "c=3 是重复信息（许多条）；f(1)=4 得 a=−1（一条）；最大值为 4 得 a=−1 或 a=−1/9（两条）；经过点 (1,1) 得 a=0.5，与开口向下矛盾（一条也没有）。"],
+  q5:["先结合可见段的开口方向与增减性判断对称轴在哪一侧：开口向下时，单调递减的一段在对称轴右侧，再用纵坐标相同的两个点的中点求对称轴。",
+      "定义域 [0,4] 上 f(0)=3、f(1)=4、f(4)=−5；移动水平线 y=k 时注意端点与顶点处的临界值。",
+      "对称轴为直线 x=1。定义域 [0,4] 上值域为 [−5,4]，[2,4] 上值域为 [−5,3]；f(−1) 无定义。区间 [t,t+2] 单调递减需 t≥1，值域恰为 [3,4] 需 t=0，方程 f(x)=3 恰有一个解需区间只包含 0、2 中的一个。"],
   q6A:["先用一对纵坐标相同的点确定对称轴，再用另一个已知点确定开口大小。",
-      "纵坐标相同的两点确定对称轴，另一个已知点确定开口方向和开口大小。",
+      "在对称轴另一侧补出已知零点的同伴，再比较离对称轴的距离和纵坐标之差。",
       "任务 A 的对称轴为直线 x=1，顶点为 (1,4)，两个零点为 −1、3。"],
   q6B:["先找一对纵坐标相同的点确定对称轴，再用另一个已知点确定开口大小。",
       "从对称轴量到给定点的水平距离，比较纵坐标之差与距离的平方，由此确定二次项系数。",
       "任务 B 的对称轴为直线 x=−2，顶点为 (−2,−1)，解析式为 g(x)=(x+2)²−1。"],
+  q6C:["两个已知点纵坐标相同，对称轴已经确定；改变顶点纵坐标，观察顶点在横轴下方、轴上、上方时公共点个数。",
+      "顶点纵坐标小于 0 时有 2 个公共点，等于 0 时有 1 个，大于 0 且小于 3 时没有。",
+      "保存顶点纵坐标为负数、0、正数的曲线各一条；恢复点 (−1,0) 后只有顶点纵坐标 k=−1 的一条能保留。"],
+  q6D:["先用对称轴补出两个已知点的同伴，再比较两点离对称轴的距离和纵坐标之差。",
+      "两点离对称轴的距离分别为 1 和 2，距离的平方相差 3，纵坐标相差 1.5，由此确定二次项系数。",
+      "同伴点为 (2,1.5)、(−1,3)，顶点为 (1,1)，x=4 处的点为 (4,5.5)，解析式为 y=½(x−1)²+1。"],
   retestD1:["先确定对称轴和开口方向，再逐点作图。",
       "对称轴和一个已知点还不足以确定开口方向和开口大小，两个已知点都要用上。",
       "D+1 复测：解析式为 g(x)=−(x−2)²+5，另一处纵坐标为 1 的点为 (4,1)。"],
@@ -1087,7 +1290,7 @@ var HINTS={
       "D+7 复测：解析式为 g(x)=2x²−8。"]
 };
 function hintKey(){
-  if(S.exp==="q6")return S.q6.tab==="A"?"q6A":"q6B";
+  if(S.exp==="q6")return S.q6.tab==="A"?"q6A":S.q6.tab==="B"?"q6B":S.q6.tab==="C"?"q6C":"q6D";
   if(S.exp==="retest")return S.retest.tab==="d1"?"retestD1":"retestD7";
   return S.exp;
 }
@@ -1096,7 +1299,7 @@ function firstConflict(attKey,label){
   /* 首次提交错误只报告与已知条件冲突，不点名错因；再次提交或用提示后才点名 */
   var parts=attKey.split("."),o=S[parts[0]];
   o[parts[1]]=(o[parts[1]]||0)+1;
-  if(o[parts[1]]<=1&&!usedFullHint(label==="A"?"q6A":label==="B"?"q6B":label==="d1"?"retestD1":"retestD7")){
+  if(o[parts[1]]<=1&&!usedFullHint(label==="A"?"q6A":label==="B"?"q6B":label==="D"?"q6D":label==="d1"?"retestD1":"retestD7")){
     feedback("bad","与已知条件冲突，请检查后重试。需要时可以使用提示，提示会被记录。");
     render();return true;
   }
@@ -1117,9 +1320,9 @@ function renderHint(){
 /* ---------- 判分 ---------- */
 function judgeRedraw(pts,fn,opts){
   var problems=[],EPS=0.001,ON=0.13;
-  if(pts.length<(opts.min||6))problems.push("所放置的点太少，至少 "+(opts.min||6)+" 个点才能看出曲线");
+  var known=opts.known||[],all=known.concat(pts);
   var seen={},dupX=[];
-  pts.forEach(function(p){
+  all.forEach(function(p){
     var k=String(Math.round(p[0]*1000));
     if(seen[k]!=null&&Math.abs(seen[k]-p[1])>EPS&&dupX.indexOf(p[0])<0)dupX.push(p[0]);
     seen[k]=p[1];
@@ -1127,19 +1330,25 @@ function judgeRedraw(pts,fn,opts){
   if(dupX.length)problems.push("横坐标 x="+dupX.map(fmt).join("、")+
     " 处放置了两个不同的函数值：同一个横坐标只能对应一个函数值");
   var distinctX={};
-  pts.forEach(function(p){distinctX[Math.round(p[0]*1000)]=true;});
+  all.forEach(function(p){distinctX[Math.round(p[0]*1000)]=true;});
   if(Object.keys(distinctX).length<(opts.min||6))
-    problems.push("横坐标互不相同的点太少，至少需要 "+(opts.min||6)+" 个不同横坐标处的点");
+    problems.push("横坐标互不相同的点太少：已知点与你放置的点合计至少需要 "+(opts.min||6)+" 个不同横坐标处的点");
   var bad=pts.filter(function(p){return Math.abs(p[1]-fn(p[0]))>ON;});
   if(bad.length)problems.push("有 "+bad.length+" 个点不在这条曲线上");
   opts.must.forEach(function(m){
-    var hit=pts.some(function(p){return Math.abs(p[0]-m[0])<=EPS&&Math.abs(p[1]-m[1])<=ON;});
+    var hit=all.some(function(p){return Math.abs(p[0]-m[0])<=EPS&&Math.abs(p[1]-m[1])<=ON;});
     if(!hit)problems.push("还缺关键位置的点："+m[2]);
   });
+  if(opts.extraFrom!=null){
+    var hasExtra=pts.some(function(p){
+      return opts.extraFrom.every(function(x){return Math.abs(p[0]-x)>EPS;})&&
+        Math.abs(p[1]-fn(p[0]))<=ON;});
+    if(!hasExtra)problems.push("还缺一个独立验证点：任选题目没有给出、也不是顶点和零点的横坐标，独立确定纵坐标并放置");
+  }
   if(opts.pairs){
     var pairs=0;
-    for(var i=0;i<pts.length;i++)for(var j=i+1;j<pts.length;j++){
-      var a=pts[i],b=pts[j];
+    for(var i=0;i<all.length;i++)for(var j=i+1;j<all.length;j++){
+      var a=all[i],b=all[j];
       if(Math.abs(a[1]-b[1])<=EPS&&Math.abs(a[0]-b[0])>EPS&&
          Math.abs((a[0]+b[0])/2-opts.axis)<=EPS&&
          Math.abs(a[1]-fn(a[0]))<=ON&&Math.abs(b[1]-fn(b[0]))<=ON)pairs++;
@@ -1350,100 +1559,120 @@ var ACTIONS={
     feedback("good","正确。每个表达式都等于相应横坐标处的函数值；f(1)−f(−1)=2b。");
     render();
   },
-  "q4-cond":function(arg){
-    if(["condAxis","condPair","condThird"].indexOf(arg)>=0){
-      S.q4[arg]=!S.q4[arg];S.q4.switchDone=false;render();}
-  },
-  "q4-switch":function(){
-    var q=S.q4;
-    /* 唯一确定当且仅当：增加第三个已知点，且保留两个纵坐标相同的点
-       （三个已知点确定抛物线）；只保留对称轴与第三个已知点仍不能唯一确定。 */
-    var unique=!!(q.condThird&&q.condPair);
-    if(!q.switchChoice){feedback("info","先选择当前条件下抛物线是否被唯一确定。");return;}
-    if((q.switchChoice==="unique")!==unique){
-      q.switchDone=false;
-      feedback("bad",unique?
-        "当前条件已经能唯一确定抛物线：三个已知点的横坐标互不相同。":
-        "当前条件仍不能唯一确定抛物线：还可以改变开口大小或对称轴位置，构造另一条满足全部保留条件的抛物线。");
-      render();return;}
-    q.switchDone=true;
-    note("q4","条件开关探究：对称轴条件"+(q.condAxis?"保留":"去掉")+
-      "，两个纵坐标相同的点"+(q.condPair?"保留":"去掉")+
-      "，第三个已知点"+(q.condThird?"已增加":"未增加")+
-      "时，抛物线"+(unique?"被唯一确定":"仍不能被唯一确定")+"。");
-    feedback("good",unique?
-      "判断正确。三个横坐标互不相同的已知点可以唯一确定一条抛物线。":
-      "判断正确。当前保留的条件仍允许构造不同的抛物线。");
+  "q4-save-extreme":function(arg){
+    var q=S.q4,a=q.aTry;
+    if(arg==="down"){
+      if(!(a<0&&famVertex(a)[1]>5)){
+        feedback("bad","当前 a="+fmt(a)+" 不满足要求：需要开口向下，且最高点的纵坐标大于 5。继续减小 a 再试。");render();return;}
+      q.extDown=a;q.done=false;
+      note("q4","保存极端情形的曲线：a="+fmt(a)+"，开口向下，最高点的纵坐标为 "+fmt(Math.round(famVertex(a)[1]*100)/100)+"，大于 5。");
+      feedback("good","已保存 a="+fmt(a)+" 的曲线：开口向下，最高点的纵坐标大于 5。再保存一条开口向上、最低点在 x 轴下方的曲线。");
+    }else{
+      if(!(a>0&&famVertex(a)[1]<0)){
+        feedback("bad","当前 a="+fmt(a)+" 不满足要求：需要开口向上，且最低点在 x 轴下方。把 a 改为正数再试。");render();return;}
+      q.extUp=a;q.done=false;
+      note("q4","保存极端情形的曲线：a="+fmt(a)+"，开口向上，最低点在 x 轴下方。");
+      feedback("good","已保存 a="+fmt(a)+" 的曲线：开口向上，最低点在 x 轴下方。");
+    }
     render();
   },
-  "q4-lock":function(){
-    var q=S.q4,a1=parseNum(q.a1),a2=parseNum(q.a2),probs=[];
-    if(numCheck(q.a1).state==="bad")probs.push(formatProb("第一条曲线的 a"));
-    if(numCheck(q.a2).state==="bad")probs.push(formatProb("第二条曲线的 a"));
-    if(!probs.length&&(a1==null||a2==null))probs.push("两个 a 都要填");
-    else{
-      if(a1===0||a2===0)probs.push("a 不能为 0，a=0 就不是抛物线了");
-      if(a1===a2)probs.push("两个 a 值相同，得到的是同一条曲线；需要构造两条不同的曲线");
-    }
-    if(q.redundant!=="axis-redundant")
-      probs.push("哪一条条件是重复信息，还没选对：两个纵坐标相同的点的中点在哪里");
-    if(probs.length){feedback("bad","还差一点："+probs.join("；")+"。");return;}
+  "q4-to2":function(){
+    var q=S.q4,probs=[];
+    if(q.extDown==null)probs.push("还没有保存开口向下、最高点的纵坐标大于 5 的曲线");
+    if(q.extUp==null)probs.push("还没有保存开口向上、最低点在 x 轴下方的曲线");
+    if(q.invariant!=="c3")probs.push("a 改变时什么保持不变，还没判断对：曲线始终经过哪两个点，c 等于多少");
+    if(q.degenerate!=="line")probs.push("a=0 时图象是什么，还没判断对：把 a 拖到 0 看一看");
+    if(probs.length){feedback("bad","还差一点："+probs.join("；")+"。");render();return;}
     q.stage=2;q.done=false;
-    note("q4","用 a="+fmt(a1)+" 与 a="+fmt(a2)+" 构造两条不同的曲线，它们都满足对称轴为直线 x=1 且经过点 (0,3)、(2,3)。");
-    feedback("info","两条不同的曲线都满足条件，说明原有条件还不足以唯一确定抛物线。现在增加条件“经过点 (3,0)”，判断是否仍能有两条不同的曲线满足全部条件。");
+    note("q4","经过点 (0,3)、(3,0) 的抛物线构成一族：a 改变时曲线始终经过这两个点，c=3 不变；a=0 时退化为直线 y=−x+3，不是二次函数的图象。");
+    feedback("info","两个已知点只确定一族曲线，a 还可以自由改变。现在先预测四类第三个条件分别剩下几条，锁定后再验证。");
     render();
   },
   "q4-back":function(){S.q4.stage=1;S.q4.done=false;render();},
-  "q4-submit":function(){
-    var q=S.q4,probs=[];
-    if(q.keepBoth!=="no")probs.push("增加条件“经过点 (3,0)”后是否仍能有两条不同的曲线满足全部条件，还没判断对");
-    var ca1=parseNum(q.a1),ca2=parseNum(q.a2);
-    var sat1=ca1!=null&&approx(3*ca1+3,0,0.001);
-    var sat2=ca2!=null&&approx(3*ca2+3,0,0.001);
-    var wantSurvivor=sat1&&sat2?"both":sat1?"first":sat2?"second":"neither";
-    if(!q.survivor)probs.push("还没有根据你构造的两条曲线判断哪一条仍满足全部条件");
-    else if(q.survivor!==wantSurvivor)
-      probs.push("对你构造的两条曲线的判断不正确：分别把 x=3 代入第一条（a="+fmt(ca1)+
-        "）和第二条（a="+fmt(ca2)+"），检查函数值是否为 0");
-    var af=parseNum(q.aFinal);
-    if(numCheck(q.aFinal).state==="bad")probs.push(formatProb("满足全部条件的曲线的 a 值"));
-    else if(af==null)probs.push("满足全部条件的曲线的 a 值 还没填");
-    else if(!approx(af,-1,0.01))
-      probs.push("取这个 a 值时曲线不满足全部条件：检查它在 x=3 处的函数值");
-    if(q.redrawCount!=="one")probs.push("允许重新画时还有几条不同的曲线满足全部条件，还没判断对：新增已知点把 a 唯一确定");
-    if(q.reason!=="newpoint")probs.push("使不满足新增条件的曲线被排除的是哪一条条件，还没选对");
-    if(probs.length){q.done=false;feedback("bad","还差一点："+probs.join("；")+"。");render();return;}
-    q.done=true;
-    var survivorText=wantSurvivor==="first"?"你构造的第一条曲线仍满足全部条件，第二条不再满足":
-      wantSurvivor==="second"?"你构造的第二条曲线仍满足全部条件，第一条不再满足":
-      wantSurvivor==="neither"?"你构造的两条曲线都不满足新增条件，满足全部条件的是另一条 a=−1 的曲线":
-      "你构造的两条曲线都满足全部条件";
-    note("q4","增加条件“经过点 (3,0)”后，"+survivorText+
-      "；a 唯一确定为 −1。使不满足新增条件的曲线被排除的是新增条件，对称轴条件原本是重复信息。");
-    feedback("good","正确。"+survivorText+
-      "。增加条件前有许多条曲线满足条件，对称轴条件是重复信息；新增条件“经过点 (3,0)”使 a 唯一确定为 −1。");
+  "q4-pred-lock":function(){
+    var q=S.q4;
+    if(!q.pred.c||!q.pred.f1||!q.pred.max||!q.pred.none){
+      feedback("info","先对四类第三个条件都作出预测，再锁定预测并验证。");render();return;}
+    q.predLocked=true;q.done=false;
+    q.predSnap=JSON.parse(JSON.stringify(q.pred));
+    feedback("info","预测已锁定。逐个验证四类条件；验证「最大值为 4」时，亲手保存两条不同的曲线。");
     render();
   },
-  "q5-check":function(){
-    var q=S.q5;
-    if(q.otherX==null){feedback("info","先在图上单击，标出你认为函数值相同的点的位置。");return;}
-    if(!approx(q.otherX,-2,0.001)){
-      q.checked=false;
-      feedback("bad","这个位置的函数值与 x=4 处不相同：比较 x=4 与对称轴的水平距离，并考虑对称轴另一侧与对称轴距离相同的横坐标。图象暂时不显示不等于点不存在。");
-      render();return;}
-    q.checked=true;
-    note("q5","标出横坐标为负数、函数值与 x=4 处相同的点，其横坐标为 x=−2。");
-    feedback("good","位置已提交。现在显示完整图象核对：只限制图象显示范围时，函数值相同的点的个数是否改变？");
+  "q4-verify":function(arg){S.q4.verifySel=arg;render();},
+  "q4-save-max":function(){
+    var q=S.q4,a=q.aVerify;
+    if(!(a<0&&Math.abs(famVertex(a)[1]-4)<=0.06)){
+      feedback("bad","当前 a="+fmt(a)+" 时最大值是 "+fmt(Math.round(famVertex(a)[1]*100)/100)+
+        "，还不等于 4。继续改变 a，使顶点纵坐标等于 4。");render();return;}
+    if(q.foundTwo.some(function(v){return Math.abs(v-a)<=0.3;})){
+      feedback("info","a="+fmt(a)+" 与已保存的曲线太接近，算同一条附近的曲线。请找到另一条不同的、最大值为 4 的曲线。");render();return;}
+    q.foundTwo.push(a);q.done=false;
+    note("q4","保存最大值为 4 的曲线：a="+fmt(a)+"。");
+    feedback("good","已保存 a="+fmt(a)+" 的曲线，它的最大值为 4。已保存 "+q.foundTwo.length+" / 2 条。"+
+      (q.foundTwo.length>=2?"两条不同的曲线都满足全部条件。":"再找一条不同的。"));
+    render();
+  },
+  "q4-submit":function(){
+    var q=S.q4,probs=[];
+    if(q.stage!==2||!q.predLocked)probs.push("还没有锁定对四类第三个条件的预测");
+    var want={c:"many",f1:"one",max:"two",none:"zero"};
+    var names={c:"c=3",f1:"f(1)=4",max:"最大值为 4",none:"经过点 (1,1) 且开口向下"};
+    Object.keys(want).forEach(function(k){
+      if(q.pred[k]!==want[k])probs.push("条件「"+names[k]+"」剩下几条还没有判断对：对照验证图象再想一想");
+    });
+    if(q.foundTwo.length<2)probs.push("还没有保存两条不同的、最大值为 4 的曲线");
+    if(q.combo1!=="b2")probs.push("条件 f(1)−f(−1)=4 的翻译还没有判断对：f(1)−f(−1) 等于什么");
+    if(q.combo2!=="f1")probs.push("条件 a+b+c=4 的翻译还没有判断对：a+b+c 是 x 取何值时的函数值");
+    if(probs.length){q.done=false;feedback("bad","还差一点："+probs.join("；")+"。");render();return;}
+    q.done=true;
+    var snap=q.predSnap||q.pred;
+    var predRight=Object.keys(want).filter(function(k){return snap[k]===want[k];}).length;
+    note("q4","锁定预测四类第三个条件，预测正确 "+predRight+" / 4 类；验证后结论为：c=3 是重复信息（许多条），f(1)=4 唯一确定 a=−1，最大值为 4 有两条（a="+q.foundTwo.map(fmt).join(" 与 a=")+"），经过点 (1,1) 且开口向下无解。组合条件 f(1)−f(−1)=4 等价于 b=2，a+b+c=4 等价于 f(1)=4，都是独立条件。");
+    feedback("good","正确。锁定预测正确 "+predRight+" / 4 类。c=3 是重复信息，f(1)=4 唯一确定，最大值为 4 有两条，经过点 (1,1) 且开口向下无解；两个组合条件都是独立条件。");
     render();
   },
   "q5-reveal":function(){
-    S.q5.revealed=true;
-    feedback("info","完整图象已显示：暂时不显示的部分一直存在，只限制图象显示范围不会改变函数值相同的点的个数。");
+    var q=S.q5,probs=[];
+    if(q.axisSide!=="left")probs.push("对称轴在哪一侧还没有判断对：这一段开口向下且随 x 增大而减小，它位于对称轴的哪一侧");
+    if(q.vertexPos!=="hidden")probs.push("顶点位置的判断还不对：顶点不在可见段上，仅凭这一段能确定它的确切位置吗");
+    var ax=numCheck(q.axisX);
+    if(ax.state==="bad")probs.push(formatProb("对称轴 x"));
+    else if(ax.state==="empty")probs.push("对称轴还没填：纵坐标相同的两个点的中点在哪里");
+    else if(!approx(ax.value,1,0.01))probs.push("对称轴还没求对：x=0 与 x=2 的中点横坐标是多少");
+    if(probs.length){feedback("bad","还差一点："+probs.join("；")+"。");render();return;}
+    q.revealed=true;q.done=false;
+    note("q5","只看 x∈[2,4] 的一段：开口向下且单调递减，对称轴在可见段左侧，顶点可能在看不见的区域；由 x=0 与 x=2 处函数值相同，得对称轴为直线 x=1。");
+    feedback("good","判断正确，完整图象已显示：f(x)=−x²+2x+3，顶点为 (1,4)。现在把定义域限制为 [0,4]，移动水平线 y=k 验证交点个数。");
     render();
   },
-  "q5-limit":function(){
-    S.q5.limited=true;S.q5.done=false;
-    feedback("info","已改为定义域 x≥0。先作出决定：原来的点保留还是移除？作出决定后再提交，提交后显示解释。");
+  "q5-save-rev":function(arg){
+    var q=S.q5,t=q.t;
+    if(arg==="mono"){
+      if(t>=1){q.monoOK=true;q.done=false;
+        note("q5","区间 ["+fmt(t)+","+fmt(t+2)+"] 上函数单调递减。");
+        feedback("good","保存成功：区间 ["+fmt(t)+","+fmt(t+2)+"] 位于对称轴 x=1 的右侧，函数单调递减。");}
+      else feedback("bad","当前区间 ["+fmt(t)+","+fmt(t+2)+"] 上函数不是单调递减：区间里包含对称轴 x=1 或其左侧部分。把区间整体移到对称轴右侧再试。");
+    }else if(arg==="range"){
+      if(approx(t,0,0.001)){q.rangeOK=true;q.done=false;
+        note("q5","区间 [0,2] 上值域恰好为 [3,4]。");
+        feedback("good","保存成功：区间 [0,2] 包含顶点 (1,4)，两端函数值都是 3，值域恰好为 [3,4]。");}
+      else feedback("bad","当前区间 ["+fmt(t)+","+fmt(t+2)+"] 上的值域不是 [3,4]：想一想最大值 4 在哪里取得，两端函数值要等于多少。");
+    }else{
+      var has0=t<=0&&0<=t+2,has2=t<=2&&2<=t+2;
+      if(has0!==has2){q.rootOK=true;q.done=false;
+        note("q5","区间 ["+fmt(t)+","+fmt(t+2)+"] 上方程 f(x)=3 恰有一个解。");
+        feedback("good","保存成功：方程 f(x)=3 的解为 x=0 与 x=2，当前区间只包含其中一个。");}
+      else feedback("bad","当前区间 ["+fmt(t)+","+fmt(t+2)+"] 上方程 f(x)=3 不是恰有一个解：先求出方程的两个解，再移动区间使它只包含其中一个。");
+    }
+    render();
+  },
+  "q5-save-pair":function(){
+    var q=S.q5,pp=q.pTry,qq=2-pp;
+    if(pp===qq){feedback("bad","P 与 Q 重合在对称轴上，是同一个点，不能冒充一对不同的点。把 P 移开 x=1 再保存。");render();return;}
+    if(qq<0){feedback("bad","同伴 Q 的横坐标为 "+fmt(qq)+"，不在定义域 x≥0 内，这一对不成立。把 P 往左移。");render();return;}
+    q.pairOK=true;q.done=false;
+    note("q5","在定义域 x≥0 上保存同伴对 x="+fmt(pp)+" 与 x="+fmt(qq)+"，纵坐标相同。");
+    feedback("good","保存成功：x="+fmt(pp)+" 与 x="+fmt(qq)+" 不同、都在定义域内、纵坐标相同。");
     render();
   },
   "q5-skip":function(){
@@ -1453,29 +1682,84 @@ var ACTIONS={
   },
   "q5-submit":function(){
     var q=S.q5,probs=[];
-    if(!approx(q.otherX,-2,0.001))probs.push("函数值相同的点的位置不对");
-    if(q.decideDisplay==="remove")probs.push("把遮挡移开后原来的点还在：限制显示范围不改变函数本身");
-    if(q.decideDomain!=="remove")probs.push("把允许输入的范围改成 x≥0 后，原来的点应移除：它不再算数");
-    if(q.choice==="still")probs.push("规定定义域为 x≥0 后，横坐标为负数的点不在定义域内");
-    else if(q.choice!=="none")probs.push("定义域内是否还有另一个函数值相同的点，还没判断对");
-    if(q.reason!=="domain")probs.push("限制图象显示范围与限制定义域的区别，还没选对");
+    if(!q.revealed)probs.push("还没有完成第一步显示完整图象");
+    if(q.crit!=="k4")probs.push("交点个数改变的临界值还没有判断对：移动水平线 y=k，特别注意 k=4、k=3、k=−5 处");
+    if(q.compare!=="diff")probs.push("与完整定义域的比较还没有判断对：k=−5 时另一个交点的横坐标在哪里");
+    if(q.range04!=="vertex")probs.push("定义域 [0,4] 上的值域还没有判断对：最大值在端点还是顶点处取得");
+    if(q.range24!=="endpoints")probs.push("定义域 [2,4] 上的值域还没有判断对：这一段包含顶点吗");
+    if(q.fneg!=="undefined")probs.push("f(−1) 是否有定义还没有判断对：−1 在定义域 [0,4] 内吗");
+    if(!q.monoOK)probs.push("还没有保存使函数单调递减的区间 [t,t+2]");
+    if(!q.rangeOK)probs.push("还没有保存使值域恰好为 [3,4] 的区间 [t,t+2]");
+    if(!q.rootOK)probs.push("还没有保存使方程 f(x)=3 恰有一个解的区间 [t,t+2]");
+    if(!q.pairOK)probs.push("还没有在 x≥0 上保存一对纵坐标相同、横坐标不同的点");
+    if(q.compEnd!=="x2")probs.push("右边的点最远能走到哪里还没有判断对：同伴横坐标不能为负");
+    if(q.compHole!=="hole1")probs.push("区间 [0,2] 中哪个位置没有同伴还没有判断对");
+    if(q.compOpen!=="both")probs.push("定义域改为 x>0 后哪些位置失去同伴还没有判断对：两端一起看");
+    if(q.compShift!=="shift")probs.push("定义域 x≥0.5 时有同伴的位置集合还没有预测对：右端随左端一起移动");
     if(probs.length){q.done=false;feedback("bad","还差一点："+probs.join("；")+"。");render();return;}
     q.done=true;q.skipped=false;
-    note("q5","函数值相同的另一个点横坐标为 x=−2（函数值为 −5）；限制图象显示范围不改变函数值相同的点的个数，规定定义域为 x≥0 后，定义域内没有另一个函数值相同的点。");
-    feedback("good","正确。限制图象显示范围只是暂时看不见，限制定义域才使那个点不在定义域内。");
+    note("q5","定义域 [0,4] 上：k=4 时交点 1 个，3≤k<4 时 2 个，−5≤k<3 时 1 个，k<−5 或 k>4 时没有交点；值域为 [−5,4]。定义域 [2,4] 上值域为 [−5,3]。f(−1) 在定义域 [0,4] 下无定义。");
+    feedback("good","正确。限制定义域后交点个数、值域与单调性都随区间改变；式子代入算得出不等于函数在此处有定义。");
     render();
   },
   "pts-undo":function(arg){ptsUndo(arg);},
   "q6-tab":function(arg){S.q6.tab=arg;render();},
   "q6-clear":function(arg){
     if(arg==="A"){S.q6.ptsA=[];S.q6.doneA=false;}
+    else if(arg==="D"){S.q6.ptsD=[];S.q6.doneD=false;}
     else{S.q6.ptsB=[];S.q6.doneB=false;}
+    render();
+  },
+  "q6-saveK":function(){
+    var q=S.q6,k=q.kTry;
+    if(k>=3){feedback("bad","顶点纵坐标 k=3 时图象退化为直线 y=3，不是抛物线，不能保存。");render();return;}
+    var cnt=k<0?2:k===0?1:0;
+    var counts=q.savedK.map(function(v){return v<0?2:v===0?1:0;});
+    if(q.savedK.indexOf(k)>=0){feedback("info","这条曲线已经保存过了，移动顶点纵坐标再保存另一条。");render();return;}
+    if(counts.indexOf(cnt)>=0&&!(q.restoreSel==="none"&&k===-1)){
+      feedback("bad","已保存的曲线中已有与横轴有 "+cnt+" 个公共点的情况。移动顶点纵坐标，保存公共点个数不同的曲线。");render();return;}
+    q.savedK.push(k);q.doneC=false;
+    feedback("good","已保存顶点纵坐标 k="+fmt(k)+" 的曲线，它与横轴有 "+cnt+" 个公共点。");
+    render();
+  },
+  "q6-submitC":function(){
+    var q=S.q6,probs=[];
+    var counts=q.savedK.map(function(k){return k<0?2:k===0?1:0;});
+    var kinds={};counts.forEach(function(c){kinds[c]=true;});
+    if(Object.keys(kinds).length<2)probs.push("还没有保存两条与横轴公共点个数不同的曲线");
+    if(q.thirdKind!=="yes")probs.push("第三种情况还没有判断对：顶点在横轴下方、轴上、上方时公共点个数分别是多少");
+    var hasKeep=q.savedK.indexOf(-1)>=0;
+    if(q.restoreSel==="saved"&&!hasKeep)
+      probs.push("你保存的曲线中没有一条经过恢复的已知点 (−1,0)：不能强行选一条，可以选「都不行」后重新移动顶点保存");
+    if(q.restoreSel==="none"&&!hasKeep)
+      probs.push("已判断保存的曲线都不行，还需要把顶点纵坐标移到能使曲线经过 (−1,0) 的位置再保存一条");
+    if(!q.restoreSel)probs.push("恢复已知点 (−1,0) 后哪一条能保留，还没有判断");
+    if(q.infoUseful!=="combo")probs.push("哪条信息真正有用还没有判断对：分别看对称轴、经过点 (−1,0)、经过点 (−1,3) 使范围怎样变化");
+    if(probs.length){q.doneC=false;feedback("bad","还差一点："+probs.join("；")+"。");render();return;}
+    q.doneC=true;
+    note("q6","构造反例完成：只保留 (−4,3)、(0,3) 时公共点个数可为 2、1、0；恢复 (−1,0) 后只有 k=−1 的一条保留，对称轴 x=−2 不能替代第三个点。");
+    feedback("good","构造反例通过。撤回一个已知点后公共点个数不再唯一；恢复后只有一条能保留。");
+    render();
+  },
+  "q6-submitD":function(){
+    var q=S.q6;
+    var probs=judgeRedraw(q.ptsD,function(x){var d=x-1;return 0.5*d*d+1;},
+      {axis:1,pairs:true,min:6,known:[[0,1.5],[3,3]],
+       must:[[2,1.5,"已知点 (0,1.5) 关于对称轴的同伴"],[-1,3,"已知点 (3,3) 关于对称轴的同伴"],
+             [1,1,"顶点"],[4,5.5,"x=4 处的点"]]});
+    if(q.noRootWhy!=="vertex-pos")probs.push("与横轴公共点情况还没有说明对：看开口方向和顶点纵坐标的符号");
+    if(probs.length){q.doneD=false;if(firstConflict("q6.attD","D"))return;
+      feedback("bad","迁移任务还差一点："+probs.join("；")+"。");render();return;}
+    q.doneD=true;q.attD=0;
+    note("q6","迁移任务完成：同伴点 (2,1.5)、(−1,3)，顶点 (1,1)，x=4 处点 (4,5.5)，与横轴没有公共点。");
+    feedback("good","迁移任务通过。没有现成的纵坐标相同点，也能用对称轴和距离平方关系推出整条曲线。");
     render();
   },
   "q6-submitA":function(){
     var q=S.q6;
-    var probs=judgeRedraw(q.ptsA,F,{axis:1,pairs:true,min:6,
-      must:[[1,4,"顶点"],[-1,0,"左边的零点"],[3,0,"右边的零点"],[0,3,"已知点 (0,3)"],[2,3,"已知点 (2,3)"]]});
+    var probs=judgeRedraw(q.ptsA,F,{axis:1,pairs:true,min:6,known:[[0,3],[2,3],[3,0]],
+      extraFrom:[0,2,3,1,-1],
+      must:[[1,4,"顶点"],[-1,0,"左边的零点"],[3,0,"右边的零点"]]});
     var axA=numCheck(q.axisA);
     if(axA.state==="bad")probs.push(formatProb("对称轴 x"));
     else if(axA.state==="empty")probs.push("对称轴还没填");
@@ -1489,8 +1773,9 @@ var ACTIONS={
   "q6-submitB":function(){
     var q=S.q6;
     var probs=judgeRedraw(q.ptsB,function(x){var d=x+2;return d*d-1;},
-      {axis:-2,pairs:true,min:6,
-       must:[[-2,-1,"顶点"],[-3,0,"左边的零点"],[-1,0,"右边的零点"],[-4,3,"已知点 (−4,3)"],[0,3,"已知点 (0,3)"]]});
+      {axis:-2,pairs:true,min:6,known:[[-4,3],[0,3],[-1,0]],
+       extraFrom:[-4,0,-1,-2,-3],
+       must:[[-2,-1,"顶点"],[-3,0,"左边的零点"],[-1,0,"右边的零点"]]});
     var axB=numCheck(q.axisB);
     if(axB.state==="bad")probs.push(formatProb("对称轴 x"));
     else if(axB.state==="empty")probs.push("对称轴还没填");
@@ -1523,9 +1808,9 @@ var ACTIONS={
       exprText=q.exprB;
     }else probs.push("表达式还没写：选一种形式填数字，或自己写完整解析式");
     if(probs.length){q.doneB=false;if(firstConflict("q6.attB","B"))return;feedback("bad","任务 B 还差一点："+probs.join("；")+"。");render();return;}
-    q.doneB=true;q.attB=0;
+    q.doneB=true;q.attB=0;q.migUnlocked=true;
     note("q6",completionNote("q6B","任务 B 独立作图完成：对称轴为直线 x=−2，顶点为 (−2,−1)，零点为 −3、−1，解析式为 "+exprText+"。"));
-    feedback("good","任务 B 通过。纵坐标相同的两点确定对称轴，另一个已知点确定开口大小，抛物线被唯一确定。");
+    feedback("good","任务 B 通过。纵坐标相同的两点确定对称轴，另一个已知点确定开口大小，抛物线被唯一确定。现在可以做「构造反例」和「迁移任务」。");
     render();
   },
   "rt-tab":function(arg){S.retest.tab=arg;render();},
@@ -1537,8 +1822,8 @@ var ACTIONS={
   "rt-submit1":function(){
     var q=S.retest;
     var probs=judgeRedraw(q.pts1,function(x){var d=x-2;return -d*d+5;},
-      {axis:2,pairs:true,min:6,
-       must:[[2,5,"顶点"],[0,1,"已知点 (0,1)"],[1,4,"已知点 (1,4)"],[4,1,"另一处纵坐标为 1 的点"]]});
+      {axis:2,pairs:true,min:6,known:[[0,1],[1,4]],extraFrom:[0,1,2,4],
+       must:[[2,5,"顶点"],[4,1,"另一处纵坐标为 1 的点"]]});
     if(probs.length){q.done1=false;if(firstConflict("retest.att1","d1"))return;feedback("bad","D+1 还差一点："+probs.join("；")+"。");render();return;}
     q.done1=true;q.att1=0;
     note("retest",completionNote("retestD1","D+1 复测独立作图完成，另一处纵坐标为 1 的点为 (4,1)。"));
@@ -1563,8 +1848,8 @@ var ACTIONS={
   "rt-submit7":function(){
     var q=S.retest;
     var probs=judgeRedraw(q.pts7,function(x){return 2*x*x-8;},
-      {axis:0,pairs:true,min:5,
-       must:[[0,-8,"顶点"],[-2,0,"左边的零点"],[2,0,"右边的零点"]]});
+      {axis:0,pairs:true,min:5,known:[[-2,0],[2,0],[0,-8]],extraFrom:[-2,2,0],
+       must:[[0,-8,"顶点"]]});
     if(probs.length){q.done7=false;if(firstConflict("retest.att7","d7"))return;feedback("bad","D+7 还差一点："+probs.join("；")+"。");render();return;}
     q.done7=true;q.att7=0;
     note("retest",completionNote("retestD7","D+7 复测独立作图完成：解析式为 g(x)=2x²−8。"));
@@ -1594,7 +1879,7 @@ function togglePt(pts,mx,my,step,key,hist){
   ui.lastAction="所放置的点 ("+fmt(p[0])+","+fmt(p[1])+")";
 }
 function ptsUndo(key){
-  var map={A:[S.q6,"ptsA","doneA"],B:[S.q6,"ptsB","doneB"],
+  var map={A:[S.q6,"ptsA","doneA"],B:[S.q6,"ptsB","doneB"],D:[S.q6,"ptsD","doneD"],
            d1:[S.retest,"pts1","done1"],d7:[S.retest,"pts7","done7"]};
   var m=map[key],stack=ui.undoStack[key]||[];
   if(!m||!stack.length){feedback("info","没有可撤销的放置步骤。");return;}
@@ -1625,16 +1910,10 @@ function graphClick(mx,my){
     ui.lastAction="放置竖直直线 x="+fmt(snap(mx,0.5));
     render();return;
   }
-  if(e==="q5"){
-    S.q5.otherX=snap(mx,0.5);
-    if(!approx(S.q5.otherX,-2,0.001)){S.q5.checked=false;}
-    S.q5.done=false;
-    ui.lastAction="标纵坐标相同的点 x="+fmt(S.q5.otherX);
-    render();return;
-  }
   if(e==="q6"){
     if(S.q6.tab==="A"){togglePt(S.q6.ptsA,mx,my,0.25,"A",S.q6.histA);S.q6.doneA=false;}
-    else{togglePt(S.q6.ptsB,mx,my,0.25,"B",S.q6.histB);S.q6.doneB=false;}
+    else if(S.q6.tab==="B"){togglePt(S.q6.ptsB,mx,my,0.25,"B",S.q6.histB);S.q6.doneB=false;}
+    else if(S.q6.tab==="D"){togglePt(S.q6.ptsD,mx,my,0.25,"D",S.q6.histD);S.q6.doneD=false;}
     render();return;
   }
   if(e==="retest"){
@@ -1856,10 +2135,19 @@ function bindEvents(){
       if(pr)pr.outerHTML=progressHTML(S.exp);
       var sm=document.querySelector(".submit-missing");
       if(sm)sm.outerHTML=submitMissingHTML(S.exp)||"<div class=\"submit-missing\" hidden></div>";
-      var bannerStale=S.exp==="q6"?(S.q6.tab==="A"?!S.q6.doneA:!S.q6.doneB):
+      var bannerStale=S.exp==="q6"?(S.q6.tab==="A"?!S.q6.doneA:S.q6.tab==="B"?!S.q6.doneB:
+          S.q6.tab==="C"?!S.q6.doneC:!S.q6.doneD):
         S.exp==="retest"?(S.retest.tab==="d1"?!S.retest.done1:!S.retest.done7):
         !expDone(S.exp);
-      if(bannerStale)document.querySelectorAll(".done-banner").forEach(function(b){b.remove();});
+      if(bannerStale){
+        document.querySelectorAll(".done-banner").forEach(function(b){b.remove();});
+        document.querySelectorAll("[data-act=\"q6-tab\"]").forEach(function(b){
+          var t=b.getAttribute("data-arg");
+          var dn=t==="A"?S.q6.doneA:t==="B"?S.q6.doneB:t==="C"?S.q6.doneC:S.q6.doneD;
+          if(!dn)b.textContent=b.textContent.replace(" ✓","");});
+        document.querySelectorAll(".step-mark.done").forEach(function(m){
+          m.className="step-mark todo";m.textContent="未完成";});
+      }
       save();drawGraph();
     }
     if(el.hasAttribute&&el.hasAttribute("data-range")){
@@ -1868,6 +2156,16 @@ function bindEvents(){
       var rd=$("q2-bread");if(rd)rd.textContent=fmt(Number(el.value));
       var rr=$("q2-rread");if(rr)rr.textContent=fmt(Number(el.value));
       var ra=$("q4-aread");if(ra)ra.textContent=fmt(Number(el.value));
+      var rt=$("q4-tryread");if(rt)rt.textContent=fmt(Number(el.value));
+      var rv=$("q4-tryval");if(rv)rv.textContent=fmt(3*Number(el.value)+3);
+      var vr=$("q4-vread");if(vr)vr.textContent=fmt(Number(el.value));
+      var vm=$("q4-vmax");if(vm&&Number(el.value)!==0)vm.textContent=fmt(Math.round(famVertex(Number(el.value))[1]*100)/100);
+      var q6kr=$("q6-kread");if(q6kr)q6kr.textContent=fmt(Number(el.value));
+      var kr=$("q5-kread");if(kr)kr.textContent=fmt(Number(el.value));
+      var kc=$("q5-kcount");if(kc)kc.textContent=countK04(Number(el.value));
+      var pr5=$("q5-pread");if(pr5)pr5.textContent=fmt(Number(el.value));
+      var tr=$("q5-tread");if(tr)tr.textContent=fmt(Number(el.value));
+      var tr2=$("q5-tread2");if(tr2)tr2.textContent=fmt(Number(el.value)+2);
       save();drawGraph();
     }
   });

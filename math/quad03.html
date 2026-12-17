@@ -106,47 +106,51 @@
 <script>
 "use strict";
 const $=s=>document.querySelector(s);
-const f=x=>(x-1)*(x-1)-4, g=x=>4-(x+1)*(x+1);
 const EXPS=[
- {id:"q1",name:"实验一 含参不等式分类",steps:["找临界 a","五类分区写解集"]},
- {id:"q2",name:"实验二 由解集反推系数",steps:["构造两条不同的曲线","判断能定什么"]},
- {id:"q3",name:"实验三 恒成立与有解",steps:["对全体实数恒成立","区间上恒成立与有解"]},
- {id:"q4",name:"实验四 f(x) 与 g(x) 谁大",steps:["差函数的交点与解集","平移直线找临界"]},
- {id:"q5",name:"实验五 翻图与定义域截断",steps:["翻图预测","定义域截断后端点","单交点的 t"]},
- {id:"q6",name:"实验六 出口迁移",steps:["A 换参数位置分类","B 由解集定参数"]},
+ {id:"q1",name:"01 横尺上的两个点",steps:["横尺在 0 时落针","横尺降到 −3","锁住交点换形状"]},
+ {id:"q2",name:"02 把符合条件的地方涂出来",steps:["涂大于","只添等号","翻到小于与小于等于","先搬区间再搬图","回查一处错觉"]},
+ {id:"q3",name:"03 阴影去哪了",steps:["只动 c 找临界","相切时四种解集","只动 b 分参数尺"]},
+ {id:"q4",name:"04 只改一个数",steps:["只改 a","锁住两根整式倍乘","由解集反过来造图"]},
+ {id:"q5",name:"05 只有一个交点（选做）",steps:["非相切反例","恰好一个的高度集合","右端改闭"]},
+ {id:"q6",name:"06 数轴能把图找回来吗",steps:["A 看式画图","B 两条异图","B 新增条件重建"]},
  {id:"rt",name:"延迟复测",steps:["隔日复测","隔周复测"]}];
 function blankPaint(){return{regions:[false,false,false],ends:[false,false]};}
-function fresh(){return{cur:"q1",test:false,notesOpen:false,hints:{},done:{},stepsDone:{},
- q1:{a:-1,stage:0,crit:["",""],rows:{neg:"",zero:"",lt1:"",eq1:"",gt1:""}},
- q2:{a:-1,stage:0,saved:[],judge:{asign:"",roots:"",bsign:"",csign:"",exact:""}},
- q3:{m:0,stage:0,ans:{all:"",allge:"",interval:"",existsNeg:"",existsPos:""}},
- q4:{k:0,stage:0,inter:["",""],paint:blankPaint(),crit:"",cls:""},
- q5:{stage:0,paint:blankPaint(),evidence:"",locked:false,flipped:false,concl:"",
-     sets:{ge:"",le:"",lt:""},t:1,marks:{}},
- q6:{a:0,stage:0,rows:{lt:"",eq:"",gt:""},m:"",setge:""},
- rt:{stage:0,cls:"",allge:"",exists:""}};}
+function fresh(){return{cur:"q1",test:false,notesOpen:false,hints:{},done:{},stepsDone:{},firstTry:{},
+ q1:{stage:0,r0:["",""],r1:["",""],s:1,saved:[],wit:""},
+ q2:{stage:0,sub:0,h:-2,paint:blankPaint(),pred:["",""],predLocked:false,wit:""},
+ q3:{stage:0,c:0,frames:{},sets:{lt:"",le:"",gt:"",ge:""},b:0,tan:{},part:{left:"",mid:"",right:""},deep:{all:"",interval:""},deepDone:false},
+ q4:{stage:0,a:1,judge:"",fixed:"",zeroU:"",s:1,savedPos:null,savedNeg:null,wit:"",zeroV:"",cons:[],sFinal:""},
+ q5:{stage:0,t:0,savedT:null,set:"",change:"",skipped:false},
+ q6:{stage:0,roots:["",""],paintLt:blankPaint(),paintGe:blankPaint(),anchor:["",""],
+     aIn:"",rIn:"",cons:[],wit:"",finalA:"",finalR:"",zeroIn:"",endpt:""},
+ rt:{stage:0,sets:{lt:"",le:"",gt:""},paint:blankPaint(),after:""}};}
 let S=fresh(); let snapshot=null;
-try{const raw=localStorage.getItem("quad03-v2"); if(raw){const p=JSON.parse(raw); if(p&&p.q1) S=Object.assign(fresh(),p);}}catch(e){}
-function save(){ if(!S.test){try{localStorage.setItem("quad03-v2",JSON.stringify(S));}catch(e){}} }
+try{const raw=localStorage.getItem("quad03-v3"); if(raw){const p=JSON.parse(raw);
+ if(p&&p.q1){ const base=fresh(); S=Object.assign(base,p);
+  ["q1","q2","q3","q4","q5","q6","rt"].forEach(k=>{ S[k]=Object.assign(fresh()[k],p[k]||{}); }); }}}catch(e){}
+function save(){ if(!S.test){try{localStorage.setItem("quad03-v3",JSON.stringify(S));}catch(e){}} }
 function esc(s){return String(s).replace(/&/g,"&amp;").replace(/</g,"&lt;");}
-function num(v){ if(v===""||v==null) return NaN; const n=Number(String(v).replace("−","-")); return isFinite(n)?n:NaN; }
+function num(v){ if(v===""||v==null) return NaN; const n=Number(String(v).replace(/−/g,"-").replace("／","/")); return isFinite(n)?n:NaN; }
 function fmt(n){ return String(Math.round(n*100)/100).replace("-","−"); }
+const near=(a,b)=>Math.abs(a-b)<1e-9;
 let FB={cls:"",txt:""};
 function fb(cls,txt){FB={cls,txt};}
 function markDone(id,step){ S.stepsDone[id+":"+step]=true;
  const e=EXPS.find(x=>x.id===id);
  if(e.steps.every((_,i)=>S.stepsDone[id+":"+i])) S.done[id]=true; }
-function unlocked(i){ if(S.test) return true; if(i===0) return true;
- return !!S.done[EXPS[i-1].id]||!!S.done[EXPS[i].id]; }
-function hintUsed(id){ return (S.hints[id]||0)>0; }
+function unlocked(i){ if(S.test) return true; const id=EXPS[i].id;
+ if(i===0) return true;
+ if(id==="q6") return !!S.done.q4||!!S.done.q6;
+ if(id==="rt") return !!S.done.q6||!!S.done.rt;
+ return !!S.done[EXPS[i-1].id]||!!S.done[id]; }
 const HINTS={
- q1:["先因式分解，再问：哪两个 a 会让式子的类型或两根关系改变？","一个临界来自二次项消失，另一个来自两根相等。","分区时逐类比较 1/a 与 1 的大小，再看开口方向决定取两根之间还是外侧。"],
- q2:["解集是有限区间，先想开口方向朝哪边时大于 0 的部分才夹在两根之间。","区间端点就是方程的根。把函数写成 a(x−x₁)(x−x₂) 再展开看 b、c 的符号。","能定符号不等于能定大小：试着换一个 a，解集变不变？"],
- q3:["先配方找最小值，再问最小值与 0 的关系要严格还是不严格。","区间 [2,4] 不含顶点，最小值、最大值分别在哪个端点取？","恒成立看最不利的点，有解看最有利的点，两者用的端点可能不同。"],
- q4:["f(x)>g(x) 等价于差函数大于 0。先作差、因式分解。","交点横坐标是差函数的零点；解集再由差函数开口方向决定。","直线平移后作差，判别式等于 0 是相切临界。"],
- q5:["两个零点不能动。先想原来在横轴上方的部分翻过去到哪里，再选不在横轴上的证据位置。","定义域截断后逐个端点判：点在不在图上、函数值是否严格大于 0，要分开。","单交点不一定相切：把数学交点全部列出，再核对是否在定义域内。"],
- q6:["分类先比较参数与另一个根的大小，相等时单独判。","由解集端点读出两根，代回或用根与系数关系定参数。","严格与不严格只差端点含不含。"],
- rt:["先比较参数与另一个根，相等单独判。","恒成立看最小值，有解看最小值能否小于 0。","严格与不严格在临界处分开。"]};
+ q1:["你留下的点和图上相遇的位置还没对齐。","下面数轴记录的是哪一个量？","从你自己选的交点向下作垂线，再把读到的输入送回函数。"],
+ q2:["有些输入和你涂的范围对不上。","你在比较哪两条线？","选一个你涂过的输入，再选一个没涂过的输入，分别比较高度。相等时单独检查。"],
+ q3:["先看顶点相对横轴的位置，阴影缩没缩。","这次哪一处始终不动？检查参数尺两头能不能用同一个判断解释。","把相切帧单独拿出来：严格与不严格只差那个点本身。"],
+ q4:["看看你以为没动的地方。","在同一个非根输入上比较两条图的高度，再核对式子里哪些项一起变了。","锁住两根时，式子要写成倍数乘两个一次因式；倍数符号决定哪段为正。"],
+ q5:["同一高度在左、右两边都一定能达到吗？","分别把两边能达到的高度投到竖尺上，再检查端点和两边重合的位置。","开端排除的那个高度，另一边还有没有来源？"],
+ q6:["先确认你在比较哪条线；B 先比较两条给定数轴的左端。","A 可把图与横尺同步平移；B 分别试着让候选曲线在边界附近碰轴或离开，并检验整段正负。","B 的一个端点在定义域内部、另一个被定义域排除，两处约束不一样。"],
+ rt:["重根处两侧符号怎样？严格与不严格分开。","先由零点和纵截距重建，再看去掉一个输入动了哪里。","单点失效只挖一个孔，两侧仍保留。"]};
 function hintHTML(id){ const n=S.hints[id]||0; let h="";
  for(let i=0;i<n;i++) h+='<div class="feedback info show">提示'+(i+1)+'：'+HINTS[id][i]+'</div>';
  if(n>0) h+='<div class="sub">用过提示后，本实验不记独立完成。</div>';
@@ -164,17 +168,23 @@ function numInput(path,val,label){ return '<span class="inrow" style="display:in
  '<input class="slot-num" inputmode="decimal" data-num="'+path+'" value="'+esc(val)+'" aria-label="'+label+'"></span>'; }
 function chip(path,val,label,sel){ return '<button class="chip'+(sel?" sel":"")+'" data-chip="'+path+":"+val+'">'+label+'</button>'; }
 function optRow(path,cur,opts){ return '<div class="inrow">'+opts.map(([v,l])=>chip(path,v,l,cur===v)).join("")+'</div>'; }
-function paintHTML(path,p,labels,endLabels){ let h='<div class="paintbar">';
+function paintHTML(path,p){ let h='<div class="paintbar">';
+ const labels=["左段","中段","右段"];
  for(let i=0;i<3;i++) h+='<button data-act="paint" data-arg="'+path+":"+i+'" class="'+(p.regions[i]?"sel":"")+'">'+labels[i]+(p.regions[i]?" ✓":"")+'</button>';
  h+='</div><div class="inrow"><span>端点：</span>';
- for(let i=0;i<2;i++) h+='<button class="chip'+(p.ends[i]?" sel":"")+'" data-act="pend" data-arg="'+path+":"+i+'">'+endLabels[i]+(p.ends[i]?" 实心（含）":" 空心（不含）")+'</button>';
+ for(let i=0;i<2;i++) h+='<button class="chip'+(p.ends[i]?" sel":"")+'" data-act="pend" data-arg="'+path+":"+i+'">'+(i?"右端点":"左端点")+(p.ends[i]?" 实心（含）":" 空心（不含）")+'</button>';
  return h+'</div>'; }
-function paintEq(p,regions,ends){ return regions.every((v,i)=>p.regions[i]===v)&&ends.every((v,i)=>p.ends[i]===v); }
+function paintEq(p,r,e){ return r.every((v,i)=>p.regions[i]===v)&&e.every((v,i)=>p.ends[i]===v); }
+function rangeHTML(path,min,max,step,val,label){ return '<div class="inrow"><span>'+label+' = '+fmt(val)+'</span></div>'+
+ '<input type="range" min="'+min+'" max="'+max+'" step="'+step+'" data-range="'+path+'" value="'+val+'" aria-label="'+label+'">'; }
+function ctrlLine(mine,fixed){ return '<div class="known">我改的：'+mine+'　｜　固定的：'+fixed+'</div>'; }
 /* ---------- graph ---------- */
-const W=720,H=520,X0=-5,X1=6,Y0=-6,Y1=7;
+const W=720,H=520,X0=-5.5,X1=6.5,Y0=-7,Y1=8;
 const px=x=>(x-X0)/(X1-X0)*W, py=y=>H-(y-Y0)/(Y1-Y0)*H;
-function curvePath(fn,a,b){ let d=""; for(let x=a;x<=b;x+=0.05){ const y=fn(x);
- if(y<Y0-1||y>Y1+1){continue;} d+=(d?"L":"M")+px(x).toFixed(1)+" "+py(Math.max(Y0,Math.min(Y1,y))).toFixed(1)+" "; } return d; }
+function curvePath(fn,a,b){ let d="",pen=false;
+ for(let x=a;x<=b+1e-9;x+=0.04){ const y=fn(x);
+  if(!isFinite(y)||y<Y0-0.5||y>Y1+0.5){pen=false;continue;}
+  d+=(pen?"L":"M")+px(x).toFixed(1)+" "+py(Math.max(Y0,Math.min(Y1,y))).toFixed(1)+" "; pen=true; } return d; }
 function axes(){ let s="";
  for(let x=Math.ceil(X0);x<=X1;x++) s+='<line x1="'+px(x)+'" y1="0" x2="'+px(x)+'" y2="'+H+'" stroke="var(--line2)"/><text x="'+(px(x)+3)+'" y="'+(py(0)+16)+'" font-size="13" fill="var(--muted)">'+fmt(x)+'</text>';
  for(let y=Math.ceil(Y0);y<=Y1;y++) s+='<line x1="0" y1="'+py(y)+'" x2="'+W+'" y2="'+py(y)+'" stroke="var(--line2)"/><text x="'+(px(0)+5)+'" y="'+(py(y)-4)+'" font-size="13" fill="var(--muted)">'+fmt(y)+'</text>';
@@ -183,209 +193,244 @@ function axes(){ let s="";
  return s; }
 function dot(x,y,color,r,fill){ return '<circle cx="'+px(x)+'" cy="'+py(y)+'" r="'+(r||6)+'" fill="'+(fill===false?"var(--card)":color)+'" stroke="'+color+'" stroke-width="2.4"/>'; }
 function label(x,y,t,color){ return '<text x="'+px(x)+'" y="'+py(y)+'" font-size="15" font-weight="600" fill="'+(color||"var(--ink)")+'">'+t+'</text>'; }
-function numLine(paint,a,b){ const y=py(Y0)+34;
+function hline(t,lab){ return '<line x1="0" y1="'+py(t)+'" x2="'+W+'" y2="'+py(t)+'" stroke="var(--curve)" stroke-width="2.4" stroke-dasharray="7 5"/>'+label(4.9,t+0.35,lab||("y="+fmt(t)),"var(--curve)"); }
+function curve(fn,a,b,color,dash,wdt){ return '<path d="'+curvePath(fn,a,b)+'" fill="none" stroke="'+color+'" stroke-width="'+(wdt||3)+'"'+(dash?' stroke-dasharray="6 5"':"")+'/>'; }
+function numLinePaint(p,a,b){ const y=py(Y0)+34;
  let s='<line x1="10" y1="'+y+'" x2="'+(W-10)+'" y2="'+y+'" stroke="var(--ink)" stroke-width="1.6"/>';
  const seg=(u,v,on)=>{ if(on) s+='<line x1="'+px(u)+'" y1="'+y+'" x2="'+px(v)+'" y2="'+y+'" stroke="var(--good)" stroke-width="7" stroke-linecap="round"/>'; };
- seg(X0+0.15,a,paint.regions[0]); seg(a,b,paint.regions[1]); seg(b,X1-0.15,paint.regions[2]);
- [a,b].forEach((v,i)=>{ s+='<circle cx="'+px(v)+'" cy="'+y+'" r="6" fill="'+(paint.ends[i]?"var(--good)":"var(--card)")+'" stroke="var(--good)" stroke-width="2.4"/>';
-   s+='<text x="'+(px(v)-6)+'" y="'+(y+24)+'" font-size="14" fill="var(--ink)">'+fmt(v)+'</text>'; });
+ seg(X0+0.15,a,p.regions[0]); seg(a,b,p.regions[1]); seg(b,X1-0.15,p.regions[2]);
+ [a,b].forEach((v,i)=>{ s+='<circle cx="'+px(v)+'" cy="'+y+'" r="6" fill="'+(p.ends[i]?"var(--good)":"var(--card)")+'" stroke="var(--good)" stroke-width="2.4"/>'; });
+ s+='<text x="12" y="'+(y-10)+'" font-size="13" fill="var(--muted)">下方数轴：你的涂色</text>';
  return s; }
+const F1=x=>(x-1)*(x-1)-4;
 function graphSVG(){ let s='<svg viewBox="0 0 '+W+' '+(H+56)+'" role="img" aria-label="函数图象">'+axes();
  const id=S.cur;
- if(id==="q1"){ const a=S.q1.a, fn=x=>a*x*x-(a+1)*x+1;
-   s+='<path d="'+curvePath(fn,-4,6)+'" fill="none" stroke="var(--orig)" stroke-width="3"/>';
-   s+=dot(1,0,"var(--ink)"); s+=label(2.6,5.8,"y=ax²−(a+1)x+1，a="+fmt(a),"var(--orig)");
- } else if(id==="q2"){ S.q2.saved.forEach(a=>{
-     s+='<path d="'+curvePath(x=>a*(x+1)*(x-3),-4,6)+'" fill="none" stroke="var(--predict)" stroke-width="2" stroke-dasharray="6 5"/>'; });
-   const a=S.q2.a;
-   s+='<path d="'+curvePath(x=>a*(x+1)*(x-3),-4,6)+'" fill="none" stroke="var(--orig)" stroke-width="3"/>';
-   s+=dot(-1,0,"var(--ink)"); s+=dot(3,0,"var(--ink)");
-   s+=label(2.4,5.8,"当前 a="+fmt(a),"var(--orig)"); s+=label(-1.4,0.5,"−1"); s+=label(3.1,0.5,"3");
- } else if(id==="q3"){ const m=S.q3.m, fn=x=>x*x-2*x+m;
-   s+='<path d="'+curvePath(fn,-3,6)+'" fill="none" stroke="var(--line)" stroke-width="2" stroke-dasharray="5 5"/>';
-   s+='<path d="'+curvePath(fn,2,4)+'" fill="none" stroke="var(--orig)" stroke-width="3.6"/>';
-   s+=dot(1,m-1,"var(--target)"); s+=label(1.15,m-0.55,"顶点 (1，m−1)","var(--target)");
-   s+=dot(2,m,"var(--orig)"); s+=dot(4,8+m,"var(--orig)");
-   s+=label(2.4,6.2,"y=x²−2x+m，m="+fmt(m),"var(--orig)");
-   s+=label(2.1,-5.2,"区间 [2，4] 实线","var(--orig)");
- } else if(id==="q4"){ const k=S.q4.k;
-   s+='<path d="'+curvePath(x=>x*x-4*x+3,-2,6)+'" fill="none" stroke="var(--orig)" stroke-width="3"/>';
-   s+='<path d="'+curvePath(x=>x-1+k,-2,6)+'" fill="none" stroke="var(--curve)" stroke-width="2.6"/>';
-   s+=label(3.6,6.2,"y=f(x)","var(--orig)"); s+=label(4.7,3.2+k,"y=g(x)","var(--curve)");
-   if(S.q4.stage===0) s+=numLine(S.q4.paint,1,4);
- } else if(id==="q5"){ const st=S.q5.stage;
-   if(st===0){ s+='<path d="'+curvePath(f,-4,6)+'" fill="none" stroke="var(--orig)" stroke-width="3"/>';
-     if(S.q5.flipped) s+='<path d="'+curvePath(x=>-f(x),-4,6)+'" fill="none" stroke="var(--curve)" stroke-width="3"/>';
-     s+=dot(-1,0,"var(--ink)"); s+=dot(3,0,"var(--ink)");
-     s+=label(-1.35,0.45,"−1"); s+=label(3.1,0.45,"3"); s+=label(3.4,5.6,"y=f(x)","var(--orig)");
-     if(S.q5.flipped) s+=label(3.4,-5.4,"y=−f(x)","var(--curve)");
-     const ev=num(S.q5.evidence);
-     if(isFinite(ev)){ s+=dot(ev,f(ev),"var(--target)"); if(S.q5.flipped) s+=dot(ev,-f(ev),"var(--target)"); }
-     s+=numLine(S.q5.paint,-1,3);
-   } else if(st===1){ s+='<path d="'+curvePath(g,-4.5,2.5)+'" fill="none" stroke="var(--line)" stroke-width="2" stroke-dasharray="5 5"/>';
-     s+='<path d="'+curvePath(g,-3,1)+'" fill="none" stroke="var(--orig)" stroke-width="3.4"/>';
-     s+=dot(-3,0,"var(--orig)",6,false); s+=dot(1,0,"var(--orig)");
-     s+=label(-3.4,0.55,"−3"); s+=label(1.15,0.55,"1"); s+=label(-0.6,4.5,"y=g(x)，x∈(−3，1]","var(--orig)");
-   } else { const t=S.q5.t;
-     s+='<path d="'+curvePath(f,-4,6)+'" fill="none" stroke="var(--line)" stroke-width="2" stroke-dasharray="5 5"/>';
-     s+='<path d="'+curvePath(f,-1,2)+'" fill="none" stroke="var(--orig)" stroke-width="3.4"/>';
-     s+=dot(-1,f(-1),"var(--orig)"); s+=dot(2,f(2),"var(--orig)",6,false);
-     s+='<line x1="0" y1="'+py(t)+'" x2="'+W+'" y2="'+py(t)+'" stroke="var(--curve)" stroke-width="2.4" stroke-dasharray="7 5"/>';
-     s+=label(4.6,t+0.35,"y=t，t="+fmt(t),"var(--curve)");
-     s+=label(-1.5,0.6,"x=−1（含）","var(--orig)"); s+=label(2.15,-2.4,"x=2（不含）","var(--orig)"); }
- } else if(id==="q6"){ if(S.q6.stage===0){ const a=S.q6.a;
-     s+='<path d="'+curvePath(x=>(x-a)*(x-2),-4,6)+'" fill="none" stroke="var(--orig)" stroke-width="3"/>';
-     s+=dot(2,0,"var(--ink)"); s+=label(2.6,5.8,"y=(x−a)(x−2)，a="+fmt(a),"var(--orig)");
-   } else { s+='<path d="'+curvePath(x=>-x*x+2*x+3,-3,5)+'" fill="none" stroke="var(--orig)" stroke-width="3"/>';
-     s+=label(2.6,5.2,"y=−x²+2x+m","var(--orig)"); }
- } else { s+='<path d="'+curvePath(x=>x*x-2*x,-2,5)+'" fill="none" stroke="var(--orig)" stroke-width="3"/>';
-   s+=label(2.6,5.6,"复测参照图","var(--orig)"); }
+ if(id==="q1"){ const q=S.q1;
+  if(q.stage<2){ s+=curve(F1,-4,6,"var(--orig)"); s+=hline(q.stage===0?0:-3);
+   s+=label(3.2,6.4,"y=(x−1)²−4","var(--orig)"); }
+  else { q.saved.forEach(sv=>{ s+=curve(x=>sv*x*(x-2)-3,-3,5,"var(--predict)",true,2); });
+   s+=curve(x=>q.s*x*(x-2)-3,-3,5,"var(--orig)"); s+=hline(-3);
+   s+=dot(0,-3,"var(--ink)"); s+=dot(2,-3,"var(--ink)");
+   s+=label(3.2,6.4,"当前曲线，倍数 s="+fmt(q.s),"var(--orig)"); }
+ } else if(id==="q2"){ const q=S.q2,h=q.h,fn=x=>-0.5*(x-h)*(x-h)+3;
+  s+=curve(fn,-5.5,6.5,"var(--orig)"); s+=hline(1); s+=dot(h,3,"var(--target)");
+  s+=label(h+0.2,3.5,"顶点","var(--target)"); s+=label(3.4,6.6,"开口向下，横尺 y=1","var(--orig)");
+  s+=numLinePaint(q.paint,h-2,h+2);
+ } else if(id==="q3"){ const q=S.q3;
+  if(q.stage<2){ const c=q.c; s+=curve(x=>2*x*x+4*x+c,-4,2.5,"var(--orig)");
+   s+=label(2.6,6.6,"y=2x²+4x+c，c="+fmt(c),"var(--orig)"); }
+  else { const b=q.b; s+=curve(x=>x*x+b*x+4,-6,6,"var(--orig)"); s+=dot(0,4,"var(--target)");
+   s+=label(0.25,4.5,"(0，4) 不动","var(--target)"); s+=label(2.6,6.6,"y=x²+bx+4，b="+fmt(b),"var(--orig)"); }
+ } else if(id==="q4"){ const q=S.q4,P=x=>x*x-2*x-8;
+  s+=curve(P,-4,6,"var(--predict)",true,2); s+=label(4.6,6.8,"原图（虚线）","var(--predict)");
+  if(q.stage===0){ const a=q.a; s+=curve(x=>a*x*x-2*x-8,-4,6,"var(--orig)");
+   s+=dot(0,-8,"var(--target)"); s+=label(3.2,-5.6,"只改 a，当前 a="+fmt(a),"var(--orig)"); }
+  else { const sv=q.s; s+=curve(x=>sv*(x+2)*(x-4),-4,6,"var(--orig)");
+   s+=dot(-2,0,"var(--ink)"); s+=dot(4,0,"var(--ink)");
+   s+=label(2.8,6.2,"锁住两根，倍数 s="+fmt(sv),"var(--orig)"); }
+ } else if(id==="q5"){ const q=S.q5,Wf=x=>3-2*(x+1)*(x+1);
+  s+=curve(Wf,-4.5,2.5,"var(--line)",true,2);
+  s+=curve(Wf,-3,0,"var(--orig)",false,3.6);
+  s+=dot(-3,Wf(-3),"var(--orig)"); s+=dot(0,Wf(0),"var(--orig)",6,false);
+  s+=hline(q.t,"横尺 t="+fmt(q.t));
+  s+=label(-2.6,4.2,"有效图段 x∈[−3，0)","var(--orig)"); s+=label(1.2,-3.4,"虚线：延长参照","var(--muted)");
+ } else if(id==="q6"){ const q=S.q6;
+  if(q.stage===0){ s+=hline(3,"y=3");
+   const ax=num(q.anchor[0]),ay=num(q.anchor[1]);
+   if(isFinite(ax)&&isFinite(ay)) s+=dot(ax,ay,"var(--target)");
+   if(S.done.q6||S.stepsDone["q6:0"]) s+=curve(x=>2*(x-2)*(x-2)-5,-2,6,"var(--orig)");
+   s+=label(-4.8,6.8,"A：空图，自己画（提交后才显示曲线）","var(--muted)");
+   s+=numLinePaint(q.paintLt,0,4);
+  } else { q.cons.forEach(cn=>{ s+=curve(x=>cn.a*(x-cn.r)*(x-2),-2,3,"var(--predict)",true,2); });
+   const a=num(q.aIn),r=num(q.rIn);
+   if(isFinite(a)&&isFinite(r)&&a!==0) s+=curve(x=>a*(x-r)*(x-2),-2,3,"var(--orig)");
+   s+=dot(0,4,"var(--ink)"); s+=label(0.25,4.5,"(0，4)","var(--ink)");
+   s+='<line x1="'+px(-2)+'" y1="0" x2="'+px(-2)+'" y2="'+H+'" stroke="var(--line)" stroke-dasharray="4 5"/>';
+   s+='<line x1="'+px(3)+'" y1="0" x2="'+px(3)+'" y2="'+H+'" stroke="var(--line)" stroke-dasharray="4 5"/>';
+   s+=label(-2.4,-6.2,"x=−2 不含","var(--muted)"); s+=label(3.1,-6.2,"x=3 含","var(--muted)");
+   if(q.stage>=2&&S.done.q6){ const G=x=>-0.5*(x+4)*(x-2);
+    s+=curve(G,-2,3,"var(--good)",false,3.6); s+=dot(-2,4,"var(--good)",6,false); s+=dot(3,-3.5,"var(--good)"); }
+  }
+ } else { const q=S.rt;
+  if(q.stage===0){ s+=curve(x=>(x+2)*(x+2),-5,2,"var(--orig)"); s+=label(2.6,6.4,"g(x)=(x+2)²","var(--orig)"); }
+  else { s+=curve(x=>-2*(x+1)*(x-5),-3,7,"var(--orig)"); s+=label(2.6,6.8,"开口向下，零点 −1、5","var(--orig)");
+   s+=numLinePaint(q.paint,-1,5); }
+ }
  return s+"</svg>"; }
-const CAPTIONS={q1:"拖动 a 看曲线怎样变；解集不显示，自己分区判断。x=1 处恒过横轴。",
- q2:"虚线是你保存的曲线。换 a 时看解集区间动不动。",
- q3:"虚线是全体实数上的图象，实线是区间 [2，4] 上的部分，紫点是顶点。",
- q4:"蓝线 f、橙线 g。下方数轴涂 f(x)>g(x) 的范围。",
- q5:"翻图时零点锁住；定义域截断时虚线不在定义域内。",
- q6:"出口不给步骤提示顺序，自己分类、自己定参数。",
- rt:"复测只给参照，结论自己写。"};
+const CAPTIONS={
+ q1:"横尺与曲线相遇处的横坐标记到数轴上；横尺高度不是方程的解。",
+ q2:"比较曲线与横尺 y=1，不是与横轴比。下方数轴是你的涂色。",
+ q3:"每轮只动一个量。临界帧要自己停下保存，滑过不算。",
+ q4:"虚线是共同起点。只改 a 与整式倍乘是两种不同的操作。",
+ q5:"选做：实线是定义域内的有效图段，虚线只是延长参照。跳过不挡出口。",
+ q6:"A 不显示参照曲线；B 只给解集与一点，候选曲线由你构造。",
+ rt:"复测独立作答，不开旧图。"};
 /* ---------- panels ---------- */
-const Q1OPTS=[["between1a","(1/a，1)"],["xlt1","x&lt;1"],["out1","(−∞，1)∪(1/a，+∞)"],
- ["ne1","x≠1"],["outa","(−∞，1/a)∪(1，+∞)"],["betweena","(1，1/a)"],["all","全体实数"]];
-function panelQ1(){ const q=S.q1;
- let h='<h2>实验一 含参不等式分类</h2>'+progressHTML("q1");
- h+='<div class="known">解不等式 ax²−(a+1)x+1&gt;0，a 是参数。图上可拖 a，但解集要你自己分区写。</div>';
- h+='<input type="range" min="-2" max="2" step="0.25" data-range="q1.a" value="'+q.a+'" aria-label="a">';
- h+='<div class="inrow"><span>当前 a='+fmt(q.a)+'</span></div>';
- if(q.stage===0){ h+='<div class="task"><p>第一步：先因式分解，再找出让分类改变的两个临界 a 值（顺序不限）。想清楚：一个临界让式子不再是二次的，另一个让两根重合。</p></div>';
-  h+='<div class="inrow">'+numInput("q1.crit.0",q.crit[0],"临界 a=")+numInput("q1.crit.1",q.crit[1],"临界 a=")+'</div>';
-  h+='<div class="inrow"><button class="btn primary" data-act="q1-crit">提交临界值</button></div>';
- } else if(q.stage===1){ h+='<div class="task"><p>第二步：按 a 的五类逐行选解集。每行都要同时想三件事：开口方向、两根谁大谁小、临界本身单独判。</p></div>';
-  [["neg","a&lt;0"],["zero","a=0"],["lt1","0&lt;a&lt;1"],["eq1","a=1"],["gt1","a&gt;1"]].forEach(([k,lab])=>{
-   h+='<h3>'+lab+' 时的解集</h3>'+optRow("q1.rows."+k,q.rows[k],Q1OPTS); });
-  h+='<div class="inrow"><button class="btn primary" data-act="q1-rows">提交五类解集</button></div>';
- } else h+='<div class="task"><p>分类完成：参数先分符号，再比两根大小，临界值单独判，漏一类解集就错一类。</p></div>';
+function panelQ1(){ const q=S.q1; let h='<h2>01 横尺上的两个点</h2>'+progressHTML("q1");
+ if(q.stage===0){ h+=ctrlLine("数轴上的落针","曲线与横尺 y=0");
+  h+='<div class="task"><p>横尺和曲线碰到的地方，怎样记在下面这根数轴上？等号右边是 0，为什么数轴上不一定标 0？把方程 (x−1)²−4=0 的解写出来（顺序不限）。</p></div>';
+  h+='<div class="inrow">'+numInput("q1.r0.0",q.r0[0],"x=")+numInput("q1.r0.1",q.r0[1],"x=")+
+   '<button class="btn primary" data-act="q1-r0">提交落针</button></div>';
+ } else if(q.stage===1){ h+=ctrlLine("横尺高度降到 −3","曲线不动");
+  h+='<div class="task"><p>把尺子降到 −3，刚才的答案还对吗？解方程 (x−1)²−4=−3，把新的解写出来。</p></div>';
+  h+='<div class="inrow">'+numInput("q1.r1.0",q.r1[0],"x=")+numInput("q1.r1.1",q.r1[1],"x=")+
+   '<button class="btn primary" data-act="q1-r1">提交新落针</button></div>';
+ } else { h+=ctrlLine("曲线胖瘦（倍数 s）","横尺 y=−3 与两个交点锁住");
+  h+='<div class="task"><p>尺子和这两个交点都不许动，你能让曲线明显变胖或变瘦吗？拖动 s，保存两条不同的曲线，再选一个非交点的输入作见证，说明方程同解时函数仍可不同。</p></div>';
+  h+=rangeHTML("q1.s",0.25,3,0.25,q.s,"s");
+  h+='<div class="inrow"><button class="btn" data-act="q1-save">保存这条曲线</button><span>已保存 '+q.saved.length+' / 2 条</span></div>';
+  h+='<div class="inrow">'+numInput("q1.wit",q.wit,"见证输入 x=")+
+   '<button class="btn primary" data-act="q1-wit">提交见证</button></div>';
+ }
  return h+fbHTML()+hintHTML("q1"); }
-function panelQ2(){ const q=S.q2;
- let h='<h2>实验二 由解集反推系数</h2>'+progressHTML("q2");
- h+='<div class="known">已知 ax²+bx+c&gt;0（a≠0）的解集恰好是 (−1，3)。只给解集，反推系数。</div>';
- h+='<input type="range" min="-3" max="3" step="0.5" data-range="q2.a" value="'+q.a+'" aria-label="a">';
- h+='<div class="inrow"><span>当前 a='+fmt(q.a)+'，已保存 '+q.saved.length+' 条'+(q.saved.length?"（a="+q.saved.map(fmt).join("、")+"）":"")+'</span>'+
-  '<button class="btn small" data-act="q2-save">保存当前曲线</button></div>';
- if(q.stage===0){ h+='<div class="task"><p>第一步：构造两条不同的、解集都是 (−1，3) 的抛物线保存下来。拖 a 试：哪些 a 能让大于 0 的部分恰好夹在 −1 与 3 之间？</p></div>';
- } else if(q.stage===1){ const j=q.judge;
-  h+='<div class="task"><p>第二步：只凭解集 (−1，3)，下面哪些能定、哪些不能定？逐项判断。</p></div>';
-  h+='<h3>a 的符号</h3>'+optRow("q2.judge.asign",j.asign,[["neg","a&lt;0"],["pos","a&gt;0"],["unk","不能确定"]]);
-  h+='<h3>方程 ax²+bx+c=0 的根</h3>'+optRow("q2.judge.roots",j.roots,[["r","−1 和 3"],["unk","不能确定"]]);
-  h+='<h3>b 的符号</h3>'+optRow("q2.judge.bsign",j.bsign,[["pos","b&gt;0"],["neg","b&lt;0"],["unk","不能确定"]]);
-  h+='<h3>c 的符号</h3>'+optRow("q2.judge.csign",j.csign,[["pos","c&gt;0"],["neg","c&lt;0"],["unk","不能确定"]]);
-  h+='<h3>a 的具体值</h3>'+optRow("q2.judge.exact",j.exact,[["exact","能定出 a 的值"],["range","只能定 a 的符号，值定不了"]]);
-  h+='<div class="inrow"><button class="btn primary" data-act="q2-judge">提交判断</button></div>';
- } else h+='<div class="task"><p>解集定得了根和系数的符号，定不了 a 的大小——一族曲线共用同一个解集。</p></div>';
+function panelQ2(){ const q=S.q2; let h='<h2>02 把符合条件的地方涂出来</h2>'+progressHTML("q2");
+ const rels=["G(x)&gt;1","G(x)≥1","G(x)&lt;1","G(x)≤1"];
+ if(q.stage<=2){ const rel=q.stage===0?0:q.stage===1?1:(q.sub===0?2:3);
+  h+=ctrlLine("数轴涂色与端点开闭","曲线（顶点横坐标 h="+fmt(q.h)+"）与横尺 y=1");
+  h+='<div class="task"><p>'+(q.stage===0?"这次横尺在 1，哪些输入能让曲线比它更高？在数轴上涂出满足 "+rels[rel]+" 的范围：点三段涂色，再决定端点含不含。"
+   :q.stage===1?"只添等号：改成 "+rels[rel]+"。保留原笔迹，只修改需要改变的地方。"
+   :"把目标翻过来：涂出满足 "+rels[rel]+" 的范围。外侧可以向无穷延伸。")+'</p></div>';
+  h+=paintHTML("q2.paint",q.paint);
+  h+='<div class="inrow"><button class="btn primary" data-act="q2-paint">提交 '+rels[rel]+' 的涂色</button></div>';
+ } else if(q.stage===3){ h+=ctrlLine("先搬区间，再搬顶点","开口、顶点高度、横尺固定");
+  h+='<div class="task"><p>顶点将从 x=−2 搬到 x=1。先预测：G(x)&gt;1 的区间端点会搬到哪里？锁定预测后，再拖动 h 到 1 核对。</p></div>';
+  h+='<div class="inrow">'+numInput("q2.pred.0",q.pred[0],"左端点")+numInput("q2.pred.1",q.pred[1],"右端点")+
+   '<button class="btn" data-act="q2-pred">锁定预测</button></div>';
+  if(q.predLocked){ h+=rangeHTML("q2.h",-2,1,0.5,q.h,"h");
+   h+='<div class="inrow"><button class="btn primary" data-act="q2-move">顶点已搬到 x=1，核对</button></div>'; }
+ } else { h+=ctrlLine("自选一个输入回查","原图 h=−2 与横尺 y=1");
+  h+='<div class="task"><p>找一个输入：它在横轴上方，却在横尺 y=1 下方。写出这个 x，说明「在横轴上面」不等于满足 G(x)&gt;1。</p></div>';
+  h+='<div class="inrow">'+numInput("q2.wit",q.wit,"x=")+
+   '<button class="btn primary" data-act="q2-wit">提交回查</button></div>';
+ }
  return h+fbHTML()+hintHTML("q2"); }
-function panelQ3(){ const q=S.q3, a=q.ans;
- let h='<h2>实验三 恒成立与有解</h2>'+progressHTML("q3");
- h+='<div class="known">f(x)=x²−2x+m，m 是参数。拖 m 看图象上下移动，临界值自己算。</div>';
- h+='<input type="range" min="-9" max="3" step="0.5" data-range="q3.m" value="'+q.m+'" aria-label="m">';
- h+='<div class="inrow"><span>当前 m='+fmt(q.m)+'</span></div>';
- if(q.stage===0){ h+='<div class="task"><p>第一步：对全体实数 x 都成立时，m 要满足什么？严格与不严格分开判。</p></div>';
-  h+='<h3>f(x)&gt;0 对一切实数 x 恒成立</h3>'+optRow("q3.ans.all",a.all,[["gt1","m&gt;1"],["ge1","m≥1"],["gt0","m&gt;0"],["ge0","m≥0"]]);
-  h+='<h3>f(x)≥0 对一切实数 x 恒成立</h3>'+optRow("q3.ans.allge",a.allge,[["gt1","m&gt;1"],["ge1","m≥1"],["gt0","m&gt;0"],["ge0","m≥0"]]);
-  h+='<div class="inrow"><button class="btn primary" data-act="q3-all">提交</button></div>';
- } else if(q.stage===1){ h+='<div class="task"><p>第二步：只看区间 [2，4]。注意顶点不在这个区间里。恒成立与有解分别看哪个端点，自己决定。</p></div>';
-  h+='<h3>f(x)&gt;0 对一切 x∈[2，4] 恒成立</h3>'+optRow("q3.ans.interval",a.interval,[["gt0","m&gt;0"],["ge0","m≥0"],["gt1","m&gt;1"],["gtm8","m&gt;−8"]]);
-  h+='<h3>存在 x∈[2，4] 使 f(x)&lt;0</h3>'+optRow("q3.ans.existsNeg",a.existsNeg,[["lt0","m&lt;0"],["le0","m≤0"],["lt1","m&lt;1"],["ltm8","m&lt;−8"]]);
-  h+='<h3>存在 x∈[2，4] 使 f(x)&gt;0</h3>'+optRow("q3.ans.existsPos",a.existsPos,[["gtm8","m&gt;−8"],["gem8","m≥−8"],["gt0","m&gt;0"],["gt1","m&gt;1"]]);
-  h+='<div class="inrow"><button class="btn primary" data-act="q3-interval">提交</button></div>';
- } else h+='<div class="task"><p>恒成立看最不利的点，有解看最有利的点；区间不含顶点时，最值搬到端点，临界跟着变。</p></div>';
+const SETOPTS=[["empty","空集"],["single","只有一个数"],["allbut","全体实数去掉一个数"],["all","全体实数"]];
+function panelQ3(){ const q=S.q3; let h='<h2>03 阴影去哪了</h2>'+progressHTML("q3");
+ if(q.stage===0){ h+=ctrlLine("只动 c","a=2、b=4、横尺 y=0 固定");
+  h+='<div class="task"><p>怎样让 P(x)≤0 的整段阴影缩到只剩一个点？再动一点会怎样？拖动 c（也可精确输入），分别保存临界前、临界、临界后三帧。</p></div>';
+  h+=rangeHTML("q3.c",-3,6,0.5,q.c,"c");
+  h+='<div class="inrow">'+numInput("q3.c",q.c,"精确 c=")+
+   '<button class="btn" data-act="q3-frame">保存这一帧</button><span>已保存：'+
+   ["before","crit","after"].map(k=>q.frames[k]!=null?{before:"临界前",crit:"临界",after:"临界后"}[k]+" ✓":({before:"临界前",crit:"临界",after:"临界后"}[k])).join("、")+'</span></div>';
+ } else if(q.stage===1){ h+=ctrlLine("只改比较符","临界图固定");
+  h+='<div class="task"><p>停在临界图上。方程只有一个解时，四个不等式的解集各是什么？</p></div>';
+  [["lt","P(x)&lt;0"],["le","P(x)≤0"],["gt","P(x)&gt;0"],["ge","P(x)≥0"]].forEach(([k,lab])=>{
+   h+='<div class="inrow"><span>'+lab+'：</span>'+SETOPTS.map(([v,l])=>chip("q3.sets."+k,v,l,q.sets[k]===v)).join("")+'</div>'; });
+  h+='<div class="inrow"><button class="btn primary" data-act="q3-sets">提交四个解集</button></div>';
+ } else { h+=ctrlLine("只动 b","a=1、c=4 固定，图恒过 (0，4)");
+  h+='<div class="task"><p>这次只动中间那个数。你能把整根参数尺按交点个数分开吗？拖动 b，保存两张相切图（左右各一张），再划分参数尺。</p></div>';
+  h+=rangeHTML("q3.b",-6,6,0.5,q.b,"b");
+  h+='<div class="inrow">'+numInput("q3.b",q.b,"精确 b=")+
+   '<button class="btn" data-act="q3-tan">保存相切帧</button><span>已保存相切 b：'+
+   (Object.keys(q.tan).length?Object.keys(q.tan).join("、"):"无")+'</span></div>';
+  const popts=[["two","两个交点"],["one","一个交点"],["none","没有交点"]];
+  [["left","b 较小的一侧"],["mid","b 在中间一段"],["right","b 较大的一侧"]].forEach(([k,lab])=>{
+   h+='<div class="inrow"><span>'+lab+'：</span>'+popts.map(([v,l])=>chip("q3.part."+k,v,l,q.part[k]===v)).join("")+'</div>'; });
+  h+='<div class="inrow"><button class="btn primary" data-act="q3-part">提交参数尺划分</button></div>';
+  if(S.done.q3&&!q.deepDone){ h+='<h3>选做深挖：恒成立与有解</h3>';
+   h+='<div class="task"><p>y=x²−2x+m。对全体实数恒有 y&gt;0，m 要满足什么？在区间 [2，4] 上恒有 y&gt;0 呢？（区间不含顶点）</p></div>';
+   h+='<div class="inrow"><span>全体：</span>'+[["mgt1","m&gt;1"],["mge1","m≥1"],["mgt0","m&gt;0"]].map(([v,l])=>chip("q3.deep.all",v,l,q.deep.all===v)).join("")+'</div>';
+   h+='<div class="inrow"><span>区间 [2，4]：</span>'+[["mgt1","m&gt;1"],["mgt0","m&gt;0"],["mge0","m≥0"]].map(([v,l])=>chip("q3.deep.interval",v,l,q.deep.interval===v)).join("")+'</div>';
+   h+='<div class="inrow"><button class="btn" data-act="q3-deep">提交选做</button></div>'; }
+  if(q.deepDone) h+='<div class="progress">选做深挖已完成：恒成立看最不利的点，区间不含顶点时最不利在端点。</div>';
+ }
  return h+fbHTML()+hintHTML("q3"); }
-function panelQ4(){ const q=S.q4;
- let h='<h2>实验四 f(x) 与 g(x) 谁大</h2>'+progressHTML("q4");
- h+='<div class="known">f(x)=x²−4x+3，g(x)=x−1+k。先 k=0。</div>';
- if(q.stage===0){ h+='<div class="task"><p>第一步：作差 f(x)−g(x) 并因式分解，算出两图象交点的横坐标，再涂 f(x)&gt;g(x) 的 x 范围。不要只看图猜，交点要算出来。</p></div>';
-  h+='<div class="inrow">'+numInput("q4.inter.0",q.inter[0],"交点横坐标 x=")+numInput("q4.inter.1",q.inter[1],"交点横坐标 x=")+'</div>';
-  h+=paintHTML("q4.paint",q.paint,["x&lt;1 一段","1&lt;x&lt;4 一段","x&gt;4 一段"],["x=1","x=4"]);
-  h+='<div class="inrow"><button class="btn primary" data-act="q4-diff">提交交点与解集</button></div>';
- } else if(q.stage===1){ h+='<div class="task"><p>第二步：拖 k 把直线 g 上下平移。求临界 k：直线与抛物线相切时 k 是多少？k 再往哪边走，f(x)&gt;g(x) 对一切 x 成立？</p></div>';
-  h+='<input type="range" min="-4" max="2" step="0.25" data-range="q4.k" value="'+q.k+'" aria-label="k">';
-  h+='<div class="inrow"><span>当前 k='+fmt(q.k)+'</span>'+numInput("q4.crit",q.crit,"相切时 k=")+'</div>';
-  h+='<h3>f(x)&gt;g(x) 对一切 x 成立的条件</h3>'+optRow("q4.cls",q.cls,
-   [["lt","k&lt;−9/4"],["le","k≤−9/4"],["gt","k&gt;−9/4"],["ge","k≥−9/4"]]);
-  h+='<div class="inrow"><button class="btn primary" data-act="q4-crit">提交临界与条件</button></div>';
- } else h+='<div class="task"><p>比较大小先作差：差函数的零点是交点，差函数的符号就是谁大谁小。</p></div>';
+function panelQ4(){ const q=S.q4; let h='<h2>04 只改一个数</h2>'+progressHTML("q4");
+ if(q.stage===0){ h+=ctrlLine("只改 a","b=−2、c=−8 固定");
+  h+='<div class="task"><p>把二次项前面的 1 改成 −1，两个零点会留在原处吗？拖动 a 到 −1，自己判断原来的两枚根标记还能不能用；再找一个始终没动的点。</p></div>';
+  h+=rangeHTML("q4.a",-1,1,0.25,q.a,"a");
+  h+='<div class="inrow"><span>a=−1 时与横轴的交点：</span>'+
+   [["none","没有"],["one","一个"],["two","两个（原地）"]].map(([v,l])=>chip("q4.judge",v,l,q.judge===v)).join("")+'</div>';
+  h+='<div class="inrow">'+numInput("q4.fixed",q.fixed,"始终没动的点的纵坐标")+'</div>';
+  h+='<div class="inrow"><span>a=0 时变成什么、根是几？</span>'+
+   [["line","直线，根 −4"],["zero","零函数，处处是根"],["quad","仍是抛物线"]].map(([v,l])=>chip("q4.zeroU",v,l,q.zeroU===v)).join("")+'</div>';
+  h+='<div class="inrow"><button class="btn primary" data-act="q4-a">提交第一轮</button></div>';
+ } else if(q.stage===1){ h+=ctrlLine("整式倍数 s","两个零点 −2、4 锁住");
+  h+='<div class="task"><p>回到同一起点：两个零点原地不动，把原来高于横轴的地方全部变到横轴下方。拖动 s，保存一个正倍数和一个负倍数状态，再选一个非根输入作见证。</p></div>';
+  h+=rangeHTML("q4.s",-3,3,0.5,q.s,"s");
+  h+='<div class="inrow"><button class="btn" data-act="q4-save">保存这个状态</button><span>'+
+   (q.savedPos!=null?"正倍数 s="+fmt(q.savedPos)+" ✓　":"")+(q.savedNeg!=null?"负倍数 s="+fmt(q.savedNeg)+" ✓":"")+'</span></div>';
+  h+='<div class="inrow">'+numInput("q4.wit",q.wit,"见证输入 x=")+'</div>';
+  h+='<div class="inrow"><span>s=0 时整式变成什么？</span>'+
+   [["zero","零函数，每个实数都是根"],["line","直线，一个根"],["none","没有根"]].map(([v,l])=>chip("q4.zeroV",v,l,q.zeroV===v)).join("")+'</div>';
+  h+='<div class="inrow"><button class="btn primary" data-act="q4-s">提交第二轮</button></div>';
+ } else { h+=ctrlLine("倍数 s 造图","目标数轴固定");
+  h+='<div class="task"><p>我只肯告诉你：满足 G(x)≥0 的所有输入恰好是 [−2，4]。这张数轴能把曲线唯一确定吗？先交两条不同的合法曲线（选两个不同的 s 保存），再加一个条件：图也必须经过 (0，4)，求此时的 s。</p></div>';
+  h+=rangeHTML("q4.s",-3,3,0.25,q.s,"s");
+  h+='<div class="inrow"><button class="btn" data-act="q4-cons">保存这条曲线</button><span>已保存 s：'+
+   (q.cons.length?q.cons.map(fmt).join("、"):"无")+'</span></div>';
+  h+='<div class="inrow">'+numInput("q4.sFinal",q.sFinal,"加条件后 s=")+
+   '<button class="btn primary" data-act="q4-final">提交第三轮</button></div>';
+ }
  return h+fbHTML()+hintHTML("q4"); }
-function panelQ5(){ const q=S.q5;
- let h='<h2>实验五 翻图与定义域截断</h2>'+progressHTML("q5");
- if(q.stage===0){ h+='<div class="task"><p>两个零点不能动。你能让原来在横轴上方的那部分跑到下方吗？</p>'+
-   '<p>f(x)=(x−1)²−4，翻图得 y=−f(x)，零点还是 −1 和 3。先涂你预计 −f(x)&gt;0 的区间，选一个位置作证据，锁定预测后才翻图。</p></div>';
-  h+=paintHTML("q5.paint",q.paint,["x&lt;−1 一段","−1&lt;x&lt;3 一段","x&gt;3 一段"],["x=−1","x=3"]);
-  h+='<div class="inrow">'+numInput("q5.evidence",q.evidence,"证据位置 x=")+'</div>';
-  if(!q.locked) h+='<div class="inrow"><button class="btn primary" data-act="q5-lock">锁定预测</button></div>';
-  else if(!q.flipped) h+='<div class="inrow"><button class="btn primary" data-act="q5-flip">翻图对照</button></div>';
-  else { const ev=num(q.evidence);
-   h+='<div class="known">证据位置 x='+fmt(ev)+'：翻图前 f(x)='+fmt(f(ev))+'，翻图后 −f(x)='+fmt(-f(ev))+'。同一横坐标，函数值符号反了。</div>';
-   h+='<div class="task"><p>结论选一句：</p></div>'+optRow("q5.concl",q.concl,
-    [["roots","零点决定正区间在哪一段"],["opening","零点划分区间，开口方向决定哪一段在横轴上方"],
-     ["disc","判别式大于 0 就能断定正区间在两根外侧"]]);
-   h+='<div class="inrow"><button class="btn primary" data-act="q5-concl">提交结论</button></div>'; }
- } else if(q.stage===1){ const s=q.sets;
-  h+='<div class="known">g(x)=4−(x+1)²，定义域 (−3，1]：左端 −3 不在定义域内，右端 1 在。</div>';
-  h+='<div class="task"><p>在定义域内分别求三个解集。端点在不在图上、函数值是否严格大于 0，分开判。</p></div>';
-  h+='<h3>g(x)≥0 的解集</h3>'+optRow("q5.sets.ge",s.ge,[["a","(−3，1]"],["b","[−3，1]"],["c","(−3，1)"],["d","[−3，1)"]]);
-  h+='<h3>g(x)≤0 的解集</h3>'+optRow("q5.sets.le",s.le,[["a","只有 x=1"],["b","空集"],["c","(−3，1]"],["d","x=−3 或 x=1"]]);
-  h+='<h3>g(x)&lt;0 的解集</h3>'+optRow("q5.sets.lt",s.lt,[["a","空集"],["b","只有 x=1"],["c","x&lt;−3 或 x&gt;1"]]);
-  h+='<div class="inrow"><button class="btn primary" data-act="q5-sets">提交三个解集</button></div>';
- } else if(q.stage===2){ h+='<div class="known">f 的定义域限制为 [−1，2)：左端含，右端不含。</div>';
-  h+='<div class="task"><p>拖 t，标出全部只有一个有效交点的 t（可多选）。只有一个交点就一定相切吗？</p></div>';
-  h+='<input type="range" min="-6" max="3" step="0.5" data-range="q5.t" value="'+q.t+'" aria-label="t">';
-  h+='<div class="inrow"><span>当前 t='+fmt(q.t)+'</span></div>';
-  h+='<div class="inrow">'+[["a","t&lt;−4"],["b","t=−4"],["c","−4&lt;t&lt;−3"],["d","−3≤t≤0"],["e","t&gt;0"]]
-   .map(([v,l])=>chip("q5.marks."+v,"1",l,!!q.marks[v])).join("")+'</div>';
-  h+='<div class="inrow"><button class="btn primary" data-act="q5-marks">提交</button></div>';
- } else h+='<div class="task"><p>零点划分区间、开口定正负、定义域截断再删端点——三件事分开判，解集才不会错。</p></div>';
+function panelQ5(){ const q=S.q5; let h='<h2>05 只有一个交点（选做）</h2>'+progressHTML("q5");
+ h+='<div class="known">W(x)=3−2(x+1)²，定义域 [−3，0)。选做，可跳过，不挡出口。</div>';
+ if(q.stage===0){ h+=ctrlLine("横尺高度 t","曲线与定义域固定");
+  h+='<div class="task"><p>一条横线只碰到一个有效点，它一定是切线吗？停在一张只有一个有效交点、且不是相切的图上，保存这个 t。</p></div>';
+  h+=rangeHTML("q5.t",-6,4,0.5,q.t,"t");
+  h+='<div class="inrow">'+numInput("q5.t",q.t,"精确 t=")+
+   '<button class="btn primary" data-act="q5-save">保存这个 t</button></div>';
+ } else if(q.stage===1){ h+=ctrlLine("在 t 轴上划集合","曲线与定义域固定");
+  h+='<div class="task"><p>把所有「恰好一个有效交点」的高度 t 找全。左、右两支能达到的高度范围不一样，端点资格也要算。</p></div>';
+  h+=optRow("q5.set",q.set,[["a","[−5，1]∪{3}"],["b","[−5，1)"],["c","{3}"],["d","[−5，3]"]]);
+  h+='<div class="inrow"><button class="btn primary" data-act="q5-set">提交高度集合</button></div>';
+ } else { h+=ctrlLine("只改右端开闭","其余固定");
+  h+='<div class="task"><p>只把右端由开改为闭，定义域变成 [−3，0]。恰好一个交点的高度集合哪里需要修改？</p></div>';
+  h+=optRow("q5.change",q.change,[["t1","只有 t=1 这一处"],["all","整段都要改"],["none","不用改"]]);
+  h+='<div class="inrow"><button class="btn primary" data-act="q5-change">提交</button></div>';
+ }
+ if(!S.done.q5) h+='<div class="inrow"><button class="btn small" data-act="q5-skip">跳过选做，去出口</button></div>';
  return h+fbHTML()+hintHTML("q5"); }
-function panelQ6(){ const q=S.q6;
- let h='<h2>实验六 出口迁移</h2>'+progressHTML("q6");
- if(q.stage===0){ h+='<div class="task"><p>A：解不等式 (x−a)(x−2)&lt;0。a 与 2 的大小关系决定两根顺序，相等时单独判。逐行选解集。</p></div>';
-  h+='<input type="range" min="-2" max="5" step="0.5" data-range="q6.a" value="'+q.a+'" aria-label="a">';
-  h+='<div class="inrow"><span>当前 a='+fmt(q.a)+'</span></div>';
-  const opts=[["a2","(a，2)"],["empty","空集"],["2a","(2，a)"],["out","(−∞，a)∪(2，+∞)"]];
-  [["lt","a&lt;2"],["eq","a=2"],["gt","a&gt;2"]].forEach(([k,lab])=>{
-   h+='<h3>'+lab+' 时的解集</h3>'+optRow("q6.rows."+k,q.rows[k],opts); });
-  h+='<div class="inrow"><button class="btn primary" data-act="q6-rows">提交 A</button></div>';
- } else if(q.stage===1){ h+='<div class="task"><p>B：−x²+2x+m&gt;0 的解集恰好是 (−1，3)。求 m；再写 −x²+2x+m≥0 的解集。</p></div>';
-  h+='<div class="inrow">'+numInput("q6.m",q.m,"m=")+'</div>';
-  h+='<h3>≥0 的解集</h3>'+optRow("q6.setge",q.setge,[["closed","[−1，3]"],["open","(−1，3)"],["out","(−∞，−1]∪[3，+∞)"]]);
-  h+='<div class="inrow"><button class="btn primary" data-act="q6-b">提交 B</button></div>';
- } else h+='<div class="task"><p>出口完成：分类、反推、端点三件事都能在新题里自己判。</p></div>';
+function panelQ6(){ const q=S.q6; let h='<h2>06 数轴能把图找回来吗</h2>'+progressHTML("q6");
+ if(q.stage===0){ h+=ctrlLine("自己画图、涂数轴","只给式子与横线 y=3");
+  h+='<div class="task"><p>P(x)=2(x−2)²−5。请在空图中画出它和横线 y=3：在下方分别表示 P(x)=3、P(x)&lt;3、P(x)≥3 的所有解。先写方程的解，再涂两条数轴，并选一个你认为最容易弄错的位置作锚点。</p></div>';
+  h+='<div class="inrow"><span>P(x)=3 的解：</span>'+numInput("q6.roots.0",q.roots[0],"x=")+numInput("q6.roots.1",q.roots[1],"x=")+'</div>';
+  h+='<h3>P(x)&lt;3 的涂色</h3>'+paintHTML("q6.paintLt",q.paintLt);
+  h+='<h3>P(x)≥3 的涂色</h3>'+paintHTML("q6.paintGe",q.paintGe);
+  h+='<div class="inrow"><span>锚点（曲线上非顶点的一点）：</span>'+numInput("q6.anchor.0",q.anchor[0],"x=")+numInput("q6.anchor.1",q.anchor[1],"y=")+'</div>';
+  h+='<div class="inrow"><button class="btn primary" data-act="q6-a">提交 A 作品</button></div>';
+ } else if(q.stage===1){ h+=ctrlLine("自己选 a 与另一根 r 试画","定义域 −2&lt;x≤3，G(0)=4，正区间 (−2，2)");
+  h+='<div class="task"><p>这条二次函数只允许输入 −2&lt;x≤3。已知 G(0)=4，且 G(x)&gt;0 的解集恰好是 (−2，2)。小林说，这些信息已经把图定死了。你能用图检验他的说法吗？选定开口系数 a 与另一根 r 试画，保存两条不同的合法曲线，再选一个定义域内的输入说明两图不同。</p></div>';
+  h+='<div class="inrow">'+numInput("q6.aIn",q.aIn,"a=")+numInput("q6.rIn",q.rIn,"另一根 r=")+
+   '<button class="btn" data-act="q6-cons">保存这条曲线</button></div>';
+  h+='<div class="inrow"><span>已保存：'+(q.cons.length?q.cons.map(c=>"a="+fmt(c.a)+"，r="+fmt(c.r)).join("；"):"无")+'</span></div>';
+  h+='<div class="inrow">'+numInput("q6.wit",q.wit,"见证输入 x=")+
+   '<button class="btn primary" data-act="q6-b1">提交两条异图</button></div>';
+ } else { h+=ctrlLine("新增条件后重建","原条件全部保留");
+  h+='<div class="task"><p>又测到 G(−1)=4.5。原来的图哪些能留下？如果都不合适，允许重新画。收起候选曲线，独立给出最后一张图：写出它的 a 与另一根 r，并标出它在允许范围内的全部零点、左端空心点的位置。</p></div>';
+  h+='<div class="inrow">'+numInput("q6.finalA",q.finalA,"a=")+numInput("q6.finalR",q.finalR,"另一根 r=")+'</div>';
+  h+='<div class="inrow">'+numInput("q6.zeroIn",q.zeroIn,"定义域内零点 x=")+'</div>';
+  h+='<div class="inrow"><span>左端空心点在：</span>'+
+   [["h4","(−2，4)"],["h0","(−2，0)"],["none","没有空心点"]].map(([v,l])=>chip("q6.endpt",v,l,q.endpt===v)).join("")+'</div>';
+  h+='<div class="inrow"><button class="btn primary" data-act="q6-b2">提交 B 作品</button></div>';
+ }
  return h+fbHTML()+hintHTML("q6"); }
-function panelRT(){ const q=S.rt;
- let h='<h2>延迟复测</h2>'+progressHTML("rt");
- if(q.stage===0){ h+='<div class="task"><p>隔日复测：(x−a)(x+1)≤0。哪一句分类是对的？</p></div>';
-  h+=optRow("rt.cls",q.cls,[["right","a&lt;−1 时 [a，−1]；a=−1 时只有 x=−1；a&gt;−1 时 [−1，a]"],
-   ["swap","a&lt;−1 时 [−1，a]；a=−1 时空集；a&gt;−1 时 [a，−1]"],
-   ["out","恒为两根外侧"]]);
-  h+='<div class="inrow"><button class="btn primary" data-act="rt-check0">提交隔日复测</button></div>';
- } else if(q.stage===1){ h+='<div class="task"><p>隔周复测：x²−2x+m。两问分开判。</p></div>';
-  h+='<h3>≥0 对一切实数恒成立</h3>'+optRow("rt.allge",q.allge,[["ge1","m≥1"],["gt1","m&gt;1"],["ge0","m≥0"]]);
-  h+='<h3>存在实数 x 使它 &lt;0</h3>'+optRow("rt.exists",q.exists,[["lt1","m&lt;1"],["le1","m≤1"],["lt0","m&lt;0"]]);
-  h+='<div class="inrow"><button class="btn primary" data-act="rt-check1">提交隔周复测</button></div>';
- } else h+='<div class="task"><p>复测完成。</p></div>';
+function panelRT(){ const q=S.rt; let h='<h2>延迟复测</h2>'+progressHTML("rt");
+ if(q.stage===0){ h+='<div class="task"><p>隔日复测：g(x)=(x+2)²。三个解集各是什么？</p></div>';
+  [["lt","g(x)&lt;0"],["le","g(x)≤0"],["gt","g(x)&gt;0"]].forEach(([k,lab])=>{
+   h+='<div class="inrow"><span>'+lab+'：</span>'+SETOPTS.map(([v,l])=>chip("rt.sets."+k,v,l,q.sets[k]===v)).join("")+'</div>'; });
+  h+='<div class="inrow"><button class="btn primary" data-act="rt-d1">提交隔日复测</button></div>';
+ } else { h+='<div class="task"><p>隔周复测：开口向下，零点 −1、5，纵截距 10。先涂 g(x)≥0 的解集，再回答去掉 x=3 后解集变成什么。</p></div>';
+  h+=paintHTML("rt.paint",q.paint);
+  h+=optRow("rt.after",q.after,[["hole","[−1，3)∪(3，5]"],["same","[−1，5] 不变"],["split","[−1，3)∪(3，5)"]]);
+  h+='<div class="inrow"><button class="btn primary" data-act="rt-d7">提交隔周复测</button></div>';
+ }
  return h+fbHTML()+hintHTML("rt"); }
 const PANELS={q1:panelQ1,q2:panelQ2,q3:panelQ3,q4:panelQ4,q5:panelQ5,q6:panelQ6,rt:panelRT};
 function notesHTML(){ const lines={
- q1:"ax²−(a+1)x+1=(ax−1)(x−1)。临界 a=0（降次）与 a=1（两根重合）；五类解集逐类由开口与两根大小决定。",
- q2:"解集 (−1，3) 定根 −1、3，定 a&lt;0、b&gt;0、c&gt;0，定不了 a 的大小。",
- q3:"全体恒成立看顶点最小值 m−1；区间 [2，4] 恒成立看左端点，有解看最有利端点。",
- q4:"作差得差函数：零点是交点，符号定谁大；平移相切临界 k=−9/4。",
- q5:"零点划分区间、开口定正负、定义域截断删端点，三件事分开判。",
- q6:"(x−a)(x−2)&lt;0 按 a 与 2 大小分类；由解集端点反推参数。",
- rt:"分类相等单独判；恒成立与有解在临界处严格性相反。"};
- return EXPS.map(e=>{ const done=S.done[e.id];
-  return "<p><b>"+e.name+"</b>"+(done?"："+lines[e.id]+(hintUsed(e.id)?"（用过提示，不记独立完成）":""):"：待完成")+"</p>"; }).join(""); }
+ q1:"01：横尺高度不是解；同解的两条曲线可在非交点处高度不同。",
+ q2:"02：比较对象是横尺；添等号只动端点，搬顶点区间等宽平移。",
+ q3:"03：临界帧单独判；b 两侧各有一个相切临界。",
+ q4:"04：只改 a 与整式倍乘结果不同；同根异号靠非根见证，加独立条件才锁定。",
+ q5:"05：一个交点不一定相切；开端只影响一个高度。",
+ q6:"06：A 横尺不是横轴；B 解集端点一处被定义域排除、一处在内部，新增条件淘汰候选。",
+ rt:"复测：单点与空集分开；挖去一点只留一个孔。"};
+ return EXPS.map(e=>'<div>'+(S.done[e.id]?lines[e.id]:"<b>"+e.name+"</b>：待完成")+'</div>').join(""); }
 function render(){ $("#nav").innerHTML=EXPS.map((e,i)=>
   '<button data-nav="'+e.id+'" class="'+(S.cur===e.id?"cur":"")+'" '+(unlocked(i)?"":"disabled")+'>'+
   e.name+(S.done[e.id]?' <span class="st">✓</span>':"")+'</button>').join("");
- $("#main").innerHTML=graphSVG(); $("#caption").textContent=CAPTIONS[S.cur];
+ $("#main").innerHTML=graphSVG();
+ $("#caption").textContent=CAPTIONS[S.cur];
  $("#panel").innerHTML=PANELS[S.cur]();
  $("#notesCard").classList.toggle("hidden",!S.notesOpen);
  $("#notes").innerHTML=notesHTML();
@@ -394,134 +439,200 @@ function render(){ $("#nav").innerHTML=EXPS.map((e,i)=>
 function setPath(path,val){ const p=path.split("."); let o=S;
  for(let i=0;i<p.length-1;i++) o=o[p[i]]; o[p[p.length-1]]=val; }
 function getPath(path){ return path.split(".").reduce((o,k)=>o[k],S); }
+function first(id,key){ if(!S.firstTry[id+":"+key]) S.firstTry[id+":"+key]=true; }
+const pairEq=(arr,a,b)=>{ const x=num(arr[0]),y=num(arr[1]);
+ return isFinite(x)&&isFinite(y)&&((near(x,a)&&near(y,b))||(near(x,b)&&near(y,a))); };
+/* B 候选合法性：G=a(x-r)(x-2)，D=(-2,3]，G(0)=4，正区间恰 (-2,2) */
+function validB(a,r){ if(!isFinite(a)||!isFinite(r)||a===0) return false;
+ if(!near(2*a*r,4)) return false;
+ if(!(r<=-2||r>=3)) return false;
+ const G=x=>a*(x-r)*(x-2);
+ for(let x=-1.99;x<=3;x+=0.01){ const pos=G(x)>1e-12;
+  if(x<2&&!pos) return false; if(x>2&&pos) return false; }
+ return true; }
 const ACTIONS={
  "toggle-test":()=>{ if(!S.test){ snapshot=JSON.stringify(S); S.test=true; fb("info","测试模式：进度不保存，退出后恢复。"); }
    else { const keep=S.cur; S=JSON.parse(snapshot); S.test=false; S.cur=keep; fb("info","已退出测试模式，恢复正式进度。"); } },
  "toggle-notes":()=>{ S.notesOpen=!S.notesOpen; },
  "export":()=>{ const blob=new Blob([JSON.stringify(S,null,2)],{type:"application/json"});
-   const a=document.createElement("a"); a.href=URL.createObjectURL(blob); a.download="quad03-record.json"; a.click(); },
- "hint":id=>{ S.hints[id]=Math.min(3,(S.hints[id]||0)+1); },
- "sign":path=>{ const v=String(getPath(path)||"");
-   setPath(path,v.startsWith("-")||v.startsWith("−")?v.slice(1):"-"+v); },
+   const a=document.createElement("a"); a.href=URL.createObjectURL(blob);
+   a.download="quad03-record.json"; a.click(); },
+ "hint":arg=>{ S.hints[arg]=Math.min(3,(S.hints[arg]||0)+1); },
+ "sign":arg=>{ const v=String(getPath(arg)||"");
+   setPath(arg,v.startsWith("-")||v.startsWith("−")?v.slice(1):"-"+v); },
  "paint":arg=>{ const i=arg.lastIndexOf(":"); const p=getPath(arg.slice(0,i));
-   const idx=+arg.slice(i+1); p.regions[idx]=!p.regions[idx]; },
+   p.regions[+arg.slice(i+1)]=!p.regions[+arg.slice(i+1)]; },
  "pend":arg=>{ const i=arg.lastIndexOf(":"); const p=getPath(arg.slice(0,i));
-   const idx=+arg.slice(i+1); p.ends[idx]=!p.ends[idx]; },
- "q1-crit":()=>{ const a=num(S.q1.crit[0]),b=num(S.q1.crit[1]);
-   const okc=(a===0&&b===1)||(a===1&&b===0);
-   if(okc){ markDone("q1",0); S.q1.stage=1;
-     fb("good","临界找对了：一个让二次项消失，一个让两根重合。现在逐类写解集。"); }
-   else fb("bad","还不对。因式分解后看两根：哪个 a 让二次项没了？哪个 a 让两根相等？"); },
- "q1-rows":()=>{ const r=S.q1.rows;
-   const ans={neg:"between1a",zero:"xlt1",lt1:"out1",eq1:"ne1",gt1:"outa"};
-   const wrong=Object.keys(ans).filter(k=>r[k]!==ans[k]);
-   if(!wrong.length){ markDone("q1",1); S.q1.stage=2;
-     fb("good","五类全对。特别注意 0&lt;a&lt;1 与 a&gt;1 两行：1/a 与 1 谁大换了边，解集写法跟着换。"); }
-   else if(r.lt1==="outa"&&r.gt1==="out1")
-     fb("bad","0&lt;a&lt;1 与 a&gt;1 两行写反了：先比较 1/a 与 1 谁大，再写外侧区间。");
-   else if(r.eq1!=="ne1")
-     fb("bad","a=1 那行不对：两根重合时式子是完全平方，严格大于 0 只排除一个点。");
-   else if(r.zero!=="xlt1")
-     fb("bad","a=0 那行不对：二次项消失后是一次不等式，单独解。");
-   else fb("bad","还有 "+wrong.length+" 行不对。逐行检查：开口方向、两根大小、取之间还是外侧。"); },
- "q2-save":()=>{ const a=S.q2.a;
-   if(a>=0) fb("bad","a="+fmt(a)+" 时大于 0 的部分不在 (−1，3) 内。想想开口朝哪边，解集才是有限区间。");
-   else if(S.q2.saved.includes(a)) fb("bad","这条已经保存过了。换一个不同的 a，证明解集不只对应一条曲线。");
-   else { S.q2.saved.push(a);
-     if(S.q2.saved.length>=2){ markDone("q2",0); S.q2.stage=1;
-       fb("good","两条不同的曲线共用同一个解集。接下来判断：只凭解集，哪些量定得了？"); }
-     else fb("good","保存一条。再换一个不同的 a 保存第二条。"); } },
- "q2-judge":()=>{ const j=S.q2.judge;
-   if(j.asign==="neg"&&j.roots==="r"&&j.bsign==="pos"&&j.csign==="pos"&&j.exact==="range"){
-     markDone("q2",1); S.q2.stage=2;
-     fb("good","全对：根是 −1、3，a&lt;0；展开 a(x+1)(x−3) 得 b=−2a&gt;0、c=−3a&gt;0；a 的大小定不了。"); }
-   else if(j.exact==="exact") fb("bad","你刚保存了两条 a 不同的曲线，解集却相同——a 的值怎么可能被定死？");
-   else if(j.bsign!=="pos"||j.csign!=="pos")
-     fb("bad","b、c 的符号不对。把 a(x+1)(x−3) 展开，用 a 的符号推 b、c。");
-   else fb("bad","还有判断不对。解集端点就是根；有限区间对应开口向下。"); },
- "q3-all":()=>{ const a=S.q3.ans;
-   if(a.all==="gt1"&&a.allge==="ge1"){ markDone("q3",0); S.q3.stage=1;
-     fb("good","对：最小值 m−1。严格大于 0 要 m−1&gt;0，不严格只要 m−1≥0，临界处差一个等号。"); }
-   else fb("bad","配方得 (x−1)²+m−1，最小值是 m−1。分别要求它严格大于 0、可以等于 0。"); },
- "q3-interval":()=>{ const a=S.q3.ans;
-   if(a.interval==="gt0"&&a.existsNeg==="lt0"&&a.existsPos==="gtm8"){
-     markDone("q3",1); S.q3.stage=2;
-     fb("good","全对：[2，4] 上最小值在 x=2 处为 m，最大值在 x=4 处为 m+8。恒成立看最小值，有解看最有利的端点。"); }
-   else if(a.interval==="gt1") fb("bad","区间恒成立那问用了全体实数的临界。顶点 x=1 不在 [2，4] 内，最小值搬到端点了。");
-   else if(a.existsPos!=="gtm8") fb("bad","存在 f(x)&gt;0 看最大值：[2，4] 上最大值在哪个端点？要求它严格大于 0。");
-   else fb("bad","还有不对。恒成立看最不利的点，有解看最有利的点，严格性逐问分开。"); },
- "q4-diff":()=>{ const a=num(S.q4.inter[0]),b=num(S.q4.inter[1]);
-   const interOk=(a===1&&b===4)||(a===4&&b===1);
-   if(!interOk) fb("bad","交点横坐标不对。作差 f(x)−g(x)=x²−5x+4，因式分解后令它等于 0。");
-   else if(!paintEq(S.q4.paint,[true,false,true],[false,false]))
-     fb("bad","交点对了，涂色不对。差函数开口向上，大于 0 在两根外侧，端点处相等不含。");
-   else { markDone("q4",0); S.q4.stage=1;
-     fb("good","对：交点横坐标 1、4，f(x)&gt;g(x) 在两根外侧。现在平移直线找相切临界。"); } },
- "q4-crit":()=>{ const v=num(S.q4.crit);
-   if(Math.abs(v+2.25)>1e-9) fb("bad","相切临界不对。差函数 x²−5x+4−k 的判别式等于 0 时解 k。");
-   else if(S.q4.cls!=="lt") fb("bad","临界对了，条件不对：相切时有一点 f(x)=g(x)，严格大于对一切 x 成立要再往哪边？");
-   else { markDone("q4",1); S.q4.stage=2;
-     fb("good","对：k=−9/4 相切；k&lt;−9/4 时差函数恒正，f(x)&gt;g(x) 对一切 x 成立。"); } },
- "q5-lock":()=>{ const ev=num(S.q5.evidence);
-   if(!isFinite(ev)) fb("bad","先选一个证据位置 x，填数字。");
-   else if(ev===-1||ev===3) fb("info","你选的是零点 x="+fmt(ev)+"：翻图前后函数值都是 0，分不出两张图。换一个不在横轴上的位置。");
-   else if(!S.q5.paint.regions.some(Boolean)) fb("bad","先涂你预计翻图后大于 0 的区间，再锁定。");
-   else { S.q5.locked=true; fb("info","预测已锁定，证据位置 x="+fmt(ev)+"。现在翻图对照。"); } },
- "q5-flip":()=>{ S.q5.flipped=true;
-   if(paintEq(S.q5.paint,[false,true,false],[false,false]))
-     fb("good","翻图完成：预测对了，正区间跑到了两根之间，零点没动。");
-   else fb("info","翻图完成：对照你的涂色与橙线在横轴上方的部分，看看哪一段变了。"); },
- "q5-concl":()=>{ if(S.q5.concl==="opening"){ markDone("q5",0); S.q5.stage=1;
-     fb("good","对：零点划分区间，开口方向决定哪一段在横轴上方。下一步把定义域截断。"); }
-   else if(S.q5.concl==="disc") fb("bad","判别式大于 0 只说明有两根。翻图后判别式没变，正区间却换了位置。");
-   else fb("bad","零点只负责划分区间。同一对零点出现过两种正区间，差别在开口方向。"); },
- "q5-sets":()=>{ const s=S.q5.sets;
-   if(s.ge==="a"&&s.le==="a"&&s.lt==="a"){ markDone("q5",1); S.q5.stage=2;
-     fb("good","全对：≥0 为 (−3，1]，≤0 只有 x=1，&lt;0 为空集。−3 不在图上，1 在图上且函数值为 0。"); }
-   else if(s.ge==="b"||s.le==="d") fb("bad","把 −3 算进去了：−3 不在定义域 (−3，1] 内，这个点不在图上，即使函数值算出来等于 0。");
-   else if(s.lt!=="a") fb("bad","g(x)&lt;0 在定义域内没有解：图象在定义域内不低于横轴，只在 x=1 处碰到。");
-   else fb("bad","还有解集不对。逐个端点判在不在图上，再判严格与不严格。"); },
- "q5-marks":()=>{ const m=S.q5.marks;
-   if(m.b&&m.d&&!m.a&&!m.c&&!m.e){ markDone("q5",2); S.q5.stage=3;
-     fb("good","对：t=−4 相切时一个；−3≤t≤0 时右侧交点已走出定义域，也只剩一个。"); }
-   else if(m.c) fb("bad","−4&lt;t&lt;−3 时两个交点都在定义域内，是两个有效交点。");
-   else fb("bad","还没标全。逐段拖 t 数有效交点，注意右侧交点走出 x=2 的那一刻。"); },
- "q6-rows":()=>{ const r=S.q6.rows;
-   if(r.lt==="a2"&&r.eq==="empty"&&r.gt==="2a"){ markDone("q6",0); S.q6.stage=1;
-     fb("good","A 对：两根顺序随 a 与 2 的大小交换，相等时严格小于无解。"); }
-   else if(r.eq!=="empty") fb("bad","a=2 那行不对：式子是完全平方，严格小于 0 没有解。");
-   else fb("bad","两根顺序写反了：a&lt;2 时小根是 a，a&gt;2 时小根是 2，解集夹在两根之间。"); },
- "q6-b":()=>{ const v=num(S.q6.m);
-   if(v!==3) fb("bad","m 不对。解集端点 −1、3 是方程的根，代入或用两根之积求 m。");
-   else if(S.q6.setge!=="closed") fb("bad","m 对了，≥0 的解集不对：不严格要把端点含进来。");
-   else { markDone("q6",1); S.q6.stage=2;
-     fb("good","B 对：m=3，≥0 的解集是 [−1，3]。"); } },
- "rt-check0":()=>{ if(S.rt.cls==="right"){ markDone("rt",0); S.rt.stage=1;
-     fb("good","对：两根顺序交换，相等时只剩一个点。"); }
-   else fb("bad","先比 a 与 −1 谁大，解集夹在两根之间含端点；相等单独判。"); },
- "rt-check1":()=>{ if(S.rt.allge==="ge1"&&S.rt.exists==="lt1"){ markDone("rt",1); S.rt.stage=2;
-     fb("good","对：恒成立 m≥1，有解 m&lt;1，临界 m=1 归恒成立一边。"); }
-   else fb("bad","最小值 m−1：恒成立要求它不小于 0，有解要求它小于 0。"); }
+   p.ends[+arg.slice(i+1)]=!p.ends[+arg.slice(i+1)]; },
+ /* 01 */
+ "q1-r0":()=>{ const q=S.q1;
+   if(pairEq(q.r0,-1,3)){ markDone("q1",0); q.stage=1; fb("good","对：数轴上记的是交点的横坐标。"); }
+   else fb("bad","你留下的点和图上相遇的位置还没对齐。"); },
+ "q1-r1":()=>{ const q=S.q1;
+   if(pairEq(q.r1,0,2)){ markDone("q1",1); q.stage=2; fb("good","对：横尺降到 −3，解换了；−3 是高度，不是解。"); }
+   else fb("bad","下面数轴记录的是哪一个量？把读到的输入送回函数核对。"); },
+ "q1-save":()=>{ const q=S.q1;
+   if(q.saved.some(v=>near(v,q.s))) fb("bad","这条曲线已经保存过了，换一个明显不同的胖瘦。");
+   else if(q.saved.length>=2) fb("info","已经保存两条，可以提交见证了。");
+   else { q.saved.push(q.s); fb("info","已保存 s="+fmt(q.s)+"。"); } },
+ "q1-wit":()=>{ const q=S.q1,x=num(q.wit);
+   if(q.saved.length<2){ fb("bad","先保存两条不同的曲线。"); return; }
+   if(!isFinite(x)||near(x,0)||near(x,2)){ fb("bad","交点处两图高度相同，这份证据区分不了两条曲线。选一个非交点输入。"); return; }
+   const hs=q.saved.map(sv=>sv*x*(x-2)-3);
+   if(near(hs[0],hs[1])){ fb("bad","这个输入处两图高度相同，换一个位置。"); return; }
+   markDone("q1",2); fb("good","对：方程同解，函数仍可不同——x="+fmt(x)+" 处两图高度分别是 "+fmt(hs[0])+" 与 "+fmt(hs[1])+"。"); },
+ /* 02 */
+ "q2-paint":()=>{ const q=S.q2;
+   const want=[[[false,true,false],[false,false]],[[false,true,false],[true,true]],
+     [[true,false,true],[false,false]],[[true,false,true],[true,true]]];
+   const idx=q.stage===0?0:q.stage===1?1:(q.sub===0?2:3);
+   if(paintEq(q.paint,want[idx][0],want[idx][1])){
+     if(q.stage===0){ markDone("q2",0); q.stage=1; fb("good","对。接下来只添等号。"); }
+     else if(q.stage===1){ markDone("q2",1); q.stage=2; q.sub=0; q.paint=blankPaint(); fb("good","对：添等号只动了两个端点。"); }
+     else if(q.sub===0){ q.sub=1; fb("good","对。注意大于与小于直接互换会丢掉等号——再涂小于等于。"); }
+     else { markDone("q2",2); q.stage=3; fb("good","对：四种关系只差端点与内外。"); }
+   } else fb("bad","有些输入和你涂的范围对不上。选涂过与没涂过的输入各一个，比较它们与横尺的高度。"); },
+ "q2-pred":()=>{ const q=S.q2;
+   if(!S.firstTry["q2:pred"]) S.firstTry["q2:pred"]=q.pred.slice();
+   q.predLocked=true; fb("info","预测已锁定。现在拖动顶点到 x=1 核对。"); },
+ "q2-move":()=>{ const q=S.q2;
+   if(!near(q.h,1)){ fb("bad","顶点还没搬到 x=1。"); return; }
+   if(pairEq(q.pred,-1,3)){ markDone("q2",3); q.stage=4; q.h=-2;
+     fb("good","对：两边界等宽平移，区间宽度不变。回到原图做最后一问。"); }
+   else { q.predLocked=false; fb("bad","对照新图：你的预测端点和实际交点对不上。量一量顶点移动了多少，再改预测。"); } },
+ "q2-wit":()=>{ const q=S.q2,x=num(q.wit),G=-0.5*(x+2)*(x+2)+3;
+   if(isFinite(x)&&G>0&&G<1){ markDone("q2",4);
+     fb("good","对：x="+fmt(x)+" 处高度约 "+fmt(G)+"，在横轴上方、横尺下方。比较对象是横尺，不是横轴。"); }
+   else fb("bad","这个输入的高度不在 0 与 1 之间。再选一处回查。"); },
+ /* 03 */
+ "q3-frame":()=>{ const q=S.q3,c=q.c;
+   const k=c<2?"before":near(c,2)?"crit":"after";
+   q.frames[k]=c;
+   if(["before","crit","after"].every(x=>q.frames[x]!=null)){
+     markDone("q3",0); q.stage=1; q.c=2;
+     fb("good","三帧齐了：阴影缩成一点，再动就消失。停在临界图上回答四种解集。"); }
+   else fb("info","已保存"+{before:"临界前",crit:"临界",after:"临界后"}[k]+"一帧（c="+fmt(c)+"）。"); },
+ "q3-sets":()=>{ const q=S.q3;
+   if(q.sets.lt==="empty"&&q.sets.le==="single"&&q.sets.gt==="allbut"&&q.sets.ge==="all"){
+     markDone("q3",1); q.stage=2; fb("good","对：方程没有解时，不等式仍可能有解；单点与空集只差等号。"); }
+   else fb("bad","逐个核对：最低点本身满足严格小于吗？满足小于等于吗？其余部分在横轴哪一侧？"); },
+ "q3-tan":()=>{ const q=S.q3,b=q.b;
+   if(near(Math.abs(b),4)){ q.tan[fmt(b)]=b; fb("info","已保存相切帧 b="+fmt(b)+"。"); }
+   else fb("bad","这一帧还不是相切：交点个数不是恰好一个。"); },
+ "q3-part":()=>{ const q=S.q3;
+   if(!(q.tan["−4"]!=null&&q.tan["4"]!=null)){
+     fb("bad","你的分区还解释不了所有曲线：相切图要左右各一张。检查参数尺另一端。"); return; }
+   if(q.part.left==="two"&&q.part.mid==="none"&&q.part.right==="two"){
+     markDone("q3",2);
+     fb("good","对：b 两侧各有一个临界。判别式 b²−16 的正负与交点个数对应，顶点轨迹是 v=4−u²。"); }
+   else fb("bad","拿保存的相切帧回查：临界两侧交点个数各是几？"); },
+ "q3-deep":()=>{ const q=S.q3;
+   if(q.deep.all==="mgt1"&&q.deep.interval==="mgt0"){ q.deepDone=true;
+     fb("good","对：全体看顶点最小值 m−1；区间 [2，4] 不含顶点，最不利在左端点，值是 m。"); }
+   else fb("bad","恒成立看最不利的点：全体在顶点，区间 [2，4] 的最小值在哪个端点？"); },
+ /* 04 */
+ "q4-a":()=>{ const q=S.q4;
+   if(!near(q.a,-1)){ fb("bad","先把 a 拖到 −1 再判断。"); return; }
+   if(q.judge==="two"){ fb("bad","点一下原来的根标记核对高度：它还在横轴上吗？"); return; }
+   if(q.judge!=="none"||!near(num(q.fixed),-8)||q.zeroU!=="line"){
+     fb("bad","逐项核对：a=−1 时整条曲线在横轴哪一侧？哪一点的高度始终没变？a=0 时还剩几次项？"); return; }
+   markDone("q4",0); q.stage=1;
+   fb("good","对：只改 a 到 −1 后没有根，只有 (0，−8) 没动。a=0 时是直线，根 −4。"); },
+ "q4-save":()=>{ const q=S.q4;
+   if(near(q.s,0)){ fb("bad","s=0 时整式变成零函数，不能算一条合格抛物线。"); return; }
+   if(q.s>0) q.savedPos=q.s; else q.savedNeg=q.s;
+   fb("info","已保存 s="+fmt(q.s)+"。"); },
+ "q4-s":()=>{ const q=S.q4,x=num(q.wit);
+   if(q.savedPos==null||q.savedNeg==null){ fb("bad","先保存一个正倍数和一个负倍数状态。"); return; }
+   if(!isFinite(x)||near(x,-2)||near(x,4)){
+     fb("bad","这份证据还区分不了两张图：根处两图都是 0。选一个非根输入。"); return; }
+   const hp=q.savedPos*(x+2)*(x-4),hn=q.savedNeg*(x+2)*(x-4);
+   if(!(hp*hn<0)){ fb("bad","这个输入处两图符号没有相反，换一个位置。"); return; }
+   if(q.zeroV!=="zero"){ fb("bad","s=0 时每一项都变成什么？"); return; }
+   markDone("q4",1); q.stage=2; q.s=-1;
+   fb("good","对：两根不动，正负区间交换。s 穿过 0 的瞬间是零函数，每个实数都是根。"); },
+ "q4-cons":()=>{ const q=S.q4;
+   if(!(q.s<0)){ fb("bad","这条曲线的大于等于 0 的范围不是 [−2，4]。"); return; }
+   if(q.cons.some(v=>near(v,q.s))){ fb("bad","同一条曲线换个说法不算第二条，换一个不同的 s。"); return; }
+   if(q.cons.length>=2){ fb("info","已经有两条了。"); return; }
+   q.cons.push(q.s); fb("info","已保存 s="+fmt(q.s)+"。"); },
+ "q4-final":()=>{ const q=S.q4;
+   if(q.cons.length<2){ fb("bad","先交两条不同的合法曲线，证明数轴定不死曲线。"); return; }
+   if(near(num(q.sFinal),-0.5)){ markDone("q4",2);
+     fb("good","对：两条异图都合法；加 G(0)=4 后 s 被锁定为 −1/2。数轴定根与符号，不定宽窄。"); }
+   else fb("bad","把 (0，4) 代回 s(x+2)(x−4) 核对：s 要满足什么？"); },
+ /* 05 */
+ "q5-save":()=>{ const q=S.q5,t=q.t;
+   if(near(t,3)){ fb("bad","这是相切。再问：横尺离开这个位置，还能只留下一个点吗？"); return; }
+   if(t>=-5&&t<=1){ q.savedT=t; markDone("q5",0); q.stage=1;
+     fb("good","对：一个交点不一定相切，定义域截断也能只剩一个。"); }
+   else fb("bad","这个高度的有效交点不是恰好一个。数一数定义域内有几处命中。"); },
+ "q5-set":()=>{ const q=S.q5;
+   if(q.set==="a"){ markDone("q5",1); q.stage=2;
+     fb("good","对：一段高度加一个孤立高度，漏掉哪一处都不完整。"); }
+   else fb("bad","分别把左、右两支能达到的高度投到竖尺上，再检查端点和两支重合的位置。"); },
+ "q5-change":()=>{ const q=S.q5;
+   if(q.change==="t1"){ markDone("q5",2);
+     fb("good","对：闭右端只让 t=1 从一解变两解，其余高度不变。"); }
+   else fb("bad","右端点只在某一个高度上命中。哪个高度会多出一个交点？"); },
+ "q5-skip":()=>{ S.q5.skipped=true; S.cur="q6"; fb("info","已跳过选做，可随时回来。"); },
+ /* 06 */
+ "q6-a":()=>{ const q=S.q6,ax=num(q.anchor[0]),ay=num(q.anchor[1]);
+   if(!pairEq(q.roots,0,4)){ fb("bad","先确认你在比较哪条线：方程是 P(x)=3，不是 P(x)=0。"); return; }
+   if(!paintEq(q.paintLt,[false,true,false],[false,false])||
+      !paintEq(q.paintGe,[true,false,true],[true,true])){
+     fb("bad","数轴与方程的解对不上：严格小于含不含端点？大于等于涂了几侧？"); return; }
+   if(!isFinite(ax)||!isFinite(ay)||near(ax,2)||!near(ay,2*(ax-2)*(ax-2)-5)){
+     fb("bad","锚点不在这条曲线上，或选的是顶点。换一个非顶点位置核对宽窄。"); return; }
+   markDone("q6",0); q.stage=1;
+   fb("good","A 完成：解 {0，4}，小于在两根之间，大于等于在外侧含端点。"); },
+ "q6-cons":()=>{ const q=S.q6,a=num(q.aIn),r=num(q.rIn);
+   if(!validB(a,r)){ fb("bad","这条曲线还不满足全部条件。逐条核对：过 (0，4) 吗？正区间恰好是 (−2，2) 吗？"); return; }
+   if(q.cons.some(c=>near(c.a,a)&&near(c.r,r))){
+     fb("bad","同一原式的两种写法不算两条图，换一条真正不同的曲线。"); return; }
+   if(q.cons.length>=2){ fb("info","已经有两条了。"); return; }
+   q.cons.push({a,r}); fb("info","已保存 a="+fmt(a)+"，r="+fmt(r)+"。"); },
+ "q6-b1":()=>{ const q=S.q6,x=num(q.wit);
+   if(q.cons.length<2){ fb("bad","一张合格图只说明它能画出来。还能排除其他可能吗？先交两条不同的合法曲线。"); return; }
+   if(!isFinite(x)||x<=-2||x>3){ fb("bad","见证输入要在定义域 −2&lt;x≤3 内。"); return; }
+   const vs=q.cons.map(c=>c.a*(x-c.r)*(x-2));
+   if(near(vs[0],vs[1])){ fb("bad","这个输入处两图高度相同，区分不了。换一个位置。"); return; }
+   markDone("q6",1); q.stage=2;
+   fb("good","对：两条异图都满足全部条件，信息定不死曲线——连开口方向都未必能定。"); },
+ "q6-b2":()=>{ const q=S.q6,a=num(q.finalA),r=num(q.finalR);
+   if(!validB(a,r)||!near(a*( -1-r)*(-3),4.5)){
+     fb("bad","这条图还不能同时满足原条件与 G(−1)=4.5。原来的图哪些能留下？都不合适可以重新画。"); return; }
+   if(!near(num(q.zeroIn),2)){ fb("bad","定义域内的零点标错了：左端被排除，不能算作域内零点。"); return; }
+   if(q.endpt!=="h4"){ fb("bad","左端空心点不在横轴上。把 x=−2 代回最后的式子看高度。"); return; }
+   markDone("q6",2);
+   fb("good","B 完成：新增条件锁定唯一曲线，域内零点只有 x=2，左端是空心点 (−2，4)。"); },
+ /* 复测 */
+ "rt-d1":()=>{ const q=S.rt;
+   if(q.sets.lt==="empty"&&q.sets.le==="single"&&q.sets.gt==="allbut"){
+     markDone("rt",0); q.stage=1; fb("good","对：重根处两侧同号，严格小于为空集。"); }
+   else fb("bad","逐个核对：最低点本身满足严格小于吗？其余位置符号怎样？"); },
+ "rt-d7":()=>{ const q=S.rt;
+   if(!paintEq(q.paint,[false,true,false],[true,true])){
+     fb("bad","先涂对 g(x)≥0：开口向下，正区间在两根之间含端点。"); return; }
+   if(q.after!=="hole"){ fb("bad","去掉 x=3 只挖一个孔，两侧仍保留，端点开闭也要改。"); return; }
+   markDone("rt",1); fb("good","对：从 [−1，5] 变成 [−1，3)∪(3，5]。"); }
 };
 document.addEventListener("click",ev=>{
  const nav=ev.target.closest("[data-nav]");
  if(nav&&!nav.disabled){ S.cur=nav.dataset.nav; FB={cls:"",txt:""}; render(); return; }
  const chipEl=ev.target.closest("[data-chip]");
  if(chipEl){ const i=chipEl.dataset.chip.lastIndexOf(":");
-   const path=chipEl.dataset.chip.slice(0,i), val=chipEl.dataset.chip.slice(i+1);
-   if(path.startsWith("q5.marks.")){ const cur=getPath(path); setPath(path,!cur); }
-   else setPath(path,val);
-   render(); return; }
- const act=ev.target.closest("[data-act]");
- if(act&&ACTIONS[act.dataset.act]){ ACTIONS[act.dataset.act](act.dataset.arg); render(); }
+   setPath(chipEl.dataset.chip.slice(0,i),chipEl.dataset.chip.slice(i+1)); render(); return; }
+ const btn=ev.target.closest("[data-act]");
+ if(btn&&ACTIONS[btn.dataset.act]){ ACTIONS[btn.dataset.act](btn.dataset.arg); render(); }
 });
 document.addEventListener("input",ev=>{
- const n=ev.target.closest("[data-num]");
- if(n){ setPath(n.dataset.num,n.value); save(); return; }
- const r=ev.target.closest("[data-range]");
- if(r){ setPath(r.dataset.range,Number(r.value)); render(); }
+ const el=ev.target;
+ if(el.dataset&&el.dataset.num){ setPath(el.dataset.num,el.value); save();
+   $("#main").innerHTML=graphSVG(); return; }
+ if(el.dataset&&el.dataset.range){ setPath(el.dataset.range,Number(el.value)); render(); }
 });
-window.__quad03={state:()=>S,render,notesHTML,
+window.__quad03={state:()=>S,render,notesHTML,validB,
  setCur:id=>{S.cur=id;render();}};
 render();
 </script>

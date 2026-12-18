@@ -200,19 +200,59 @@ function numInput(path,val,label,piKey){ return '<span class="inrow" style="disp
 function chip(path,val,label,sel){ return '<button class="chip'+(sel?" sel":"")+'" data-chip="'+path+":"+val+'">'+label+'</button>'; }
 /* ---------- graph ---------- */
 const W=720,H=500,CX=250,CY=270,SC=68;
-function sector(r,th,color,labelText){
- const R=r*SC, x2=CX+R*Math.cos(th), y2=CY-R*Math.sin(th);
- let d="M "+(CX+R)+" "+CY;
+function arcPath(cx,cy,R,th){
+ let d="M "+(cx+R)+" "+cy;
  const n=Math.max(8,Math.ceil(Math.abs(th)*24));
  for(let i=1;i<=n;i++){ const t=th*i/n;
-   d+=" L "+(CX+R*Math.cos(t)).toFixed(1)+" "+(CY-R*Math.sin(t)).toFixed(1); }
- let s='<circle cx="'+CX+'" cy="'+CY+'" r="'+R+'" fill="none" stroke="var(--line)" stroke-width="1.6"/>';
- s+='<path d="M '+CX+' '+CY+' L '+(CX+R)+' '+CY+' '+d.slice(d.indexOf("L"))+' Z" fill="var(--accent-soft)" stroke="none" opacity="0.75"/>';
- s+='<line x1="'+CX+'" y1="'+CY+'" x2="'+(CX+R)+'" y2="'+CY+'" stroke="var(--ink)" stroke-width="2"/>';
- s+='<line x1="'+CX+'" y1="'+CY+'" x2="'+x2.toFixed(1)+'" y2="'+y2.toFixed(1)+'" stroke="var(--ink)" stroke-width="2"/>';
- s+='<path d="'+d+'" fill="none" stroke="'+color+'" stroke-width="4"/>';
- s+='<circle cx="'+CX+'" cy="'+CY+'" r="5" fill="var(--ink)"/>';
+   d+=" L "+(cx+R*Math.cos(t)).toFixed(1)+" "+(cy-R*Math.sin(t)).toFixed(1); }
+ return d; }
+function sectorAt(cx,cy,R,th,color,fill){
+ const turns=Math.floor(th/(2*Math.PI)+1e-12);
+ const rem=th-turns*2*Math.PI;
+ const shown=(turns>0&&rem<1e-9)?2*Math.PI:rem;
+ const x2=cx+R*Math.cos(shown), y2=cy-R*Math.sin(shown);
+ let s='<circle cx="'+cx+'" cy="'+cy+'" r="'+R+'" fill="none" stroke="var(--line)" stroke-width="1.6"/>';
+ if(turns>0) s+='<circle cx="'+cx+'" cy="'+cy+'" r="'+R+'" fill="'+fill+'" stroke="none" opacity="0.55"/>';
+ else { const d=arcPath(cx,cy,R,shown);
+   s+='<path d="M '+cx+' '+cy+' L '+(cx+R)+' '+cy+' '+d.slice(d.indexOf("L"))+' Z" fill="'+fill+'" stroke="none" opacity="0.75"/>'; }
+ s+='<line x1="'+cx+'" y1="'+cy+'" x2="'+(cx+R)+'" y2="'+cy+'" stroke="var(--ink)" stroke-width="2"/>';
+ s+='<line x1="'+cx+'" y1="'+cy+'" x2="'+x2.toFixed(1)+'" y2="'+y2.toFixed(1)+'" stroke="var(--ink)" stroke-width="2"/>';
+ if(turns>0) s+='<circle cx="'+cx+'" cy="'+cy+'" r="'+R+'" fill="none" stroke="'+color+'" stroke-width="4" opacity="0.55"/>';
+ if(shown>1e-9) s+='<path d="'+arcPath(cx,cy,R,shown)+'" fill="none" stroke="'+color+'" stroke-width="5"/>';
+ s+='<circle cx="'+cx+'" cy="'+cy+'" r="5" fill="var(--ink)"/>';
+ return s; }
+function sector(r,th,color,labelText){
+ let s=sectorAt(CX,CY,r*SC,th,color,"var(--accent-soft)");
  if(labelText) s+='<text x="30" y="42" font-size="16" font-weight="600" fill="var(--orig)">'+labelText+'</text>';
+ return s; }
+function q5PairSVG(){
+ const q=S.q5;
+ const vals=[[num(q.r1),num(q.l1)],[num(q.r2),num(q.l2)]];
+ const valid=vals.map(v=>isFinite(v[0])&&isFinite(v[1])&&v[0]>0&&v[1]>0);
+ const maxR=Math.max(1,...vals.filter((v,i)=>valid[i]).map(v=>v[0]));
+ const scale=145/maxR;
+ const centers=[180,540], colors=["var(--curve)","var(--orig)"];
+ const fills=["var(--warn-soft)","var(--accent-soft)"];
+ let s='<text x="360" y="34" text-anchor="middle" font-size="17" font-weight="700" fill="var(--ink)">两个扇形同图对比（同一比例）</text>';
+ s+='<line x1="360" y1="52" x2="360" y2="486" stroke="var(--line)" stroke-width="1.4" stroke-dasharray="6 6"/>';
+ vals.forEach((v,i)=>{
+  const cx=centers[i], cy=272, name=i===0?"扇形一":"扇形二";
+  s+='<g data-sector="'+(i+1)+'">';
+  s+='<text x="'+cx+'" y="66" text-anchor="middle" font-size="18" font-weight="700" fill="'+colors[i]+'">'+name+'</text>';
+  if(valid[i]){
+   const R=Math.max(7,v[0]*scale), th=v[1]/v[0];
+   s+=sectorAt(cx,cy,R,th,colors[i],fills[i]);
+   s+='<text x="'+cx+'" y="448" text-anchor="middle" font-size="16" font-weight="600" fill="var(--ink)">r='+fmt(v[0])+'，l='+fmt(v[1])+'</text>';
+   s+='<text x="'+cx+'" y="474" text-anchor="middle" font-size="16" font-weight="700" fill="'+colors[i]+'">角 θ=l/r='+fmt(th)+' rad'+(th>2*Math.PI?"（已转过整圈）":"")+'</text>';
+  } else {
+   s+='<circle cx="'+cx+'" cy="'+cy+'" r="105" fill="none" stroke="var(--line)" stroke-width="2" stroke-dasharray="7 7"/>';
+   s+='<circle cx="'+cx+'" cy="'+cy+'" r="5" fill="var(--muted)"/>';
+   s+='<text x="'+cx+'" y="'+(cy+6)+'" text-anchor="middle" font-size="16" fill="var(--muted)">待填正数 r、l</text>';
+   s+='<text x="'+cx+'" y="448" text-anchor="middle" font-size="16" fill="var(--muted)">r、l 填好后这里实时画出</text>';
+   s+='<text x="'+cx+'" y="474" text-anchor="middle" font-size="16" fill="var(--muted)">角 θ=l/r=— rad</text>';
+  }
+  s+='</g>';
+ });
  return s; }
 const GX0=-0.5,GX1=3.5,GY0=-0.5,GY1=7;
 const gpx=x=>(x-GX0)/(GX1-GX0)*W, gpy=y=>H-(y-GY0)/(GY1-GY0)*H;
@@ -237,10 +277,7 @@ function graphSVG(){ const id=S.cur;
  else if(id==="q3") inner=sector(2,S.q3.a*Math.PI,"var(--curve)",
    "半径 r=2，角 θ="+fmt(S.q3.a)+"π rad，弧长 l="+fmt(2*S.q3.a)+"π");
  else if(id==="q4") inner=sector(2,3*Math.PI/4,"var(--curve)","同一个角，两种量法：度与弧度");
- else if(id==="q5"){ const r1=num(S.q5.r1),l1=num(S.q5.l1);
-   if(isFinite(r1)&&isFinite(l1)&&r1>0&&l1/r1<6.2) inner=sector(Math.min(r1,3),l1/r1,"var(--curve)",
-     "你的第一个扇形：r="+fmt(r1)+"，l="+fmt(l1)+"，角="+fmt(l1/r1)+" rad");
-   else inner=sector(2,1.5,"var(--curve)","自己选两个扇形，让弧更长的那个角反而更小"); }
+ else if(id==="q5") inner=q5PairSVG();
  else if(id==="q6") inner='<text x="60" y="120" font-size="20" font-weight="700" fill="var(--good)">出口完成</text>';
  else inner=sector(2,S.rt.stage===0?5*Math.PI/6:3*Math.PI/2,"var(--curve)",
    S.rt.stage===0?"隔日：半径与角都换了":"隔周：由弧长反求角");
@@ -249,7 +286,7 @@ const CAPTIONS={q1:"角不动，只放大圆。弧长跟着变，什么量不变
  q2:"半径为 1 时，弧长读数就是角的弧度数。",
  q3:"拖到四分之一圆、半圆、整圆，自己量特殊角。",
  q4:"换算来自比例：占半圆几分之几，就是几分之几 π。",
- q5:"角的大小看弧长与半径的比。构造反例推翻直觉。",
+ q5:"左右两个扇形按同一比例并排画，改输入实时更新。对比哪条弧更长、哪个圆心角更大。",
  q6:"出口：落点复画弧长随半径的图象，再换角重判。",
  rt:"复测：反求弧长、反求角，负角与正角到达同一终边。"};
 /* ---------- panels ---------- */
@@ -327,7 +364,7 @@ function panelQ4(){ const q=S.q4;
  return h+fbHTML()+hintHTML("q4"); }
 function panelQ5(){ const q=S.q5;
  let h='<h2>实验五 弧越长角越大吗</h2>'+progressHTML("q5");
- h+='<div class="task"><p>自己选两个扇形：第一个弧更长，但圆心角反而更小。半径与弧长都填正数。</p></div>';
+ h+='<div class="task"><p>自己选两个扇形：第一个弧更长，但圆心角反而更小。半径与弧长都填正数。左图两个圆同场景并排对比，随输入实时更新。</p></div>';
  h+='<div class="inrow">'+numInput("q5.r1",q.r1,"扇形一 r=")+numInput("q5.l1",q.l1,"l=")+'</div>';
  h+='<div class="inrow">'+numInput("q5.r2",q.r2,"扇形二 r=")+numInput("q5.l2",q.l2,"l=")+'</div>';
  const claims=["同一圆心角，半径加倍，弧长加倍",

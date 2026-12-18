@@ -96,11 +96,11 @@
 </head>
 <body>
 <div class="topbar">
-  <span class="crumb">二次函数 · <b>第五节 直线切过抛物线</b></span>
+  <span class="crumb" id="crumb">二次函数 · <b>第五节 直线切过抛物线</b></span>
   <span class="spacer"></span>
-  <button class="btn small" data-act="toggle-test" id="testBtn">测试模式</button>
+  <button class="btn small hidden" data-act="toggle-test" id="testBtn">测试模式</button>
   <button class="btn small" data-act="toggle-notes">实验手记</button>
-  <button class="btn small" data-act="export">导出记录</button>
+  <button class="btn small" data-act="export" id="exportBtn">导出记录</button>
 </div>
 <div class="wrap">
   <div class="nav" id="nav"></div>
@@ -126,13 +126,13 @@ const EXPS=[
  {id:"q1",name:"实验一 谁压在上面",steps:["插旗找换序位置","采样搬到下图","落点补画差图"]},
  {id:"q2",name:"实验二 一次接触",steps:["锁定临界猜想","三帧与微调比较","碰到为何不换序"]},
  {id:"q3",name:"实验三 旋转出切线",steps:["存帧找切线","m 轴插旗分区","固定点搬家先猜后验","判别式原理解释"]},
- {id:"q4",name:"实验四 最长竖线在哪",steps:["锁定预测","峰顶反查竖线段","区间外竖距"]},
+ {id:"q4",name:"实验四 最长竖线在哪",steps:["锁定预测","拖线找最长竖线段","区间外竖距"]},
  {id:"q5",name:"实验五 弦上的三角形",steps:["自主作辅助线拆分","换弦再验关系","总结一般关系"]},
  {id:"q6",name:"实验六 换一条斜线",steps:["A 独立复画差图","B 镜像对照","C 新斜线作品"]},
  {id:"rt",name:"延迟复测",steps:["隔日复测","隔周复测"]}];
-function fresh(){return{cur:"q1",test:false,notesOpen:false,hints:{},done:{},stepsDone:{},
+function fresh(){return{cur:"q1",test:false,notesOpen:false,hints:{},attempts:{},attemptSigs:{},done:{},stepsDone:{},
  q1:{x:0,sign:"",samples:[],drawPts:[],drawn:false,flags:[],flagIn:["",""],flagDone:false},
- q2:{n:3,guess:"",guessLocked:false,frames:{},crit:"",touch:"",critDone:false,
+ q2:{n:3,guess:"",guessLocked:false,frames:{},frameLog:[],crit:"",touch:"",critDone:false,
      seen:[],near:{},reason:""},
  q3:{m:0.5,phase:0,frames:[],flags:[],flagIn:[""],regions:{},
      g00:"",g00Locked:false,frames00:[],g01:"",g01Locked:false,frames01:[],
@@ -147,8 +147,15 @@ function fresh(){return{cur:"q1",test:false,notesOpen:false,hints:{},done:{},ste
      cPts:[],croots:["",""],cpeak:["",""],cseg:["",""],creason:""},
  rt:{stage:0,n:"",touch:"",zeros:["",""],maxx:"",maxv:""}};}
 let S=fresh(); let snapshot=null;
+/* 家长入口：测试模式按钮对学生不可见。家长用 ?parent=1 打开，
+   或长按标题 2 秒临时显示；退出测试模式后按钮重新隐藏。 */
+const parentEntry=/[?&]parent=1(?:&|$)/.test(location.search);
+let parentRevealed=false;
 try{const raw=localStorage.getItem("quad05-v3");
  if(raw){const p=JSON.parse(raw); if(p&&p.q1&&p.q6) S=Object.assign(fresh(),p);}}catch(e){}
+if(!S.attempts) S.attempts={};
+if(!S.attemptSigs) S.attemptSigs={};
+if(S.q2&&!S.q2.frameLog) S.q2.frameLog=[];
 function save(){ if(!S.test){try{localStorage.setItem("quad05-v3",JSON.stringify(S));}catch(e){}} }
 function esc(s){return String(s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;");}
 /* 分数解析：支持 3/2、6/4、-1/2、1.5；格式错与数学错分开报 */
@@ -177,22 +184,36 @@ function markDone(id,step){ S.stepsDone[id+":"+step]=true;
 function unmark(id,step){ delete S.stepsDone[id+":"+step]; delete S.done[id]; }
 function unlocked(i){ if(S.test) return true; if(i===0) return true;
  return !!S.done[EXPS[i-1].id]||!!S.done[EXPS[i].id]; }
+/* 出口/复测进行中全锁导航与导出：完成前不能回看前面实验与手记结论 */
+function exitLocked(){ return !S.test&&(S.cur==="q6"||S.cur==="rt")&&!S.done[S.cur]; }
+/* 真诚提交计数：含可判内容才算，空交/格式错不算；同一内容重复交不重复计数 */
+function attempt(key,sig){ if(!S.attempts) S.attempts={};
+ if(!S.attemptSigs) S.attemptSigs={};
+ if(sig!=null){ const arr=S.attemptSigs[key]||(S.attemptSigs[key]=[]);
+  if(arr.includes(sig)) return; arr.push(sig); }
+ S.attempts[key]=(S.attempts[key]||0)+1; }
+function hintCap(key){ return (key.indexOf("q6")===0||key==="rt")?1:3; }
 function hintUsed(id){ return Object.keys(S.hints).some(k=>k.indexOf(id)===0&&S.hints[k]>0); }
 /* 提示按实验（出口按 A/B/C）隔离，互不串题，不给答案 */
 const HINTS={
  q1:["从左往右走，逐段比较两条线谁在上面；上下次序改变处就是要插旗处。","把两图上同一个 x 的两个点用竖线串起来，看竖线两端谁在上面。","搬到下图时横坐标不变：差为正落在横轴上方，差为负落在横轴下方。"],
  q2:["斜率不动，只把直线上下平移，看两个交点怎样靠近。","临界位置在两个交点合在一起、再往下就没有交点的分界处。","碰到那一刻差为零；看碰到点两侧差的符号。"],
  q3:["直线始终经过固定点，只旋转斜率。先存下你试过的每一帧。","向另一个方向旋转时，试着借用原图的对称性。","在 m 轴上，旗应插在交点个数改变处；旗数自己决定，逐段对照你存下的帧判断。"],
- q4:["把同一横坐标的两个高度相减，得到下图的点；找这条新图的最高点。","差图上的一个点对应原图同一横坐标上的一段竖线。","先定横坐标，再读这段竖线的两个端点纵坐标。"],
+ q4:["拖动验证线，逐个位置比较竖线段长短，先缩小最长位置所在的范围。","竖线段长就是该处高度差的绝对值；想一想实验一的差图最高处对应原图哪里。","先定最长位置的横坐标，再在该处分别读抛物线与直线的纵坐标。"],
  q5:["想把三角形拆成两个共底小三角形，辅助线的一端在 P，另一端应落在弦上；想一想哪种方向能让两段水平高拼起来。","两个小三角形的高是横向距离；把两段横向距离拼到同一条尺上看总和。","面积随竖直高度差同步变化，差最大处面积最大。"],
  q6a:["先在下图落点：差图是开口向下的抛物线，顶点、两个零点、左右分支都要有。","差图的零点就是原图两交点的横坐标。","顶点横坐标在两个零点正中间。"],
  q6b:["直线改向后先重做高度差，别沿用上一幅图的对称轴。","新差图仍是开口向下的抛物线，先找它的零点和顶点。","最大值与位置要分别判断，位置不能照抄。"],
  q6c:["这是一条新直线：先自己采样想一想差的正负，再落点画差图。","差图零点是两交点横坐标，顶点在两零点正中间。","最大竖段的下端在抛物线上、上端在直线上，横坐标与差图顶点相同。"],
  rt:["先写高度差，再看它何时与横轴相切。","差图零点是交点横坐标，顶点给出最大竖距。","最大值不一定是整数，分数写成 a/b 也可以。"]};
-function hintHTML(key){ const n=S.hints[key]||0; let h="";
+function hintHTML(key){ const n=S.hints[key]||0, cap=hintCap(key); let h="";
  for(let i=0;i<n;i++) h+='<div class="feedback info show">提示'+(i+1)+'：'+HINTS[key][i]+'</div>';
  if(n>0) h+='<div class="sub">用过提示后，本实验不记独立完成。</div>';
- if(n<3) h+='<div class="inrow"><button class="btn small" data-act="hint" data-arg="'+key+'">我卡住了，给我一个方向</button></div>';
+ if(n<cap){ const ready=S.test||(S.attempts&&S.attempts[key]||0)>n;
+  h+='<div class="inrow"><button class="btn small" data-act="hint" data-arg="'+key+'">'+
+   (ready?"我卡住了，给我一个方向":"提示（先提交一次自己的答案后解锁）")+'</button></div>'; }
+ else if(cap===1) h+='<div class="sub">出口与复测最多一级提示。</div>';
+ h+='<div class="sub">提示规则：先自己提交一次可判的答案（空交、格式错不算），解锁一级提示；每多一级，要再提交一次。'+
+  (cap===1?"本环节最多一级提示。":"")+'用过提示不记独立完成。</div>';
  return h; }
 function progressHTML(id){ const e=EXPS.find(x=>x.id===id);
  const parts=e.steps.map((s,i)=>S.stepsDone[id+":"+i]?"✓ "+s:"○ "+s);
@@ -234,8 +255,10 @@ function curvePath(fn,a,b,fx,fy,lo,hi){ let d="",pen=false;
   if(!isFinite(y)||y<lo||y>hi){ pen=false; continue; }
   d+=(pen?"L":"M")+fx(x).toFixed(1)+" "+fy(y).toFixed(1)+" "; pen=true; } return d; }
 function axesSVG(fx,fy,v,hgt){ let s="";
- for(let x=Math.ceil(v.x0);x<=v.x1;x++) s+='<line x1="'+fx(x)+'" y1="0" x2="'+fx(x)+'" y2="'+hgt+'" stroke="var(--line2)"/><text x="'+(fx(x)+3)+'" y="'+(fy(0)+16)+'" font-size="13" fill="var(--muted)">'+fmt(x)+'</text>';
- for(let y=Math.ceil(v.y0);y<=v.y1;y++) s+='<line x1="0" y1="'+fy(y)+'" x2="'+W+'" y2="'+fy(y)+'" stroke="var(--line2)"/><text x="'+(fx(0)+5)+'" y="'+(fy(y)-4)+'" font-size="13" fill="var(--muted)">'+fmt(y)+'</text>';
+ /* 标签与网格线对齐：横轴标签以网格线为中心，纵轴标签垂直居中于对应网格线 */
+ for(let x=Math.ceil(v.x0);x<=v.x1;x++) s+='<line x1="'+fx(x)+'" y1="0" x2="'+fx(x)+'" y2="'+hgt+'" stroke="var(--line2)"/><text x="'+fx(x)+'" y="'+(fy(0)+16)+'" font-size="13" text-anchor="middle" fill="var(--muted)">'+fmt(x)+'</text>';
+ for(let y=Math.ceil(v.y0);y<=v.y1;y++){ const ly=Math.max(9,Math.min(hgt-9,fy(y)));
+  s+='<line x1="0" y1="'+fy(y)+'" x2="'+W+'" y2="'+fy(y)+'" stroke="var(--line2)"/><text x="'+(fx(0)+5)+'" y="'+ly+'" font-size="13" dominant-baseline="middle" fill="var(--muted)">'+fmt(y)+'</text>'; }
  s+='<line x1="0" y1="'+fy(0)+'" x2="'+W+'" y2="'+fy(0)+'" stroke="var(--ink)" stroke-width="1.6"/>';
  s+='<line x1="'+fx(0)+'" y1="0" x2="'+fx(0)+'" y2="'+hgt+'" stroke="var(--ink)" stroke-width="1.6"/>';
  return s; }
@@ -259,7 +282,9 @@ function diffSVG(opts){ const o=opts||{};
  let s='<svg viewBox="0 0 '+W+' '+DH+'" data-zone="diff" role="img" aria-label="高度差图象">'+axesSVG(dpx,dpy,DV,DH);
  if(o.showCurve) s+='<path d="'+curvePath(o.fn||D1,DV.x0,DV.x1,dpx,dpy,DV.y0,DV.y1)+'" fill="none" stroke="var(--target)" stroke-width="3"/>';
  (o.samples||[]).forEach(p=>{ s+='<line x1="'+dpx(p[0])+'" y1="'+dpy(0)+'" x2="'+dpx(p[0])+'" y2="'+dpy(p[1])+'" stroke="var(--good)" stroke-width="2.4" stroke-dasharray="4 4"/>'+ddot(p[0],p[1],"var(--good)",6); });
- (o.pts||[]).forEach(p=>{ s+=ddot(p[0],p[1],"var(--target)",6.5); });
+ (o.pts||[]).forEach(p=>{ s+=ddot(p[0],p[1],"var(--target)",6.5);
+  const anchor=p[0]>3.5?"end":"start", dx=p[0]>3.5?-9:9;
+  s+='<text x="'+(dpx(p[0])+dx)+'" y="'+(dpy(p[1])-9)+'" font-size="12" font-weight="600" text-anchor="'+anchor+'" fill="var(--target)">('+fmt(p[0])+", "+fmt(p[1])+')</text>'; });
  if(o.cursor!=null){ const y=(o.fn||D1)(o.cursor);
   s+='<line x1="'+dpx(o.cursor)+'" y1="0" x2="'+dpx(o.cursor)+'" y2="'+DH+'" stroke="var(--good)" stroke-width="2"/>';
   if(y>=DV.y0&&y<=DV.y1) s+=ddot(o.cursor,y,"var(--good)",7); }
@@ -272,10 +297,12 @@ function drawJudge(pts,fn,vx,vy,zl,zr){
  if(!pts||pts.length<5) return {ok:false,why:"few"};
  const byX={};
  for(const p of pts){ const k=Math.round(p[0]*2)/2;
-  if(byX[k]!=null&&Math.abs(byX[k]-p[1])>0.01) return {ok:false,why:"dupx"};
+  if(byX[k]!=null&&Math.abs(byX[k]-p[1])>0.01) return {ok:false,why:"dupx",bad:p,dupY:byX[k]};
   byX[k]=p[1]; }
- if(pts.some(p=>p[1]>vy+0.26)) return {ok:false,why:"opening"};
- if(pts.some(p=>Math.abs(p[1]-fn(p[0]))>0.26)) return {ok:false,why:"stray"};
+ const openPt=pts.find(p=>p[1]>vy+0.26);
+ if(openPt) return {ok:false,why:"opening",bad:openPt};
+ const strayPt=pts.find(p=>Math.abs(p[1]-fn(p[0]))>0.26);
+ if(strayPt) return {ok:false,why:"stray",bad:strayPt};
  const has=(x,y,t)=>pts.some(p=>Math.abs(p[0]-x)<=0.26&&Math.abs(p[1]-y)<=(t||0.26));
  if(!has(vx,vy)) return {ok:false,why:"vertex"};
  if(!has(zl,0)||!has(zr,0)) return {ok:false,why:"zeros"};
@@ -283,13 +310,17 @@ function drawJudge(pts,fn,vx,vy,zl,zr){
  const right=pts.some(p=>p[0]>zr+0.24);
  if(!left||!right) return {ok:false,why:"branch"};
  return {ok:true}; }
-function drawWhyText(why){ return {few:"还缺差图：落点太少。顶点、两个零点、左右分支都要亲手落点，只填数字不能过。",
- dupx:"同一横坐标落了两个不同高度的点：一个函数在同一个 x 处只能有一个值。删掉其中一个，再检查其余落点。",
- opening:"图开口方向不对：差图最高处是顶点，分支应向下落。把高过顶点的点删掉重画。",
+function ptTxt(p){ return "("+fmt(p[0])+", "+fmt(p[1])+")"; }
+function drawWhyText(why,bad,dupY){ const at=bad?"点 "+ptTxt(bad)+"：":"";
+ return {few:"还缺差图：落点太少。顶点、两个零点、左右分支都要亲手落点，只填数字不能过。",
+ dupx:at+"同一横坐标 x="+(bad?fmt(bad[0]):"")+" 还落了高度 "+fmt(dupY)+" 的点：一个函数在同一个 x 处只能有一个值。删掉其中一个，再检查其余落点。",
+ opening:at+"这个点高过顶点，图开口方向不对：差图最高处是顶点，分支应向下落。把这个点删掉重画。",
  vertex:"差图还缺顶点落点（最高处那个点）。",
  zeros:"差图还缺零点落点：曲线与横轴相交的两处都要落点。",
  branch:"差图只画了一边：两个零点外侧的左右分支都要有落点。",
- stray:"有落点与差曲线不一致：逐个检查每个点，错误点不会被忽略；点错再点一次可删。"}[why]||"差图还没画对。"; }
+ stray:at+"这个落点与差曲线不一致，错误点不会被忽略；再点它一次可删，改好后重新提交。"}[why]||"差图还没画对。"; }
+function ptsListHTML(pts){ return pts.length?
+ '<div class="sub">已落点：'+pts.map(ptTxt).join("、")+'</div>':""; }
 function q1Cats(){ const c={left:false,mid:false,right:false,same:false};
  S.q1.samples.forEach(p=>{ if(p.d===0)c.same=true;
   else if(p.x<-1)c.left=true; else if(p.x>3)c.right=true; else c.mid=true; });
@@ -336,7 +367,8 @@ function graphSVG(){ V={x0:-4.5,x1:5.5,y0:-2.5,y1:10.5}; DV={x0:-4.5,x1:5.5,y0:-
    s+=vseg(q.vx,curve(q.vx),2*q.vx+3,"var(--good)");
    s+=label(q.vx+0.15,Math.min(V.y1-0.4,Math.max(curve(q.vx),2*q.vx+3)+0.6),
     "验证线 x="+fmt(q.vx)+"，D="+fmt(D1(q.vx)),"var(--good)");
-   extra=diffSVG({showCurve:true,cursor:q.vx,title:"下图：差图 D=(2x+3)−x²（点峰顶，上图验证线同步跟过去）"}); }
+   /* 验证阶段不显示完整差曲线；整节提交完成后再揭示对照 */
+   if(S.done.q4) extra=diffSVG({showCurve:true,cursor:q.vx,title:"下图：差图 D=(2x+3)−x²（提交完成后揭示，与你的验证线对照）"}); }
  } else if(id==="q5"){ const q=S.q5, st=q.stage;
   const m=2,n=st===0?3:8, A=st===0?[-1,1]:[-2,4], B=st===0?[3,9]:[4,16];
   const x=st===0?q.x:q.x2, P=[x,curve(x)], Q=[x,m*x+n];
@@ -350,16 +382,18 @@ function graphSVG(){ V={x0:-4.5,x1:5.5,y0:-2.5,y1:10.5}; DV={x0:-4.5,x1:5.5,y0:-
   s+=label(A[0]-0.45,A[1]-0.55,"A"); s+=label(B[0]+0.12,B[1]+0.25,"B");
   s+=label(P[0]+0.16,P[1]-0.4,"P","var(--target)");
   if(built) s+=label(Q[0]+0.16,Q[1]+0.35,"Q","var(--good)");
-  /* 拼尺：两段水平高拼到同一条尺上 */
+  /* 拼尺：两段水平高拼到同一条尺上。数值在关系猜想提交（锁定）后才揭示，
+     提交前只看两段此消彼长、总长不变的图形关系。 */
   const left=x-A[0], right=B[0]-x, total=B[0]-A[0];
+  const showNums=st===0?q.relLocked:q.rel2Locked;
   const rx0=90, rw=540, ry=64;
   let r='<svg viewBox="0 0 '+W+' 120" role="img" aria-label="拼尺">';
-  r+='<text x="12" y="20" font-size="14" font-weight="600" fill="var(--muted)">拼尺：两个小三角形的水平高拼在一起</text>';
+  r+='<text x="12" y="20" font-size="14" font-weight="600" fill="var(--muted)">拼尺：两个小三角形的水平高拼在一起'+(showNums?"":"（数值在提交关系猜想后揭示）")+'</text>';
   r+='<rect x="'+rx0+'" y="'+ry+'" width="'+(rw*left/total)+'" height="26" fill="var(--orig)" opacity="0.75"/>';
   r+='<rect x="'+(rx0+rw*left/total)+'" y="'+ry+'" width="'+(rw*right/total)+'" height="26" fill="var(--curve)" opacity="0.75"/>';
-  r+='<text x="'+(rx0+6)+'" y="'+(ry-8)+'" font-size="14" fill="var(--orig)">左段 x−('+fmt(A[0])+') = '+fmt(left)+'</text>';
-  r+='<text x="'+(rx0+rw*left/total+6)+'" y="'+(ry-8)+'" font-size="14" fill="var(--curve)">右段 '+fmt(B[0])+'−x = '+fmt(right)+'</text>';
-  r+='<text x="'+(rx0+rw/2-40)+'" y="'+(ry+48)+'" font-size="15" font-weight="700" fill="var(--ink)">拼起来总长 = '+fmt(total)+'</text>';
+  r+='<text x="'+(rx0+6)+'" y="'+(ry-8)+'" font-size="14" fill="var(--orig)">左段'+(showNums?" x−("+fmt(A[0])+") = "+fmt(left):"")+'</text>';
+  r+='<text x="'+(rx0+rw*left/total+6)+'" y="'+(ry-8)+'" font-size="14" fill="var(--curve)">右段'+(showNums?" "+fmt(B[0])+"−x = "+fmt(right):"")+'</text>';
+  if(showNums) r+='<text x="'+(rx0+rw/2-40)+'" y="'+(ry+48)+'" font-size="15" font-weight="700" fill="var(--ink)">拼起来总长 = '+fmt(total)+'</text>';
   extra=built?r+"</svg>":"";
  } else if(id==="q6"){ const q=S.q6;
   if(q.stage===0){ s+=baseCurves(2,3,"y=2x+3");
@@ -382,10 +416,10 @@ function graphSVG(){ V={x0:-4.5,x1:5.5,y0:-2.5,y1:10.5}; DV={x0:-4.5,x1:5.5,y0:-
 const CAPTIONS={q1:"上图蓝线 y=x²，橙线 y=2x+3。先自己找上下次序交换处并插旗。",
  q2:"斜率固定为 2，只上下平移直线。先锁定临界猜想，再截帧、用微调按钮实际比较。",
  q3:"直线始终经过固定点，只旋转斜率。存过的帧以灰色虚线留在图上；进度只报已存帧数。",
- q4:"灰色虚线是你的预测，绿色是验证竖线。点下图峰顶，上图验证线同步跟过去；区间外反例自己找。",
+ q4:"灰色虚线是你的预测，绿色是验证竖线。自己拖动验证线比较长短；区间外反例自己找。",
  q5:"P 在抛物线上，A、B 是两交点。辅助线要自己构造；点上图可把 P 移到该横坐标。",
- q6:"出口独立作答：手记已锁定。差图要亲手落点画，数字与图一起交。",
- rt:"复测独立作答，手记已锁定。图与题面是同一道题。"};
+ q6:"出口独立作答：手记、导航与导出已锁定，完成前不能回看前面实验。差图要亲手落点画，数字与图一起交。",
+ rt:"复测独立作答：手记、导航与导出已锁定，完成前不能回看前面实验。图与题面是同一道题。"};
 /* ---------- panels ---------- */
 function panelQ1(){ const q=S.q1,c=q1Cats();
  let h='<h2>实验一 谁压在上面</h2>'+progressHTML("q1");
@@ -412,7 +446,7 @@ function panelQ1(){ const q=S.q1,c=q1Cats();
   h+='<h3>落点补画差图</h3><div class="task"><p>下图只有你搬下来的样本点，没有曲线。点下图网格亲手落点，把差图补画出来：顶点、两个零点、左右分支都要有落点。每个落点都会逐点核验，同横坐标不能有两个高度。点错再点一次可删。提交后才揭示差曲线。</p></div>';
   h+='<div class="inrow"><span>已落点 '+q.drawPts.length+' 个</span>'+
    '<button class="btn small" data-act="q1-clearpts">清空落点</button>'+
-   '<button class="btn primary" data-act="q1-draw">提交差图</button></div>'; }
+   '<button class="btn primary" data-act="q1-draw">提交差图</button></div>'+ptsListHTML(q.drawPts); }
  if(q.drawn) h+='<div class="task"><p>差图已揭示。回看你先插的旗：换序处正是差图与横轴相交处。</p></div>';
  return h+fbHTML()+hintHTML("q1"); }
 function panelQ2(){ const q=S.q2;
@@ -425,10 +459,12 @@ function panelQ2(){ const q=S.q2;
  h+='<div class="inrow"><span>当前 n='+fmt2(q.n)+'</span>'+
   '<button class="btn small" data-act="q2-fine" data-arg="-1">微调 −0.01</button>'+
   '<button class="btn small" data-act="q2-fine" data-arg="1">微调 +0.01</button></div>';
- h+='<div class="inrow">'+
-  '<button class="btn small" data-act="q2-frame" data-arg="two">截取：两个交点'+(q.frames.two!=null?"（n="+fmt2(q.frames.two)+"）✓":"")+'</button>'+
-  '<button class="btn small" data-act="q2-frame" data-arg="one">截取：恰好一个'+(q.frames.one!=null?"（n="+fmt2(q.frames.one)+"）✓":"")+'</button>'+
-  '<button class="btn small" data-act="q2-frame" data-arg="none">截取：没有交点'+(q.frames.none!=null?"（n="+fmt2(q.frames.none)+"）✓":"")+'</button></div>';
+ const frameBtn=(kind,lab)=>{ const first=q.frames[kind];
+  const extra=(q.frameLog||[]).filter(f=>f.kind===kind).length-1;
+  return '<button class="btn small" data-act="q2-frame" data-arg="'+kind+'">截取：'+lab+
+   (first!=null?"（首次 n="+fmt2(first)+"）✓"+(extra>0?"，重截 "+extra+" 次另记":""):"")+'</button>'; };
+ h+='<div class="inrow">'+frameBtn("two","两个交点")+frameBtn("one","恰好一个")+frameBtn("none","没有交点")+'</div>';
+ h+='<div class="sub">存帧保留首次落点：重截只另记，不覆盖首次记录。</div>';
  h+='<h3>临界截距与接触点横坐标</h3><div class="inrow">'+
   numInput("q2.crit",q.crit,"临界 n=")+numInput("q2.touch",q.touch,"接触点 x=")+
   '<button class="btn primary" data-act="q2-check">提交</button></div>';
@@ -457,9 +493,9 @@ function panelQ3(){ const q=S.q3;
  let h='<h2>实验三 旋转出切线</h2>'+progressHTML("q3");
  if(q.phase<=1){
   h+='<div class="task"><p>让直线始终经过 (0,−1)，只旋转斜率 m。把你试过的直线逐条存成帧：系统只核对这一帧的交点个数。找全切线后，在下方空白 m 轴上插旗分区——旗数自己决定，插在你认为交点个数改变处。</p></div>';
-  h+='<input type="range" min="-4" max="4" step="0.5" data-range="q3.m" value="'+q.m+'" aria-label="m">';
+  h+='<input type="range" min="-4" max="4" step="0.1" data-range="q3.m" value="'+q.m+'" aria-label="m">';
   h+='<div class="inrow"><span>当前 m='+fmt(q.m)+'　<b>已存 '+q.frames.length+' 帧</b>'+
-   (q.frames.length?"："+q.frames.map(f=>"m="+fmt(f.m)+"（"+f.cnt+" 个交点）").join("、"):"")+'</span></div>';
+   (q.frames.length?"："+q.frames.map(f=>"m="+fmt(f.m)).join("、"):"")+'</span></div>';
   h+='<div class="inrow"><button class="btn primary" data-act="q3-frame">存下这一帧</button>'+
    (q.phase===0?'<button class="btn small" data-act="q3-topart">我找全了，去 m 轴分区</button>':"")+'</div>';
   if(q.phase===1){
@@ -499,9 +535,9 @@ function panelQ3(){ const q=S.q3;
   const guess=q.phase===3?q.g00:q.g01;
   const rkey=q.phase===3?"q3.r00":"q3.r01";
   h+='<div class="known">固定点 '+pt+'，你的首猜是 '+esc(guess)+' 条切线（已锁定）。旋转斜率 m 存帧验证；提交结论前，先对照帧证据主动修正或确认你的猜想。</div>';
-  h+='<input type="range" min="-4" max="4" step="0.5" data-range="q3.m" value="'+q.m+'" aria-label="m">';
+  h+='<input type="range" min="-4" max="4" step="0.1" data-range="q3.m" value="'+q.m+'" aria-label="m">';
   h+='<div class="inrow"><span>当前 m='+fmt(q.m)+'　<b>已存 '+frames.length+' 帧</b>'+
-   (frames.length?"："+frames.map(f=>"m="+fmt(f.m)+"（"+f.cnt+" 个交点）").join("、"):"")+'</span></div>';
+   (frames.length?"："+frames.map(f=>"m="+fmt(f.m)).join("、"):"")+'</span></div>';
   h+='<div class="inrow"><button class="btn primary" data-act="q3-frame2">存下这一帧</button></div>';
   h+='<h3>修正猜想：对照帧证据，现在判断切线有几条？</h3><div class="inrow"><span>我现在判断：</span>'+
    ["0","1","2","3"].map(v=>chip(rkey,v,v+" 条",getPath(rkey)===v)).join("")+
@@ -514,16 +550,15 @@ function panelQ4(){ const q=S.q4;
  if(!q.locked){ h+='<div class="task"><p>拖动竖线段，两端分别落在两图上。你判断最长的位置在哪个 x？锁定预测后才显示差图，预测虚线会一直保留。</p></div>';
   h+='<input type="range" min="-1" max="3" step="0.5" data-range="q4.x" value="'+q.x+'" aria-label="x">';
   h+='<div class="inrow"><span>当前 x='+fmt(q.x)+'</span><button class="btn primary" data-act="q4-lock">锁定预测：最长在 x='+fmt(q.x)+'</button></div>';
- } else { h+='<div class="task"><p>你的预测锁定在 x='+fmt(q.predict)+'（灰色虚线）。绿色是验证竖线：点下图差图的峰顶，上图验证线会同步落到同一横坐标并点亮竖线段；也可以拖动验证线或点上图移动它。再把验证线拖回 x=0 比较两段长短。最后自己找一个两交点之外的反例：位置自己决定，竖距要比弦内最大还大。</p></div>';
+ } else { h+='<div class="task"><p>你的预测锁定在 x='+fmt(q.predict)+'（灰色虚线）。绿色是验证竖线：自己拖动验证线（滑杆或点上图），逐个位置比较竖线段长短与 D 的读数，找出弦内最长的位置；再把验证线拖回 x=0 比较。最后自己找一个两交点之外的反例：位置自己决定，竖距要比弦内最大还大。完整差曲线在整节提交完成后才揭示对照。</p></div>';
   h+='<input type="range" min="-2" max="5" step="0.5" data-range="q4.vx" value="'+q.vx+'" aria-label="验证线 x">';
   const d=D1(q.vx);
-  h+='<div class="inrow"><span>验证线 x='+fmt(q.vx)+'，D='+fmt(d)+'，竖距 |D|='+fmt(Math.abs(d))+'</span>'+
-   '<button class="btn small" data-act="q4-peakclick">点峰顶</button></div>';
+  h+='<div class="inrow"><span>验证线 x='+fmt(q.vx)+'，D='+fmt(d)+'，竖距 |D|='+fmt(Math.abs(d))+'</span></div>';
   h+='<div class="sub">已验证位置：'+(q.visited.length?q.visited.map(v=>"x="+fmt(v)).join("、"):"无")+'</div>';
-  h+='<h3>峰顶与它回指的竖线段</h3>';
+  h+='<h3>最长位置与它对应的竖线段</h3>';
   h+='<div class="inrow">'+numInput("q4.peak.0",q.peak[0],"峰顶 x=")+numInput("q4.peak.1",q.peak[1],"峰顶 D=")+'</div>';
   h+='<div class="inrow">'+numInput("q4.seg.0",q.seg[0],"线段下端 y=")+numInput("q4.seg.1",q.seg[1],"线段上端 y=")+
-   '<button class="btn primary" data-act="q4-check">提交峰顶与线段</button></div>';
+   '<button class="btn primary" data-act="q4-check">提交最长位置与线段</button></div>';
   h+='<h3>离开两交点之间呢</h3><div class="inrow">'+
    chip("q4.outside","max","竖直距离仍有最大值 4",q.outside==="max")+
    chip("q4.outside","unbounded","竖直距离没有上界",q.outside==="unbounded")+
@@ -539,13 +574,13 @@ function q5BuildHTML(stage){ const q=S.q5;
 function panelQ5(){ const q=S.q5;
  let h='<h2>实验五 弦上的三角形</h2>'+progressHTML("q5");
  if(q.stage===0){
-  const x=q.x,D=D1(x),Sarea=2*D;
+  const x=q.x,D=D1(x);
   h+='<div class="known">A(−1,1)、B(3,9) 是两交点，P 在抛物线弧 AB 上。竖直距离不是垂线距离，两者不要混。</div>';
   h+=q5BuildHTML(0);
-  h+='<div class="task"><p>拖动 P（滑杆或点上图）。构造好辅助线后看下方拼尺：两个小三角形的两段水平高拼起来的总长变不变？先锁定面积最大位置的预测，再猜面积 S 与高度差 D 的关系。</p></div>';
+  h+='<div class="task"><p>拖动 P（滑杆或点上图）。构造好辅助线后看下方拼尺：两段水平高此消彼长，拼起来的总长变不变？拼尺数值在提交关系猜想后才揭示。先锁定面积最大位置的预测，再猜面积 S 与高度差 D 的关系。</p></div>';
   h+='<input type="range" min="-1" max="3" step="0.5" data-range="q5.x" value="'+x+'" aria-label="P 的横坐标">';
-  h+='<div class="inrow"><span>P 的横坐标 x='+fmt(x)+(q.built?"，D=PQ="+fmt(D):"")+
-   (q.built&&D===0?"。端点处 D=0、S=0，比值 S/D 在这里没有意义，换个位置再猜关系。":"")+'</span></div>';
+  h+='<div class="inrow"><span>P 的横坐标 x='+fmt(x)+
+   (q.built&&D===0?"。端点处 PQ 长为 0，比值 S/D 在这里没有意义，换个位置再猜关系。":"")+'</span></div>';
   if(!q.locked) h+='<div class="inrow"><button class="btn primary" data-act="q5-lock">锁定预测：面积最大在 x='+fmt(x)+'</button></div>';
   else h+='<div class="inrow"><span>预测已锁定在 x='+fmt(q.predict)+
    (q.firstPredict!=null&&q.firstPredict!==q.predict?"（首份预测 x="+fmt(q.firstPredict)+" 保留）":"")+'</span>'+
@@ -556,21 +591,21 @@ function panelQ5(){ const q=S.q5;
    chip("q5.rel","4d","S=4D",q.rel==="4d")+
    chip("q5.rel","chord","S=½·AB 长·D",q.rel==="chord")+'</div>';
   if(!q.relLocked) h+='<div class="inrow"><button class="btn primary" data-act="q5-rel">锁定关系猜想</button></div>';
-  else { h+='<div class="known">关系猜想已锁定。当前 S='+fmt(Sarea)+'，D='+fmt(D)+'，自己核对猜想。'+
+  else { h+='<div class="known">关系猜想已提交锁定，拼尺数值已揭示。对照拼尺总长核对你的关系，再自己算最大面积（当前 S、D 数值不预印）。'+
     (q.firstRel&&q.firstRel!==q.rel?"（首份猜想保留在记录中）":"")+'</div>';
    h+='<div class="inrow">'+numInput("q5.smax",q.smax,"最大面积 S=")+
     '<button class="btn primary" data-act="q5-check">提交第一条弦</button></div>'; }
  } else if(q.stage===1) {
-  const x=q.x2,D=(2*x+8)-x*x,Sarea=3*D;
+  const x=q.x2,D=(2*x+8)-x*x;
   h+='<div class="known">第一条弦已完成（S=2D）。改下面的最大面积会撤销该步成功，改好后重新核对。</div>';
   h+='<div class="inrow">'+numInput("q5.smax",q.smax,"第一条弦最大面积 S=")+
    '<button class="btn small" data-act="q5-check">重新核对第一条弦</button></div>';
   h+='<div class="known">换一条弦：直线 y=2x+8，抛物线仍是 y=x²。交点、跨度、比例都要重判，上一条弦的关系不能照抄。辅助线仍要自己重新构造。</div>';
   h+=q5BuildHTML(1);
-  h+='<div class="task"><p>拖动 P 看拼尺总长。锁定面积最大位置的预测，再猜这条弦上 S 与 D 的关系，最后写最大 D 与最大面积。</p></div>';
+  h+='<div class="task"><p>拖动 P 看拼尺两段此消彼长、总长变不变（数值提交关系猜想后揭示）。锁定面积最大位置的预测，再猜这条弦上 S 与 D 的关系，最后写最大 D 与最大面积。</p></div>';
   h+='<input type="range" min="-2" max="4" step="0.5" data-range="q5.x2" value="'+x+'" aria-label="P 的横坐标">';
-  h+='<div class="inrow"><span>P 的横坐标 x='+fmt(x)+(q.built2?"，D=PQ="+fmt(D):"")+
-   (q.built2&&D===0?"。端点处 D=0、S=0，比值 S/D 在这里没有意义，换个位置再猜关系。":"")+'</span></div>';
+  h+='<div class="inrow"><span>P 的横坐标 x='+fmt(x)+
+   (q.built2&&D===0?"。端点处 PQ 长为 0，比值 S/D 在这里没有意义，换个位置再猜关系。":"")+'</span></div>';
   if(!q.locked2) h+='<div class="inrow"><button class="btn primary" data-act="q5-lock2">锁定预测：面积最大在 x='+fmt(x)+'</button></div>';
   else h+='<div class="inrow"><span>预测已锁定在 x='+fmt(q.predict2)+
    (q.firstPredict2!=null&&q.firstPredict2!==q.predict2?"（首份预测 x="+fmt(q.firstPredict2)+" 保留）":"")+'</span>'+
@@ -581,7 +616,7 @@ function panelQ5(){ const q=S.q5;
    chip("q5.rel2","6d","S=6D",q.rel2==="6d")+
    chip("q5.rel2","chord","S=½·AB 长·D",q.rel2==="chord")+'</div>';
   if(!q.rel2Locked) h+='<div class="inrow"><button class="btn primary" data-act="q5-rel2">锁定关系猜想</button></div>';
-  else { h+='<div class="known">关系猜想已锁定。当前 S='+fmt(Sarea)+'，D='+fmt(D)+'，自己核对猜想。'+
+  else { h+='<div class="known">关系猜想已提交锁定，拼尺数值已揭示。对照拼尺总长核对你的关系，再自己算最大面积（当前 S、D 数值不预印）。'+
     (q.firstRel2&&q.firstRel2!==q.rel2?"（首份猜想保留在记录中）":"")+'</div>';
    h+='<div class="inrow">'+numInput("q5.dmax2",q.dmax2,"最大 D=")+numInput("q5.smax2",q.smax2,"最大面积 S=")+
     '<button class="btn primary" data-act="q5-check2">提交换弦验证</button></div>'; }
@@ -599,11 +634,11 @@ function panelQ5(){ const q=S.q5;
  return h+fbHTML()+hintHTML("q5"); }
 function panelQ6(){ const q=S.q6;
  let h='<h2>实验六 换一条斜线（出口）</h2>'+progressHTML("q6");
- h+='<div class="known">独立挑战：实验手记已锁定，前面的结论不能翻看。图与数字要一起交。</div>';
+ h+='<div class="known">独立挑战：实验手记、顶部导航与导出已锁定，完成出口前不能回看前面实验。图与数字要一起交。</div>';
  if(q.stage===0){
   h+='<div class="task"><p>A：撤掉参照，自己复画差图。下图空白网格点落点作图——顶点、两个零点、左右分支都要有（点错再点一次可删）；再写出两个零点和峰顶坐标。只填数字、没有图不能过。</p></div>';
   h+='<div class="inrow"><span>已落点 '+q.drawPts.length+' 个</span>'+
-   '<button class="btn small" data-act="q6-clearpts">清空落点</button></div>';
+   '<button class="btn small" data-act="q6-clearpts">清空落点</button></div>'+ptsListHTML(q.drawPts);
   h+='<div class="inrow">'+numInput("q6.roots.0",q.roots[0],"零点 x=")+numInput("q6.roots.1",q.roots[1],"零点 x=")+'</div>';
   h+='<div class="inrow">'+numInput("q6.peak.0",q.peak[0],"峰顶 x=")+numInput("q6.peak.1",q.peak[1],"峰顶 D=")+
    '<button class="btn primary" data-act="q6-checkA">提交 A</button></div>';
@@ -628,7 +663,7 @@ function panelQ6(){ const q=S.q6;
   '<button class="btn small" data-act="q6-checkB">重新核对 B</button></div>';
  h+='<div class="task"><p>C：新作品。抛物线 y=x²，直线 y=x+2。亲手落点画出差图，标出两交点之间最大的竖线段，并说明它为什么在两根中间。数字可填分数，如 2/5。</p></div>';
  h+='<div class="inrow"><span>差图已落点 '+q.cPts.length+' 个</span>'+
-  '<button class="btn small" data-act="q6-clearc">清空落点</button></div>';
+  '<button class="btn small" data-act="q6-clearc">清空落点</button></div>'+ptsListHTML(q.cPts);
  h+='<div class="inrow">'+numInput("q6.croots.0",q.croots[0],"零点 x=")+numInput("q6.croots.1",q.croots[1],"零点 x=")+'</div>';
  h+='<div class="inrow">'+numInput("q6.cpeak.0",q.cpeak[0],"峰顶 x=")+numInput("q6.cpeak.1",q.cpeak[1],"峰顶 D=")+'</div>';
  h+='<div class="inrow">'+numInput("q6.cseg.0",q.cseg[0],"最大竖段下端 y=")+numInput("q6.cseg.1",q.cseg[1],"最大竖段上端 y=")+'</div>';
@@ -641,7 +676,7 @@ function panelQ6(){ const q=S.q6;
  return h+fbHTML()+hintHTML("q6c"); }
 function panelRT(){ const q=S.rt;
  let h='<h2>延迟复测</h2>'+progressHTML("rt");
- h+='<div class="known">独立复测：实验手记已锁定。</div>';
+ h+='<div class="known">独立复测：实验手记、顶部导航与导出已锁定，完成复测前不能回看前面实验。</div>';
  if(q.stage===0){ h+='<div class="task"><p>隔日复测：抛物线 y=x²，直线 y=4x+n。写出只接触一次时的 n 和接触点横坐标。</p></div>';
   h+='<div class="inrow">'+numInput("rt.n",q.n,"n=")+numInput("rt.touch",q.touch,"接触点 x=")+
    '<button class="btn primary" data-act="rt-check0">提交隔日复测</button></div>';
@@ -666,8 +701,9 @@ function notesHTML(){
  const frames={
  q1:S.q1.samples.length?"你搬下的样本："+S.q1.samples.map(p=>"x="+fmt(p.x)+"（D="+fmt(p.d)+"）").join("、")+"。":"",
  q2:(S.q2.guessLocked?"你的首猜临界 n="+esc(S.q2.guess)+"。":"")+
-    (Object.keys(S.q2.frames).length?"你截的帧："+Object.keys(S.q2.frames).map(k=>"n="+fmt2(S.q2.frames[k])).join("、")+"。":""),
- q3:S.q3.frames.length?"你存的帧："+S.q3.frames.map(f=>"m="+fmt(f.m)+"（"+f.cnt+" 个交点）").join("、")+"。":"",
+    (Object.keys(S.q2.frames).length?"你截的帧（首次落点保留）："+Object.keys(S.q2.frames).map(k=>"n="+fmt2(S.q2.frames[k])).join("、")+
+     ((S.q2.frameLog||[]).length>Object.keys(S.q2.frames).length?"；重截另记 "+((S.q2.frameLog||[]).length-Object.keys(S.q2.frames).length)+" 次，不覆盖首次":"")+"。":""),
+ q3:S.q3.frames.length?"你存的帧："+S.q3.frames.map(f=>"m="+fmt(f.m)).join("、")+"。":"",
  q4:S.q4.predict!=null?"你的预测锁定在 x="+fmt(S.q4.predict)+"；验证过的位置："+S.q4.visited.map(v=>"x="+fmt(v)).join("、")+"。":"",
  q5:(S.q5.firstPredict!=null?"你的首份位置预测 x="+fmt(S.q5.firstPredict)+"。":"")+
     (S.q5.firstPredict2!=null?"换弦首份预测 x="+fmt(S.q5.firstPredict2)+"。":""),
@@ -675,44 +711,59 @@ function notesHTML(){
  return EXPS.map(e=>{ const done=S.done[e.id];
   return "<p><b>"+e.name+"</b>"+(frames[e.id]?"<br>"+frames[e.id]:"")+
    (done?"<br>"+lines[e.id]+(hintUsed(e.id)?"（用过提示，不记独立完成）":""):"<br>待完成")+"</p>"; }).join(""); }
-function render(){ $("#nav").innerHTML=EXPS.map((e,i)=>
-  '<button data-nav="'+e.id+'" class="'+(S.cur===e.id?"cur":"")+'" '+(unlocked(i)?"":"disabled")+'>'+
+function render(){ const locked=exitLocked();
+ $("#nav").innerHTML=EXPS.map((e,i)=>
+  '<button data-nav="'+e.id+'" class="'+(S.cur===e.id?"cur":"")+'" '+
+  ((unlocked(i)&&!(locked&&e.id!==S.cur))?"":"disabled")+'>'+
   e.name+(S.done[e.id]?' <span class="st">✓</span>':"")+'</button>').join("");
  $("#main").innerHTML=graphSVG(); $("#caption").textContent=CAPTIONS[S.cur];
  $("#panel").innerHTML=PANELS[S.cur]();
  $("#notesCard").classList.toggle("hidden",!S.notesOpen);
  $("#notes").innerHTML=notesHTML();
- $("#testBtn").textContent=S.test?"退出测试模式":"测试模式";
+ const tb=$("#testBtn");
+ tb.textContent=S.test?"退出测试模式（家长）":"测试模式（家长）";
+ tb.classList.toggle("hidden",!(parentEntry||parentRevealed||S.test));
+ $("#exportBtn").disabled=locked;
  save(); }
 /* ---------- actions ---------- */
 function q2NoteSeen(){ const q=S.q2;
  [-1.01,-1,-0.99].forEach(v=>{ if(Math.abs(q.n-v)<1e-9&&!q.seen.includes(v)) q.seen.push(v); }); }
 function q4Visit(x){ if(!S.q4.visited.includes(x)) S.q4.visited.push(x); }
 const ACTIONS={
- "toggle-test":()=>{ if(!S.test){ snapshot=JSON.stringify(S); S.test=true;
-    fb("info","测试模式：进度不保存，退出后恢复进入前的页面与进度。"); }
-   else { S=JSON.parse(snapshot); S.test=false; snapshot=null;
+ "toggle-test":()=>{ if(!S.test){ if(!(parentEntry||parentRevealed)) return;
+    snapshot=JSON.stringify(S); S.test=true;
+    fb("info","测试模式（家长）：进度不保存，退出后恢复进入前的页面与进度，按钮重新隐藏。"); }
+   else { S=JSON.parse(snapshot); S.test=false; snapshot=null; parentRevealed=false;
     fb("info","已退出测试模式，恢复进入前的页面与正式进度。"); } },
  "toggle-notes":()=>{ S.notesOpen=!S.notesOpen; },
- "export":()=>{ const blob=new Blob([JSON.stringify(S,null,2)],{type:"application/json"});
+ "export":()=>{ if(exitLocked()){ fb("bad","出口/复测进行中，导出已锁定；完成后再导出。"); return; }
+   const blob=new Blob([JSON.stringify(S,null,2)],{type:"application/json"});
    const a=document.createElement("a"); a.href=URL.createObjectURL(blob); a.download="quad05-record.json"; a.click(); },
- "hint":key=>{ S.hints[key]=Math.min(3,(S.hints[key]||0)+1); },
+ "hint":key=>{ const n=S.hints[key]||0, cap=hintCap(key);
+   if(!S.test&&n>=cap){ fb("info","出口与复测最多一级提示。"); return; }
+   if(!S.test&&(S.attempts[key]||0)<=n){
+     fb("bad","提示还没解锁：先自己提交一次可判的答案（空交、格式错、同一内容重复交不算），再来要提示。每多一级提示，要再提交一次。"); return; }
+   S.hints[key]=Math.min(cap,n+1); },
  "sign":path=>{ const v=String(getPath(path)||"");
    revokeFor(path);
    setPath(path,v.startsWith("-")||v.startsWith("−")?v.slice(1):"-"+v); },
  /* 实验一 */
  "q1-move":()=>{ const q=S.q1,x=q.x,d=D1(x);
    const truth=d>0?"pos":(d<0?"neg":"zero");
+   if(q.sign) attempt("q1","move:"+x+":"+q.sign);
    if(!q.sign) fb("bad","先判断 D 的符号，再把这一根搬到下图。");
    else if(q.sign!==truth) fb("bad","符号判错了：看绿色竖线两端，哪个端点在上面？有向差保留上下次序，取绝对值会丢掉它。");
-   else { if(!q.samples.some(p=>p.x===x)) q.samples.push({x,d});
+   else { const dup=q.samples.some(p=>p.x===x);
+     if(!dup) q.samples.push({x,d});
+     if(dup){ fb("info","x="+fmt(x)+" 的样本已搬过，保留首次样本，不覆盖。换一个位置继续集样本。"); return; }
      if(q1CatsDone()&&!S.stepsDone["q1:1"]){ markDone("q1",1);
        fb("good","四类样本集齐：x="+fmt(x)+" 处 D="+fmt(d)+" 已搬到下图同一横坐标。现在落点补画差图。"); }
      else fb("good","已搬到下图：x="+fmt(x)+" 处 D="+fmt(d)+(d<0?"，差点落在横轴下方。":d>0?"，差点落在横轴上方。":"，差点落在横轴上。")); } },
  "q1-clearpts":()=>{ S.q1.drawPts=[]; },
  "q1-draw":()=>{ const q=S.q1;
+   if(q.drawPts.length) attempt("q1","draw:"+q.drawPts.map(ptTxt).join("|"));
    const j=drawJudge(q.drawPts,D1,1,4,-1,3);
-   if(!j.ok) fb("bad",drawWhyText(j.why));
+   if(!j.ok) fb("bad",drawWhyText(j.why,j.bad,j.dupY));
    else { q.drawn=true; markDone("q1",2);
      fb("good","差图补画成立。现在揭示差曲线：D=(2x+3)−x²=4−(x−1)²，顶点 (1,4)，零点 −1 与 3。你的样本点都落在这条曲线上。"); } },
  "q1-flags":()=>{ const q=S.q1;
@@ -720,6 +771,7 @@ const ACTIONS={
    q.flags=[num(q.flagIn[0]),num(q.flagIn[1])];
    fb("info","已按填数落旗："+q.flags.map(fmt).join("、")+"。核对无误后提交。"); },
  "q1-check":()=>{ const q=S.q1;
+   if(q.flags.length===2) attempt("q1","flags:"+q.flags.slice().sort((a,b)=>a-b).join(","));
    if(q.flags.length!==2) fb("bad","先插两面旗：点上图落旗，或填数后点「按填数落旗」。");
    else if(q.flags.slice().sort((a,b)=>a-b).join(",")==="-1,3"){ q.flagDone=true; markDone("q1",0);
      fb("good","对：从左往右走，在 x=−1 处直线由下到上、在 x=3 处由上到下，两处交换上下，也就是两交点的横坐标。现在引入有向差 D，把每一根竖线搬到下图。"); }
@@ -736,33 +788,40 @@ const ACTIONS={
    if(!q.guessLocked){ fb("bad","先锁定临界猜想，再截帧。"); return; }
    const n=q.n, cnt=Math.abs(n+1)<1e-9?1:(n<-1?0:2);
    const want={two:2,one:1,none:0}[kind];
-   if(cnt!==want) fb("bad","当前 n="+fmt2(n)+" 时交点有 "+cnt+" 个，不是这一帧要的个数。继续平移。");
-   else { q.frames[kind]=n; q2NoteSeen();
-     fb("good","截取成功：n="+fmt2(n)+" 时交点 "+cnt+" 个。"); } },
+   attempt("q2","frame:"+kind+":"+n);
+   if(cnt!==want) fb("bad","这一帧与你选的交点个数对不上。继续平移，自己数图上交点再截。");
+   else { if(!q.frameLog) q.frameLog=[];
+     const first=q.frames[kind]==null;
+     q.frameLog.push({kind,n});
+     if(first) q.frames[kind]=n;
+     q2NoteSeen();
+     fb("good",first?"截取成功：首次帧 n="+fmt2(n)+" 已存下，保留不覆盖。"
+       :"重截已另记：首次帧 n="+fmt2(q.frames[kind])+" 保留，本次 n="+fmt2(n)+" 不覆盖首次落点。"); } },
  "q2-check":()=>{ const q=S.q2;
    if(!(q.frames.two!=null&&q.frames.one!=null&&q.frames.none!=null)){
      fb("bad","证据还不完整：先截齐两个交点、恰好一个、没有交点三帧，再提交临界值。"); return; }
    if(!checkNums([q.crit,q.touch])) return;
+   attempt("q2","crit:"+q.crit+":"+q.touch);
    const c=num(q.crit),t=num(q.touch);
    if(near(c,-1,1e-6)&&near(t,1,1e-6)){ q.critDone=true; q2NoteSeen();
      fb("good","对：n=−1 时相切于 (1,1)。你的首猜是 "+esc(q.guess)+
       (near(num(q.guess),-1,1e-6)?"，猜中了。":"，与临界值对照一下。")+
       "现在用微调按钮亲手比较临界两旁 0.01。"); }
-   else if(near(c,-1,1e-6)) fb("bad","临界 n 对了，接触点横坐标不对：接触点同时在抛物线和直线上。");
-   else fb("bad","还不对。看你截的三帧：交点个数改变发生在哪两个 n 之间？平移到恰好一个交点处读 n。"); },
+   else fb("bad","临界值与接触点有一项对不上你截的三帧。回到恰好一个交点的帧读数，再提交。"); },
  "q2-near":()=>{ const q=S.q2;
+   if(q.near.up&&q.near.down&&q.reason) attempt("q2","near:"+q.near.up+q.near.down+q.reason);
    if(q.seen.length<3){ fb("bad","先亲手比较完三个位置：用微调按钮走到 n=−1.01、−1、−0.99。已比较 "+
      q.seen.length+" 个。"); return; }
    if(q.near.up==="2"&&q.near.down==="0"&&q.reason==="same"){ markDone("q2",1); markDone("q2",2);
      fb("good","对：n=−0.99 时两个交点（横坐标 0.9 与 1.1），n=−1 时碰到一次，n=−1.01 时没有。接触点两侧差同号，所以碰到不交换上下。"); }
-   else if(q.reason==="swap"||q.reason==="one")
-     fb("bad","理由不对：碰到那一刻差为零，但接触点两侧差同号，直线始终在同一侧，所以不交换上下。回扣实验一的差图看。");
-   else fb("bad","再核对你微调时看到的：临界上方差图峰顶在横轴上方，下方峰顶在横轴下方。峰顶与横轴交几次？"); },
+   else fb("bad","两旁个数与理由有一项对不上你微调时看到的图象。对照三个位置、回扣实验一的差图再想。"); },
  /* 实验三 */
  "q3-frame":()=>{ const q=S.q3,m=q.m;
-   const cnt=Math.abs(m)<2?0:(Math.abs(m)===2?1:2);
-   if(!q.frames.some(f=>f.m===m)) q.frames.push({m,cnt});
-   fb("info","已存 "+q.frames.length+" 帧。本帧核对：m="+fmt(m)+" 时交点 "+cnt+" 个。"); },
+   const cnt=Math.abs(Math.abs(m)-2)<1e-9?1:(Math.abs(m)<2?0:2);
+   attempt("q3","frame:"+m);
+   if(q.frames.some(f=>f.m===m)){ fb("info","m="+fmt(m)+" 的帧已存过，保留首次记录，不覆盖。已存 "+q.frames.length+" 帧。"); return; }
+   q.frames.push({m,cnt});
+   fb("info","已存 "+q.frames.length+" 帧（m="+fmt(m)+"）。这一帧有几个交点，自己数图上交点。"); },
  "q3-topart":()=>{ S.q3.phase=1; S.q3.m=0.5;
    fb("info","去 m 轴分区：旗插在哪里，由你存下的帧决定。"); },
  "q3-back":()=>{ S.q3.phase=0; fb("info","回来继续存帧，已存 "+S.q3.frames.length+" 帧。"); },
@@ -792,12 +851,14 @@ const ACTIONS={
        if(lo!=null&&lo>=-2&&hi!=null&&hi<=2) return "0"; }
      if(lo!=null&&hi!=null&&lo>=-2&&hi<=2) return "0";
      return null; };
+   if(segs.every((_,i)=>q.regions["seg"+i]!=null))
+     attempt("q3","part:"+q.flags.slice().sort((a,b)=>a-b).join(",")+":"+
+       segs.map((_,i)=>q.regions["seg"+i]).join(""));
    for(let i=0;i<segs.length;i++){
      const truth=segTruth(segs[i]);
-     if(truth==null){ fb("bad","有一段里交点个数不止一种："+q3SegLabel(segs[i])+
-       " 内部还藏着改变处。旗数或位置还要调整，自己决定再插。"); return; }
+     if(truth==null){ fb("bad","有一段里交点个数不止一种：旗数或位置还要调整，自己决定再插。"); return; }
      if(q.regions["seg"+i]!=null&&q.regions["seg"+i]!==truth){
-       fb("bad","有一段判断不对："+q3SegLabel(segs[i])+"。对照你存的帧，取段内一个斜率看交点个数。"); return; } }
+       fb("bad","有一段判断不对。对照你存的帧，逐段取段内一个斜率自己数交点。"); return; } }
    if(segs.some((_,i)=>q.regions["seg"+i]==null)){
      fb("bad","还有段没判断：逐段选交点个数再提交。"); return; }
    markDone("q3",0); markDone("q3",1); q.phase=2; q.m=0.5;
@@ -810,17 +871,20 @@ const ACTIONS={
    fb("info","首猜已锁定："+esc(q[key])+" 条。现在旋转斜率存帧验证。"); },
  "q3-frame2":()=>{ const q=S.q3,m=q.m;
    let cnt,arr;
-   if(q.phase===3){ cnt=m===0?1:2; arr=q.frames00; }
+   if(q.phase===3){ cnt=Math.abs(m)<1e-9?1:2; arr=q.frames00; }
    else { cnt=2; arr=q.frames01; }
-   if(!arr.some(f=>f.m===m)) arr.push({m,cnt});
-   fb("info","已存 "+arr.length+" 帧。本帧核对：m="+fmt(m)+" 时交点 "+cnt+" 个。"); },
+   attempt("q3","frame"+q.phase+":"+m);
+   if(arr.some(f=>f.m===m)){ fb("info","m="+fmt(m)+" 的帧已存过，保留首次记录，不覆盖。已存 "+arr.length+" 帧。"); return; }
+   arr.push({m,cnt});
+   fb("info","已存 "+arr.length+" 帧（m="+fmt(m)+"）。这一帧有几个交点，自己数图上交点。"); },
  "q3-verify":()=>{ const q=S.q3;
    if(q.phase===3){ const f=q.frames00;
      const hasTan=f.some(v=>v.cnt===1), hasPos=f.some(v=>v.m>0), hasNeg=f.some(v=>v.m<0);
      if(!(hasTan&&hasPos&&hasNeg)){
        fb("bad","证据还不完整：要存下切线帧，并存下斜率为正、为负的帧对照，再提交结论。已存 "+f.length+" 帧。"); return; }
      if(!q.r00){ fb("bad","提交前先主动修正或确认猜想：对照帧证据，现在判断切线有几条？"); return; }
-     if(q.r00!=="1"){ fb("bad","修正后的判断与帧证据对不上：你存的帧里恰好一个交点的有几条？对照后再改判断。"); return; }
+     attempt("q3","verify3:"+q.r00);
+     if(q.r00!=="1"){ fb("bad","修正后的判断与帧证据对不上。对照你存的每一帧再改判断。"); return; }
      q.phase=4; q.m=0.5;
      fb("good","验证成立：经过 (0,0) 的切线只有一条，就是 m=0 的横轴，切于原点；斜率非零时都有两个交点。你的首猜是 "+
       esc(q.g00)+" 条"+(q.g00==="1"?"，猜中了。":"，你已主动修正为 1 条。")+"固定点再搬到 (0,1)，先猜条数。"); }
@@ -830,44 +894,44 @@ const ACTIONS={
      if(!(distinct>=3&&hasPos&&hasNeg)){
        fb("bad","证据还不完整：至少存三个不同斜率的帧，正、负斜率都要有，再提交结论。已存 "+f.length+" 帧。"); return; }
      if(!q.r01){ fb("bad","提交前先主动修正或确认猜想：对照帧证据，现在判断切线有几条？"); return; }
-     if(q.r01!=="0"){ fb("bad","修正后的判断与帧证据对不上：你存的每一帧交点个数都是几？对照后再改判断。"); return; }
+     attempt("q3","verify5:"+q.r01);
+     if(q.r01!=="0"){ fb("bad","修正后的判断与帧证据对不上。对照你存的每一帧再改判断。"); return; }
      markDone("q3",2); q.phase=6;
      fb("good","验证成立：经过 (0,1) 的直线总与抛物线有两个交点，切线有零条。你的首猜是 "+
       esc(q.g01)+" 条"+(q.g01==="0"?"，猜中了。":"，你已主动修正为 0 条。")+
       "最后用判别式解释条数为什么随固定点变。"); } },
  "q3-disc":()=>{ const q=S.q3;
-   if(q.disc!=="m2-4"){ fb("bad","判别式不对：把 y=mx−1 代入 y=x² 整理成关于 x 的方程，再算 b²−4ac。"); return; }
-   if(q.discWhy!=="sign"){ fb("bad","理由不对：想一想交点个数由判别式什么决定，固定点搬家改了方程的哪一项。"); return; }
+   if(q.disc&&q.discWhy) attempt("q3","disc:"+q.disc+":"+q.discWhy);
+   if(q.disc!=="m2-4"||q.discWhy!=="sign"){
+     fb("bad","判别式与理由有一项对不上。把 y=mx−1 代入 y=x² 整理成关于 x 的方程，再想固定点搬家改了哪一项。"); return; }
    markDone("q3",3);
    fb("good","解释成立：过 (0,−1) 时 Δ=m²−4，m=±2 时 Δ=0 相切；过 (0,0) 时 Δ=m²，只在 m=0 时为零；过 (0,1) 时 Δ=m²+4 恒正，永远两个交点、没有切线。"); },
  /* 实验四 */
  "q4-lock":()=>{ const q=S.q4; q.predict=q.x; q.locked=true; q.vx=q.x; q.visited=[q.x];
    markDone("q4",0);
-   fb("info","预测已锁定在 x="+fmt(q.predict)+"，灰色虚线保留。差图在下方，点峰顶反查竖线段。"); },
- "q4-peakclick":()=>{ const q=S.q4; q.vx=1; q4Visit(1);
-   fb("good","已点峰顶：上图验证线同步落到 x=1，点亮竖线段 (1,1) 到 (1,5)，长 4。再拖回 x=0 比较，并自己找区间外竖距更大的反例。"); },
+   attempt("q4","predict:"+q.predict);
+   fb("info","预测已锁定在 x="+fmt(q.predict)+"，灰色虚线保留。自己拖动验证线比较竖线段长短，找弦内最长位置。"); },
  "q4-check":()=>{ const q=S.q4;
    if(!checkNums([q.peak[0],q.peak[1],q.seg[0],q.seg[1]])) return;
+   attempt("q4","check:"+q.peak.join(",")+":"+q.seg.join(","));
    const pxv=num(q.peak[0]),pd=num(q.peak[1]),lo=num(q.seg[0]),hi=num(q.seg[1]);
    if(near(pxv,1,1e-6)&&near(pd,4,1e-6)&&near(lo,1,1e-6)&&near(hi,5,1e-6)){ markDone("q4",1);
      fb("good","对：差图峰顶 (1,4) 回指原图 x=1 上的线段，下端 (1,1)、上端 (1,5)，长 4。"+
       (q.predict===1?"你的预测也对。":"你的预测在 x="+fmt(q.predict)+"，与峰顶位置对照一下。")); }
-   else if(near(pd,4,1e-6)&&!near(pxv,1,1e-6)) fb("bad","最大值 4 报对了，位置不对。差图峰顶的横坐标就是原图竖线段所在的 x，随意放在弦上不算。");
-   else if(near(pxv,1,1e-6)&&near(pd,4,1e-6)) fb("bad","峰顶对了，线段端点不对：在峰顶横坐标处分别读抛物线和直线的纵坐标。");
-   else fb("bad","再读差图：峰顶横坐标定位置，纵坐标定长度，再回原图读两端。点下图峰顶可同步验证线。"); },
+   else fb("bad","最长位置、最大值与线段端点有一项对不上验证线读数。拖验证线比较长短定位置，再在该处读两端。"); },
  "q4-outside":()=>{ const q=S.q4;
+   if(q.outside) attempt("q4","outside:"+q.outside+":"+q.visited.join(","));
    const counter=q.visited.find(x=>(x<-1||x>3)&&Math.abs(D1(x))>4);
    const outside=q.visited.filter(x=>x<-1||x>3);
    if(counter==null){
      fb("bad",outside.length?
-       "你到过区间外，但竖距还不够大：继续往外找，自己决定位置，直到竖距超过弦内最大 4，再提交判断。":
+       "你到过区间外，但竖距还不够大：继续往外找，自己决定位置，直到竖距超过弦内最大，再提交判断。":
        "先自己找一个两交点之外的反例：把验证线拖到区间外，位置自己决定，竖距要比弦内最大还大，再提交判断。");
      return; }
    if(q.outside==="unbounded"){ markDone("q4",2);
      fb("good","对：你在 x="+fmt(counter)+" 找到竖距 "+fmt(Math.abs(D1(counter)))+
-      "，已经超过弦内最大 4；再往外竖距只会更大，没有上界。最大值 4 只在两交点之间成立。"); }
-   else if(q.outside==="perp") fb("bad","竖线段是竖直方向的，垂线距离要垂直于弦。两者不是一回事。");
-   else fb("bad","你自己找到的反例竖距已经超过 4。「全图最大为 4」已被推翻：最大值只在两交点之间成立。"); },
+      "，已经超过弦内最大；再往外竖距只会更大，没有上界。最大值只在两交点之间成立。"); }
+   else fb("bad","这个判断与你自己找到的区间外反例对不上。再想想继续往外走，竖距怎样变。"); },
  /* 实验五 */
  "q5-build":()=>{ const q=S.q5;
    if(q.stage===0){ q.building=true;
@@ -887,16 +951,13 @@ const ACTIONS={
    if(D1(q.x)===0){ fb("bad","P 在端点处 D=0、S=0，比值没有意义。把 P 拖到中间再猜关系。"); return; }
    if(!q.rel){ fb("bad","先选一个关系，再锁定猜想。"); return; }
    if(!q.firstRel) q.firstRel=q.rel;
-   q.relLocked=true;
-   fb("info","关系猜想已锁定。当前 S 与 D 的数值已显示，自己核对。"); },
+   q.relLocked=true; attempt("q5","rel:"+q.rel+":"+q.predict);
+   fb("info","关系猜想已提交锁定，拼尺数值已揭示。对照拼尺总长核对，再自己算最大面积。"); },
  "q5-check":()=>{ const q=S.q5;
    if(!checkNums([q.smax])) return;
-   if(q.rel==="chord"){ q.relLocked=false;
-     fb("bad","用斜弦长乘竖直距离不合格：那条高必须是垂线距离。竖线拆分用的高是两段水平距离，看拼尺总长。重新猜关系。"); return; }
-   if(q.rel!=="2d"){ q.relLocked=false;
-     fb("bad","关系不对：拼尺总长恒为 4，S=½·D·拼尺总长。重新猜关系，首份猜想已保留。"); return; }
-   if(q.predict!==1){ fb("bad","面积随 D 同步变化。你的预测位置与 D 最大处不一致，改判位置后再交。"); return; }
-   if(!near(num(q.smax),8,1e-6)){ fb("bad","最大面积不对：D 最大时面积最大，把 D 的最大值代入你锁定的关系。"); return; }
+   attempt("q5","check:"+q.rel+":"+q.predict+":"+q.smax);
+   if(q.rel!=="2d"||q.predict!==1||!near(num(q.smax),8,1e-6)){ q.relLocked=false;
+     fb("bad","关系、最大位置与最大面积有一项对不上拼尺证据。对照已揭示的拼尺数值与 P 的位置，重新锁定关系再交。首份猜想已保留。"); return; }
    markDone("q5",0); q.stage=1;
    fb("good","对：两段水平高拼起来恒为 4，S=½·D·4=2D。P=(1,1) 时 D 最大为 4，面积最大为 8。现在换弦 y=2x+8 再验。"); },
  "q5-lock2":()=>{ const q=S.q5;
@@ -912,37 +973,34 @@ const ACTIONS={
    if((2*q.x2+8)-q.x2*q.x2===0){ fb("bad","P 在端点处 D=0、S=0，比值没有意义。把 P 拖到中间再猜关系。"); return; }
    if(!q.rel2){ fb("bad","先选一个关系，再锁定猜想。"); return; }
    if(!q.firstRel2) q.firstRel2=q.rel2;
-   q.rel2Locked=true;
-   fb("info","关系猜想已锁定。当前 S 与 D 的数值已显示，自己核对。"); },
+   q.rel2Locked=true; attempt("q5","rel2:"+q.rel2+":"+q.predict2);
+   fb("info","关系猜想已提交锁定，拼尺数值已揭示。对照拼尺总长核对，再自己算最大 D 与最大面积。"); },
  "q5-check2":()=>{ const q=S.q5;
    if(!checkNums([q.dmax2,q.smax2])) return;
-   if(q.rel2==="2d"){ q.rel2Locked=false;
-     fb("bad","照抄上一条弦的 S=2D 在这里失效：这条弦的拼尺总长已经变了。看拼尺重新猜关系，首份猜想已保留。"); return; }
-   if(q.rel2==="chord"){ q.rel2Locked=false;
-     fb("bad","用斜弦长乘竖直距离不合格：那条高必须是垂线距离。看拼尺的两段水平高。重新猜关系。"); return; }
-   if(q.rel2!=="3d"){ q.rel2Locked=false;
-     fb("bad","关系不对：S=½·D·拼尺总长，先读拼尺总长再猜。首份猜想已保留。"); return; }
-   if(q.predict2!==1){ fb("bad","面积随 D 同步变化。你的预测位置与 D 最大处不一致，改判位置后再交。"); return; }
-   if(!near(num(q.dmax2),9,1e-6)){ fb("bad","最大 D 不对：拖动 P 到你锁定的位置读 D，或写差图顶点纵坐标。"); return; }
-   if(!near(num(q.smax2),27,1e-6)){ fb("bad","最大面积不对：把最大 D 代入你锁定的关系。"); return; }
+   attempt("q5","check2:"+q.rel2+":"+q.predict2+":"+q.dmax2+":"+q.smax2);
+   if(q.rel2!=="3d"||q.predict2!==1||!near(num(q.dmax2),9,1e-6)||!near(num(q.smax2),27,1e-6)){
+     q.rel2Locked=false;
+     fb("bad","关系、最大位置与数值有一项对不上这条弦的拼尺证据。上一条弦的结论不能照抄；对照已揭示的拼尺数值重新锁定关系再交。首份猜想已保留。"); return; }
    markDone("q5",1); q.stage=2;
    fb("good","对：新交点横坐标 −2 与 4，水平跨度 6，拼尺总长 6，S=3D；最大 D=9，最大面积 27。最后总结一般关系。"); },
  "q5-general":()=>{ const q=S.q5;
-   if(q.general==="chord"){ fb("bad","用斜弦长乘竖直距离不合格：那条高必须是垂线距离。回看拼尺：两段水平高拼起来的总长是什么？"); return; }
-   if(q.general!=="half"){ fb("bad","一般关系不对：两条弦的拼尺总长分别是跨度，面积是 ½·D·拼尺总长。把跨度写成 xA、xB 的式子再选。"); return; }
+   if(q.general) attempt("q5","general:"+q.general);
+   if(q.general!=="half"){ fb("bad","一般关系与两条弦的拼尺证据对不上。回看拼尺：两段水平高拼起来的总长是什么？"); return; }
    markDone("q5",2);
    fb("good","总结成立：S=½(xB−xA)D。决定比例的是水平跨度，不是弦长；换弦先重判跨度。"); },
  /* 实验六 */
  "q6-clearpts":()=>{ S.q6.drawPts=[]; },
  "q6-clearc":()=>{ S.q6.cPts=[]; if(S.stepsDone["q6:2"]) unmark("q6",2); },
  "q6-checkA":()=>{ const q=S.q6;
+   if(q.drawPts.length||[q.roots[0],q.roots[1],q.peak[0],q.peak[1]].every(v=>numState(v)==="ok"))
+     attempt("q6a","A:"+q.drawPts.map(ptTxt).join("|")+":"+q.roots.join(",")+":"+q.peak.join(","));
    const j=drawJudge(q.drawPts,D1,1,4,-1,3);
-   if(!j.ok){ fb("bad",drawWhyText(j.why)); return; }
+   if(!j.ok){ fb("bad",drawWhyText(j.why,j.bad,j.dupY)); return; }
    if(!checkNums([q.roots[0],q.roots[1],q.peak[0],q.peak[1]])) return;
    if(pairEq(q.roots,-1,3)&&near(num(q.peak[0]),1,1e-6)&&near(num(q.peak[1]),4,1e-6)){
      markDone("q6",0); q.stage=1;
      fb("good","A 对：差图亲手画得出，零点 −1、3，峰顶 (1,4)。进入 B：直线改向，位置要重判。"); }
-   else fb("bad","图画对了，数字与图对不上：零点读差曲线与横轴交点，峰顶读最高点坐标。"); },
+   else fb("bad","数字与你画的图对不上：零点与峰顶都从自己的落点图上读，再提交。"); },
  "q6-block":()=>{ const q=S.q6;
    if(q.firstBpredict==null) q.firstBpredict=q.bx;
    q.bpredict=q.bx; q.blocked=true;
@@ -951,33 +1009,35 @@ const ACTIONS={
    fb("info","首份预测 x="+fmt(S.q6.firstBpredict)+" 已保留。重新拖动再锁定。"); },
  "q6-checkB":()=>{ const q=S.q6;
    if(!checkNums([q.broots[0],q.broots[1],q.bmax,q.bseg[0],q.bseg[1]])) return;
+   attempt("q6b","B:"+q.bpredict+":"+q.broots.join(",")+":"+q.bmax+":"+q.bseg.join(","));
    const lo=num(q.bseg[0]),hi=num(q.bseg[1]);
    if(pairEq(q.broots,-3,1)&&near(num(q.bmax),4,1e-6)&&near(lo,1,1e-6)&&near(hi,5,1e-6)&&q.bpredict===-1){
      markDone("q6",1); q.stage=2;
      fb("good","B 对：交点 (−3,9)、(1,1)，最大竖距 4 在 x=−1，线段 (−1,1) 到 (−1,5)。最大值没变，位置搬了家。进入 C 新作品。"); }
-   else if(q.bpredict===1) fb("bad","你沿用了旧位置 x=1。直线改向后差图对称轴也变了，先重做高度差再找峰顶。");
-   else if(near(num(q.bmax),4,1e-6)) fb("bad","最大竖距 4 对了，其余不对：交点横坐标是新差图的零点，线段在峰顶横坐标处读两端。");
-   else fb("bad","先解 x²=−2x+3 得交点，再写差图找峰顶。"); },
+   else fb("bad","预测位置、交点、最大竖距与线段有一项对不上。直线改向后先重做高度差，再找峰顶。"); },
  "q6-checkC":()=>{ const q=S.q6, fn=x=>(x+2)-x*x;
+   if(q.cPts.length||[q.croots[0],q.croots[1],q.cpeak[0],q.cpeak[1],q.cseg[0],q.cseg[1]]
+        .every(v=>numState(v)==="ok"))
+     attempt("q6c","C:"+q.cPts.map(ptTxt).join("|")+":"+q.croots.join(",")+":"+
+       q.cpeak.join(",")+":"+q.cseg.join(",")+":"+q.creason);
    const j=drawJudge(q.cPts,fn,0.5,2.25,-1,2);
-   if(!j.ok){ fb("bad",drawWhyText(j.why)); return; }
+   if(!j.ok){ fb("bad",drawWhyText(j.why,j.bad,j.dupY)); return; }
    if(!checkNums([q.croots[0],q.croots[1],q.cpeak[0],q.cpeak[1],q.cseg[0],q.cseg[1]])) return;
-   if(!pairEq(q.croots,-1,2)){ fb("bad","零点与你的差图对不上：读差曲线与横轴的两个交点。"); return; }
-   if(!(near(num(q.cpeak[0]),0.5,1e-6)&&near(num(q.cpeak[1]),2.25,1e-6))){
-     fb("bad","峰顶不对：横坐标在两零点正中间，纵坐标是该处差值，可填分数。"); return; }
-   if(!(near(num(q.cseg[0]),0.25,1e-6)&&near(num(q.cseg[1]),2.5,1e-6))){
-     fb("bad","最大竖段端点不对：在峰顶横坐标处分别读抛物线与直线的纵坐标，可填分数。"); return; }
-   if(q.creason!=="mid"){ fb("bad","理由不对：最大竖段的位置由差图顶点决定，想一想顶点横坐标与两零点的关系。"); return; }
+   if(!pairEq(q.croots,-1,2)||!(near(num(q.cpeak[0]),0.5,1e-6)&&near(num(q.cpeak[1]),2.25,1e-6))||
+      !(near(num(q.cseg[0]),0.25,1e-6)&&near(num(q.cseg[1]),2.5,1e-6))||q.creason!=="mid"){
+     fb("bad","零点、峰顶、最大竖段与理由有一项对不上你的差图。数字可填分数；从自己的落点图上逐项读再提交。"); return; }
    markDone("q6",2);
    fb("good","C 对：差图零点 −1、2，峰顶 (1/2,9/4)，最大竖段从 (1/2,1/4) 到 (1/2,5/2)，在两根正中间。新斜线独立作品成立。"); },
  /* 复测 */
  "rt-check0":()=>{ const q=S.rt;
    if(!checkNums([q.n,q.touch])) return;
+   attempt("rt","rt0:"+q.n+":"+q.touch);
    if(near(num(q.n),-4,1e-6)&&near(num(q.touch),2,1e-6)){ markDone("rt",0); q.stage=1;
      fb("good","对：n=−4 时相切于 (2,4)。截距 n 不是接触点高度。"); }
    else fb("bad","写高度差，配方后看峰顶何时落在横轴上。"); },
  "rt-check1":()=>{ const q=S.rt;
    if(!checkNums([q.zeros[0],q.zeros[1],q.maxx,q.maxv])) return;
+   attempt("rt","rt1:"+q.zeros.join(",")+":"+q.maxx+":"+q.maxv);
    if(pairEq(q.zeros,0,3)&&near(num(q.maxx),1.5,1e-6)&&near(num(q.maxv),2.25,1e-6)){
      markDone("rt",1); q.stage=2;
      fb("good","对：差图 −x²+3x，零点 0、3，x=3/2 时最大竖距 9/4。最大值不在整数处，分数与小数都接受。"); }
@@ -1005,7 +1065,7 @@ function addPt(zone,gx,gy){
      if(Math.abs(sx-q.x2)>0.01) fb("bad","这个 Q 与 P 横坐标不同：这样拆，两段水平高拼不成一条尺。换一个与 P 同横坐标的弦上点。");
      else if(Math.abs(gy-(2*sx+8))>1.6) fb("bad","Q 要落在弦 AB 上：点弦上与 P 同横坐标的那一点。");
      else { q.built2=true; q.building2=false;
-       fb("good","辅助线 PQ 重新构造完成。看这条弦的拼尺总长，与上一条比较。"); } }
+       fb("good","辅助线 PQ 重新构造完成。看这条弦的拼尺两段，与上一条比较。"); } }
    else if(q.stage===0) q.x=Math.max(-1,Math.min(3,sx));
    else if(q.stage===1) q.x2=Math.max(-2,Math.min(4,sx)); }
   else if(S.cur==="q6"&&S.q6.stage===1&&!S.q6.blocked)
@@ -1015,9 +1075,7 @@ function addPt(zone,gx,gy){
   if(S.cur==="q1"){ if(q1CatsDone()&&!S.q1.drawn) togglePt(S.q1.drawPts,sx,sy);
    else if(!S.q1.drawn) fb("info","先集齐四类样本，再在下图落点补画差图。"); }
   else if(S.cur==="q4"&&S.q4.locked){
-   if(Math.abs(sx-1)<=0.5&&Math.abs(sy-4)<=1){ S.q4.vx=1; q4Visit(1);
-     fb("good","已点峰顶：上图验证线同步落到 x=1，点亮竖线段 (1,1) 到 (1,5)，长 4。"); }
-   else { S.q4.vx=Math.max(-2,Math.min(5,sx)); q4Visit(S.q4.vx); } }
+   S.q4.vx=Math.max(-2,Math.min(5,sx)); q4Visit(S.q4.vx); }
   else if(S.cur==="q6"&&S.q6.stage===0) togglePt(S.q6.drawPts,sx,sy);
   else if(S.cur==="q6"&&S.q6.stage===2){ togglePt(S.q6.cPts,sx,sy);
    if(S.stepsDone["q6:2"]) unmark("q6",2); }
@@ -1029,7 +1087,8 @@ function addPt(zone,gx,gy){
  render(); }
 document.addEventListener("click",ev=>{
  const nav=ev.target.closest("[data-nav]");
- if(nav&&!nav.disabled){ S.cur=nav.dataset.nav; FB={cls:"",txt:""}; render(); return; }
+ if(nav&&!nav.disabled){ if(exitLocked()&&nav.dataset.nav!==S.cur) return;
+   S.cur=nav.dataset.nav; FB={cls:"",txt:""}; render(); return; }
  const chipEl=ev.target.closest("[data-chip]");
  if(chipEl){ const i=chipEl.dataset.chip.lastIndexOf(":");
    const path=chipEl.dataset.chip.slice(0,i);
@@ -1059,11 +1118,20 @@ document.addEventListener("input",ev=>{
    else save();
    return; }
  const r=ev.target.closest("[data-range]");
- if(r){ setPath(r.dataset.range,Number(r.value));
+ if(r){ let rv=Number(r.value);
+   if(r.dataset.range==="q3.m") rv=Math.round(rv*10)/10;
+   setPath(r.dataset.range,rv);
    if(r.dataset.range==="q2.n") q2NoteSeen();
    if(r.dataset.range==="q4.vx") q4Visit(S.q4.vx);
    render(); }
 });
+/* 家长入口：长按标题 2 秒临时显示测试模式按钮 */
+(function(){ const c=document.getElementById("crumb"); let timer=null;
+ const clear=()=>{ if(timer){ clearTimeout(timer); timer=null; } };
+ c.addEventListener("pointerdown",()=>{ clear();
+  timer=setTimeout(()=>{ parentRevealed=true;
+   fb("info","家长入口：测试模式按钮已临时显示。"); render(); },2000); });
+ ["pointerup","pointerleave","pointercancel"].forEach(ev=>c.addEventListener(ev,clear)); })();
 window.__quad05={state:()=>S,render,notesHTML,addPt,drawJudge,num,
  setCur:id=>{S.cur=id;render();}};
 render();

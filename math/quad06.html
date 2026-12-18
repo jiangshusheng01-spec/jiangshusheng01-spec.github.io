@@ -123,16 +123,19 @@ const EXPS=[
 function fresh(){return{cur:"q1",test:false,notesOpen:false,hints:{},done:{},stepsDone:{},
  q1:{u:1,pred:"",pos:[],zero:null,neg:null,sum:"",prod:""},
  q2:{u:1,predict:"",locked:false,lo:"",hi:"",loInc:"",hiInc:"",c4:"",c9:""},
- q3:{crit:["","",""],seg:["","","",""],pt:["","",""]},
- q4:{lo:"-2",hi:"2",loInc:"closed",hiInc:"closed",saved:{}},
- q5:{h:2,k:1,saved:{},cond:{}},
- q6:{stage:0,seg:["","","",""],pt:["","",""],iso:"",lo:"",hi:"",loInc:"",hiInc:""},
+ q3:{crit:[],seg:[""],pt:[]},
+ q4:{lo:"0",hi:"2",loInc:"closed",hiInc:"closed",saved:{}},
+ q5:{h:2,k:-1,saved:{},cond:{}},
+ q6:{stage:0,crit:[],seg:[""],pt:[],drawA:[],drawB:[],iso:"",lo:"",hi:"",loInc:"",hiInc:""},
  rt:{stage:0,iso:"",lo:"",hi:"",loInc:"",hiInc:"",lo2:"",hi2:"",loInc2:"",hiInc2:"",iso2:""}};}
 let S=fresh(); let snapshot=null;
-try{const raw=localStorage.getItem("quad06-v1"); if(raw){const p=JSON.parse(raw); if(p&&p.q1) S=Object.assign(fresh(),p);}}catch(e){}
-function save(){ if(!S.test){try{localStorage.setItem("quad06-v1",JSON.stringify(S));}catch(e){}} }
+try{const raw=localStorage.getItem("quad06-v2"); if(raw){const p=JSON.parse(raw); if(p&&p.q1) S=Object.assign(fresh(),p);}}catch(e){}
+function save(){ if(!S.test){try{localStorage.setItem("quad06-v2",JSON.stringify(S));}catch(e){}} }
 function esc(s){return String(s).replace(/&/g,"&amp;").replace(/</g,"&lt;");}
-function num(v){ if(v===""||v==null) return NaN; const n=Number(String(v).replace("−","-")); return isFinite(n)?n:NaN; }
+function num(v){ if(v===""||v==null) return NaN; const t=String(v).trim().replace(/−/g,"-");
+ const m=t.match(/^([+-]?\d+(?:\.\d+)?)\s*\/\s*([+-]?\d+(?:\.\d+)?)$/);
+ if(m){ const d=Number(m[2]); return d===0?NaN:Number(m[1])/d; }
+ const n=Number(t); return isFinite(n)?n:NaN; }
 function fmt(n){ return String(Math.round(n*100)/100).replace("-","−"); }
 function near(v,t){ return isFinite(v)&&Math.abs(v-t)<=1e-9; }
 let FB={cls:"",txt:""};
@@ -146,13 +149,15 @@ function hintUsed(id){ return (S.hints[id]||0)>0; }
 const HINTS={
  q1:["拖 u 穿过 0，看两个交点怎样合在一起又消失。","两根到对称轴 x=1 的距离相等，中点不动。","和是两根相加，积把 1−√u 与 1+√u 相乘。"],
  q2:["先想左右根到各自边界的距离：左根离 −1 多远，右根离 4 多远。","两根都合法要同时满足：左根大于 −1，右根不大于 4。","碰边时单独数：开端碰到的根不算，闭端碰到的根算。"],
- q3:["临界点来自三件事：两根重合、左根碰边、右根碰边。","每个开段取一个 u 代回原图数，再涂色。","临界点本身单独数一次，不要并进相邻开段。"],
+ q3:["状态改变处插旗：想想两根重合、碰边分别发生在何时。","每个开段取一个 u 代回原图数，再涂色。","临界点本身单独数一次，不要并进相邻开段。"],
  q4:["根不动，只动窗口两端，开闭分开控制。","只保留一根：让另一根落在窗外，或正好落在开端上。","窗口退化成一个点也可以，只要那个点是根。"],
  q5:["先让整条图离开横轴，再让有交点的图整体离开窗。","两端同号只说明端点在横轴同侧，中间可以没有根，也可以根在窗外。","逐一检查：有没有根、对称轴在哪、两端符号。"],
- q6:["把全域上的根与窗内的合法根分成两行记录。","开端换边后，碰边时消失的是哪一根要重判。","孤立点不要漏：两根重合时也可能恰剩一个。"],
- rt:["等号照抄上次会错：先看这次哪端开、哪端闭。","左右两支分别看高度范围，顶点只算一次。","恰一个交点可能是一段，也可能再加一个孤立值。"]};
+ q6a:["先在空白图上落点画出曲线，再自己插旗分段。","开段取样代回，临界点逐个单独数。","孤立点不要漏：两根重合时也可能恰剩一个。"],
+ q6b:["开端换边后，碰边时消失的是哪一根要重判。","分别让两根碰到各自边界，解出 u 再查开闭。","孤立值来自两根重合。"],
+ rt0:["等号照抄上次会错：先看这次哪端开、哪端闭。","先写两根，再逐个查在不在窗口里。","碰边时两根可能都在，也可能都不在。"],
+ rt1:["左右两支分别看高度范围，顶点只算一次。","恰一个交点可能是一段，也可能再加一个孤立值。","横线过顶点时只有一个交点。"]};
 function hintHTML(id){ const n=S.hints[id]||0; let h="";
- for(let i=0;i<n;i++) h+='<div class="feedback info show">提示'+(i+1)+'：'+HINTS[id][i]+'</div>';
+ for(let i=0;i<n;i++) h+='<div class="feedback info show">提示'+(i+1)+'：'+esc(HINTS[id][i])+'</div>';
  if(n>0) h+='<div class="sub">用过提示后，本实验不记独立完成。</div>';
  if(n<3) h+='<div class="inrow"><button class="btn small" data-act="hint" data-arg="'+id+'">我卡住了，给我一个方向</button></div>';
  return h; }
@@ -206,8 +211,8 @@ function graphSVG(){ let s='<svg viewBox="0 0 '+W+' '+H+'" role="img" aria-label
   parab(1,S.q2.u); rootDots(S.q2.u,1,x=>x>-1&&x<=4);
   s+=label(3.4,6.4,"u="+fmt(S.q2.u),"var(--orig)");
  } else if(id==="q3"){ s+=band(-1,4,true,false,"窗口 (−1,4]");
-  parab(1,4); rootDots(4,1,x=>x>-1&&x<=4);
-  s+=label(3.2,6.4,"示意：u=4 时左根碰开端","var(--orig)");
+  parab(1,1); rootDots(1,1,x=>x>-1&&x<=4);
+  s+=label(3.2,6.4,"示意一帧：u=1","var(--orig)");
  } else if(id==="q4"){ const lo=num(S.q4.lo),hi=num(S.q4.hi);
   if(isFinite(lo)&&isFinite(hi)&&lo<=hi) s+=band(lo,hi,S.q4.loInc==="open",S.q4.hiInc==="open","你的窗口");
   parab(1,4); rootDots(4,1,x=>{ if(!isFinite(lo)||!isFinite(hi)) return false;
@@ -219,9 +224,12 @@ function graphSVG(){ let s='<svg viewBox="0 0 '+W+' '+H+'" role="img" aria-label
   s+=dot(0,k+h*h,"var(--curve)"); s+=dot(4,k+(4-h)*(4-h),"var(--curve)");
   if(k<0){ const r=Math.sqrt(-k); [h-r,h+r].forEach(x=>{ if(x>=X0&&x<=X1) s+=dot(x,0,"var(--bad)",false); }); }
   s+=label(3.3,7.4,"y=(x−h)²+k，h="+fmt(h)+"，k="+fmt(k),"var(--orig)");
- } else if(id==="q6"){ if(S.q6.stage===0){ s+=band(-1,4,true,false,"窗口 (−1,4]"); parab(1,1); rootDots(1,1,x=>x>-1&&x<=4); }
-  else { s+=band(-3,0,false,true,"窗口 [−3,0)"); parab(-1,1); rootDots(1,-1,x=>x>=-3&&x<0);
-   s+=label(2.6,7.4,"g(x)=(x+1)²−u","var(--orig)"); }
+ } else if(id==="q6"){ if(S.q6.stage===0){ s+=band(-1,4,true,false,"窗口 (−1,4]");
+   s+=label(2.4,7.4,"空白图：点网格落点画 f(x)=(x−1)²−1","var(--target)");
+   S.q6.drawA.forEach(pt=>{ s+=dot(pt[0],pt[1],"var(--target)"); }); }
+  else { s+=band(-3,0,false,true,"窗口 [−3,0)");
+   s+=label(2.2,7.4,"空白图：点网格落点画 g(x)=(x+1)²−1","var(--target)");
+   S.q6.drawB.forEach(pt=>{ s+=dot(pt[0],pt[1],"var(--target)"); }); }
  } else { s+=band(-1,4,false,true,"窗口 [−1,4)"); parab(1,4); rootDots(4,1,x=>x>=-1&&x<4); }
  return s+"</svg>"; }
 const CAPTIONS={q1:"拖 u 穿过 0。实心点是实根；先判断不同实根个数，再保存帧。",
@@ -229,7 +237,7 @@ const CAPTIONS={q1:"拖 u 穿过 0。实心点是实根；先判断不同实根�
  q3:"图上是 u=4 的一帧示意。参数轴在右侧面板，自己插临界点涂色。",
  q4:"u=4 固定，根 −1 与 3 不动。只改窗口两端位置与开闭。",
  q5:"窗口 (0,4)，橙点是两端函数值。拖 h、k 构造反例，两端须在横轴上方。",
- q6:"A 复画原分段；B 开端换到右头，碰边消失的根要重判。",
+ q6:"出口盲画：曲线已收起，点网格落点亲手画。手记已锁定。",
  rt:"复测：先看窗口哪端开、哪端闭，再数根。"};
 /* ---------- panels ---------- */
 function panelQ1(){ const q=S.q1;
@@ -264,17 +272,23 @@ function panelQ2(){ const q=S.q2;
    '<button class="btn primary" data-act="q2-edge">提交碰边个数</button></div>'; }
  return h+fbHTML()+hintHTML("q2"); }
 function segLabels(crit){ const c=crit.map(num);
- if(c.some(v=>!isFinite(v))) return ["最小临界点左侧","第一、二临界点之间","第二、三临界点之间","最大临界点右侧"];
- const s=[...c].sort((a,b)=>a-b);
- return ["u&lt;"+fmt(s[0]),fmt(s[0])+"&lt;u&lt;"+fmt(s[1]),fmt(s[1])+"&lt;u&lt;"+fmt(s[2]),"u&gt;"+fmt(s[2])]; }
+ if(!c.length) return ["整条参数轴"];
+ if(c.some(v=>!isFinite(v))) return crit.map((_,i)=>"第 "+(i+1)+" 段").concat(["最后一段"]);
+ const s=[...c].sort((a,b)=>a-b); const out=["u&lt;"+fmt(s[0])];
+ for(let i=0;i<s.length-1;i++) out.push(fmt(s[i])+"&lt;u&lt;"+fmt(s[i+1]));
+ out.push("u&gt;"+fmt(s[s.length-1])); return out; }
+function flagEditor(prefix,q){ let h='<div class="inrow"><button class="btn small" data-act="flag-add" data-arg="'+prefix+'">插一面旗</button>'+
+  '<span class="sub">旗的数目和位置由你决定</span></div>';
+ q.crit.forEach((v,i)=>{ h+='<div class="inrow">'+numInput(prefix+".crit."+i,v,"旗 u=")+
+  '<button class="btn small" data-act="flag-del" data-arg="'+prefix+":"+i+'">拔掉这面旗</button></div>'; });
+ segLabels(q.crit).forEach((lab,i)=>{ h+='<div class="inrow"><span>'+lab+'：</span>'+countChips(prefix+".seg."+i,q.seg[i]||"")+'</div>'; });
+ const cs=q.crit.map(num).filter(isFinite).sort((a,b)=>a-b);
+ cs.forEach((c,i)=>{ h+='<div class="inrow"><span>临界点 u='+fmt(c)+' 本身：</span>'+countChips(prefix+".pt."+i,q.pt[i]||"")+'</div>'; });
+ return h; }
 function panelQ3(){ const q=S.q3;
  let h='<h2>实验三 数一数还有几个</h2>'+progressHTML("q3");
- h+='<div class="task"><p>把整个参数轴按窗内合法根个数分段。先插入三个临界点，再给每个开段涂个数，最后每个临界点本身单独数。只涂开段、漏掉孤立点不算完成。</p></div>';
- h+='<div class="inrow">'+numInput("q3.crit.0",q.crit[0],"临界点 u=")+numInput("q3.crit.1",q.crit[1],"临界点 u=")+numInput("q3.crit.2",q.crit[2],"临界点 u=")+'</div>';
- const labs=segLabels(q.crit);
- labs.forEach((lab,i)=>{ h+='<div class="inrow"><span>'+lab+'：</span>'+countChips("q3.seg."+i,q.seg[i])+'</div>'; });
- const cs=q.crit.map(num).filter(isFinite).sort((a,b)=>a-b);
- cs.forEach((c,i)=>{ h+='<div class="inrow"><span>临界点 u='+fmt(c)+' 本身：</span>'+countChips("q3.pt."+i,q.pt[i])+'</div>'; });
+ h+='<div class="task"><p>把整个参数轴按窗内合法根个数分段。状态在哪里改变，就在哪里插旗；再给每个开段涂个数，每个临界点本身单独数。只涂开段、漏掉孤立点不算完成。</p></div>';
+ h+=flagEditor("q3",q);
  h+='<div class="inrow"><button class="btn primary" data-act="q3-check">提交整条参数轴</button></div>';
  return h+fbHTML()+hintHTML("q3"); }
 function panelQ4(){ const q=S.q4;
@@ -303,19 +317,21 @@ function panelQ5(){ const q=S.q5;
  return h+fbHTML()+hintHTML("q5"); }
 function panelQ6(){ const q=S.q6;
  let h='<h2>实验六 把开端换到另一头（出口）</h2>'+progressHTML("q6");
- if(q.stage===0){ h+='<div class="task"><p>A：收起参照，复画原窗口 (−1,4] 的合法根数分段。开段与临界点分别填。</p></div>';
-  const labs=["u&lt;0","0&lt;u&lt;4","4&lt;u&lt;9","u&gt;9"];
-  labs.forEach((lab,i)=>{ h+='<div class="inrow"><span>'+lab+'：</span>'+countChips("q6.seg."+i,q.seg[i])+'</div>'; });
-  [0,4,9].forEach((c,i)=>{ h+='<div class="inrow"><span>u='+c+' 本身：</span>'+countChips("q6.pt."+i,q.pt[i])+'</div>'; });
+ if(q.stage===0){ h+='<div class="task"><p>A：收起参照与手记。先点左侧空白网格落点，亲手画出 f(x)=(x−1)²−1（顶点、两零点、左右分支都要有落点）；再自己插旗，复画原窗口 (−1,4] 的合法根数分段。</p></div>';
+  h+='<div class="inrow"><span class="sub">已落点 '+q.drawA.length+' 个</span><button class="btn small" data-act="q6-clear-draw" data-arg="A">清除落点</button></div>';
+  h+=flagEditor("q6",q);
   h+='<div class="inrow"><button class="btn primary" data-act="q6-checkA">提交 A</button></div>';
+  return h+fbHTML()+hintHTML("q6a");
  } else if(q.stage===1){ h+='<div class="known">B：g(x)=(x+1)²−u，窗口 [−3,0)。开端换到了右头。</div>';
-  h+='<div class="task"><p>写出窗内恰好一个合法根时 u 的集合：一个孤立值，再加一段区间。等号取不取自己判。</p></div>';
+  h+='<div class="task"><p>先点空白网格落点画出 u=1 时的 g(x)=(x+1)²−1，再写窗内恰好一个合法根时 u 的集合：一个孤立值，再加一段区间。等号取不取自己判。</p></div>';
+  h+='<div class="inrow"><span class="sub">已落点 '+q.drawB.length+' 个</span><button class="btn small" data-act="q6-clear-draw" data-arg="B">清除落点</button></div>';
   h+='<div class="inrow">'+numInput("q6.iso",q.iso,"孤立值 u=")+'</div>';
   h+='<div class="inrow">'+numInput("q6.lo",q.lo,"区间左端")+incChips("q6.loInc",q.loInc)+'</div>';
   h+='<div class="inrow">'+numInput("q6.hi",q.hi,"区间右端")+incChips("q6.hiInc",q.hiInc)+
    '<button class="btn primary" data-act="q6-checkB">提交 B</button></div>';
+  return h+fbHTML()+hintHTML("q6b");
  } else h+='<div class="task"><p>出口完成：开端换边后，u=1 时右根被排除，u=4 时左根碰闭端仍在。等号不能照抄，要逐个碰边重数。</p></div>';
- return h+fbHTML()+hintHTML("q6"); }
+ return h+fbHTML(); }
 function panelRT(){ const q=S.rt;
  let h='<h2>延迟复测</h2>'+progressHTML("rt");
  if(q.stage===0){ h+='<div class="task"><p>隔日复测：图仍为 (x−1)²−u，窗口改成 [−1,4)。窗内恰好一个根时 u 是多少？写孤立值加一段区间。</p></div>';
@@ -329,9 +345,11 @@ function panelRT(){ const q=S.rt;
   h+='<div class="inrow">'+numInput("rt.iso2",q.iso2,"孤立值 t=")+
    '<button class="btn primary" data-act="rt-check1">提交隔周复测</button></div>';
  } else h+='<div class="task"><p>复测完成。</p></div>';
- return h+fbHTML()+hintHTML("rt"); }
+ return h+fbHTML()+hintHTML(q.stage===0?"rt0":"rt1"); }
 const PANELS={q1:panelQ1,q2:panelQ2,q3:panelQ3,q4:panelQ4,q5:panelQ5,q6:panelQ6,rt:panelRT};
-function notesHTML(){ const lines={
+function notesHTML(){ if(S.cur==="q6"||S.cur==="rt")
+  return "<p>出口与复测进行中，手记锁定。先独立完成，再回来对照。</p>";
+ const lines={
  q1:"u>0 根为 1±√u，和 2，积 1−u；u=0 重根 x=1；u<0 无实根。判别式大于 0 只管有没有根。",
  q2:"窗口 (−1,4] 两根都合法为 0<u<4。u=4 左根碰开端被排除，u=9 右根碰闭端仍合法，各剩 1 个。",
  q3:"合法根数：u<0 或 u>9 为 0 个；u=0 或 4≤u≤9 为 1 个；0<u<4 为 2 个。u=0 是孤立点，不能并进开段。",
@@ -340,7 +358,8 @@ function notesHTML(){ const lines={
  q6:"B 恰一个合法根为 u=0 或 1≤u≤4。u=1 右根被开端排除，u=4 左根碰闭端仍在。",
  rt:"隔日恰一个为 u=0 或 4<u<9。隔周恰一个交点为 t∈(0,3)∪{4}。"};
  return EXPS.map(e=>{ const done=S.done[e.id];
-  return "<p><b>"+e.name+"</b>"+(done?"："+esc(lines[e.id])+(hintUsed(e.id)?"（用过提示，不记独立完成）":""):"：待完成")+"</p>"; }).join(""); }
+  const used=e.id==="q6"?(hintUsed("q6a")||hintUsed("q6b")):e.id==="rt"?(hintUsed("rt0")||hintUsed("rt1")):hintUsed(e.id);
+  return "<p><b>"+e.name+"</b>"+(done?"："+esc(lines[e.id])+(used?"（用过提示，不记独立完成）":""):"：待完成")+"</p>"; }).join(""); }
 function render(){ $("#nav").innerHTML=EXPS.map((e,i)=>
   '<button data-nav="'+e.id+'" class="'+(S.cur===e.id?"cur":"")+'" '+(unlocked(i)?"":"disabled")+'>'+
   e.name+(S.done[e.id]?' <span class="st">✓</span>':"")+'</button>').join("");
@@ -353,6 +372,20 @@ function render(){ $("#nav").innerHTML=EXPS.map((e,i)=>
 function setPath(path,val){ const p=path.split("."); let o=S;
  for(let i=0;i<p.length-1;i++) o=o[p[i]]; o[p[p.length-1]]=val; }
 function getPath(path){ return path.split(".").reduce((o,k)=>o[k],S); }
+function drawCheck(pts,c){ if(!pts.length) return "还缺图：先点空白网格落点，亲手画出曲线。";
+ const byX={}; for(const pt of pts){ if(byX[pt[0]]!=null&&Math.abs(byX[pt[0]]-pt[1])>1e-9)
+   return "同一横坐标处有两个不同高度，函数图象上不可能。检查你的落点。"; byX[pt[0]]=pt[1]; }
+ for(const pt of pts){ if(Math.abs(pt[1]-((pt[0]-c)*(pt[0]-c)-1))>0.3)
+   return "有落点不在这条曲线上。逐个检查，不要只凑够个数。"; }
+ const has=(x,y)=>pts.some(pt=>Math.abs(pt[0]-x)<=0.26&&Math.abs(pt[1]-y)<=0.3);
+ if(pts.length<5||!has(c,-1)||!has(c-1,0)||!has(c+1,0)||
+    !pts.some(pt=>pt[0]<c-1)||!pts.some(pt=>pt[0]>c+1))
+  return "图还不完整：顶点、两个零点、左右分支都要有落点。";
+ return ""; }
+function revokeIfDone(exp){ if(S.done[exp]){ delete S.done[exp];
+  EXPS.find(e=>e.id===exp).steps.forEach((_,i)=>delete S.stepsDone[exp+":"+i]);
+  if(exp==="q6") S.q6.stage=0; if(exp==="rt") S.rt.stage=0;
+  fb("info","已修改：当前完成状态撤销，历史作品保留。重新提交确认。"); return true; } return false; }
 const ACTIONS={
  "toggle-test":()=>{ if(!S.test){ snapshot=JSON.stringify(S); S.test=true; fb("info","测试模式：进度不保存，退出后恢复。"); }
    else { const keep=S.cur; S=JSON.parse(snapshot); S.test=false; S.cur=keep; fb("info","已退出测试模式，恢复正式进度。"); } },
@@ -360,6 +393,14 @@ const ACTIONS={
  "export":()=>{ const blob=new Blob([JSON.stringify(S,null,2)],{type:"application/json"});
    const a=document.createElement("a"); a.href=URL.createObjectURL(blob); a.download="quad06-record.json"; a.click(); },
  "hint":id=>{ S.hints[id]=Math.min(3,(S.hints[id]||0)+1); },
+ "flag-add":prefix=>{ const q=S[prefix]; q.crit.push(""); q.seg.push(""); q.pt.push("");
+   revokeIfDone(prefix); },
+ "flag-del":arg=>{ const [prefix,i]=arg.split(":"); const q=S[prefix];
+   q.crit.splice(Number(i),1); q.seg=q.seg.slice(0,q.crit.length+1);
+   while(q.seg.length<q.crit.length+1)q.seg.push("");
+   q.pt=q.pt.slice(0,q.crit.length); while(q.pt.length<q.crit.length)q.pt.push("");
+   revokeIfDone(prefix); },
+ "q6-clear-draw":which=>{ if(which==="A")S.q6.drawA=[]; else S.q6.drawB=[]; revokeIfDone("q6"); },
  "sign":path=>{ const v=String(getPath(path)||"");
    setPath(path,v.startsWith("-")||v.startsWith("−")?v.slice(1):"-"+v); },
  "q1-frame":()=>{ const u=S.q1.u, truth=u<0?"0":(u===0?"1":"2");
@@ -399,7 +440,7 @@ const ACTIONS={
    const ptOk=JSON.stringify(q.pt)===JSON.stringify(["1","1","1"]);
    if(critOk) markDone("q3",0); if(critOk&&segOk) markDone("q3",1); if(critOk&&ptOk) markDone("q3",2);
    if(critOk&&segOk&&ptOk) fb("good","整条参数轴对了：0 个为 u<0 或 u>9，1 个为 u=0 或 4≤u≤9，2 个为 0<u<4。孤立点 u=0 单独处理，没有被开段吞掉。");
-   else if(!critOk) fb("bad","临界点不对。它们来自三件事：两根重合、左根碰开端、右根碰闭端。逐个解出来再插。");
+   else if(!critOk) fb("bad","旗的数目或位置还不对。状态改变处才插旗：两根重合、碰边分别发生在何时，逐个解出来。");
    else if(q.pt[0]!=="1") fb("bad","开段先放一放：u=0 时两根重合于 x=1，在窗口里。这个孤立点漏掉，整段涂色再对也不算完成。");
    else if(!segOk) fb("bad","临界点对了，开段个数有错。每个开段取一个 u 代回原图，数窗内合法根。");
    else fb("bad","临界点本身有错：u=4 左根被排除、u=9 右根仍合法，逐个单独数。"); },
@@ -422,7 +463,7 @@ const ACTIONS={
        fb("good","两根在窗外反例成立：有实根，两端为正，但两根都不在 (0,4) 里。"); }
      else if(k>=0) fb("bad","这张图没有两个不同实根。要先有根，再让根整体离开窗。");
      else fb("bad","两端函数值须都为正，且两根都在窗外。现在至少一根还在窗内或端点上。"); } },
- "q5-cond":key=>{ S.q5.cond[key]=!S.q5.cond[key]; },
+ "q5-cond":key=>{ S.q5.cond[key]=!S.q5.cond[key]; revokeIfDone("q5"); },
  "q5-check":()=>{ const c=S.q5.cond;
    const okSet=c.disc&&c.axis&&c.f0&&c.f4&&!c.disc0&&!c.axisAny;
    if(okSet){ markDone("q5",2);
@@ -430,13 +471,15 @@ const ACTIONS={
    else if(c.disc0) fb("bad","Δ≥0 会把重根算进来，题目要两个不同根。");
    else if(c.axisAny||!c.axis) fb("bad","对称轴不在窗内时，两根可以整体在窗外，你的第二张反例就是证据。");
    else fb("bad","对照两张反例逐条查：有没有根、轴在哪、两端符号，缺哪条哪张反例就会混进来。"); },
- "q6-checkA":()=>{ const q=S.q6;
-   if(JSON.stringify(q.seg)===JSON.stringify(["0","2","1","0"])&&JSON.stringify(q.pt)===JSON.stringify(["1","1","1"])){
+ "q6-checkA":()=>{ const q=S.q6; const derr=drawCheck(q.drawA,1);
+   if(derr) fb("bad",derr);
+   else if(JSON.stringify(q.seg)===JSON.stringify(["0","2","1","0"])&&JSON.stringify(q.pt)===JSON.stringify(["1","1","1"])){
      markDone("q6",0); q.stage=1; fb("good","A 对。进入 B：开端换边，等号重判。"); }
    else if(q.pt[0]!=="1") fb("bad","u=0 的孤立点又漏了：重根 x=1 在窗口里，剩 1 个。");
    else fb("bad","再复画：开段取样代回，临界点逐个单独数。"); },
- "q6-checkB":()=>{ const q=S.q6;
-   if(near(num(q.iso),0)&&near(num(q.lo),1)&&near(num(q.hi),4)&&q.loInc==="closed"&&q.hiInc==="closed"){
+ "q6-checkB":()=>{ const q=S.q6; const derr=drawCheck(q.drawB,-1);
+   if(derr) fb("bad",derr);
+   else if(near(num(q.iso),0)&&near(num(q.lo),1)&&near(num(q.hi),4)&&q.loInc==="closed"&&q.hiInc==="closed"){
      markDone("q6",1); q.stage=2;
      fb("good","B 对：恰一个合法根为 u=0 或 1≤u≤4。u=1 右根被开端排除，u=4 左根碰闭端仍在，两头等号都取。"); }
    else if(near(num(q.lo),1)&&q.loInc==="open") fb("bad","u=1 时右根 0 被开端排除，左根 −2 还在窗内，恰剩一个，左端等号要取。");
@@ -462,16 +505,29 @@ document.addEventListener("click",ev=>{
  if(nav&&!nav.disabled){ S.cur=nav.dataset.nav; FB={cls:"",txt:""}; render(); return; }
  const chipEl=ev.target.closest("[data-chip]");
  if(chipEl){ const i=chipEl.dataset.chip.lastIndexOf(":");
-   setPath(chipEl.dataset.chip.slice(0,i),chipEl.dataset.chip.slice(i+1));
+   const path=chipEl.dataset.chip.slice(0,i);
+   setPath(path,chipEl.dataset.chip.slice(i+1));
+   revokeIfDone(path.split(".")[0]);
    render(); return; }
+ const svg=ev.target.closest("#main svg");
+ if(svg&&S.cur==="q6"&&S.q6.stage<2){ const r=svg.getBoundingClientRect();
+   const vx=X0+(ev.clientX-r.left)/r.width*(X1-X0);
+   const vy=Y1-(ev.clientY-r.top)/r.height*(Y1-Y0);
+   const pt=[Math.round(vx*2)/2,Math.round(vy*2)/2];
+   (S.q6.stage===0?S.q6.drawA:S.q6.drawB).push(pt);
+   revokeIfDone("q6"); render(); return; }
  const act=ev.target.closest("[data-act]");
  if(act&&ACTIONS[act.dataset.act]){ ACTIONS[act.dataset.act](act.dataset.arg); render(); }
 });
 document.addEventListener("input",ev=>{
  const n=ev.target.closest("[data-num]");
- if(n){ setPath(n.dataset.num,n.value); save(); return; }
+ if(n){ setPath(n.dataset.num,n.value);
+   if(revokeIfDone(n.dataset.num.split(".")[0])){ render();
+     const el=document.querySelector('[data-num="'+n.dataset.num+'"]');
+     if(el){ el.focus(); el.setSelectionRange(el.value.length,el.value.length); } }
+   save(); return; }
  const r=ev.target.closest("[data-range]");
- if(r){ setPath(r.dataset.range,Number(r.value)); render(); }
+ if(r){ setPath(r.dataset.range,Number(r.value)); revokeIfDone(r.dataset.range.split(".")[0]); render(); }
 });
 window.__quad06={state:()=>S,render,notesHTML,
  setCur:id=>{S.cur=id;render();}};

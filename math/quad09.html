@@ -83,6 +83,9 @@
   .paintbar button.sel{ background:var(--good-soft); border-color:var(--good); font-weight:700; }
   .notebook{ line-height:1.8; font-size:15px; }
   .hidden{ display:none !important; }
+  .axispaint{ display:flex; gap:3px; margin:8px 0; } .axispaint button{ flex:1; min-height:48px; border:1.5px solid var(--line); border-radius:8px; background:var(--card2); color:var(--ink); font-size:12px; padding:2px; }
+  .axispaint button.sel{ background:var(--good-soft); border-color:var(--good); font-weight:700; }
+  .evidence{ font-size:14px; color:var(--muted); line-height:1.7; }
 </style>
 <body>
 <div class="topbar">
@@ -127,18 +130,20 @@ const EXPS=[
  {id:"q6",name:"实验六 方向与端点一起换",steps:["A 复画值域","B 开口向下迁移"]},
  {id:"rt",name:"延迟复测",steps:["隔日复测","隔周复测"]}];
 function fresh(){return{cur:"q1",test:false,notesOpen:false,hints:{},done:{},stepsDone:{},
- q1:{wit:"",counter:"",exist:"",every:""},
- q2:{t:2,pred:"",locked:false,firstPred:"",crit:["","","","",""],rel:["","","","",""]},
- q3:{crit:["","","","",""],rel:["","","","",""]},
- q4:{pred:["","",""],locked:false,firstPred:"",lo:"",hi:"",loOpen:"",hiOpen:"",src4:"",src1:"",keep1:""},
- q5:{d:"",x1:"",x2:"",reason:"",half:""},
+ canvas:{t:2,quant:"every",rel:"le",p1:1,p2:2.5,openL:false,openR:false},
+ q1:{wit:"",counter:"",exist:"",every:"",witX:1,counterX:2.5,savedWit:null,savedCounter:null},
+ q2:{t:2,pred:"",locked:false,firstPred:"",crit:["","","","",""],rel:["","","","",""],frames:[]},
+ q3:{crit:["","","","",""],rel:["","","","",""],compare:[],paintEq:[],eqLoOpen:"",eqHiOpen:""},
+ q4:{pred:["","",""],locked:false,firstPred:"",lo:"",hi:"",loOpen:"",hiOpen:"",src4:"",src1:"",keep1:"",removeL:false,removeR:true,height:4,observed:[]},
+ q5:{d:"",x1:"1",x2:"3",reason:"",half:"",attackSaved:false,halfMode:false,halfSaved:false},
  q6:{stage:0,pts:[],loA:"",hiA:"",loOpenA:"",hiOpenA:"",loHalf:"",hiHalf:"",loOpenHalf:"",hiOpenHalf:"",
      ptsB:[],loB:"",hiB:"",loOpenB:"",hiOpenB:"",crit:["","",""],rel:["","",""]},
- rt:{stage:0,lo:"",hi:"",loOpen:"",hiOpen:"",crit:["",""],rel:["",""],
+ rt:{stage:0,pts:[],pts2:[],drawn:false,drawn2:false,lo:"",hi:"",loOpen:"",hiOpen:"",crit:["",""],rel:["",""],
      crit2:["",""],rel2:["",""]}};}
 let S=fresh(); let snapshot=null;
-try{const raw=localStorage.getItem("quad09-v1"); if(raw){const p=JSON.parse(raw); if(p&&p.q1) S=Object.assign(fresh(),p);}}catch(e){}
-function save(){ if(!S.test){try{localStorage.setItem("quad09-v1",JSON.stringify(S));}catch(e){}} }
+try{const raw=localStorage.getItem("quad09-v2")||localStorage.getItem("quad09-v1"); if(raw){const p=JSON.parse(raw); if(p&&p.q1){const d=fresh(); S=Object.assign(d,p);
+ ["canvas","q1","q2","q3","q4","q5","q6","rt"].forEach(k=>{S[k]=Object.assign(d[k],p[k]||{});});}}}catch(e){}
+function save(){ if(!S.test){try{localStorage.setItem("quad09-v2",JSON.stringify(S));}catch(e){}} }
 function esc(s){return String(s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;");}
 function num(v){ if(v===""||v==null) return NaN;
  const t=String(v).trim().replace(/−/g,"-").replace(/\s+/g,"");
@@ -208,41 +213,70 @@ function seg(fn,a,b,color,dash){ let d=""; for(let x=a;x<=b+1e-9;x+=0.02){ const
   d+=(d?"L":"M")+px(x).toFixed(1)+" "+py(Math.max(Y0,Math.min(Y1,y))).toFixed(1)+" "; }
  return '<path d="'+d+'" fill="none" stroke="'+color+'" stroke-width="3"'+(dash?' stroke-dasharray="6 6"':"")+'/>'; }
 function hline(t,color){ return '<line x1="0" y1="'+py(t)+'" x2="'+W+'" y2="'+py(t)+'" stroke="'+color+'" stroke-width="2.4" stroke-dasharray="8 5"/>'; }
+
+function condHolds(y,t,rel){ return rel==="le"?y<=t+1e-9:rel==="lt"?y<t-1e-9:rel==="ge"?y>=t-1e-9:rel==="gt"?y>t+1e-9:Math.abs(y-t)<=0.03; }
+function qualifiedSeg(fn,a,b,t,rel){ let out="",d="",pen=false;
+ for(let x=a;x<=b+1e-9;x+=0.01){ const y=fn(x),ok=condHolds(y,t,rel);
+  if(ok){ d+=(pen?"L":"M")+px(x).toFixed(1)+" "+py(Math.max(Y0,Math.min(Y1,y))).toFixed(1)+" "; pen=true; }
+  else if(pen){ out+='<path d="'+d+'" fill="none" stroke="var(--good)" stroke-width="7" stroke-linecap="round" opacity="0.85"/>'; d=""; pen=false; } }
+ if(pen) out+='<path d="'+d+'" fill="none" stroke="var(--good)" stroke-width="7" stroke-linecap="round" opacity="0.85"/>';
+ return out; }
+function rangeLine(lo,hi,loOpen,hiOpen,t){ const x=px(3.28); let s='<line x1="'+x+'" y1="'+py(lo)+'" x2="'+x+'" y2="'+py(hi)+'" stroke="var(--target)" stroke-width="5"/>';
+ s+='<circle cx="'+x+'" cy="'+py(lo)+'" r="7" fill="'+(loOpen?"var(--card)":"var(--target)")+'" stroke="var(--target)" stroke-width="2.6"/>';
+ s+='<circle cx="'+x+'" cy="'+py(hi)+'" r="7" fill="'+(hiOpen?"var(--card)":"var(--target)")+'" stroke="var(--target)" stroke-width="2.6"/>';
+ if(t!=null) s+='<line x1="'+(x-16)+'" y1="'+py(t)+'" x2="'+(x+16)+'" y2="'+py(t)+'" stroke="var(--curve)" stroke-width="3"/>';
+ return s+label(3.02,hi+0.28,"值域","var(--target)"); }
+function quantCanvas(fn,a,b,loOpen,hiOpen,rangeLo,rangeHi,rangeLoOpen,rangeHiOpen){
+ const c=S.canvas; let s=seg(fn,a,b,"var(--orig)"); s+=qualifiedSeg(fn,a,b,c.t,c.rel);
+ s+=hline(c.t,"var(--curve)"); s+=rangeLine(rangeLo,rangeHi,rangeLoOpen,rangeHiOpen,c.t);
+ s+=dot(a,fn(a),"var(--orig)",loOpen); s+=dot(b,fn(b),"var(--orig)",hiOpen);
+ const qn=c.quant==="every"?"任意":"存在", rn={le:"≤",lt:"<",ge:"≥",gt:">",eq:"="}[c.rel];
+ s+=label(-3.35,4.65,qn+"：f(x)"+rn+"t，t="+fmt(c.t)+"（绿段为合格曲段，可拖横线）","var(--orig)");
+ return s; }
 function graphSVG(){ let s='<svg viewBox="0 0 '+W+' '+H+'" role="img" aria-label="函数图象">'+axes();
  const id=S.cur;
- if(id==="q1"){ s+=seg(f,0,3,"var(--orig)"); s+=hline(1,"var(--curve)");
-  s+=dot(0,1,"var(--orig)"); s+=dot(3,4,"var(--orig)"); s+=dot(1,0,"var(--target)");
-  const w=num(S.q1.wit), c=num(S.q1.counter);
-  if(isFinite(w)&&w>=0&&w<=3) s+=dot(w,f(w),"var(--good)");
-  if(isFinite(c)&&c>=0&&c<=3) s+=dot(c,f(c),"var(--bad)");
-  s+=label(2.0,4.6,"f(x)=(x−1)²，x∈[0,3]，横线 t=1","var(--orig)");
- } else if(id==="q2"||id==="q3"){ s+=seg(f,0,3,"var(--orig)"); s+=hline(S.q2.t,"var(--curve)");
-  s+=dot(0,1,"var(--orig)"); s+=dot(3,4,"var(--orig)"); s+=dot(1,0,"var(--target)");
-  s+=label(2.0,4.6,"f(x)=(x−1)²，横线 t="+fmt(S.q2.t),"var(--orig)");
- } else if(id==="q4"){ const revealed=S.q4.locked;
-  s+=seg(f,0,3,"var(--orig)"); s+=hline(4,"var(--curve)");
-  s+=dot(0,1,"var(--orig)"); s+=dot(1,0,"var(--target)");
-  s+=dot(3,4,"var(--orig)",revealed);
-  s+=label(1.6,4.6,revealed?"x∈[0,3)，右端空心，横线 t=4":"先预测：右端将挖掉，横线 t=4","var(--orig)");
- } else if(id==="q5"){ s+=seg(f,0,3,"var(--orig)");
-  s+=dot(0,1,"var(--orig)"); s+=dot(3,4,"var(--orig)"); s+=dot(1,0,"var(--target)");
-  const a=num(S.q5.x1), b=num(S.q5.x2);
-  if(isFinite(a)&&a>=0&&a<=3) s+=dot(a,f(a),"var(--good)");
-  if(isFinite(b)&&b>=0&&b<=3) s+=dot(b,f(b),"var(--curve)");
-  s+=label(2.0,4.6,"f(x)=(x−1)²，x∈[0,3]","var(--orig)");
+ if(id==="q1"){ S.canvas.t=1; S.canvas.rel="le"; s+=quantCanvas(f,0,3,false,false,0,4,false,false);
+  s+=dot(S.canvas.p1,f(S.canvas.p1),"var(--good)"); s+=label(S.canvas.p1-0.25,f(S.canvas.p1)+0.35,"动点一","var(--good)");
+  s+=dot(S.canvas.p2,f(S.canvas.p2),"var(--bad)"); s+=label(S.canvas.p2-0.35,f(S.canvas.p2)+0.35,"动点二","var(--bad)");
+ } else if(id==="q2"||id==="q3"){ s+=quantCanvas(f,0,3,S.canvas.openL,S.canvas.openR,0,4,false,S.canvas.openR);
+  s+=dot(S.canvas.p1,f(S.canvas.p1),"var(--good)"); s+=dot(S.canvas.p2,f(S.canvas.p2),"var(--curve)");
+  s+=label(S.canvas.p1-0.2,f(S.canvas.p1)+0.35,"动点一","var(--good)"); s+=label(S.canvas.p2-0.2,f(S.canvas.p2)+0.35,"动点二","var(--curve)");
+ } else if(id==="q4"){ const q=S.q4;
+  if(!q.locked){ s+=seg(f,0,3,"var(--orig)"); s+=hline(4,"var(--curve)"); s+=dot(0,1,"var(--orig)"); s+=dot(3,4,"var(--orig)");
+   s+=label(-3.35,4.65,"先预测：右端将挖掉，横线 t=4","var(--orig)"); }
+  else { S.canvas.t=q.height; S.canvas.rel="eq";
+   const hiOpen=S.canvas.openR, loOpen=false; q.removeL=S.canvas.openL; q.removeR=S.canvas.openR;
+   s+=quantCanvas(f,0,3,S.canvas.openL,S.canvas.openR,0,4,loOpen,hiOpen); s+=dot(S.canvas.p1,f(S.canvas.p1),"var(--good)"); s+=dot(S.canvas.p2,f(S.canvas.p2),"var(--curve)");
+   const r=Math.sqrt(q.height); [1-r,1+r].forEach(x=>{ if(x>=-1e-9&&x<=3+1e-9){
+     const gone=(Math.abs(x)<1e-9&&q.removeL)||(Math.abs(x-3)<1e-9&&q.removeR);
+     s+=dot(x,q.height,gone?"var(--bad)":"var(--good)",gone);
+     s+=label(x-0.28,q.height+0.32,gone?"来源已挖":"来源 x="+fmt(x),gone?"var(--bad)":"var(--good)"); }});
+   s+=label(-3.35,4.25,"定义域 "+(q.removeL?"(0":"[0")+",3"+(q.removeR?")":"]")+"，追查高度 "+fmt(q.height),"var(--target)"); }
+ } else if(id==="q5"){ const q=S.q5,a=S.canvas.p1,b=S.canvas.p2; q.x1=String(a); q.x2=String(b); q.halfMode=S.canvas.openR;
+  s+=seg(f,0,3,"var(--orig)"); s+=qualifiedSeg(f,0,3,S.canvas.t,S.canvas.rel); s+=hline(S.canvas.t,"var(--curve)"); s+=rangeLine(0,4,false,q.halfMode,S.canvas.t);
+  s+=dot(0,1,"var(--orig)",S.canvas.openL); s+=dot(3,4,"var(--orig)",S.canvas.openR); s+=dot(1,0,"var(--target)");
+  if(isFinite(a)){s+=dot(a,f(a),"var(--good)");s+=label(a-0.2,f(a)+0.35,"动点一","var(--good)");}
+  if(isFinite(b)){s+=dot(b,f(b),"var(--curve)");s+=label(b-0.2,f(b)+0.35,"动点二","var(--curve)");}
+  if(isFinite(a)&&isFinite(b)) s+=label(-3.35,4.65,(q.halfMode?"半开 [0,3)：":"闭区间 [0,3]：")+"当前高度差 "+fmt(Math.abs(f(a)-f(b))),"var(--orig)");
  } else if(id==="q6"){ if(S.q6.stage===0){
    s+=label(-3.3,4.6,"空白网格：点按落点，亲手画出 f 在 [0,3] 上的图","var(--predict)");
-   (S.q6.pts||[]).forEach(pt=>{ s+=dot(pt[0],pt[1],"var(--target)"); }); }
+   (S.q6.pts||[]).forEach(pt=>{ s+=dot(pt[0],pt[1],"var(--target)"); });
+   if(S.q6.hiOpenHalf) s+=dot(3,4,"var(--curve)",S.q6.hiOpenHalf==="open");
+   s+=hline(S.canvas.t,"var(--curve)"); s+=rangeLine(0,4,S.q6.loOpenA==="open",S.q6.hiOpenA==="open",S.canvas.t); }
   else if(S.q6.stage===1){
    s+=label(-3.3,4.6,"空白网格：点按落点，亲手画出 g 在 [−3,0) 上的图","var(--predict)");
-   (S.q6.ptsB||[]).forEach(pt=>{ s+=dot(pt[0],pt[1],"var(--target)"); }); }
+   (S.q6.ptsB||[]).forEach(pt=>{ s+=dot(pt[0],pt[1],"var(--target)"); });
+   s+=dot(0,2,"var(--curve)",true); s+=hline(S.canvas.t,"var(--curve)"); s+=rangeLine(-1,3,S.q6.loOpenB==="open",S.q6.hiOpenB==="open",S.canvas.t); }
   else s+=label(-2.5,4.6,"出口完成","var(--good)");
- } else { if(S.rt.stage===0){ s+=seg(x=>(x+1)*(x+1),-1,1,"var(--orig)");
-    s+=dot(-1,0,"var(--orig)",true); s+=dot(1,4,"var(--orig)");
-    s+=label(1.4,4.6,"g(x)=(x+1)²，x∈(−1,1]","var(--orig)"); }
-  else { s+=seg(x=>4-x*x,-2,2,"var(--orig)");
-    s+=dot(-2,0,"var(--orig)",true); s+=dot(2,0,"var(--orig)",true); s+=dot(0,4,"var(--target)");
-    s+=label(1.4,4.6,"g(x)=4−x²，x∈(−2,2)","var(--orig)"); } }
+ } else { const q=S.rt;
+  if(q.stage===0&&!q.drawn){ s+=label(-3.35,4.65,"隔日空白网格：落点画出 g(x)=(x+1)²，x∈(−1,1]","var(--predict)");
+    (q.pts||[]).forEach(pt=>{s+=dot(pt[0],pt[1],"var(--target)");}); }
+  else if(q.stage===1&&!q.drawn2){ s+=label(-3.35,4.65,"隔周空白网格：落点画出 g(x)=4−x²，x∈(−2,2)","var(--predict)");
+    (q.pts2||[]).forEach(pt=>{s+=dot(pt[0],pt[1],"var(--target)");}); }
+  else if(q.stage===0){ s+=seg(x=>(x+1)*(x+1),-1,1,"var(--orig)"); s+=dot(-1,0,"var(--orig)",true); s+=dot(1,4,"var(--orig)");
+    s+=rangeLine(0,4,true,false,null); s+=label(-3.35,4.65,"g(x)=(x+1)²，x∈(−1,1]","var(--orig)"); }
+  else { s+=seg(x=>4-x*x,-2,2,"var(--orig)"); s+=dot(-2,0,"var(--orig)",true); s+=dot(2,0,"var(--orig)",true); s+=dot(0,4,"var(--target)");
+    s+=rangeLine(0,4,true,false,null); s+=label(-3.35,4.65,"g(x)=4−x²，x∈(−2,2)","var(--orig)"); } }
  return s+"</svg>"; }
 const CAPTIONS={q1:"同一张图：合格点与不合格点同时存在。见证证明存在，反例推翻任意。",
  q2:"拖横线 t。任意条件要求整段都合格，临界由最难满足的位置决定。",
@@ -252,10 +286,23 @@ const CAPTIONS={q1:"同一张图：合格点与不合格点同时存在。见证
  q6:"出口：先复画两种定义域的值域，再搬到开口向下的图上。",
  rt:"复测：先画值域并查端点开闭，再逐句分任意与存在。"};
 /* ---------- panels ---------- */
+
+function canvasControls(o){ o=o||{}; const c=S.canvas; let h='<div class="known"><b>统一量词值域画布</b>：同一横线、两个动点、两个端点、右侧值域数轴同步联动。</div>';
+ if(o.quant!==false) h+='<div class="inrow"><span>量词</span>'+chip("canvas.quant","every","任意（每一个）",c.quant==="every")+chip("canvas.quant","exist","存在（至少一个）",c.quant==="exist")+'</div>';
+ if(o.rel!==false) h+='<div class="inrow"><span>关系 f(x) ? t</span>'+[["le","≤"],["lt","&lt;"],["ge","≥"],["gt","&gt;"],["eq","="]].map(([v,l])=>chip("canvas.rel",v,l,c.rel===v)).join("")+'</div>';
+ if(o.line!==false) h+='<label>横线 t='+fmt(c.t)+'（也可直接拖图上的横线）<input type="range" min="-1" max="5" step="0.1" data-range="canvas.t" value="'+c.t+'" aria-label="横线 t"></label>';
+ if(o.points!==false) h+='<label>动点一 x='+fmt(c.p1)+'<input type="range" min="0" max="3" step="0.01" data-range="canvas.p1" value="'+c.p1+'" aria-label="动点一"></label>'
+   +'<label>动点二 x='+fmt(c.p2)+'<input type="range" min="0" max="3" step="0.01" data-range="canvas.p2" value="'+c.p2+'" aria-label="动点二"></label>';
+ if(o.ends) h+='<div class="inrow"><span>左端点</span>'+chip("canvas.openL","false","实心（取到）",!c.openL)+chip("canvas.openL","true","空心（挖掉）",!!c.openL)
+   +'<span>右端点</span>'+chip("canvas.openR","false","实心（取到）",!c.openR)+chip("canvas.openR","true","空心（挖掉）",!!c.openR)+'</div>';
+ return h; }
 function panelQ1(){ const q=S.q1;
  let h='<h2>实验一 一句话两种玩法</h2>'+progressHTML("q1");
  h+='<div class="known">f(x)=(x−1)²，x∈[0,3]，横线停在 t=1。条件 f(x)≤1。</div>';
  h+='<div class="task"><p>自己选一个满足条件的输入作见证，再选一个不满足条件的输入作反例。两个都要在定义域内。</p></div>';
+ h+=canvasControls({quant:false,rel:false,line:false});
+ h+='<div class="inrow"><button class="btn" data-act="q1-save-wit">把动点一存为见证</button><button class="btn" data-act="q1-save-counter">把动点二存为反例</button></div>';
+ h+='<div class="evidence">已存见证：'+(q.savedWit==null?"未存":"x="+fmt(q.savedWit))+'；已存反例：'+(q.savedCounter==null?"未存":"x="+fmt(q.savedCounter))+'</div>';
  h+='<div class="inrow">'+numInput("q1.wit",q.wit,"见证 x=")+numInput("q1.counter",q.counter,"反例 x=")+'</div>';
  h+='<div class="inrow"><span>「至少有一个 x 使 f(x)≤1」：</span>'+
   chip("q1.exist","true","真",q.exist==="true")+chip("q1.exist","false","假",q.exist==="false")+'</div>';
@@ -272,8 +319,9 @@ function panelQ2(){ const q=S.q2;
  h+='<div class="inrow">'+numInput("q2.pred",q.pred,"预测临界 t=")+
   '<button class="btn primary" data-act="q2-lock">锁定预测</button></div>';
  if(q.firstPred) h+='<div class="sub">首份预测保留：t='+esc(q.firstPred)+'</div>';
- if(q.locked){ h+='<input type="range" min="-1" max="5" step="0.5" data-range="q2.t" value="'+q.t+'" aria-label="t">';
-  h+='<div class="inrow"><span>横线 t='+fmt(q.t)+'，拖动看整段图与横线的位置。</span></div>';
+ if(q.locked){ h+=canvasControls({ends:true});
+  h+='<div class="inrow"><button class="btn" data-act="q2-frame">保存当前横线证据帧</button></div>';
+  h+='<div class="evidence">临界证据帧 t：'+(q.frames.length?q.frames.map(fmt).join("、"):"未保存")+'。上临界与下临界都要有小于、恰好、大于三侧观察，未观察不能过。</div>';
   h+='<h3>四种任意条件（选关系并填临界值）</h3>';
   h+=condRows("q2.",q.crit,q.rel,
    ["任意 f(x)≤t","任意 f(x)&lt;t","任意 f(x)≥t","任意 f(x)&gt;t"]);
@@ -282,6 +330,13 @@ function panelQ2(){ const q=S.q2;
 function panelQ3(){ const q=S.q3;
  let h='<h2>实验三 只要有一个点</h2>'+progressHTML("q3");
  h+='<div class="known">同一张图，条件改成「至少有一个 x」。原来的分界还管用吗？</div>';
+ h+='<div class="task"><p>在同一画布自由切换任意/存在与四种不等号、等号，移动横线对照；保存一次同一 t、同一关系下两量词真假不同的证据。</p></div>';
+ h+=canvasControls({ends:true});
+ h+='<div class="inrow"><button class="btn" data-act="q3-compare">保存当前量词对照证据</button></div>';
+ h+='<div class="evidence">已存对照：'+(q.compare.length?q.compare.join("；"):"未保存")+'</div>';
+ h+='<h3>等式有解：亲手涂满参数轴</h3><div class="sub">点选小段涂色，构造所有使存在 f(x)=t 的 t；再判两端实心/空心。</div><div class="axispaint">';
+ for(let i=0;i<12;i++){ const a=-1+i*0.5; h+='<button data-paint="'+i+'" class="'+(q.paintEq.includes(i)?"sel":"")+'">'+fmt(a)+'~'+fmt(a+0.5)+'</button>'; }
+ h+='</div><div class="inrow"><span>参数区间左端</span>'+openChips("q3.eqLoOpen",q.eqLoOpen)+'<span>右端</span>'+openChips("q3.eqHiOpen",q.eqHiOpen)+'</div>';
  h+='<div class="task"><p>逐句写出 t 的范围。最后一句是等式：横线过高时与不等式不同。</p></div>';
  h+=condRows("q3.",q.crit,q.rel,
   ["存在 f(x)≤t","存在 f(x)&lt;t","存在 f(x)≥t","存在 f(x)&gt;t"]);
@@ -300,6 +355,10 @@ function panelQ4(){ const q=S.q4;
  if(!q.locked) h+='<div class="inrow"><button class="btn primary" data-act="q4-lock">锁定预测，挖掉右端点</button></div>';
  if(q.firstPred) h+='<div class="sub">首份预测保留：'+esc(q.firstPred)+'</div>';
  if(q.locked){ h+='<h3>新值域与来源追查</h3>';
+  h+=canvasControls({quant:false,rel:false,line:false,ends:true});
+  h+='<div class="inrow"><span>追查高度</span>'+chip("q4.height","4","高度 4",Number(q.height)===4)+chip("q4.height","1","高度 1",Number(q.height)===1)
+   +'<button class="btn" data-act="q4-observe">保存当前端点组合观察</button></div>';
+  h+='<div class="evidence">已观察组合：'+(q.observed.length?q.observed.join("；"):"未保存")+'。左右端点要分别独立挖除观察，来源与值域数轴同步看。</div>';
   h+=rangeRow("q4.",q.lo,q.hi,q.loOpen,q.hiOpen,"新定义域");
   h+='<div class="inrow"><span>高度 4 在原定义域有几个来源（几个 x 达到）：</span>'+
    chip("q4.src4","1","1 个",q.src4==="1")+chip("q4.src4","2","2 个",q.src4==="2")+'</div>';
@@ -313,6 +372,9 @@ function panelQ5(){ const q=S.q5;
  let h='<h2>实验五 让两个人各挑一个点（深挖）</h2>'+progressHTML("q5");
  h+='<div class="known">恢复闭区间 [0,3]。任意两点的高度差绝对值都不超过 d。</div>';
  h+='<div class="task"><p>先尽力破坏界限：自己选两个点，再给出 d 的最小值与覆盖所有点的理由。</p></div>';
+ h+=canvasControls({quant:false,rel:false,ends:true});
+ h+='<div class="inrow"><button class="btn" data-act="q5-attack">保存当前双动点攻防证据</button></div>';
+ h+='<div class="evidence">闭区间攻防证据：'+(q.attackSaved?"已保存":"未保存")+'；半开逼近证据：'+(q.halfSaved?"已保存":"未保存")+'。半开时把右端挖掉，双动点逼近最紧上界但不能取到。</div>';
  h+='<div class="inrow">'+numInput("q5.x1",q.x1,"第一个点 x=")+numInput("q5.x2",q.x2,"第二个点 x=")+
   numInput("q5.d",q.d,"d 最小=")+'</div>';
  h+='<div class="inrow"><span>为何再大不可能：</span>'+
@@ -326,7 +388,8 @@ function panelQ5(){ const q=S.q5;
  return h+fbHTML()+hintHTML("q5"); }
 function panelQ6(){ const q=S.q6;
  let h='<h2>实验六 方向与端点一起换（出口）</h2>'+progressHTML("q6");
- if(q.stage===0){ h+='<div class="task"><p>A：先在左侧空白网格点按落点亲手画出 f(x)=(x−1)² 在 [0,3] 上的图（顶点、两端、左右分支齐全，落点逐个核验；再点一次可删），再写两种定义域的值域。只填数字不算复画。</p></div>';
+ h+=canvasControls({points:false});
+ if(q.stage===0){ h+='<div class="task"><p>A：先在左侧空白网格点按落点亲手画出 f(x)=(x−1)² 在 [0,3] 上的图（顶点、两端、左右分支齐全，落点逐个核验；再点一次可删），再写两种定义域的值域。只填数字不算复画。端点逐个判实心/空心。</p></div>';
   h+='<div class="sub">已落点 '+(q.pts||[]).length+' 个</div>';
   h+=rangeRow("q6.",q.loA,q.hiA,q.loOpenA,q.hiOpenA,"[0,3] ","A");
   h+='<div class="inrow"><span>[0,3) 值域下端</span>'+numInput("q6.loHalf",q.loHalf,"")+openChips("q6.loOpenHalf",q.loOpenHalf)+'</div>';
@@ -343,11 +406,17 @@ function panelQ6(){ const q=S.q6;
  return h+fbHTML()+hintHTML(q.stage===0?"q6a":"q6b"); }
 function panelRT(){ const q=S.rt;
  let h='<h2>延迟复测</h2>'+progressHTML("rt");
- if(q.stage===0){ h+='<div class="task"><p>隔日复测：g(x)=(x+1)²，x∈(−1,1]。先写值域，再逐句写 t 的范围。</p></div>';
+ h+=canvasControls({points:false});
+ h+=canvasControls({points:false});
+ if(q.stage===0&&!q.drawn){ h+='<div class="task"><p>隔日独立复画：先在左侧空白网格落点画出 g(x)=(x+1)²，x∈(−1,1]，顶点、端点与分支齐全，再答题。</p></div>';
+  h+='<div class="sub">已落点 '+(q.pts||[]).length+' 个</div><div class="inrow"><button class="btn primary" data-act="rt-draw0">提交复画</button></div>'; }
+ else if(q.stage===0){ h+='<div class="task"><p>隔日复测：g(x)=(x+1)²，x∈(−1,1]。先写值域，再逐句写 t 的范围。</p></div>';
   h+=rangeRow("rt.",q.lo,q.hi,q.loOpen,q.hiOpen,"");
   h+=condRows("rt.",q.crit,q.rel,["任意 g(x)&gt;t","存在 g(x)≤t"]);
   h+='<div class="inrow"><button class="btn primary" data-act="rt-check0">提交隔日复测</button></div>';
- } else if(q.stage===1){ h+='<div class="task"><p>隔周复测：g(x)=4−x²，x∈(−2,2)。逐句写 t 的范围。</p></div>';
+ } else if(q.stage===1&&!q.drawn2){ h+='<div class="task"><p>隔周独立复画：先在左侧空白网格落点画出 g(x)=4−x²，x∈(−2,2)，顶点、两端与分支齐全，再答题。</p></div>';
+  h+='<div class="sub">已落点 '+(q.pts2||[]).length+' 个</div><div class="inrow"><button class="btn primary" data-act="rt-draw1">提交复画</button></div>'; }
+ else if(q.stage===1){ h+='<div class="task"><p>隔周复测：g(x)=4−x²，x∈(−2,2)。逐句写 t 的范围。</p></div>';
   h+='<div class="inrow"><span>任意 g(x)&lt;t，t 的范围：</span>'+relChips("rt.rel2.0",q.rel2[0])+
    numInput("rt.crit2.0",q.crit2[0],"临界值")+'</div>';
   h+='<div class="inrow"><span>存在 g(x)&lt;t，t 的范围：</span>'+relChips("rt.rel2.1",q.rel2[1])+
@@ -405,7 +474,34 @@ function ptsCheck(pts,fn,xa,xb,need){ /* need: [顶点x,顶点y] */
  const ends=pts.some(pt=>Math.abs(pt[0]-xa)<=0.01)&&pts.some(pt=>Math.abs(pt[0]-xb)<=0.51);
  if(!hasVertex||!left||!right||!ends) return "还缺图：顶点、两端、左右分支都要落点。";
  return ""; }
+function truthQuant(quant,rel,t,hiOpen){ const lo=0,hi=4;
+ const every={le:t>=hi&&!hiOpen||t>hi,lt:t>hi,ge:t<=lo,gt:t<lo,eq:false}[rel];
+ const exist={le:t>=lo,lt:t>lo,ge:hiOpen?t<hi:t<=hi,gt:t<hi,eq:t>=lo&&(hiOpen?t<hi:t<=hi)}[rel];
+ return quant==="every"?every:exist; }
 const ACTIONS={
+ "q1-save-wit":()=>{ S.q1.savedWit=S.canvas.p1; S.q1.wit=String(S.canvas.p1); fb("info","见证动点已保存：x="+fmt(S.canvas.p1)+"。再移动动点二找反例。"); },
+ "q1-save-counter":()=>{ S.q1.savedCounter=S.canvas.p2; S.q1.counter=String(S.canvas.p2); fb("info","反例动点已保存：x="+fmt(S.canvas.p2)+"。"); },
+ "q2-frame":()=>{ const t=Math.round(S.canvas.t*10)/10; if(!S.q2.frames.some(v=>Math.abs(v-t)<1e-9)) S.q2.frames.push(t);
+   fb("info","已保存横线证据帧 t="+fmt(t)+"。临界两侧与恰临界都要亲眼观察。"); },
+ "q3-compare":()=>{ const c=S.canvas, e=truthQuant("every",c.rel,c.t,c.openR), x=truthQuant("exist",c.rel,c.t,c.openR);
+   if(e===x) fb("bad","这一组任意与存在真假相同，不能作对照证据。换横线高度或关系再试。");
+   else { const rec="t="+fmt(c.t)+"，关系 "+c.rel+"：任意"+(e?"真":"假")+"、存在"+(x?"真":"假");
+     if(!S.q3.compare.includes(rec)) S.q3.compare.push(rec); fb("good","对照证据已保存：同一横线、同一关系，换量词真假不同。"); } },
+ "q4-observe":()=>{ const q=S.q4; q.removeL=S.canvas.openL; q.removeR=S.canvas.openR;
+   const rec="高度"+fmt(q.height)+"，左"+(q.removeL?"空心":"实心")+"、右"+(q.removeR?"空心":"实心");
+   if(!q.observed.includes(rec)) q.observed.push(rec); fb("info","已保存端点组合观察："+rec+"。看来源点与右侧值域数轴是否同步。"); },
+ "q5-attack":()=>{ const q=S.q5,diff=Math.abs(f(S.canvas.p1)-f(S.canvas.p2));
+   if(!S.canvas.openR&&diff>=4-1e-9){ q.attackSaved=true; fb("good","闭区间攻防证据已保存：双动点取到高度差 4。"); }
+   else if(S.canvas.openR&&diff>3.9&&diff<4){ q.halfSaved=true; fb("good","半开逼近证据已保存：高度差可逼近 4，但右端空心取不到 4。"); }
+   else fb("bad","证据不够：闭区间要双动点取到最大差；半开要挖掉右端并逼近但不等于上界。"); },
+ "rt-draw0":()=>{ const pts=S.rt.pts||[]; const fn=x=>(x+1)*(x+1);
+   if(!pts.length) fb("bad","还没有复画：先在空白网格落点。");
+   else if(pts.some(pt=>pt[0]<-1.01||pt[0]>1.01||Math.abs(pt[1]-fn(pt[0]))>0.26)) fb("bad","有落点不在曲线上或不在定义域内，逐个核对。");
+   else if(!pts.some(pt=>Math.abs(pt[0]+1)<=0.01)||!pts.some(pt=>Math.abs(pt[0]-1)<=0.01)||!pts.some(pt=>pt[0]>-0.99&&pt[0]<0.99))
+     fb("bad","还缺图：左端空心位置、右端与中间分支都要落点。");
+   else { S.rt.drawn=true; fb("good","隔日复画通过。再写值域与两句话。"); } },
+ "rt-draw1":()=>{ const err=ptsCheck(S.rt.pts2||[],x=>4-x*x,-2,2,[0,4]);
+   if(err) fb("bad",err); else { S.rt.drawn2=true; fb("good","隔周复画通过。再逐句判断。"); } },
  "toggle-test":()=>{ if(!S.test){ snapshot=JSON.stringify(S); S.test=true; fb("info","测试模式：进度不保存，退出后恢复。"); }
    else { const keep=S.cur; S=JSON.parse(snapshot); S.test=false; S.cur=keep; fb("info","已退出测试模式，恢复正式进度。"); } },
  "toggle-notes":()=>{ if(S.cur==="q6"||S.cur==="rt"){ S.notesOpen=false;
@@ -418,6 +514,8 @@ const ACTIONS={
    setPath(path,v.startsWith("-")||v.startsWith("−")?v.slice(1):"-"+v); },
  "q1-check":()=>{ const q=S.q1, w=num(q.wit), c=num(q.counter);
    if(numFmtBad(q.wit)||numFmtBad(q.counter)) fb("bad","格式不对：输入可填小数或分数。");
+   else if(q.savedWit==null||q.savedCounter==null) fb("bad","先移动两个动点，分别保存见证与反例证据，只填数字不能过。");
+   else if(!near(w,q.savedWit)||!near(c,q.savedCounter)) fb("bad","填写的 x 与保存的动点证据不一致，按动点位置填写。");
    else if(!isFinite(w)||!isFinite(c)) fb("bad","先自己选见证与反例各一个。");
    else if(w<0||w>3||c<0||c>3) fb("bad","窗外的点无效：见证与反例都要在定义域 [0,3] 内。");
    else if(f(w)>1) fb("bad","这个见证不满足 f(x)≤1，代回算一算再换一个。");
@@ -435,7 +533,12 @@ const ACTIONS={
        near(num(q.pred),4)?"预测对了。拖横线验证，再逐句写四种任意条件。"
        :"预测已锁定保留。拖横线看整段图何时全在横线下方或线上，再逐句判断。"); } },
  "q2-check":()=>{ const q=S.q2;
-   if(q.crit.some(numFmtBad)) fb("bad","格式不对：临界值可填小数或分数。");
+   const fr=q.frames||[], has=(fn)=>fr.some(fn);
+   if(S.canvas.openL||S.canvas.openR) fb("bad","先把两个端点恢复实心，再提交闭区间 [0,3] 的四句判断。");
+   else
+   if(!(has(v=>v<0)&&has(v=>v===0)&&has(v=>v>0&&v<4)&&has(v=>v===4)&&has(v=>v>4)))
+     fb("bad","临界三证据未齐：下临界与上临界都要保存小于、恰好、大于三侧横线帧，未观察不能过。");
+   else if(q.crit.some(numFmtBad)) fb("bad","格式不对：临界值可填小数或分数。");
    else if(condOk(q.crit,q.rel,[["ge",4],["gt",4],["le",0],["lt",0]])){
      markDone("q2",1);
      fb("good","对：任意条件由最难满足的位置决定，严格不等式排除接触处的临界值。"); }
@@ -443,7 +546,12 @@ const ACTIONS={
    else if(q.rel[3]==="le") fb("bad","接触不算严格高于：任意 f(x)>t 时临界值要排除。");
    else fb("bad","逐句找最难满足的位置：向下压看最高点，向上抬看最低点。"); },
  "q3-check":()=>{ const q=S.q3;
-   if(q.crit.some(numFmtBad)) fb("bad","格式不对：临界值可填小数或分数。");
+   const paint=[...q.paintEq].sort((a,b)=>a-b).join(",");
+   if(S.canvas.openL||S.canvas.openR) fb("bad","先把两个端点恢复实心，再提交闭区间 [0,3] 的五句判断。");
+   else if(!q.compare.length) fb("bad","先在统一画布保存一次任意/存在真假不同的对照证据。");
+   else if(paint!=="2,3,4,5,6,7,8,9"||q.eqLoOpen!=="closed"||q.eqHiOpen!=="closed")
+     fb("bad","等式参数轴未构造完整：涂满所有有解的 t，并判两端实心/空心。");
+   else if(q.crit.some(numFmtBad)) fb("bad","格式不对：临界值可填小数或分数。");
    else if(condOk(q.crit.slice(0,4),q.rel.slice(0,4),[["ge",0],["gt",0],["le",4],["lt",4]])&&
       near(num(q.crit[4]),0)&&q.rel[4]==="closed"){
      markDone("q3",0);
@@ -454,11 +562,14 @@ const ACTIONS={
  "q4-lock":()=>{ const q=S.q4;
    if(q.pred.some(v=>!v)) fb("bad","先预测三句话的真假，再锁定挖掉端点。");
    else { if(!q.firstPred) q.firstPred=q.pred.map(v=>v==="true"?"真":"假").join("、");
-     q.locked=true; markDone("q4",0);
+     q.locked=true; S.canvas.openL=false; S.canvas.openR=true; markDone("q4",0);
      fb("info","右端点已挖掉（空心）。对照你的预测，再写新值域并追查来源。"); } },
  "q4-check":()=>{ const q=S.q4;
    const predOk=q.pred[0]==="true"&&q.pred[1]==="false"&&q.pred[2]==="false";
-   if(numFmtBad(q.lo)||numFmtBad(q.hi)) fb("bad","格式不对：值域端点可填小数或分数。");
+   if(!(q.observed.some(v=>v.includes("高度4")&&v.includes("左实心")&&v.includes("右空心"))&&
+        q.observed.some(v=>v.includes("高度1")&&v.includes("左空心")&&v.includes("右实心"))))
+     fb("bad","端点观察未齐：分别独立挖右端追查高度 4、挖左端追查高度 1，并保存观察。");
+   else if(numFmtBad(q.lo)||numFmtBad(q.hi)) fb("bad","格式不对：值域端点可填小数或分数。");
    else if(!predOk) fb("bad","三句话与揭示的图对不上：右端挖掉后，高度 4 还剩来源吗？改判后重新提交，首份预测保留。");
    else if(!rangeOk(q.lo,q.hi,q.loOpen,q.hiOpen,0,4,"closed","open"))
      fb("bad","新值域不对：上端高度取不到但可以无限接近，下端仍取得。逐个端点查开闭。");
@@ -468,7 +579,8 @@ const ACTIONS={
    else { markDone("q4",1);
      fb("good","对：高度 4 只有一个来源，删端点就删高度；高度 1 有两个来源，删一处仍取得。"); } },
  "q5-check":()=>{ const q=S.q5, a=num(q.x1), b=num(q.x2);
-   if([q.x1,q.x2,q.d].some(numFmtBad)) fb("bad","格式不对：可填小数或分数。");
+   if(!q.attackSaved||!q.halfSaved) fb("bad","双动点攻防证据未齐：闭区间取到最大差、半开逼近最紧上界都要保存。");
+   else if([q.x1,q.x2,q.d].some(numFmtBad)) fb("bad","格式不对：可填小数或分数。");
    else if(!isFinite(a)||!isFinite(b)||a<0||a>3||b<0||b>3) fb("bad","两个点都要在定义域 [0,3] 内自己选。");
    else if(Math.abs(f(a)-f(b))<4-1e-9) fb("bad","这对点还没把界限逼到最紧：分别推向最低与最高位置。");
    else if(!near(num(q.d),4)) fb("bad","界限不对：用你选的这对点算高度差。");
@@ -512,20 +624,27 @@ const ACTIONS={
 };
 document.addEventListener("click",ev=>{
  const svg=ev.target.closest("#main svg");
- if(svg&&S.cur==="q6"&&S.q6.stage<2){ const r=svg.getBoundingClientRect();
+ if(svg&&((S.cur==="q6"&&S.q6.stage<2)||(S.cur==="rt"&&((S.rt.stage===0&&!S.rt.drawn)||(S.rt.stage===1&&!S.rt.drawn2))))){ const r=svg.getBoundingClientRect();
    const gx=X0+(ev.clientX-r.left)/r.width*(X1-X0);
    const gy=Y1-(ev.clientY-r.top)/r.height*(Y1-Y0);
    const pt=[Math.round(gx*2)/2,Math.round(gy*2)/2];
-   const arr=S.q6.stage===0?S.q6.pts:S.q6.ptsB;
+   const arr=S.cur==="rt"?(S.rt.stage===0?S.rt.pts:S.rt.pts2):(S.q6.stage===0?S.q6.pts:S.q6.ptsB);
    const i=arr.findIndex(a=>a[0]===pt[0]&&a[1]===pt[1]);
    if(i>=0) arr.splice(i,1); else arr.push(pt);
    render(); return; }
+ const paintEl=ev.target.closest("[data-paint]");
+ if(paintEl){ const i=Number(paintEl.dataset.paint), a=S.q3.paintEq, j=a.indexOf(i);
+   if(j>=0)a.splice(j,1); else a.push(i); render(); return; }
  const nav=ev.target.closest("[data-nav]");
  if(nav&&!nav.disabled){ S.cur=nav.dataset.nav; FB={cls:"",txt:""}; render(); return; }
  const chipEl=ev.target.closest("[data-chip]");
  if(chipEl){ const i=chipEl.dataset.chip.lastIndexOf(":");
    const path=chipEl.dataset.chip.slice(0,i), val=chipEl.dataset.chip.slice(i+1);
-   setPath(path,val); revokeForPath(path); render(); return; }
+   setPath(path,(path==="canvas.openL"||path==="canvas.openR")?(val==="true"):val);
+   if(path==="q4.height") S.q4.height=Number(val);
+   if(path.startsWith("canvas.")){ if(S.cur==="q4"){S.q4.removeL=S.canvas.openL;S.q4.removeR=S.canvas.openR;} }
+   else revokeForPath(path);
+   render(); return; }
  const act=ev.target.closest("[data-act]");
  if(act&&ACTIONS[act.dataset.act]){ ACTIONS[act.dataset.act](act.dataset.arg); render(); }
 });
@@ -537,10 +656,22 @@ document.addEventListener("input",ev=>{
      if(el){ el.focus(); el.setSelectionRange(el.value.length,el.value.length); } }
    save(); return; }
  const r=ev.target.closest("[data-range]");
- if(r){ setPath(r.dataset.range,Number(r.value)); render(); }
+ if(r){ setPath(r.dataset.range,Number(r.value));
+   if(r.dataset.range==="canvas.t") S.q2.t=S.canvas.t;
+   if(r.dataset.range==="canvas.p1"){S.q1.witX=S.canvas.p1;S.q5.x1=String(S.canvas.p1);}
+   if(r.dataset.range==="canvas.p2"){S.q1.counterX=S.canvas.p2;S.q5.x2=String(S.canvas.p2);}
+   render(); }
 });
+let draggingLine=false;
+document.addEventListener("pointerdown",ev=>{ const svg=ev.target.closest&&ev.target.closest("#main svg");
+ if(svg&&["q2","q3","q6","rt"].includes(S.cur)){ draggingLine=true; moveLine(ev); } });
+document.addEventListener("pointermove",ev=>{ if(draggingLine) moveLine(ev); });
+document.addEventListener("pointerup",()=>{ draggingLine=false; });
+function moveLine(ev){ const svg=document.querySelector("#main svg"); if(!svg) return;
+ const r=svg.getBoundingClientRect(); const gy=Y1-(ev.clientY-r.top)/r.height*(Y1-Y0);
+ S.canvas.t=Math.max(-1,Math.min(5,Math.round(gy*10)/10)); S.q2.t=S.canvas.t; render(); }
 window.__quad09={state:()=>S,render,notesHTML,num,
- addPt:(x,y)=>{(S.q6.stage===0?S.q6.pts:S.q6.ptsB).push([x,y]);render();},
+ addPt:(x,y)=>{ const arr=S.cur==="rt"?(S.rt.stage===0?S.rt.pts:S.rt.pts2):(S.q6.stage===0?S.q6.pts:S.q6.ptsB); arr.push([x,y]);render(); },
  setCur:id=>{S.cur=id;render();}};
 render();
 </script>

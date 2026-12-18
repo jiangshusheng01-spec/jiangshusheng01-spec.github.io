@@ -126,12 +126,12 @@ const EXPS=[
 function fresh(){return{cur:"q1",test:false,notesOpen:false,hints:{},done:{},stepsDone:{},
  q1:{seg:["","",""],peakY:"",zeroL:"",zeroR:"",revealed:false,witness:"",witnessSign:"",
      segA:-2,segB:0,foldDone:false,trackX:1},
- q2:{val:"",zeroL:"",zeroR:"",absVal:"",revealed:false,leftVal:"",trackX:-1,bSame:"",bDiff:""},
+ q2:{val:"",zeroL:"",zeroR:"",absVal:"",revealed:false,leftVal:"",trackX:-1,bSame:"",bDiff:"",trackPredR:"",trackPredL:"",trackSaved:null},
  q3:{t:1.5,pred:"",frames:{},frameTs:[],cls:[],flags:[],flagsSet:false,newFlag:"",exactT:"",zoom:false},
  q4:{x:2.5,pred:"",locked:false,saved:{},claim:"",exactX:"",d:1,order:"shift-abs",coinL:"",coinR:""},
- q5:{m:1,pred:"",frames:{},cls:["","",""],flag:"",flagSet:false,exactM:"",probeX:3,reverseOther:"",reverseSaved:false},
+ q5:{m:1,pred:"",frames:{},frameMs:[],cls:["","",""],flag:"",flagSet:false,exactM:"",probeX:3,reverseOther:"",reverseSaved:false,zoom:false},
  q6:{stage:0,peakY:"",zeroL:"",zeroR:"",valleyY:"",t:"",count:"",peakX:"",pts:[],a2pts:[],bpts:[],
-     lineT:1,lineSaved:false,gzL:"",gzR:""},
+     lineT:1,lineSaved:false,gzL:"",gzR:"",markMode:false,linePts:[]},
  rt:{stage:0,z:["","","",""],valleyY:"",axisY:"",t:"",c1:"",c2:"",pts:[],pts2:[]}};}
 let S=fresh(); let snapshot=null;
 try{const raw=localStorage.getItem("quad07-v3"); if(raw){const p=JSON.parse(raw);
@@ -159,7 +159,8 @@ function checkNums(vals){ for(const v of vals){ const st=numState(v);
   if(st==="format"){ fb("bad","格式不对：整数、小数或分数都可以，分数写成 a/b 的样子，分母不能为 0。这不是数学判断错，改好格式再交。"); return false; } }
  return true; }
 function fmt(n){ return String(Math.round(n*100)/100).replace("-","−"); }
-function fmt4(n){ return n.toFixed(4).replace("-","−"); }
+function fmt4(n){ return fmtE(n); }
+function fmtE(n){ if(!isFinite(n)) return String(n); let t=n.toFixed(6).replace(/\.?0+$/,""); if(t==="-0") t="0"; return t.replace("-","−"); }
 function near(v,t){ return isFinite(v)&&Math.abs(v-t)<=1e-9; }
 let FB={cls:"",txt:""};
 function fb(cls,txt){FB={cls,txt};}
@@ -235,31 +236,49 @@ function graphSVG(){ let s='<svg viewBox="0 0 '+W+' '+H+'" role="img" aria-label
   s+=curve(x=>f(-Math.abs(x)),"var(--target)",true);
   { const tx=S.q2.trackX;
    s+='<line x1="'+px(tx)+'" y1="0" x2="'+px(tx)+'" y2="'+H+'" stroke="var(--predict)" stroke-dasharray="4 4"/>';
-   s+=dot(tx,f(Math.abs(tx)),"var(--curve)"); s+=dot(tx,f(-Math.abs(tx)),"var(--target)");
-   s+=label(tx+0.15,f(Math.abs(tx))+0.45,"右半镜像 f(|x|)","var(--curve)");
-   s+=label(tx+0.15,f(-Math.abs(tx))-0.4,"左半镜像 f(−|x|)","var(--target)"); }
+   if(S.q2.trackSaved){ const ex=S.q2.trackSaved.x;
+    s+='<line x1="'+px(ex)+'" y1="0" x2="'+px(ex)+'" y2="'+H+'" stroke="var(--good)" stroke-dasharray="2 5"/>';
+    s+=dot(ex,f(Math.abs(ex)),"var(--curve)"); s+=dot(ex,f(-Math.abs(ex)),"var(--target)");
+    s+=label(ex+0.15,f(Math.abs(ex))+0.45,"右半镜像 f(|x|)","var(--curve)");
+    s+=label(ex+0.15,f(-Math.abs(ex))-0.4,"左半镜像 f(−|x|)","var(--target)"); }
+   else s+=label(tx+0.15,5.6,"先预测两镜像输出，提交后显示对应点","var(--predict)"); }
   if(S.q2.revealed){ s+=dot(-3,0,"var(--good)"); s+=dot(3,0,"var(--good)"); }
   s+=label(3.6,6.6,"原图 f(x)=(x−1)²−4","var(--orig)");
  } else if(id==="q3"){ s+=curve(x=>Math.abs(f(x)),"var(--curve)");
   s+='<line x1="0" y1="'+py(S.q3.t)+'" x2="'+W+'" y2="'+py(S.q3.t)+'" stroke="var(--target)" stroke-width="2.6"/>';
   s+=label(4.6,S.q3.t+0.35,"y=t，t="+fmt4(S.q3.t),"var(--target)");
-  if(S.q3.zoom){ const zx=px(1)-95,zy=18,zw=190,zh=150;
-   const mx=x=>zx+(x-0.55)/(1.45-0.55)*zw, my=y=>zy+zh-(y-3.55)/(4.45-3.55)*zh;
-   let d=""; for(let x=0.55;x<=1.45;x+=0.01){ const y=Math.abs(f(x));
+  if(S.q3.zoom){ const delta=Math.abs(S.q3.t-4);
+   const halfY=Math.max(0.02,Math.min(0.45,delta*1.8+0.02));
+   const halfX=Math.max(0.03,Math.min(0.45,Math.sqrt(delta)*3+0.03));
+   const zx=px(1)-110,zy=14,zw=220,zh=170;
+   const mx=x=>zx+(x-(1-halfX))/(2*halfX)*zw, my=y=>zy+zh-(y-(4-halfY))/(2*halfY)*zh;
+   let d=""; for(let x=1-halfX;x<=1+halfX;x+=halfX/60){ const y=Math.abs(f(x));
     d+=(d?"L":"M")+mx(x).toFixed(1)+" "+my(y).toFixed(1)+" "; }
    s+='<rect x="'+zx+'" y="'+zy+'" width="'+zw+'" height="'+zh+'" fill="var(--card)" stroke="var(--target)" stroke-width="2"/>';
    s+='<path d="'+d+'" fill="none" stroke="var(--curve)" stroke-width="3"/>';
-   if(S.q3.t>=3.55&&S.q3.t<=4.45) s+='<line x1="'+zx+'" y1="'+my(S.q3.t)+'" x2="'+(zx+zw)+'" y2="'+my(S.q3.t)+'" stroke="var(--target)" stroke-width="2.5"/>';
-   s+='<text x="'+(zx+8)+'" y="'+(zy+20)+'" font-size="14" fill="var(--ink)">峰附近放大 t='+fmt4(S.q3.t)+'</text>'; }
+   s+='<line x1="'+zx+'" y1="'+my(S.q3.t)+'" x2="'+(zx+zw)+'" y2="'+my(S.q3.t)+'" stroke="var(--target)" stroke-width="2.5"/>';
+   s+='<circle cx="'+mx(1)+'" cy="'+my(4)+'" r="5" fill="var(--curve)"/>';
+   let stateTxt;
+   if(S.q3.t<4){ const dx=Math.sqrt(4-S.q3.t);
+    [1-dx,1+dx].forEach(x=>{ s+='<circle cx="'+mx(x)+'" cy="'+my(S.q3.t)+'" r="6" fill="var(--good)"/>'; });
+    stateTxt="两交点靠近"; }
+   else if(Math.abs(S.q3.t-4)<1e-9){ s+='<circle cx="'+mx(1)+'" cy="'+my(4)+'" r="7" fill="none" stroke="var(--good)" stroke-width="3"/>';
+    stateTxt="两交点合并为一点"; }
+   else stateTxt="两交点已消失";
+   s+='<text x="'+(zx+8)+'" y="'+(zy+20)+'" font-size="14" fill="var(--ink)">峰附近自适应放大 t='+fmtE(S.q3.t)+'，'+stateTxt+'</text>'; }
   s+=label(3.4,6.8,"y=|f(x)|","var(--curve)");
  } else if(id==="q4"){ const d=S.q4.d, x=S.q4.x;
   s+=curve(f,"var(--orig)",true);
   s+='<line x1="'+px(x)+'" y1="0" x2="'+px(x)+'" y2="'+H+'" stroke="var(--predict)" stroke-dasharray="4 5"/>';
   if(S.q4.locked){ s+=curve(v=>Math.abs(f(v)-d),"var(--curve)");
    s+=curve(v=>Math.abs(f(v))-d,"var(--target)",true);
-   s+=dot(x,Math.abs(f(x)-d),"var(--curve)"); s+=dot(x,Math.abs(f(x))-d,"var(--target)");
-   s+=label(2.8,6.9,"橙：先下移再取绝对值","var(--curve)");
-   s+=label(2.8,6.2,"紫虚线：先取绝对值再下移","var(--target)"); }
+   const shiftFirst=S.q4.order==="shift-abs";
+   const aY=shiftFirst?Math.abs(f(x)-d):Math.abs(f(x))-d;
+   const bY=shiftFirst?Math.abs(f(x))-d:Math.abs(f(x)-d);
+   const aC=shiftFirst?"var(--curve)":"var(--target)", bC=shiftFirst?"var(--target)":"var(--curve)";
+   s+=dot(x,aY,aC); s+=dot(x,bY,bC);
+   s+=label(2.8,6.9,"甲路："+(shiftFirst?"先下移再取绝对值":"先取绝对值再下移"),aC);
+   s+=label(2.8,6.2,"乙路："+(shiftFirst?"先取绝对值再下移":"先下移再取绝对值"),bC); }
   else s+=label(2.4,6.8,"预测锁定前隐藏两种顺序的结果图","var(--predict)");
  } else if(id==="q5"){ s+=curve(f,"var(--orig)",true);
   s+=curve(x=>Math.abs(f(x)-S.q5.m),"var(--curve)");
@@ -269,7 +288,26 @@ function graphSVG(){ let s='<svg viewBox="0 0 '+W+' '+H+'" role="img" aria-label
    s+=dot(tx,f(tx),"var(--orig)",false); s+=dot(tx,Math.abs(f(tx)-S.q5.m),"var(--curve)");
    s+=label(tx+0.15,f(tx)-0.4,"折前点","var(--orig)");
    s+=label(tx+0.15,Math.abs(f(tx)-S.q5.m)+0.5,"折后点","var(--curve)"); }
-  s+=label(3.2,6.8,"y=|f(x)−m|，m="+fmt(S.q5.m)+"；紫虚线为折前高度 m","var(--curve)");
+  s+=label(3.2,6.8,"y=|f(x)−m|，m="+fmtE(S.q5.m)+"；紫虚线为折前高度 m","var(--curve)");
+  if(S.q5.zoom){ const delta=Math.abs(S.q5.m+4);
+   const halfY=Math.max(0.02,Math.min(0.45,delta*1.8+0.02));
+   const halfX=Math.max(0.03,Math.min(0.45,Math.sqrt(delta)*3+0.03));
+   const zx=px(1)-110,zy=H-190,zw=220,zh=170;
+   const mx=x=>zx+(x-(1-halfX))/(2*halfX)*zw, my=y=>zy+zh-(y-(-4-halfY))/(2*halfY)*zh;
+   let d=""; for(let x=1-halfX;x<=1+halfX;x+=halfX/60){ const y=f(x);
+    d+=(d?"L":"M")+mx(x).toFixed(1)+" "+my(y).toFixed(1)+" "; }
+   s+='<rect x="'+zx+'" y="'+zy+'" width="'+zw+'" height="'+zh+'" fill="var(--card)" stroke="var(--target)" stroke-width="2"/>';
+   s+='<path d="'+d+'" fill="none" stroke="var(--orig)" stroke-width="3"/>';
+   s+='<line x1="'+zx+'" y1="'+my(S.q5.m)+'" x2="'+(zx+zw)+'" y2="'+my(S.q5.m)+'" stroke="var(--target)" stroke-width="2.5"/>';
+   s+='<circle cx="'+mx(1)+'" cy="'+my(-4)+'" r="5" fill="var(--orig)"/>';
+   let stateTxt;
+   if(S.q5.m>-4){ const dx=Math.sqrt(S.q5.m+4);
+    [1-dx,1+dx].forEach(x=>{ s+='<circle cx="'+mx(x)+'" cy="'+my(S.q5.m)+'" r="6" fill="var(--good)"/>'; });
+    stateTxt="两交点靠近"; }
+   else if(Math.abs(S.q5.m+4)<1e-9){ s+='<circle cx="'+mx(1)+'" cy="'+my(-4)+'" r="7" fill="none" stroke="var(--good)" stroke-width="3"/>';
+    stateTxt="两交点合并为一点"; }
+   else stateTxt="两交点已消失";
+   s+='<text x="'+(zx+8)+'" y="'+(zy+20)+'" font-size="14" fill="var(--ink)">顶点附近自适应放大 m='+fmtE(S.q5.m)+'，'+stateTxt+'</text>'; }
  } else if(id==="q6"){ if(S.q6.stage===0){ s+=curve(f,"var(--orig)",true);
    s+=label(3.2,6.8,"A1 虚线原图 f，落点画 |f(x)|","var(--ink)");
    S.q6.pts.forEach(pt=>{ s+=dot(pt[0],pt[1],"var(--curve)"); }); }
@@ -279,7 +317,9 @@ function graphSVG(){ let s='<svg viewBox="0 0 '+W+' '+H+'" role="img" aria-label
    s+='<line x1="0" y1="'+py(S.q6.lineT)+'" x2="'+W+'" y2="'+py(S.q6.lineT)+'" stroke="var(--target)" stroke-width="2.6"/>';
    s+=label(4.4,S.q6.lineT+0.35,"自构造横线 y="+fmt(S.q6.lineT),"var(--target)");
    s+=label(2.8,6.8,"B 虚线 g(x)=3−(x+2)²，落点画 |g(x)|","var(--curve)");
-   if(S.q6.stage===2) S.q6.bpts.forEach(pt=>{ s+=dot(pt[0],pt[1],"var(--curve)"); });
+   if(S.q6.stage===2){ S.q6.bpts.forEach(pt=>{ s+=dot(pt[0],pt[1],"var(--curve)"); });
+    (S.q6.linePts||[]).forEach(pt=>{ s+='<circle cx="'+px(pt[0])+'" cy="'+py(pt[1])+'" r="9" fill="none" stroke="var(--good)" stroke-width="3.2"/>';
+     s+=label(pt[0]+0.12,pt[1]+0.42,"交点","var(--good)"); }); }
    else s+=curve(x=>Math.abs(g(x)),"var(--curve)"); }
  } else { if(S.rt.stage===0){ const g=x=>(x-2)*(x-2)-1;
    s+=curve(g,"var(--orig)",true);
@@ -327,7 +367,12 @@ function panelQ2(){ const q=S.q2;
   numInput("q2.zeroR",q.zeroR,"较大零点 x=")+'</div>';
  h+='<div class="inrow">'+numInput("q2.absVal",q.absVal,"对比：|f(−1)|=")+'</div>';
  h+='<h3>两种镜像同步追踪</h3><div class="task"><p>橙图保留右半、删左半后关于纵轴镜像，得到 f(|x|)；紫图保留左半、删右半后镜像，得到 f(−|x|)。拖同一个 x，两图对应点同步移动。</p></div>';
- h+='<label>追踪输入 x='+fmt(q.trackX)+'</label><input type="range" min="-4" max="4" step="0.5" data-range="q2.trackX" value="'+q.trackX+'" aria-label="追踪输入">';
+ h+='<div class="task"><p>自己选一个非零输入 x，先预测两种镜像在该点的输出，提交后图上才显示对应点，并保存为追踪证据。</p></div>';
+ h+='<label>自选追踪输入 x='+fmt(q.trackX)+'</label><input type="range" min="-4" max="4" step="0.5" data-range="q2.trackX" value="'+q.trackX+'" aria-label="追踪输入">';
+ h+='<div class="inrow">'+numInput("q2.trackPredR",q.trackPredR,"预测 f(|x|)=")+
+  numInput("q2.trackPredL",q.trackPredL,"预测 f(−|x|)=")+
+  '<button class="btn small" data-act="q2-track">提交预测并追踪</button></div>';
+ h+='<div class="sub">'+(q.trackSaved?"追踪证据已保存：x="+fmt(q.trackSaved.x)+"，f(|x|)="+fmt(q.trackSaved.r)+"，f(−|x|)="+fmt(q.trackSaved.l)+" ✓":"追踪证据未保存")+'</div>';
  h+='<div class="inrow">'+numInput("q2.leftVal",q.leftVal,"x=−1 时 f(−|x|) 的值=")+'</div>';
  h+='<h3>反向构造</h3><div class="task"><p>换成 h(x)=x²+bx+1。填一个 b，使 h(|x|) 与 h(−|x|) 完全相同；再填一个 b，使 x=1 时两个输出一正一负。</p></div>';
  h+='<div class="inrow">'+numInput("q2.bSame",q.bSame,"两变换相同的 b=")+
@@ -340,7 +385,7 @@ function panelQ3(){ const q=S.q3;
  h+='<input type="range" min="-1" max="6" step="0.5" data-range="q3.t" value="'+q.t+'" aria-label="t">';
  h+='<div class="inrow"><span>t='+fmt4(q.t)+'，预测交点：</span>'+countChips("q3.pred",q.pred)+
   '<button class="btn small" data-act="q3-frame">保存这一帧</button></div>';
- h+='<div class="sub">已保存帧 t='+(Object.values(q.frames).length?Object.values(q.frames).map(fmt).join("、"):"无")+'</div>';
+ h+='<div class="sub">已保存证据帧 t='+(q.frameTs.length?[...q.frameTs].sort((a,b)=>a-b).map(fmtE).join("、"):"无")+'（精确值保留，不四舍五入）</div>';
  h+='<div class="inrow">'+numInput("q3.exactT",q.exactT||"","精确 t=")+
   '<button class="btn small" data-act="q3-exact">把横线移到精确 t</button>'+
   '<button class="btn small" data-act="q3-micro" data-arg="-0.0001">t−0.0001</button>'+
@@ -351,10 +396,10 @@ function panelQ3(){ const q=S.q3;
  h+='<div class="inrow">'+numInput("q3.newFlag",q.newFlag,"新临界旗 t=")+
   '<button class="btn small" data-act="q3-addflag">插一面旗</button></div>';
  if(q.flags.length){ h+='<div class="inrow"><span>已插旗：</span>'+q.flags.map((v,i)=>
-   '<button class="chip" data-act="q3-delflag" data-arg="'+i+'">t='+fmt(v)+' 拔掉</button>').join("")+'</div>'; }
+   '<button class="chip" data-act="q3-delflag" data-arg="'+i+'">t='+fmtE(v)+' 拔掉</button>').join("")+'</div>'; }
  if(q.flagsSet){ const fl=[...q.flags].sort((a,b)=>a-b);
-  const labs=[]; fl.forEach((v,i)=>{ labs.push(i===0?"t&lt;"+fmt(v):fmt(fl[i-1])+"&lt;t&lt;"+fmt(v)); labs.push("t="+fmt(v)); });
-  labs.push("t&gt;"+fmt(fl[fl.length-1]));
+  const labs=[]; fl.forEach((v,i)=>{ labs.push(i===0?"t&lt;"+fmtE(v):fmtE(fl[i-1])+"&lt;t&lt;"+fmtE(v)); labs.push("t="+fmtE(v)); });
+  labs.push("t&gt;"+fmtE(fl[fl.length-1]));
   labs.forEach((lab,i)=>{ h+='<div class="inrow"><span>'+lab+'：</span>'+countChips("q3.cls."+i,q.cls[i]||"")+'</div>'; });
   h+='<div class="inrow"><button class="btn primary" data-act="q3-check">提交分类</button></div>'; }
  return h+fbHTML()+hintHTML("q3"); }
@@ -377,7 +422,7 @@ function panelQ4(){ const q=S.q4;
   '<button class="btn small" data-act="q4-exact">移到这个 x</button></div>';
  h+='<div class="sub">已保存证据：'+(q.saved.same!=null?"相同输入 x="+fmt(q.saved.same)+" ✓":"相同输入未保存")+
   "；"+(q.saved.diff!=null?"不同输入 x="+fmt(q.saved.diff)+" ✓":"不同输入未保存")+'</div>';
- h+='<h3>两路重合的 x 范围</h3><div class="task"><p>对当前 d，两路输出相同当且仅当 x 在两条射线上。填两个分界端点，可用根式如 1−√5、1+√5 的写法（数字随 d 变）。</p></div>';
+ h+='<h3>两路重合的 x 范围</h3><div class="task"><p>对当前 d，自己找出两路输出由相同变为不同（或由不同变为相同）的两个分界端点并填写。端点可用根式写法。</p></div>';
  h+='<div class="inrow">'+numInput("q4.coinL",q.coinL,"左分界 x=")+
   numInput("q4.coinR",q.coinR,"右分界 x=")+'</div>';
  h+='<h3>两图关系</h3><div class="inrow">'+
@@ -389,11 +434,15 @@ function panelQ5(){ const q=S.q5;
  let h='<h2>实验五 移动参数 m（深挖）</h2>'+progressHTML("q5");
  h+='<div class="task"><p>拖 m。先预测 y=|f(x)−m| 的零点个数，再保存帧：没有、恰一个、两个零点各留一帧。</p></div>';
  h+='<input type="range" min="-6" max="2" step="0.5" data-range="q5.m" value="'+q.m+'" aria-label="m">';
- h+='<div class="inrow"><span>m='+fmt(q.m)+'，预测零点：</span>'+countChips("q5.pred",q.pred,2)+
+ h+='<div class="inrow"><span>m='+fmtE(q.m)+'，预测零点：</span>'+countChips("q5.pred",q.pred,2)+
   '<button class="btn small" data-act="q5-frame">保存这一帧</button></div>';
- h+='<div class="sub">已保存帧 m='+(Object.values(q.frames).length?Object.values(q.frames).map(fmt).join("、"):"无")+'</div>';
+ h+='<div class="sub">已保存证据帧 m='+(((q.frameMs&&q.frameMs.length)?q.frameMs:Object.values(q.frames)).length?[...((q.frameMs&&q.frameMs.length)?q.frameMs:Object.values(q.frames))].sort((a,b)=>a-b).map(fmtE).join("、"):"无")+'（精确值保留，不四舍五入）</div>';
  h+='<div class="inrow">'+numInput("q5.exactM",q.exactM||"","精确 m=")+
-  '<button class="btn small" data-act="q5-exact">把参数移到精确 m</button></div>';
+  '<button class="btn small" data-act="q5-exact">把参数移到精确 m</button>'+
+  '<button class="btn small" data-act="q5-micro" data-arg="-0.0001">m−0.0001</button>'+
+  '<button class="btn small" data-act="q5-micro" data-arg="0.0001">m+0.0001</button>'+
+  '<button class="btn small" data-act="q5-zoom">'+(q.zoom?"关闭顶点附近放大":"顶点附近放大")+'</button></div>';
+ h+='<div class="sub">当前精确 m='+fmtE(q.m)+'。临界两侧都要留帧：临界值下方、恰好、上方各保存一帧，精确值互不混同。</div>';
  h+='<h3>折前折后联动反查</h3><div class="task"><p>拖探针 x：左图同时标折前点与折后点。把探针停在折后图的一个零点上，反查另一个零点并保存。</p></div>';
  h+='<label>探针 x='+fmt(q.probeX)+'</label><input type="range" min="-3" max="5" step="0.5" data-range="q5.probeX" value="'+q.probeX+'" aria-label="探针">';
  h+='<div class="inrow">'+numInput("q5.reverseOther",q.reverseOther,"另一个零点 x=")+
@@ -402,7 +451,7 @@ function panelQ5(){ const q=S.q5;
  h+='<div class="inrow">'+numInput("q5.flag",q.flag,"临界值 m=")+
   '<button class="btn small" data-act="q5-flag">插旗生成分段</button></div>';
  if(q.flagSet){ const fl=num(q.flag);
-  ["m&lt;"+fmt(fl),"m="+fmt(fl),"m&gt;"+fmt(fl)].forEach((lab,i)=>{
+  ["m&lt;"+fmtE(fl),"m="+fmtE(fl),"m&gt;"+fmtE(fl)].forEach((lab,i)=>{
    h+='<div class="inrow"><span>'+lab+'：</span>'+countChips("q5.cls."+i,q.cls[i],2)+'</div>'; });
   h+='<div class="inrow"><button class="btn primary" data-act="q5-check">提交分类</button></div>'; }
  return h+fbHTML()+hintHTML("q5"); }
@@ -422,6 +471,10 @@ function panelQ6(){ const q=S.q6;
   h+='<div class="task"><p>落点峰、两个零点、左右分支都要有；零点是无理数，可填根式如 −2−√3，也可点到零点附近精确落位。拖横线构造三交点并保存，再写 t、交点个数、峰横坐标与 g 的两个零点。</p></div>';
   h+='<div class="inrow"><span>已落点 '+q.bpts.length+' 个</span><button class="btn small" data-act="q6-clearbpts">清空落点</button></div>';
   h+='<label>构造横线 y='+fmt(q.lineT)+'</label><input type="range" min="-1" max="6" step="0.5" data-range="q6.lineT" value="'+q.lineT+'" aria-label="构造横线">';
+  h+='<div class="inrow"><button class="btn small'+(q.markMode?" sel":"")+'" data-act="q6-markmode">'+(q.markMode?"正在标交点（点图落点）":"亲手标三交点")+'</button>'+
+   '<button class="btn small" data-act="q6-clearmarks">清空交点标记</button>'+
+   '<span>已标交点 '+(q.linePts?q.linePts.length:0)+' 个</span></div>';
+  h+='<div class="sub">拖横线到恰有三个交点的位置后，点「亲手标三交点」，在图上逐个点出横线与 |g(x)| 的三处交点，再保存横线。</div>';
   h+='<div class="inrow"><button class="btn small" data-act="q6-saveline">保存这条横线</button><span>'+(q.lineSaved?"已保存三交点横线 ✓":"尚未保存")+'</span></div>';
   h+='<div class="inrow">'+numInput("q6.t",q.t,"t=")+numInput("q6.peakX",q.peakX,"峰横坐标 x=")+'</div>';
   h+='<div class="inrow">'+numInput("q6.gzL",q.gzL,"g 较小零点 x=")+
@@ -476,7 +529,7 @@ const REVOKE=[["q1.","q1",1],["q2.","q2",1],["q3.cls","q3",1],["q3.flags","q3",1
  ["q4.claim","q4",2],["q5.cls","q5",1],["q5.flag","q5",1],
  ["q6.peakY","q6",0],["q6.zero","q6",0],["q6.valleyY","q6",0],
  ["q6.t","q6",1],["q6.count","q6",1],["q6.peakX","q6",1],["q6.gz","q6",1],
- ["q4.coin","q4",3],["q2.leftVal","q2",1],["q2.b","q2",1],
+ ["q4.coin","q4",3],["q2.leftVal","q2",1],["q2.b","q2",1],["q2.trackPred","q2",1],
  ["rt.z","rt",0],["rt.valleyY","rt",0],["rt.axisY","rt",0],
  ["rt.t","rt",1],["rt.c","rt",1]];
 function revokeFor(path){ for(const [pre,id,step] of REVOKE){
@@ -512,6 +565,16 @@ function plotPoint(x,y){
  else if(S.cur==="rt"&&S.rt.stage<2) arr=S.rt.stage===0?S.rt.pts:S.rt.pts2;
  else return;
  let sx=Math.round(x*2)/2, sy=Math.round(y*2)/2;
+ if(S.cur==="q6"&&S.q6.stage===2&&S.q6.markMode){
+  if(!S.q6.linePts) S.q6.linePts=[];
+  const exact=[[-2-Math.sqrt(6),3],[-2,3],[-2+Math.sqrt(6),3]];
+  const hit=exact.find(pt=>Math.abs(pt[0]-x)<=0.45&&Math.abs(pt[1]-y)<=0.45);
+  if(hit){ sx=hit[0]; sy=hit[1]; }
+  const j=S.q6.linePts.findIndex(pt=>Math.abs(pt[0]-sx)<1e-9&&Math.abs(pt[1]-sy)<1e-9);
+  if(j>=0) S.q6.linePts.splice(j,1); else S.q6.linePts.push([sx,sy]);
+  S.q6.lineSaved=false;
+  if(S.done.q6) unmark("q6",1);
+  render(); return; }
  if(S.cur==="q6"&&S.q6.stage===2){
   const exact=[[-2,3],[-2-Math.sqrt(3),0],[-2+Math.sqrt(3),0]];
   const hit=exact.find(pt=>Math.abs(pt[0]-x)<=0.38&&Math.abs(pt[1]-y)<=0.38);
@@ -550,12 +613,20 @@ const ACTIONS={
      fb("bad","外侧一段纵坐标为正，取绝对值后保持不变。把整条曲线翻过去会得到 −f(x)，外侧符号不对。");
    else if(q.seg[1]!=="move") fb("bad","中段纵坐标为负，取绝对值后要翻到横轴上方。");
    else fb("bad","三段判断对了，锚点不对：顶点纵坐标取绝对值，零点位置不变。"); },
+ "q2-track":()=>{ const q=S.q2;
+   if(!checkNums([q.trackPredR,q.trackPredL])) return;
+   if(Math.abs(q.trackX)<1e-9){ fb("bad","换一个非零输入：x=0 时两种镜像是同一个点，区分不了。"); return; }
+   const r=f(Math.abs(q.trackX)), l=f(-Math.abs(q.trackX));
+   if(Math.abs(num(q.trackPredR)-r)>0.01||Math.abs(num(q.trackPredL)-l)>0.01){
+     fb("bad","预测与对应点不一致：右半镜像代入 |x|，左半镜像代入 −|x|，分别在原图上找这两个输入的函数值再预测。"); return; }
+   q.trackSaved={x:q.trackX,r:r,l:l};
+   fb("good","追踪证据保存：x="+fmt(q.trackX)+" 时 f(|x|)="+fmt(r)+"，f(−|x|)="+fmt(l)+"，图上对应点已显示。"); },
  "q2-check":()=>{ const q=S.q2;
    if(!checkNums([q.val,q.zeroL,q.zeroR,q.absVal,q.leftVal,q.bSame,q.bDiff])) return;
    if(near(num(q.val),-4)) markDone("q2",0);
    const sameOk=near(num(q.bSame),0);
    const bd=num(q.bDiff), diffOk=Math.abs(bd)>2;
-   if(near(num(q.val),-4)&&near(num(q.zeroL),-3)&&near(num(q.zeroR),3)&&near(num(q.absVal),0)
+   if(q.trackSaved&&near(num(q.val),-4)&&near(num(q.zeroL),-3)&&near(num(q.zeroR),3)&&near(num(q.absVal),0)
       &&near(num(q.leftVal),0)&&sameOk&&diffOk){
      markDone("q2",1); q.revealed=true;
      fb("good","对：f(|−1|)=−4，f(−|−1|)=0，两种镜像不同。h(x)=x²+1 时两变换相同；你构造的 b 使 x=1 时两输出一正一负。"); }
@@ -564,29 +635,30 @@ const ACTIONS={
    else if(near(num(q.zeroL),-1)) fb("bad","零点不能保留原来的 −1。先解 |x| 等于原图正零点，再分正负。");
    else if(!sameOk) fb("bad","两变换要完全相同，h 必须是偶函数：一次项系数要为 0。");
    else if(!diffOk) fb("bad","一正一负还没构造出来：x=1 时两输出是 2+b 与 2−b，要让其中一个越过 0。");
+   else if(!q.trackSaved) fb("bad","先自己选一个非零输入，预测两种镜像的输出并保存追踪证据，再提交。");
    else fb("bad","逐个核对：负输入先换成相反数再代入；零点成对出现；对比值是输出取绝对值。"); },
  "q3-frame":()=>{ const q=S.q3, truth=countAbsF(q.t);
    if(q.pred==="") fb("bad","先预测交点个数，再保存这一帧。");
    else if(Number(q.pred)!==truth)
-     fb("bad","个数判错了。t="+fmt4(q.t)+" 时分开找 f(x)=t 与 f(x)=−t 的位置，合并时重复点只数一次。");
+     fb("bad","个数判错了。t="+fmtE(q.t)+" 时分开找 f(x)=t 与 f(x)=−t 的位置，合并时重复点只数一次。");
    else { const key=truth===4?"four":truth===3?"three":truth===2?"two":"zero";
      q.frames[key]=q.t;
      if(!q.frameTs.some(v=>Math.abs(v-q.t)<1e-9)) q.frameTs.push(q.t);
-     fb("good","保存成功：t="+fmt4(q.t)+" 时有 "+truth+" 个交点。");
+     fb("good","保存成功：t="+fmtE(q.t)+" 时有 "+truth+" 个交点。");
      const ts=q.frameTs;
      if(ts.some(v=>v<0)&&ts.some(v=>v===0)&&ts.some(v=>v>0&&v<4)
         &&ts.some(v=>v===4)&&ts.some(v=>v>4)) markDone("q3",0); } },
  "q3-exact":()=>{ const q=S.q3; if(!checkNums([q.exactT])) return;
-   q.t=num(q.exactT); q.pred=""; fb("info","横线已移到 t="+fmt4(q.t)+"。先预测交点个数，再保存帧。"); },
- "q3-micro":arg=>{ const q=S.q3; q.t=Math.round((q.t+Number(arg))*10000)/10000; q.pred="";
-   fb("info","横线已微调到 t="+fmt4(q.t)+"。先预测，再保存这一帧。"); },
+   q.t=num(q.exactT); q.pred=""; fb("info","横线已移到 t="+fmtE(q.t)+"。先预测交点个数，再保存帧。"); },
+ "q3-micro":arg=>{ const q=S.q3; q.t=Number((q.t+Number(arg)).toFixed(10)); q.pred="";
+   fb("info","横线已微调到 t="+fmtE(q.t)+"。先预测，再保存这一帧。"); },
  "q3-zoom":()=>{ S.q3.zoom=!S.q3.zoom; },
  "q3-addflag":()=>{ const q=S.q3; if(!checkNums([q.newFlag])) return;
    const v=num(q.newFlag);
    if(q.flags.some(x=>Math.abs(x-v)<1e-9)){ fb("bad","这面旗已经插了，换一个临界值或拔掉重插。"); return; }
    q.flags.push(v); q.flagsSet=true;
    q.cls=Array.from({length:2*q.flags.length+1},()=>"" );
-   fb("info","旗已插上 t="+fmt(v)+"。还可以继续插旗或拔旗，逐段判断交点个数。"); },
+   fb("info","旗已插上 t="+fmtE(v)+"。还可以继续插旗或拔旗，逐段判断交点个数。"); },
  "q3-delflag":arg=>{ const q=S.q3; q.flags.splice(Number(arg),1);
    q.flagsSet=q.flags.length>0;
    q.cls=Array.from({length:Math.max(0,2*q.flags.length+1)},()=>"" );
@@ -629,25 +701,30 @@ const ACTIONS={
      if(!checkNums([q.coinL,q.coinR])) return;
      const r=Math.sqrt(4+q.d);
      if(Math.abs(num(q.coinL)-(1-r))<=0.01&&Math.abs(num(q.coinR)-(1+r))<=0.01){ markDone("q4",3);
-       fb("good","对：相同输入说明局部重合，不同输入构成反例。当前 d 下两路在 x≤"+fmt(1-r)+" 或 x≥"+fmt(1+r)+" 时重合，分界由 f(x)=d 解出。"); }
-     else fb("bad","两图关系对了，重合分界不对：两路相同当且仅当 f(x)≥d，解 (x−1)²−4=d，端点可用根式填。"); }
+       fb("good","对：相同输入说明局部重合，不同输入构成反例，两个重合分界端点也找对了。"); }
+     else fb("bad","两图关系对了，重合分界不对：对照保存的相同与不同证据，沿图象找两路输出开始相同（或开始不同）的位置，端点可用根式填。"); }
    else fb("bad","先各保存一个相同、一个不同输入，再判断两图关系。"); },
- "q5-frame":()=>{ const q=S.q5, truth=q.m<-4?0:q.m===-4?1:2;
+ "q5-frame":()=>{ const q=S.q5, truth=q.m<-4-1e-9?0:Math.abs(q.m+4)<=1e-9?1:2;
    if(q.pred==="") fb("bad","先预测零点个数，再保存这一帧。");
    else if(Number(q.pred)!==truth)
      fb("bad","个数判错了。|f(x)−m|=0 等价于 f(x)=m，回到原图找高度为 m 的点。");
    else { q.frames[truth===0?"none":truth===1?"one":"two"]=q.m;
-     fb("good","保存成功：m="+fmt(q.m)+" 时有 "+truth+" 个零点。");
+     if(!q.frameMs) q.frameMs=[];
+     if(!q.frameMs.some(v=>Math.abs(v-q.m)<1e-9)) q.frameMs.push(q.m);
+     fb("good","保存成功：m="+fmtE(q.m)+" 时有 "+truth+" 个零点，证据帧保留精确值。");
      if(q.frames.none!=null&&q.frames.one!=null&&q.frames.two!=null) markDone("q5",0); } },
  "q5-exact":()=>{ const q=S.q5; if(!checkNums([q.exactM])) return;
-   q.m=num(q.exactM); q.pred=""; fb("info","参数已移到 m="+fmt(q.m)+"。先预测零点个数，再保存帧。"); },
+   q.m=num(q.exactM); q.pred=""; fb("info","参数已移到 m="+fmtE(q.m)+"。先预测零点个数，再保存帧。"); },
+ "q5-micro":arg=>{ const q=S.q5; q.m=Number((q.m+Number(arg)).toFixed(10)); q.pred="";
+   fb("info","参数已微调到 m="+fmtE(q.m)+"。先预测零点个数，再保存这一帧。"); },
+ "q5-zoom":()=>{ S.q5.zoom=!S.q5.zoom; },
  "q5-reverse":()=>{ const q=S.q5; if(!checkNums([q.reverseOther])) return;
    if(Math.abs(Math.abs(f(q.probeX)-q.m))>1e-9){
      fb("bad","探针还没停在折后图的零点上：先拖到折后点落在横轴处，再反查另一个零点。"); return; }
    if(!near(num(q.reverseOther),2-q.probeX)){
      fb("bad","另一个零点不对：折前两点关于对称轴 x=1 对称，由探针位置反查。"); return; }
    q.reverseSaved=true;
-   fb("good","反查保存：探针 x="+fmt(q.probeX)+" 是折后零点，另一个零点 x="+fmt(2-q.probeX)+"，折前高度同为 m="+fmt(q.m)+"。"); },
+   fb("good","反查保存：探针 x="+fmt(q.probeX)+" 是折后零点，另一个零点 x="+fmt(2-q.probeX)+"，折前高度同为 m="+fmtE(q.m)+"。"); },
  "q5-flag":()=>{ const q=S.q5; if(!checkNums([q.flag])) return;
    q.flagSet=true; q.cls=["","",""];
    fb("info","旗已插好。逐段判断零点个数，临界值本身单独数。"); },
@@ -663,10 +740,20 @@ const ACTIONS={
  "q6-clearpts":()=>{ S.q6.pts=[]; if(S.done.q6) unmark("q6",0); },
  "q6-cleara2pts":()=>{ S.q6.a2pts=[]; if(S.done.q6) unmark("q6",0); },
  "q6-clearbpts":()=>{ S.q6.bpts=[]; if(S.done.q6) unmark("q6",1); },
+ "q6-markmode":()=>{ S.q6.markMode=!S.q6.markMode;
+   fb("info",S.q6.markMode?"标交点模式：在图上逐个点出横线与 |g(x)| 的三处交点。":"已退出标交点模式，点图恢复落点画 |g(x)|。"); },
+ "q6-clearmarks":()=>{ S.q6.linePts=[]; S.q6.lineSaved=false;
+   if(S.done.q6) unmark("q6",1); fb("info","交点标记已清空，重新亲手标三处交点。"); },
  "q6-saveline":()=>{ const q=S.q6;
    if(!near(q.lineT,3)){ q.lineSaved=false;
      fb("bad","这条横线交点还不是三个：拖到它恰好经过 |g(x)| 峰顶时再保存。"); return; }
-   q.lineSaved=true; fb("good","三交点横线已保存：y=3 经过峰顶，中间两交点合并。"); },
+   const g=x=>3-(x+2)*(x+2), pts=q.linePts||[];
+   const targets=[-2-Math.sqrt(6),-2,-2+Math.sqrt(6)];
+   const marksOk=pts.length>=3&&targets.every(tx=>pts.some(pt=>Math.abs(pt[0]-tx)<=0.51&&Math.abs(pt[1]-3)<=0.26))
+     &&pts.every(pt=>Math.abs(pt[1]-3)<=0.26&&Math.abs(Math.abs(g(pt[0]))-3)<=0.3);
+   if(!marksOk){ q.lineSaved=false;
+     fb("bad","先亲手标出三处交点：点「亲手标三交点」，在图上逐个点横线与 |g(x)| 相交的三处，再保存横线。"); return; }
+   q.lineSaved=true; fb("good","三交点横线已保存：三处交点已亲手标出，y=3 经过峰顶，中间两交点合并。"); },
  "q6-checkA":()=>{ const q=S.q6;
    if(!checkNums([q.peakY])) return;
    const dj=drawJudge(q.pts,x=>Math.abs(f(x)),1,4,-1,3);
@@ -689,7 +776,7 @@ const ACTIONS={
    const g=x=>3-(x+2)*(x+2);
    const dj=drawJudge(q.bpts,x=>Math.abs(g(x)),-2,3,-2-Math.sqrt(3),-2+Math.sqrt(3));
    if(!dj.ok){ fb("bad",drawWhy(dj.why)); return; }
-   if(!q.lineSaved){ fb("bad","先亲手拖横线构造恰有三个交点的横线并保存，再提交 B。"); return; }
+   if(!q.lineSaved){ fb("bad","先亲手拖横线构造恰有三个交点的横线、标出三处交点并保存，再提交 B。"); return; }
    if(near(num(q.t),3)&&q.count==="3"&&near(num(q.peakX),-2)
       &&Math.abs(num(q.gzL)-(-2-Math.sqrt(3)))<=0.01&&Math.abs(num(q.gzR)-(-2+Math.sqrt(3)))<=0.01){
      markDone("q6",1); q.stage=3;
@@ -747,7 +834,7 @@ document.addEventListener("input",ev=>{
    if(r.dataset.range==="q4.d"){ S.q4.locked=false; S.q4.pred=""; S.q4.saved={};
      unmark("q4",0); unmark("q4",1); unmark("q4",2); unmark("q4",3); }
    if(r.dataset.range==="q1.segA"||r.dataset.range==="q1.segB") S.q1.foldDone=false;
-   if(r.dataset.range==="q6.lineT"&&Math.abs(S.q6.lineT-3)>1e-9) S.q6.lineSaved=false;
+   if(r.dataset.range==="q6.lineT"){ S.q6.lineSaved=false; S.q6.linePts=[]; }
    if(r.dataset.range==="q5.probeX"||r.dataset.range==="q5.m") S.q5.reverseSaved=false;
    render(); }
 });

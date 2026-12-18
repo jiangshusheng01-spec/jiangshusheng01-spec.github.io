@@ -113,30 +113,33 @@ const $=s=>document.querySelector(s);
    隔日窗口 [−1,4)：恰一个为 u=0 或 4<u<9。隔周 y=4−(x−2)² 窗口 (0,3]，
    y=t 恰一个交点为 t∈(0,3)∪{4}。 */
 const EXPS=[
- {id:"q1",name:"实验一 根会怎样分开",steps:["两对不同实根","重根与无根","和与积"]},
- {id:"q2",name:"实验二 把两根关进窗里",steps:["预测碰边顺序","两根都合法的范围","碰边时剩几个"]},
+ {id:"q1",name:"实验一 根会怎样分开",steps:["两对不同实根","重根与无根","和与积","换对称轴再看和与积"]},
+ {id:"q2",name:"实验二 把两根关进窗里",steps:["预测碰边顺序","亲手找到碰边","两根都合法的范围","碰边时剩几个"]},
  {id:"q3",name:"实验三 数一数还有几个",steps:["插入临界点","开段涂色","临界点单独数"]},
- {id:"q4",name:"实验四 换窗不换图",steps:["只保留左根","只保留右根","两根都保留"]},
- {id:"q5",name:"实验五 端点同号就够吗",steps:["无根反例","两根在窗外反例","充要条件"]},
+ {id:"q4",name:"实验四 换窗不换图",steps:["只保留左根","只保留右根","两根都保留","固定宽移动窗口","临界宽度"]},
+ {id:"q5",name:"实验五 端点同号就够吗",steps:["无根反例","两根在窗外反例","破坏两端条件","充要条件","开口向下"]},
  {id:"q6",name:"实验六 把开端换到另一头",steps:["A 复画分段","B 换窗恰一根"]},
+ {id:"q7",name:"深挖 两根都在窗内",steps:["逐条列条件","求 a 的范围"]},
  {id:"rt",name:"延迟复测",steps:["隔日复测","隔周复测"]}];
 function fresh(){return{cur:"q1",test:false,notesOpen:false,hints:{},done:{},stepsDone:{},
- q1:{u:1,pred:"",pos:[],zero:null,neg:null,sum:"",prod:""},
- q2:{u:1,predict:"",locked:false,lo:"",hi:"",loInc:"",hiInc:"",c4:"",c9:""},
- q3:{crit:[],seg:[""],pt:[]},
- q4:{lo:"0",hi:"2",loInc:"closed",hiInc:"closed",saved:{}},
- q5:{h:2,k:-1,saved:{},cond:{}},
- q6:{stage:0,crit:[],seg:[""],pt:[],drawA:[],drawB:[],iso:"",lo:"",hi:"",loInc:"",hiInc:""},
+ q1:{u:1,c:1,pred:"",pos:[],zero:null,neg:null,sum:"",prod:"",samples:[],sumForm:"",prodForm:""},
+ q2:{u:1,predict:"",locked:false,touchU:null,probe:"",lo:"",hi:"",loInc:"",hiInc:"",c4:"",c9:""},
+ q3:{u:1,probe:"",crit:[],seg:[""],pt:[]},
+ q4:{lo:"0",hi:"2",loInc:"closed",hiInc:"closed",saved:{},t:-3,moveSaved:{},bothPossible:"",critW:"",attained:"",halfMin:""},
+ q5:{h:2,k:-1,sign:1,saved:{},cond:{},cond2:{}},
+ q6:{stage:0,crit:[],seg:[""],pt:[],drawA:[],drawB:[],comps:[{type:"point",v:""}]},
+ q7:{a:2,cond:{},lo:"",hi:"",loInc:"",hiInc:""},
  rt:{stage:0,iso:"",lo:"",hi:"",loInc:"",hiInc:"",lo2:"",hi2:"",loInc2:"",hiInc2:"",iso2:""}};}
 let S=fresh(); let snapshot=null;
-try{const raw=localStorage.getItem("quad06-v2"); if(raw){const p=JSON.parse(raw); if(p&&p.q1) S=Object.assign(fresh(),p);}}catch(e){}
-function save(){ if(!S.test){try{localStorage.setItem("quad06-v2",JSON.stringify(S));}catch(e){}} }
+try{const raw=localStorage.getItem("quad06-v3"); if(raw){const p=JSON.parse(raw); if(p&&p.q1){ const f=fresh(); S=Object.assign(f,p);
+ for(const k of Object.keys(f)) if(f[k]&&typeof f[k]==="object"&&!Array.isArray(f[k])) S[k]=Object.assign(f[k],p[k]||{}); }}}catch(e){}
+function save(){ if(!S.test){try{localStorage.setItem("quad06-v3",JSON.stringify(S));}catch(e){}} }
 function esc(s){return String(s).replace(/&/g,"&amp;").replace(/</g,"&lt;");}
 function num(v){ if(v===""||v==null) return NaN; const t=String(v).trim().replace(/−/g,"-");
  const m=t.match(/^([+-]?\d+(?:\.\d+)?)\s*\/\s*([+-]?\d+(?:\.\d+)?)$/);
  if(m){ const d=Number(m[2]); return d===0?NaN:Number(m[1])/d; }
  const n=Number(t); return isFinite(n)?n:NaN; }
-function fmt(n){ return String(Math.round(n*100)/100).replace("-","−"); }
+function fmt(n){ return String(Math.round(n*10000)/10000).replace("-","−"); }
 function near(v,t){ return isFinite(v)&&Math.abs(v-t)<=1e-9; }
 let FB={cls:"",txt:""};
 function fb(cls,txt){FB={cls,txt};}
@@ -151,9 +154,10 @@ const HINTS={
  q2:["先想左右根到各自边界的距离：左根离 −1 多远，右根离 4 多远。","两根都合法要同时满足：左根大于 −1，右根不大于 4。","碰边时单独数：开端碰到的根不算，闭端碰到的根算。"],
  q3:["状态改变处插旗：想想两根重合、碰边分别发生在何时。","每个开段取一个 u 代回原图数，再涂色。","临界点本身单独数一次，不要并进相邻开段。"],
  q4:["根不动，只动窗口两端，开闭分开控制。","只保留一根：让另一根落在窗外，或正好落在开端上。","窗口退化成一个点也可以，只要那个点是根。"],
- q5:["先让整条图离开横轴，再让有交点的图整体离开窗。","两端同号只说明端点在横轴同侧，中间可以没有根，也可以根在窗外。","逐一检查：有没有根、对称轴在哪、两端符号。"],
+ q5:["逐条破坏：只改一个条件，其余尽量保持，看结论还成不成立。","两端同号只说明端点在横轴同侧，中间可以没有根，也可以根在窗外。","开口向下时，图象在窗两端要落在横轴哪一侧，两根才可能都在窗内？"],
  q6a:["先在空白图上落点画出曲线，再自己插旗分段。","开段取样代回，临界点逐个单独数。","孤立点不要漏：两根重合时也可能恰剩一个。"],
- q6b:["开端换边后，碰边时消失的是哪一根要重判。","分别让两根碰到各自边界，解出 u 再查开闭。","孤立值来自两根重合。"],
+ q6b:["集合的拼法由你决定：可以加一个点，也可以加一段区间。","分别让两根碰到各自边界，解出 u 再查开闭。","两根重合的那个 u 要单独放进集合。"],
+ q7:["把实验五的四条条件逐条翻译到 f_a 上。","判别式、对称轴、f(0)、f(2) 四个不等式取交集。","严格在窗内：碰到端点不算，等号都要排除。"],
  rt0:["等号照抄上次会错：先看这次哪端开、哪端闭。","先写两根，再逐个查在不在窗口里。","碰边时两根可能都在，也可能都不在。"],
  rt1:["左右两支分别看高度范围，顶点只算一次。","恰一个交点可能是一段，也可能再加一个孤立值。","横线过顶点时只有一个交点。"]};
 function hintHTML(id){ const n=S.hints[id]||0; let h="";
@@ -175,10 +179,11 @@ function chip(path,val,label,sel){ return '<button class="chip'+(sel?" sel":"")+
 function countChips(path,cur){ return ["0","1","2"].map(v=>chip(path,v,v+" 个",cur===v)).join(""); }
 function incChips(path,cur){ return chip(path,"open","不取（开）",cur==="open")+chip(path,"closed","取（闭）",cur==="closed"); }
 /* ---------- graph ---------- */
-const W=720,H=500,X0=-4.5,X1=5.5,Y0=-3,Y1=8;
+const W=720,H=500; let X0=-4.5,X1=5.5,Y0=-3,Y1=8;
 const px=x=>(x-X0)/(X1-X0)*W, py=y=>H-(y-Y0)/(Y1-Y0)*H;
-function path(fn,a,b){ let d=""; for(let x=a;x<=b;x+=0.05){ const y=fn(x);
- if(y<Y0-1||y>Y1+1) continue; d+=(d?"L":"M")+px(x).toFixed(1)+" "+py(Math.max(Y0,Math.min(Y1,y))).toFixed(1)+" "; } return d; }
+function path(fn,a,b){ let d="",pen=false; for(let x=a;x<=b;x+=0.05){ const y=fn(x);
+ if(y<Y0||y>Y1){ pen=false; continue; }
+ d+=(pen?"L":"M")+px(x).toFixed(1)+" "+py(y).toFixed(1)+" "; pen=true; } return d; }
 function axes(){ let s="";
  for(let x=Math.ceil(X0);x<=X1;x++) s+='<line x1="'+px(x)+'" y1="0" x2="'+px(x)+'" y2="'+H+'" stroke="var(--line2)"/><text x="'+(px(x)+3)+'" y="'+(py(0)+16)+'" font-size="13" fill="var(--muted)">'+fmt(x)+'</text>';
  for(let y=Math.ceil(Y0);y<=Y1;y++) s+='<line x1="0" y1="'+py(y)+'" x2="'+W+'" y2="'+py(y)+'" stroke="var(--line2)"/><text x="'+(px(0)+5)+'" y="'+(py(y)-4)+'" font-size="13" fill="var(--muted)">'+fmt(y)+'</text>';
@@ -196,61 +201,123 @@ function band(lo,hi,loOpen,hiOpen,txt){ let s='<rect x="'+px(lo)+'" y="0" width=
  return s; }
 function rootsOf(u,c){ if(u<0) return []; if(u===0) return [c];
  const r=Math.sqrt(u); return [c-r,c+r]; }
-function graphSVG(){ let s='<svg viewBox="0 0 '+W+' '+H+'" role="img" aria-label="函数图象">'+axes();
- const id=S.cur;
+function trajSVG(){ /* 根的轨迹图：横轴 u，纵轴根的位置 x；阴影带是窗口 (−1,4] */
+ const U0=-2,U1=12,R0=-3.5,R1=6;
+ const ux=u=>(u-U0)/(U1-U0)*W, ry=r=>H-(r-R0)/(R1-R0)*H;
+ let s='<svg viewBox="0 0 '+W+' '+H+'" role="img" aria-label="根的轨迹图">';
+ s+='<rect x="0" y="'+ry(4)+'" width="'+W+'" height="'+(ry(-1)-ry(4))+'" fill="var(--accent)" opacity="0.10"/>';
+ for(let u=U0;u<=U1;u+=2) s+='<line x1="'+ux(u)+'" y1="0" x2="'+ux(u)+'" y2="'+H+'" stroke="var(--line2)"/><text x="'+(ux(u)+3)+'" y="'+(H-6)+'" font-size="13" fill="var(--muted)">u='+fmt(u)+'</text>';
+ for(let r=-3;r<=6;r++) s+='<line x1="0" y1="'+ry(r)+'" x2="'+W+'" y2="'+ry(r)+'" stroke="var(--line2)"/><text x="6" y="'+(ry(r)-4)+'" font-size="13" fill="var(--muted)">x='+fmt(r)+'</text>';
+ s+='<line x1="0" y1="'+ry(4)+'" x2="'+W+'" y2="'+ry(4)+'" stroke="var(--accent)" stroke-width="2.4"/>';
+ s+='<line x1="0" y1="'+ry(-1)+'" x2="'+W+'" y2="'+ry(-1)+'" stroke="var(--accent)" stroke-width="2.4" stroke-dasharray="7 6"/>';
+ s+='<text x="'+(W-170)+'" y="'+(ry(4)-8)+'" font-size="15" font-weight="600" fill="var(--accent)">窗口上界 x=4（取）</text>';
+ s+='<text x="'+(W-190)+'" y="'+(ry(-1)+20)+'" font-size="15" font-weight="600" fill="var(--accent)">窗口下界 x=−1（不取）</text>';
+ [1,-1].forEach(sg=>{ let d=""; for(let u=0;u<=U1;u+=0.1){ const r=1+sg*Math.sqrt(u);
+   if(r<R0||r>R1) continue; d+=(d?"L":"M")+ux(u).toFixed(1)+" "+ry(r).toFixed(1)+" "; }
+  s+='<path d="'+d+'" fill="none" stroke="var(--orig)" stroke-width="3"/>'; });
+ s+='<text x="'+ux(7.6)+'" y="'+ry(4.9)+'" font-size="15" font-weight="600" fill="var(--orig)">右根轨迹</text>';
+ s+='<text x="'+ux(7.6)+'" y="'+ry(-1.9)+'" font-size="15" font-weight="600" fill="var(--orig)">左根轨迹</text>';
+ const u=S.q3.u;
+ s+='<line x1="'+ux(u)+'" y1="0" x2="'+ux(u)+'" y2="'+H+'" stroke="var(--curve)" stroke-width="2.4"/>';
+ s+='<text x="'+(ux(u)+6)+'" y="24" font-size="15" font-weight="600" fill="var(--curve)">探针 u='+fmt(u)+'</text>';
+ rootsOf(u,1).forEach(r=>{ const ok=r>-1&&r<=4;
+  s+='<circle cx="'+ux(u)+'" cy="'+ry(r)+'" r="7" fill="'+(ok?"var(--good)":"var(--card)")+'" stroke="'+(ok?"var(--good)":"var(--bad)")+'" stroke-width="2.6"/>'; });
+ /* 投影到参数轴：学生插的旗与涂的个数 */
+ const crit=S.q3.crit.map(num).filter(isFinite).sort((a,b)=>a-b);
+ const bounds=[U0,...crit,U1];
+ for(let i=0;i<bounds.length-1;i++){ const v=S.q3.seg[i];
+  if(v) s+='<rect x="'+ux(bounds[i])+'" y="'+(H-34)+'" width="'+Math.max(0,ux(bounds[i+1])-ux(bounds[i]))+'" height="16" fill="'+(v==="2"?"var(--good)":v==="1"?"var(--warn)":"var(--bad)")+'" opacity="0.55"/>'; }
+ crit.forEach(c=>{ s+='<line x1="'+ux(c)+'" y1="'+(H-44)+'" x2="'+ux(c)+'" y2="'+(H-14)+'" stroke="var(--target)" stroke-width="3"/>';
+  s+='<text x="'+(ux(c)-8)+'" y="'+(H-48)+'" font-size="14" font-weight="700" fill="var(--target)">⚑</text>'; });
+ s+='<text x="6" y="'+(H-40)+'" font-size="13" fill="var(--muted)">投影到 u 轴：</text>';
+ return s+"</svg>"; }
+function graphSVG(){ X0=-4.5;X1=5.5;Y0=-3;Y1=8; const id=S.cur;
+ if(id==="q3") return trajSVG();
+ if(id==="q5"){ const h=S.q5.h,k=S.q5.k;
+  const rr=k<0&&S.q5.sign>0?[h-Math.sqrt(-k),h+Math.sqrt(-k)]:(k>0&&S.q5.sign<0?[h-Math.sqrt(k),h+Math.sqrt(k)]:[]);
+  X0=Math.min(-4.5,h-3,...rr.map(r=>r-1)); X1=Math.max(5.5,h+3,...rr.map(r=>r+1)); }
+ let s='<svg viewBox="0 0 '+W+' '+H+'" role="img" aria-label="函数图象">'+axes();
  const parab=(c,u,color)=>{ s+='<path d="'+path(x=>(x-c)*(x-c)-u,X0,X1)+'" fill="none" stroke="'+(color||"var(--orig)")+'" stroke-width="3"/>';
   s+='<line x1="'+px(c)+'" y1="0" x2="'+px(c)+'" y2="'+H+'" stroke="var(--predict)" stroke-dasharray="4 5"/>';
   s+=label(c+0.12,6.2,"对称轴 x="+fmt(c),"var(--predict)"); };
- const rootDots=(u,c,inWin)=>{ rootsOf(u,c).forEach(x=>{
+ const rootDots=(u,c,inWin,hideLabel)=>{ rootsOf(u,c).forEach(x=>{
    const ok=inWin?inWin(x):true;
    s+=dot(x,0,ok?"var(--good)":"var(--bad)",ok);
-   s+=label(x-0.18,0.55,fmt(x),ok?"var(--good)":"var(--bad)"); }); };
- if(id==="q1"){ parab(1,S.q1.u); rootDots(S.q1.u,1);
-  s+=label(3.4,7.4,"f(x)=(x−1)²−u，u="+fmt(S.q1.u),"var(--orig)");
+   if(!hideLabel) s+=label(x-0.18,0.55,fmt(x),ok?"var(--good)":"var(--bad)"); }); };
+ if(id==="q1"){ parab(S.q1.c,S.q1.u); rootDots(S.q1.u,S.q1.c);
+  const rr=rootsOf(S.q1.u,S.q1.c);
+  if(rr.length===2) s+='<line x1="'+px(rr[0])+'" y1="'+py(0.9)+'" x2="'+px(rr[1])+'" y2="'+py(0.9)+'" stroke="var(--target)" stroke-width="3"/>'+
+   label((rr[0]+rr[1])/2-0.5,1.25,"两根伸缩尺","var(--target)")+dot((rr[0]+rr[1])/2,0.9,"var(--target)");
+  s+=label(2.6,7.4,"f(x)=(x−c)²−u，c="+fmt(S.q1.c)+"，u="+fmt(S.q1.u),"var(--orig)");
  } else if(id==="q2"){ s+=band(-1,4,true,false,"窗口 (−1,4]");
-  parab(1,S.q2.u); rootDots(S.q2.u,1,x=>x>-1&&x<=4);
-  s+=label(3.4,6.4,"u="+fmt(S.q2.u),"var(--orig)");
- } else if(id==="q3"){ s+=band(-1,4,true,false,"窗口 (−1,4]");
-  parab(1,1); rootDots(1,1,x=>x>-1&&x<=4);
-  s+=label(3.2,6.4,"示意一帧：u=1","var(--orig)");
+  parab(1,S.q2.u); rootDots(S.q2.u,1,x=>x>-1&&x<=4,true);
+  s+=label(3.4,6.4,"探针 u="+fmt(S.q2.u),"var(--orig)");
  } else if(id==="q4"){ const lo=num(S.q4.lo),hi=num(S.q4.hi);
   if(isFinite(lo)&&isFinite(hi)&&lo<=hi) s+=band(lo,hi,S.q4.loInc==="open",S.q4.hiInc==="open","你的窗口");
   parab(1,4); rootDots(4,1,x=>{ if(!isFinite(lo)||!isFinite(hi)) return false;
    return (x>lo||(S.q4.loInc==="closed"&&x===lo))&&(x<hi||(S.q4.hiInc==="closed"&&x===hi)); });
+  const t=S.q4.t;
+  s+='<rect x="'+px(t)+'" y="'+py(5.6)+'" width="'+(px(t+2)-px(t))+'" height="'+(py(4.9)-py(5.6))+'" fill="none" stroke="var(--target)" stroke-width="2.6"/>';
+  s+=label(t,5.95,"宽 2 的移动窗 ["+fmt(t)+","+fmt(t+2)+"]","var(--target)");
   s+=label(3.2,6.4,"u=4，根 −1 与 3 不动","var(--orig)");
  } else if(id==="q5"){ s+=band(0,4,true,true,"窗口 (0,4)");
-  const h=S.q5.h,k=S.q5.k;
-  s+='<path d="'+path(x=>(x-h)*(x-h)+k,X0,X1)+'" fill="none" stroke="var(--orig)" stroke-width="3"/>';
-  s+=dot(0,k+h*h,"var(--curve)"); s+=dot(4,k+(4-h)*(4-h),"var(--curve)");
-  if(k<0){ const r=Math.sqrt(-k); [h-r,h+r].forEach(x=>{ if(x>=X0&&x<=X1) s+=dot(x,0,"var(--bad)",false); }); }
-  s+=label(3.3,7.4,"y=(x−h)²+k，h="+fmt(h)+"，k="+fmt(k),"var(--orig)");
+  const h=S.q5.h,k=S.q5.k,sg=S.q5.sign;
+  const fn=sg>0?(x=>(x-h)*(x-h)+k):(x=>k-(x-h)*(x-h));
+  s+='<path d="'+path(fn,X0,X1)+'" fill="none" stroke="var(--orig)" stroke-width="3"/>';
+  [[0,fn(0)],[4,fn(4)]].forEach(([x,y])=>{ if(y>=Y0&&y<=Y1) s+=dot(x,y,"var(--curve)");
+   else s+=label(x-0.3,y>Y1?7.6:-2.4,(y>Y1?"↑":"↓")+" f("+fmt(x)+")="+fmt(y)+" 在图外","var(--curve)"); });
+  const rr=sg>0&&k<0?[h-Math.sqrt(-k),h+Math.sqrt(-k)]:(sg<0&&k>0?[h-Math.sqrt(k),h+Math.sqrt(k)]:[]);
+  rr.forEach(x=>{ if(x>=X0&&x<=X1){ s+=dot(x,0,"var(--bad)",x>0&&x<4); s+=label(x-0.18,0.55,fmt(x),"var(--bad)"); }
+   else s+=label(x<X0?X0+0.1:X1-1.6,0.55,(x<X0?"←":"→")+" 根 "+fmt(x),"var(--bad)"); });
+  s+=label(X1-3.4,7.4,sg>0?"y=(x−h)²+k":"y=k−(x−h)²（开口向下）","var(--orig)");
+  s+=label(X1-3.4,6.7,"h="+fmt(h)+"，k="+fmt(k),"var(--orig)");
  } else if(id==="q6"){ if(S.q6.stage===0){ s+=band(-1,4,true,false,"窗口 (−1,4]");
    s+=label(2.4,7.4,"空白图：点网格落点画 f(x)=(x−1)²−1","var(--target)");
    S.q6.drawA.forEach(pt=>{ s+=dot(pt[0],pt[1],"var(--target)"); }); }
   else { s+=band(-3,0,false,true,"窗口 [−3,0)");
    s+=label(2.2,7.4,"空白图：点网格落点画 g(x)=(x+1)²−1","var(--target)");
    S.q6.drawB.forEach(pt=>{ s+=dot(pt[0],pt[1],"var(--target)"); }); }
+ } else if(id==="q7"){ const a=S.q7.a;
+  s+=band(0,2,true,true,"窗口 (0,2)");
+  s+='<path d="'+path(x=>x*x-2*a*x+a,X0,X1)+'" fill="none" stroke="var(--orig)" stroke-width="3"/>';
+  const disc=4*a*a-4*a;
+  if(disc>0){ const r=Math.sqrt(disc)/2; [a-r,a+r].forEach(x=>{ const ok=x>0&&x<2;
+    s+=dot(x,0,ok?"var(--good)":"var(--bad)",ok); s+=label(x-0.18,0.55,fmt(x),ok?"var(--good)":"var(--bad)"); }); }
+  s+=label(2.4,7.4,"f_a(x)=x²−2ax+a，a="+fmt(a),"var(--orig)");
+ } else if(S.rt.stage===1){ s+=band(0,3,true,false,"窗口 (0,3]");
+  s+='<path d="'+path(x=>4-(x-2)*(x-2),X0,X1)+'" fill="none" stroke="var(--orig)" stroke-width="3"/>';
+  s+=dot(2,4,"var(--orig)"); s+=label(2.15,4.3,"顶点 (2,4)","var(--orig)");
+  s+=label(3.0,7.4,"y=4−(x−2)²","var(--orig)");
  } else { s+=band(-1,4,false,true,"窗口 [−1,4)"); parab(1,4); rootDots(4,1,x=>x>=-1&&x<4); }
  return s+"</svg>"; }
 const CAPTIONS={q1:"拖 u 穿过 0。实心点是实根；先判断不同实根个数，再保存帧。",
  q2:"阴影是窗口 (−1,4]，虚线边是开端。合法根实心绿，被排除的根空心红。",
- q3:"图上是 u=4 的一帧示意。参数轴在右侧面板，自己插临界点涂色。",
- q4:"u=4 固定，根 −1 与 3 不动。只改窗口两端位置与开闭。",
- q5:"窗口 (0,4)，橙点是两端函数值。拖 h、k 构造反例，两端须在横轴上方。",
- q6:"出口盲画：曲线已收起，点网格落点亲手画。手记已锁定。",
+ q3:"根的轨迹图：横轴 u，纵轴根的位置。探针竖线与两条轨迹的交点就是当前两根，落在阴影带里才合法；底部是投影到 u 轴的旗与涂色。",
+ q4:"u=4 固定，根 −1 与 3 不动。改窗口两端与开闭，或拖宽 2 的移动窗（紫框）。",
+ q5:"窗口 (0,4)，橙点是两端函数值。视窗会随反例自动放大，图外的值有箭头标注。",
+ q6:"出口盲画：曲线已收起，点网格落点亲手画，可单点撤销。手记已锁定。",
+ q7:"拖 a 看两根进出窗口 (0,2)。条件逐条列，再取交集。",
  rt:"复测：先看窗口哪端开、哪端闭，再数根。"};
 /* ---------- panels ---------- */
 function panelQ1(){ const q=S.q1;
  let h='<h2>实验一 根会怎样分开</h2>'+progressHTML("q1");
- h+='<div class="known">f(x)=(x−1)²−u。先看实数全域，不开窗口。判别式大于 0 只说明有实根，根在哪里还要看图。</div>';
- h+='<div class="task"><p>拖动 u。先判断不同实根有几个，再保存帧：两对不同的实根、一个重根、没有实根，各留证据。</p></div>';
+ h+='<div class="known">f(x)=(x−c)²−u，先取 c=1。先看实数全域，不开窗口。判别式大于 0 只说明有实根，根在哪里还要看图。</div>';
+ h+='<div class="task"><p>拖动 u。先判断不同实根有几个，再保存帧：两对不同的实根、一个重根、没有实根，各留证据。紫色伸缩尺两端是两根，中点始终压在对称轴上。</p></div>';
  h+='<input type="range" min="-2" max="9" step="0.5" data-range="q1.u" value="'+q.u+'" aria-label="u">';
  h+='<div class="inrow"><span>当前 u='+fmt(q.u)+'，不同实根：</span>'+countChips("q1.pred",q.pred)+'</div>';
  h+='<div class="inrow"><button class="btn small" data-act="q1-frame">保存这一帧</button><span class="sub">已保存实根帧 u='+
   (q.pos.length?q.pos.map(fmt).join("、"):"无")+(q.zero!=null?"；重根 u="+fmt(q.zero)+" ✓":"")+(q.neg!=null?"；无根 u="+fmt(q.neg)+" ✓":"")+'</span></div>';
- h+='<h3>两根的和与积</h3><div class="inrow">'+
+ h+='<h3>两根的和与积（c=1）</h3><div class="inrow">'+
   numInput("q1.sum",q.sum,"两根之和=")+numInput("q1.prod",q.prod,"u=9 时两根之积=")+
   '<button class="btn primary" data-act="q1-check">提交和与积</button></div>';
+ h+='<h3>换对称轴，规律还成立吗</h3>';
+ h+='<div class="task"><p>拖动 c 改变对称轴，u 保持为正。在至少两个不同的 c 处采集两根的和与积，再判断和、积怎样随 c 与 u 变。</p></div>';
+ h+='<input type="range" min="-1" max="3" step="0.5" data-range="q1.c" value="'+q.c+'" aria-label="c">';
+ h+='<div class="inrow"><span>当前 c='+fmt(q.c)+'</span><button class="btn small" data-act="q1-sample">采集这一对根的和与积</button></div>';
+ if(q.samples.length) h+='<div class="progress">'+q.samples.map(s2=>"c="+fmt(s2.c)+"，u="+fmt(s2.u)+"：根 "+fmt(s2.r1)+" 与 "+fmt(s2.r2)+"，和 "+fmt(s2.sum)+"，积 "+fmt(s2.prod)).join("<br>")+'</div>';
+ h+='<div class="inrow"><span>两根之和 =</span>'+chip("q1.sumForm","c","c",q.sumForm==="c")+chip("q1.sumForm","2c","2c",q.sumForm==="2c")+chip("q1.sumForm","c2","c²",q.sumForm==="c2")+'</div>';
+ h+='<div class="inrow"><span>两根之积 =</span>'+chip("q1.prodForm","c2-u","c²−u",q.prodForm==="c2-u")+chip("q1.prodForm","c-u","c−u",q.prodForm==="c-u")+chip("q1.prodForm","u-c2","u−c²",q.prodForm==="u-c2")+
+  '<button class="btn primary" data-act="q1-formula">提交规律</button></div>';
  return h+fbHTML()+hintHTML("q1"); }
 function panelQ2(){ const q=S.q2;
  let h='<h2>实验二 把两根关进窗里</h2>'+progressHTML("q2");
@@ -260,9 +327,15 @@ function panelQ2(){ const q=S.q2;
    chip("q2.predict","right","右根先失去资格",q.predict==="right")+
    chip("q2.predict","same","两根同时失去资格",q.predict==="same")+'</div>';
   h+='<div class="inrow"><button class="btn primary" data-act="q2-lock">锁定预测</button></div>';
- } else { h+='<div class="task"><p>预测已锁定。拖 u 看两根碰边，再写两个不同实根都合法时 u 的完整范围。</p></div>';
+ } else { h+='<div class="task"><p>预测已锁定。临界 u 先不告诉你：拖探针让先碰边的根正好压在窗口边界上，保存碰边帧；再用精确输入在临界两侧各试一次（例如临界值加减 0.0001），看合法根数怎样变。</p></div>';
   h+='<input type="range" min="0" max="12" step="0.5" data-range="q2.u" value="'+q.u+'" aria-label="u">';
-  h+='<div class="inrow"><span>当前 u='+fmt(q.u)+'</span></div>';
+  const legal=rootsOf(q.u,1).filter(x=>x>-1&&x<=4).length;
+  h+='<div class="inrow"><span>探针 u='+fmt(q.u)+'，窗内合法根 '+legal+' 个</span>'+
+   '<button class="btn small" data-act="q2-touch">保存碰边帧</button>'+
+   (q.touchU!=null?'<span class="sub">已保存碰边 u='+fmt(q.touchU)+' ✓</span>':"")+'</div>';
+  h+='<div class="inrow">'+numInput("q2.probe",q.probe,"精确探针 u=")+
+   '<button class="btn small" data-act="q2-probe">把探针移到这个 u</button></div>';
+  h+='<h3>两个不同实根都合法时 u 的完整范围</h3>';
   h+='<div class="inrow">'+numInput("q2.lo",q.lo,"u 大于")+incChips("q2.loInc",q.loInc)+'</div>';
   h+='<div class="inrow">'+numInput("q2.hi",q.hi,"u 小于")+incChips("q2.hiInc",q.hiInc)+
    '<button class="btn primary" data-act="q2-range">提交范围</button></div>';
@@ -287,7 +360,12 @@ function flagEditor(prefix,q){ let h='<div class="inrow"><button class="btn smal
  return h; }
 function panelQ3(){ const q=S.q3;
  let h='<h2>实验三 数一数还有几个</h2>'+progressHTML("q3");
- h+='<div class="task"><p>把整个参数轴按窗内合法根个数分段。状态在哪里改变，就在哪里插旗；再给每个开段涂个数，每个临界点本身单独数。只涂开段、漏掉孤立点不算完成。</p></div>';
+ h+='<div class="task"><p>左侧是根的轨迹图：拖探针 u，交点落在阴影带里就是合法根。把整个参数轴按窗内合法根个数分段：状态在哪里改变，就在哪里插旗，旗会投影到轨迹图底部的 u 轴上；再给每个开段涂个数，每个临界点本身单独数。只涂开段、漏掉孤立点不算完成。</p></div>';
+ h+='<input type="range" min="-2" max="12" step="0.5" data-range="q3.u" value="'+q.u+'" aria-label="探针 u">';
+ const legal3=rootsOf(q.u,1).filter(x=>x>-1&&x<=4).length;
+ h+='<div class="inrow"><span>探针 u='+fmt(q.u)+'，窗内合法根 '+legal3+' 个</span></div>';
+ h+='<div class="inrow">'+numInput("q3.probe",q.probe,"精确探针 u=")+
+  '<button class="btn small" data-act="q3-probe">把探针移到这个 u</button></div>';
  h+=flagEditor("q3",q);
  h+='<div class="inrow"><button class="btn primary" data-act="q3-check">提交整条参数轴</button></div>';
  return h+fbHTML()+hintHTML("q3"); }
@@ -300,38 +378,85 @@ function panelQ4(){ const q=S.q4;
   '<button class="btn small" data-act="q4-save" data-arg="left">保存：只保留左根'+(q.saved.left?" ✓":"")+'</button>'+
   '<button class="btn small" data-act="q4-save" data-arg="right">保存：只保留右根'+(q.saved.right?" ✓":"")+'</button>'+
   '<button class="btn small" data-act="q4-save" data-arg="both">保存：两根都保留'+(q.saved.both?" ✓":"")+'</button></div>';
+ h+='<h3>固定宽 2，移动窗口 [t,t+2]</h3>';
+ h+='<div class="task"><p>和移动区间一样：宽度不变，拖 t 让窗口滑过两根。保存恰好罩住一个根的位置、一个根也罩不住的位置，再判断宽 2 的闭窗口能不能同时罩住两根。</p></div>';
+ h+='<input type="range" min="-4" max="4" step="0.5" data-range="q4.t" value="'+q.t+'" aria-label="t">';
+ h+='<div class="inrow"><span>移动窗 ['+fmt(q.t)+','+fmt(q.t+2)+']</span>'+
+  '<button class="btn small" data-act="q4-move" data-arg="one">保存：恰罩住一个根'+(q.moveSaved.one!=null?" ✓":"")+'</button>'+
+  '<button class="btn small" data-act="q4-move" data-arg="none">保存：罩不住根'+(q.moveSaved.none!=null?" ✓":"")+'</button></div>';
+ h+='<div class="inrow"><span>宽 2 的闭窗口能同时罩住两根吗？</span>'+
+  chip("q4.bothPossible","yes","能",q.bothPossible==="yes")+chip("q4.bothPossible","no","不能",q.bothPossible==="no")+
+  '<button class="btn small" data-act="q4-move-check">提交判断</button></div>';
+ h+='<h3>改变宽度：临界宽度是多少</h3>';
+ h+='<div class="task"><p>窗口宽度可以变。闭窗口 [t,t+w] 至少多宽才能同时罩住两根？这个最小宽度取得到吗？换成半开窗口 [t,t+w)，最小宽度还存在吗？</p></div>';
+ h+='<div class="inrow">'+numInput("q4.critW",q.critW,"临界宽度 w=")+'</div>';
+ h+='<div class="inrow"><span>闭窗口的最小宽度：</span>'+
+  chip("q4.attained","yes","取得到",q.attained==="yes")+chip("q4.attained","no","取不到",q.attained==="no")+'</div>';
+ h+='<div class="inrow"><span>半开窗口 [t,t+w) 的最小宽度：</span>'+
+  chip("q4.halfMin","yes","存在",q.halfMin==="yes")+chip("q4.halfMin","no","不存在，只能逼近",q.halfMin==="no")+
+  '<button class="btn primary" data-act="q4-width-check">提交临界宽度</button></div>';
  return h+fbHTML()+hintHTML("q4"); }
 function panelQ5(){ const q=S.q5;
  let h='<h2>实验五 端点同号就够吗（深挖）</h2>'+progressHTML("q5");
- h+='<div class="known">开口向上的 y=(x−h)²+k，窗口 (0,4)。两端都在横轴上方，就能断定中间有两个根吗？先构造反例。</div>';
- h+='<div class="task"><p>拖 h、k。保存两张反例图：没有实根的、两个根都在窗外的。两张图两端函数值都要为正。</p></div>';
+ h+='<div class="known">窗口 (0,4)。两端都在横轴上方，就能断定中间有两个根吗？逐个破坏条件：每次只破坏一条，其余保持，看结论怎样失效。</div>';
+ h+='<div class="inrow"><span>开口方向：</span>'+
+  '<button class="chip'+(q.sign>0?" sel":"")+'" data-act="q5-sign" data-arg="1">开口向上 y=(x−h)²+k</button>'+
+  '<button class="chip'+(q.sign<0?" sel":"")+'" data-act="q5-sign" data-arg="-1">开口向下 y=k−(x−h)²</button></div>';
+ h+='<div class="task"><p>先开口向上。拖 h、k 保存四张反例：破坏判别式（没有实根）、破坏对称轴（两根都在窗外）、破坏 f(0)>0（左根跑到窗外）、破坏 f(4)>0（右根跑到窗外）。</p></div>';
  h+='<input type="range" min="-2" max="8" step="0.5" data-range="q5.h" value="'+q.h+'" aria-label="h">';
  h+='<input type="range" min="-4" max="4" step="0.5" data-range="q5.k" value="'+q.k+'" aria-label="k">';
  h+='<div class="inrow"><span>h='+fmt(q.h)+'，k='+fmt(q.k)+'</span>'+
   '<button class="btn small" data-act="q5-save" data-arg="none">保存无根反例'+(q.saved.none?" ✓":"")+'</button>'+
-  '<button class="btn small" data-act="q5-save" data-arg="outside">保存两根在窗外反例'+(q.saved.outside?" ✓":"")+'</button></div>';
+  '<button class="btn small" data-act="q5-save" data-arg="outside">保存两根在窗外反例'+(q.saved.outside?" ✓":"")+'</button>'+
+  '<button class="btn small" data-act="q5-save" data-arg="f0bad">保存破坏 f(0)>0 反例'+(q.saved.f0bad?" ✓":"")+'</button>'+
+  '<button class="btn small" data-act="q5-save" data-arg="f4bad">保存破坏 f(4)>0 反例'+(q.saved.f4bad?" ✓":"")+'</button></div>';
  h+='<h3>两不同根严格在窗内的充要条件（点选全部需要的）</h3><div class="inrow">'+
   [["disc","判别式 Δ>0"],["disc0","判别式 Δ≥0"],["axis","对称轴 0&lt;h&lt;4"],["axisAny","对称轴任意"],["f0","f(0)>0"],["f4","f(4)>0"]]
   .map(([k,lab])=>'<button class="chip'+(q.cond[k]?" sel":"")+'" data-act="q5-cond" data-arg="'+k+'">'+lab+'</button>').join("")+'</div>';
  h+='<div class="inrow"><button class="btn primary" data-act="q5-check">提交条件</button></div>';
+ h+='<h3>开口向下：条件怎样变</h3>';
+ h+='<div class="task"><p>切到开口向下 y=k−(x−h)²，拖一拖看两根在窗内时两端函数值的符号。再点选全部需要的条件。</p></div>';
+ h+='<div class="inrow">'+
+  [["disc","判别式 Δ>0"],["axis","对称轴 0&lt;h&lt;4"],["f0neg","f(0)&lt;0"],["f4neg","f(4)&lt;0"],["f0pos","f(0)>0"],["f4pos","f(4)>0"]]
+  .map(([k,lab])=>'<button class="chip'+(q.cond2[k]?" sel":"")+'" data-act="q5-cond2" data-arg="'+k+'">'+lab+'</button>').join("")+'</div>';
+ h+='<div class="inrow"><button class="btn primary" data-act="q5-check2">提交开口向下的条件</button></div>';
  return h+fbHTML()+hintHTML("q5"); }
 function panelQ6(){ const q=S.q6;
  let h='<h2>实验六 把开端换到另一头（出口）</h2>'+progressHTML("q6");
  if(q.stage===0){ h+='<div class="task"><p>A：收起参照与手记。先点左侧空白网格落点，亲手画出 f(x)=(x−1)²−1（顶点、两零点、左右分支都要有落点）；再自己插旗，复画原窗口 (−1,4] 的合法根数分段。</p></div>';
-  h+='<div class="inrow"><span class="sub">已落点 '+q.drawA.length+' 个</span><button class="btn small" data-act="q6-clear-draw" data-arg="A">清除落点</button></div>';
+  h+='<div class="inrow"><span class="sub">已落点 '+q.drawA.length+' 个</span><button class="btn small" data-act="q6-undo-draw" data-arg="A">撤销最后一个落点</button><button class="btn small" data-act="q6-clear-draw" data-arg="A">清除落点</button></div>';
   h+=flagEditor("q6",q);
   h+='<div class="inrow"><button class="btn primary" data-act="q6-checkA">提交 A</button></div>';
   return h+fbHTML()+hintHTML("q6a");
  } else if(q.stage===1){ h+='<div class="known">B：g(x)=(x+1)²−u，窗口 [−3,0)。开端换到了右头。</div>';
-  h+='<div class="task"><p>先点空白网格落点画出 u=1 时的 g(x)=(x+1)²−1，再写窗内恰好一个合法根时 u 的集合：一个孤立值，再加一段区间。等号取不取自己判。</p></div>';
-  h+='<div class="inrow"><span class="sub">已落点 '+q.drawB.length+' 个</span><button class="btn small" data-act="q6-clear-draw" data-arg="B">清除落点</button></div>';
-  h+='<div class="inrow">'+numInput("q6.iso",q.iso,"孤立值 u=")+'</div>';
-  h+='<div class="inrow">'+numInput("q6.lo",q.lo,"区间左端")+incChips("q6.loInc",q.loInc)+'</div>';
-  h+='<div class="inrow">'+numInput("q6.hi",q.hi,"区间右端")+incChips("q6.hiInc",q.hiInc)+
-   '<button class="btn primary" data-act="q6-checkB">提交 B</button></div>';
+  h+='<div class="task"><p>先点空白网格落点画出 u=1 时的 g(x)=(x+1)²−1，再自己拼出窗内恰好一个合法根时 u 的集合：需要几个点、几段区间，由你决定。等号取不取自己判。</p></div>';
+  h+='<div class="inrow"><span class="sub">已落点 '+q.drawB.length+' 个</span><button class="btn small" data-act="q6-undo-draw" data-arg="B">撤销最后一个落点</button><button class="btn small" data-act="q6-clear-draw" data-arg="B">清除落点</button></div>';
+  h+='<div class="inrow"><button class="btn small" data-act="q6-add-comp" data-arg="point">加一个点</button>'+
+   '<button class="btn small" data-act="q6-add-comp" data-arg="interval">加一段区间</button></div>';
+  q.comps.forEach((cp,i)=>{ if(cp.type==="point")
+    h+='<div class="inrow"><span>点：</span>'+numInput("q6.comps."+i+".v",cp.v,"u=")+
+     '<button class="btn small" data-act="q6-del-comp" data-arg="'+i+'">删掉这一块</button></div>';
+   else h+='<div class="inrow"><span>区间：</span>'+numInput("q6.comps."+i+".lo",cp.lo,"左端")+incChips("q6.comps."+i+".loInc",cp.loInc)+
+     numInput("q6.comps."+i+".hi",cp.hi,"右端")+incChips("q6.comps."+i+".hiInc",cp.hiInc)+
+     '<button class="btn small" data-act="q6-del-comp" data-arg="'+i+'">删掉这一块</button></div>'; });
+  h+='<div class="inrow"><button class="btn primary" data-act="q6-checkB">提交 B</button></div>';
   return h+fbHTML()+hintHTML("q6b");
  } else h+='<div class="task"><p>出口完成：开端换边后，u=1 时右根被排除，u=4 时左根碰闭端仍在。等号不能照抄，要逐个碰边重数。</p></div>';
  return h+fbHTML(); }
+function panelQ7(){ const q=S.q7;
+ let h='<h2>深挖 两根都在窗内</h2>'+progressHTML("q7");
+ h+='<div class="known">f_a(x)=x²−2ax+a，窗口 (0,2)。独立进阶：把实验五的充要条件逐条翻译过来，不许直接猜范围。</div>';
+ h+='<input type="range" min="-1" max="3" step="0.5" data-range="q7.a" value="'+q.a+'" aria-label="a">';
+ h+='<div class="inrow"><span>当前 a='+fmt(q.a)+'</span></div>';
+ h+='<h3>两不同根严格在 (0,2) 内的条件（点选全部需要的）</h3><div class="inrow">'+
+  [["disc","判别式 Δ>0"],["axis","对称轴 0&lt;a&lt;2"],["f0","f_a(0)>0"],["f2","f_a(2)>0"],["f0neg","f_a(0)&lt;0"],["axisAny","对称轴任意"]]
+  .map(([k,lab])=>'<button class="chip'+(q.cond[k]?" sel":"")+'" data-act="q7-cond" data-arg="'+k+'">'+lab+'</button>').join("")+'</div>';
+ h+='<div class="inrow"><button class="btn primary" data-act="q7-cond-check">提交条件</button></div>';
+ h+='<h3>四条不等式取交集，a 的范围</h3>';
+ h+='<div class="inrow">'+numInput("q7.lo",q.lo,"a 大于")+incChips("q7.loInc",q.loInc)+'</div>';
+ h+='<div class="inrow">'+numInput("q7.hi",q.hi,"a 小于")+incChips("q7.hiInc",q.hiInc)+
+  '<button class="btn primary" data-act="q7-check">提交 a 的范围</button></div>';
+ return h+fbHTML()+hintHTML("q7"); }
 function panelRT(){ const q=S.rt;
  let h='<h2>延迟复测</h2>'+progressHTML("rt");
  if(q.stage===0){ h+='<div class="task"><p>隔日复测：图仍为 (x−1)²−u，窗口改成 [−1,4)。窗内恰好一个根时 u 是多少？写孤立值加一段区间。</p></div>';
@@ -346,16 +471,17 @@ function panelRT(){ const q=S.rt;
    '<button class="btn primary" data-act="rt-check1">提交隔周复测</button></div>';
  } else h+='<div class="task"><p>复测完成。</p></div>';
  return h+fbHTML()+hintHTML(q.stage===0?"rt0":"rt1"); }
-const PANELS={q1:panelQ1,q2:panelQ2,q3:panelQ3,q4:panelQ4,q5:panelQ5,q6:panelQ6,rt:panelRT};
+const PANELS={q1:panelQ1,q2:panelQ2,q3:panelQ3,q4:panelQ4,q5:panelQ5,q6:panelQ6,q7:panelQ7,rt:panelRT};
 function notesHTML(){ if(S.cur==="q6"||S.cur==="rt")
   return "<p>出口与复测进行中，手记锁定。先独立完成，再回来对照。</p>";
  const lines={
- q1:"u>0 根为 1±√u，和 2，积 1−u；u=0 重根 x=1；u<0 无实根。判别式大于 0 只管有没有根。",
+ q1:"(x−c)²−u 的两根和为 2c、积为 c²−u，中点压在对称轴上。u=0 重根，u<0 无实根。判别式大于 0 只管有没有根。",
  q2:"窗口 (−1,4] 两根都合法为 0<u<4。u=4 左根碰开端被排除，u=9 右根碰闭端仍合法，各剩 1 个。",
  q3:"合法根数：u<0 或 u>9 为 0 个；u=0 或 4≤u≤9 为 1 个；0<u<4 为 2 个。u=0 是孤立点，不能并进开段。",
- q4:"根 −1、3 不动，改窗口开闭就能只留左、只留右或两根都留；退化窗口 [3,3] 仍留一个根。",
- q5:"两端同号不够：x²+1 无根，(x−6)²−1 两根在窗外。充要条件是 Δ>0、0<h<4、f(0)>0、f(4)>0。",
+ q4:"根 −1、3 不动。宽 2 移动窗罩不住两根；闭窗临界宽度 4 且取得到，半开窗宽度只能逼近 4、没有最小值。",
+ q5:"逐条破坏：无根、根在窗外、f(0) 或 f(4) 不为正都会失效。开口向上需 Δ>0、0<h<4、f(0)>0、f(4)>0；开口向下两端符号反过来。",
  q6:"B 恰一个合法根为 u=0 或 1≤u≤4。u=1 右根被开端排除，u=4 左根碰闭端仍在。",
+ q7:"f_a 两根严格在 (0,2) 内：Δ>0、0<a<2、f_a(0)>0、f_a(2)>0 取交集，得 1<a<4/3。",
  rt:"隔日恰一个为 u=0 或 4<u<9。隔周恰一个交点为 t∈(0,3)∪{4}。"};
  return EXPS.map(e=>{ const done=S.done[e.id];
   const used=e.id==="q6"?(hintUsed("q6a")||hintUsed("q6b")):e.id==="rt"?(hintUsed("rt0")||hintUsed("rt1")):hintUsed(e.id);
@@ -387,8 +513,8 @@ function revokeIfDone(exp){ if(S.done[exp]){ delete S.done[exp];
   if(exp==="q6") S.q6.stage=0; if(exp==="rt") S.rt.stage=0;
   fb("info","已修改：当前完成状态撤销，历史作品保留。重新提交确认。"); return true; } return false; }
 const ACTIONS={
- "toggle-test":()=>{ if(!S.test){ snapshot=JSON.stringify(S); S.test=true; fb("info","测试模式：进度不保存，退出后恢复。"); }
-   else { const keep=S.cur; S=JSON.parse(snapshot); S.test=false; S.cur=keep; fb("info","已退出测试模式，恢复正式进度。"); } },
+ "toggle-test":()=>{ if(!S.test){ snapshot=JSON.stringify(S); S.test=true; fb("info","测试模式：进度不保存，退出后恢复进入前的面板与进度。"); }
+   else { S=JSON.parse(snapshot); S.test=false; fb("info","已退出测试模式，恢复进入前的面板与正式进度。"); } },
  "toggle-notes":()=>{ S.notesOpen=!S.notesOpen; },
  "export":()=>{ const blob=new Blob([JSON.stringify(S,null,2)],{type:"application/json"});
    const a=document.createElement("a"); a.href=URL.createObjectURL(blob); a.download="quad06-record.json"; a.click(); },
@@ -401,6 +527,69 @@ const ACTIONS={
    q.pt=q.pt.slice(0,q.crit.length); while(q.pt.length<q.crit.length)q.pt.push("");
    revokeIfDone(prefix); },
  "q6-clear-draw":which=>{ if(which==="A")S.q6.drawA=[]; else S.q6.drawB=[]; revokeIfDone("q6"); },
+ "q6-undo-draw":which=>{ const arr=which==="A"?S.q6.drawA:S.q6.drawB;
+   if(arr.length){ arr.pop(); revokeIfDone("q6"); fb("info","已撤销最后一个落点，还剩 "+arr.length+" 个。"); }
+   else fb("bad","没有落点可撤销。"); },
+ "q6-add-comp":type=>{ S.q6.comps.push(type==="point"?{type:"point",v:""}:{type:"interval",lo:"",hi:"",loInc:"",hiInc:""}); revokeIfDone("q6"); },
+ "q6-del-comp":i=>{ S.q6.comps.splice(Number(i),1); revokeIfDone("q6"); },
+ "q1-sample":()=>{ const q=S.q1; const rr=rootsOf(q.u,q.c);
+   if(rr.length!==2){ fb("bad","u 不为正时没有两根可采集。把 u 拖到正数再采集。"); return; }
+   q.samples=q.samples.filter(s2=>!(s2.c===q.c&&s2.u===q.u));
+   q.samples.push({c:q.c,u:q.u,r1:rr[0],r2:rr[1],sum:rr[0]+rr[1],prod:rr[0]*rr[1]});
+   fb("good","已采集：c="+fmt(q.c)+" 时和 "+fmt(rr[0]+rr[1])+"，积 "+fmt(rr[0]*rr[1])+"。换一个 c 再采集对照。"); },
+ "q1-formula":()=>{ const q=S.q1;
+   const cs=new Set(q.samples.map(s2=>s2.c));
+   if(cs.size<2) fb("bad","证据不够：先在至少两个不同的 c 处采集，再判断规律。只看一个 c 分不出和是 c 还是 2c。");
+   else if(q.sumForm==="2c"&&q.prodForm==="c2-u"){ markDone("q1",3);
+     fb("good","对：两根和恒为 2c（中点压在对称轴 x=c 上），积为 c²−u。c=1 时就是和 2、积 1−u，旧规律是新规律的特例。"); }
+   else if(q.sumForm!=="2c") fb("bad","和不对：对照采集表，c 变多少，和变多少？中点在哪里？");
+   else fb("bad","积不对：对照采集表，把 c² 与 u 和积放在一起看。"); },
+ "q2-touch":()=>{ const q=S.q2;
+   if(Math.abs(q.u-4)<=0.26){ q.touchU=q.u; markDone("q2",1);
+     fb("good","碰边帧保存：u 在 "+fmt(q.u)+" 附近左根压到开端。再用精确探针试临界两侧，确认合法根数在哪一侧变。"); }
+   else fb("bad","还没碰边：看左根离虚线边界还有多远，继续拖探针。"); },
+ "q2-probe":()=>{ const v=num(S.q2.probe);
+   if(!isFinite(v)) fb("bad","探针 u 要填一个数，可以带四位小数。");
+   else { S.q2.u=v; const legal=rootsOf(v,1).filter(x=>x>-1&&x<=4).length;
+     fb("info","探针移到 u="+fmt(v)+"，窗内合法根 "+legal+" 个。临界两侧各试一次。"); } },
+ "q3-probe":()=>{ const v=num(S.q3.probe);
+   if(!isFinite(v)) fb("bad","探针 u 要填一个数，可以带四位小数。");
+   else { S.q3.u=v; const legal=rootsOf(v,1).filter(x=>x>-1&&x<=4).length;
+     fb("info","探针移到 u="+fmt(v)+"，轨迹图上合法根 "+legal+" 个。"); } },
+ "q4-move":kind=>{ const q=S.q4,t=q.t;
+   const cnt=[-1,3].filter(x=>x>=t&&x<=t+2).length;
+   if(kind==="one"&&cnt===1){ q.moveSaved.one=t; fb("good","保存成功：移动窗 ["+fmt(t)+","+fmt(t+2)+"] 恰罩住一个根。"); }
+   else if(kind==="none"&&cnt===0){ q.moveSaved.none=t; fb("good","保存成功：移动窗 ["+fmt(t)+","+fmt(t+2)+"] 一个根也罩不住。"); }
+   else fb("bad","这个位置实际罩住 "+cnt+" 个根，不是你要保存的情形。"); },
+ "q4-move-check":()=>{ const q=S.q4;
+   if(q.moveSaved.one==null||q.moveSaved.none==null) fb("bad","先保存恰罩住一个根、罩不住根两个位置，再下判断。");
+   else if(q.bothPossible==="no"){ markDone("q4",3);
+     fb("good","对：两根相距 4，宽 2 的窗口无论滑到哪里都罩不住两根。和移动区间一样，先看宽度够不够。"); }
+   else fb("bad","两根相距多少？宽 2 的窗口两端最多相距 2。"); },
+ "q4-width-check":()=>{ const q=S.q4;
+   if(near(num(q.critW),4)&&q.attained==="yes"&&q.halfMin==="no"){ markDone("q4",4);
+     fb("good","对：闭窗临界宽度 4，窗口 [−1,3] 正好罩住两根，取得到。半开窗要 w>4 才能罩住，宽度只能逼近 4，没有最小值。"); }
+   else if(!near(num(q.critW),4)) fb("bad","临界宽度不对：两根相距多少，窗口至少要多宽？");
+   else if(q.attained!=="yes") fb("bad","闭窗宽度正好等于两根距离时，两端正好压在两根上，取得到。");
+   else fb("bad","半开窗 [t,t+w)：w 正好等于临界值时右根落在开端上被排除，必须再宽一点，所以没有最小宽度。"); },
+ "q5-sign":v=>{ S.q5.sign=Number(v); },
+ "q5-cond2":key=>{ S.q5.cond2[key]=!S.q5.cond2[key]; revokeIfDone("q5"); },
+ "q5-check2":()=>{ const c=S.q5.cond2;
+   if(c.disc&&c.axis&&c.f0neg&&c.f4neg&&!c.f0pos&&!c.f4pos){ markDone("q5",4);
+     fb("good","对：开口向下时判别式与对称轴条件不变，两端符号反过来：f(0)<0、f(4)<0。照抄开口向上的符号必错。"); }
+   else if(c.f0pos||c.f4pos) fb("bad","开口向下、两根在窗内时，窗两端在横轴下方。拖图验证再选。");
+   else fb("bad","四条缺一不可：有没有根、轴在哪、两端符号，逐条对照。"); },
+ "q7-cond":key=>{ S.q7.cond[key]=!S.q7.cond[key]; revokeIfDone("q7"); },
+ "q7-cond-check":()=>{ const c=S.q7.cond;
+   if(c.disc&&c.axis&&c.f0&&c.f2&&!c.f0neg&&!c.axisAny){ markDone("q7",0);
+     fb("good","条件列对了：Δ>0、0<a<2、f_a(0)>0、f_a(2)>0。逐条解出来再取交集。"); }
+   else fb("bad","对照实验五：开口向上四条条件，逐条翻译到 f_a，符号别抄反。"); },
+ "q7-check":()=>{ const q=S.q7;
+   if(!S.stepsDone["q7:0"]) fb("bad","先列对四条条件，再求交集。不许直接猜范围。");
+   else if(near(num(q.lo),1)&&near(num(q.hi),4/3)&&q.loInc==="open"&&q.hiInc==="open"){ markDone("q7",1);
+     fb("good","对：Δ>0 给 a<0 或 a>1，f_a(0)=a>0，f_a(2)=4−3a>0 给 a<4/3，交集 1<a<4/3。两头严格，碰端点不算在窗内。"); }
+   else if(near(num(q.lo),1)&&near(num(q.hi),4/3)) fb("bad","端点数值对了，取舍不对：a=1 时重根，a=4/3 时右根碰到端点 2，都不是两个不同根严格在窗内。");
+   else fb("bad","逐条解：Δ=4a²−4a，f_a(0)=a，f_a(2)=4−3a，再与 0<a<2 取交集。"); },
  "sign":path=>{ const v=String(getPath(path)||"");
    setPath(path,v.startsWith("-")||v.startsWith("−")?v.slice(1):"-"+v); },
  "q1-frame":()=>{ const u=S.q1.u, truth=u<0?"0":(u===0?"1":"2");
@@ -421,14 +610,14 @@ const ACTIONS={
    else { S.q2.locked=true; markDone("q2",0);
      fb("info","预测已锁定。拖 u 验证：左根向 −1 靠，右根向 4 靠，谁先碰边？"); } },
  "q2-range":()=>{ const q=S.q2;
-   if(near(num(q.lo),0)&&near(num(q.hi),4)&&q.loInc==="open"&&q.hiInc==="open"){ markDone("q2",1);
+   if(near(num(q.lo),0)&&near(num(q.hi),4)&&q.loInc==="open"&&q.hiInc==="open"){ markDone("q2",2);
      fb("good","对：0<u<4 时两根都合法。左根先碰到开端 −1，右根这时还没到 4。"+
       (q.predict==="left"?"你的预测也对。":"你的预测不对，左根离边界更近。")); }
    else if(near(num(q.lo),0)&&near(num(q.hi),4)) fb("bad","端点数值对了，取舍不对：u=0 是重根不是两个不同根；u=4 时左根正好落在开端上。两头都不能取。");
    else if(near(num(q.hi),9)) fb("bad","右端取到 9 是只看右根的结果。左根在 u=4 时已经碰到开端，先失去资格。");
    else fb("bad","分别让左根等于 −1、右根等于 4，解出两个 u，再看哪个先到。"); },
  "q2-edge":()=>{ const q=S.q2;
-   if(q.c4==="1"&&q.c9==="1"){ markDone("q2",2);
+   if(q.c4==="1"&&q.c9==="1"){ markDone("q2",3);
      fb("good","对：u=4 根为 −1、3，左根被开端排除剩 1 个；u=9 根为 −2、4，右根碰闭端仍合法剩 1 个。"); }
    else if(q.c4==="2") fb("bad","u=4 时左根 −1 正好在开端上，不属于窗口。判别式大于 0 也救不回它。");
    else if(q.c9==="0") fb("bad","u=9 时右根 4 正好在闭端上，仍合法。开闭不一样，结论就不一样。");
@@ -455,18 +644,29 @@ const ACTIONS={
      fb("good","保存成功：这个窗口保留"+(kind==="left"?"左根 −1":kind==="right"?"右根 3":"两根")+"。"); }
    else fb("bad","这个窗口实际保留"+(L&&R?"两根":L?"左根":R?"右根":"没有根")+"，不是你要保存的情形。根落在开端上不算保留。"); },
  "q5-save":kind=>{ const q=S.q5, h=q.h, k=q.k;
+   if(q.sign<0){ fb("bad","先切回开口向上构造这四张反例，开口向下在最后单独处理。"); return; }
    const f0=h*h+k, f4=(4-h)*(4-h)+k;
+   const rr=k<0?[h-Math.sqrt(-k),h+Math.sqrt(-k)]:[];
+   const inWin=rr.filter(x=>x>0&&x<4).length;
    if(kind==="none"){ if(k>0){ q.saved.none=[h,k]; markDone("q5",0);
-       fb("good","无根反例成立：顶点在横轴上方，两端也为正，中间没有根。"); }
+       fb("good","破坏判别式反例成立：顶点在横轴上方，两端为正，中间没有根。"); }
      else fb("bad","k 不大于 0 时图象与横轴有交点，不是无根反例。把整条图抬离横轴。"); }
-   else { if(k<0&&f0>0&&f4>0&&(h<0||h>4)){ q.saved.outside=[h,k]; markDone("q5",1);
-       fb("good","两根在窗外反例成立：有实根，两端为正，但两根都不在 (0,4) 里。"); }
+   else if(kind==="outside"){ if(k<0&&f0>0&&f4>0&&(h<0||h>4)){ q.saved.outside=[h,k]; markDone("q5",1);
+       fb("good","破坏对称轴反例成立：有实根，两端为正，但两根 "+rr.map(fmt).join(" 与 ")+" 都不在 (0,4) 里。视窗已放大跟上。"); }
      else if(k>=0) fb("bad","这张图没有两个不同实根。要先有根，再让根整体离开窗。");
-     else fb("bad","两端函数值须都为正，且两根都在窗外。现在至少一根还在窗内或端点上。"); } },
+     else fb("bad","两端函数值须都为正，且两根都在窗外。现在至少一根还在窗内或端点上。"); }
+   else if(kind==="f0bad"){ if(k<0&&h>0&&h<4&&f0<0&&f4>0&&inWin===1){ q.saved.f0bad=[h,k];
+       if(q.saved.f4bad) markDone("q5",2);
+       fb("good","破坏 f(0)>0 反例成立：判别式与对称轴都对，f(4)>0，唯独左根跑到窗外，只剩一个根在窗内。"); }
+     else fb("bad","要只破坏 f(0)>0：对称轴在窗内、f(4)>0、恰一个根在窗内，且 f(0) 不为正。"); }
+   else { if(k<0&&h>0&&h<4&&f4<0&&f0>0&&inWin===1){ q.saved.f4bad=[h,k];
+       if(q.saved.f0bad) markDone("q5",2);
+       fb("good","破坏 f(4)>0 反例成立：其余条件都对，唯独右根跑到窗外。两端条件缺一不可。"); }
+     else fb("bad","要只破坏 f(4)>0：对称轴在窗内、f(0)>0、恰一个根在窗内，且 f(4) 不为正。"); } },
  "q5-cond":key=>{ S.q5.cond[key]=!S.q5.cond[key]; revokeIfDone("q5"); },
  "q5-check":()=>{ const c=S.q5.cond;
    const okSet=c.disc&&c.axis&&c.f0&&c.f4&&!c.disc0&&!c.axisAny;
-   if(okSet){ markDone("q5",2);
+   if(okSet){ markDone("q5",3);
      fb("good","对：开口向上时需 Δ>0、0<h<4、f(0)>0、f(4)>0，缺一不可。严格大于换成大于等于，会误纳端点根或重根。"); }
    else if(c.disc0) fb("bad","Δ≥0 会把重根算进来，题目要两个不同根。");
    else if(c.axisAny||!c.axis) fb("bad","对称轴不在窗内时，两根可以整体在窗外，你的第二张反例就是证据。");
@@ -478,14 +678,18 @@ const ACTIONS={
    else if(q.pt[0]!=="1") fb("bad","u=0 的孤立点又漏了：重根 x=1 在窗口里，剩 1 个。");
    else fb("bad","再复画：开段取样代回，临界点逐个单独数。"); },
  "q6-checkB":()=>{ const q=S.q6; const derr=drawCheck(q.drawB,-1);
-   if(derr) fb("bad",derr);
-   else if(near(num(q.iso),0)&&near(num(q.lo),1)&&near(num(q.hi),4)&&q.loInc==="closed"&&q.hiInc==="closed"){
-     markDone("q6",1); q.stage=2;
+   if(derr){ fb("bad",derr); return; }
+   const pts=q.comps.filter(c=>c.type==="point").map(c=>num(c.v));
+   const ivs=q.comps.filter(c=>c.type==="interval");
+   const ptOk=pts.length===1&&near(pts[0],0);
+   const iv=ivs.length===1?ivs[0]:null;
+   const ivOk=iv&&near(num(iv.lo),1)&&near(num(iv.hi),4)&&iv.loInc==="closed"&&iv.hiInc==="closed";
+   if(ptOk&&ivOk){ markDone("q6",1); q.stage=2;
      fb("good","B 对：恰一个合法根为 u=0 或 1≤u≤4。u=1 右根被开端排除，u=4 左根碰闭端仍在，两头等号都取。"); }
-   else if(near(num(q.lo),1)&&q.loInc==="open") fb("bad","u=1 时右根 0 被开端排除，左根 −2 还在窗内，恰剩一个，左端等号要取。");
-   else if(near(num(q.hi),4)&&q.hiInc==="open") fb("bad","u=4 时左根 −3 正好在闭端上，仍合法。把 u=4 标空心就错了。");
-   else if(!near(num(q.iso),0)) fb("bad","孤立值不对：两根重合时重根在窗口里，那个 u 单独成立。");
-   else fb("bad","分别让右根等于 0、左根等于 −3，解出碰边 u，再逐个查开闭。"); },
+   else if(iv&&near(num(iv.lo),1)&&iv.loInc==="open") fb("bad","u=1 时右根 0 被开端排除，左根 −2 还在窗内，恰剩一个，左端等号要取。");
+   else if(iv&&near(num(iv.hi),4)&&iv.hiInc==="open") fb("bad","u=4 时左根 −3 正好在闭端上，仍合法。把 u=4 标空心就错了。");
+   else if(!ptOk) fb("bad","集合还缺一块或多了一块：两根重合的那个 u 要单独作为一个点放进集合。");
+   else fb("bad","分别让右根等于 0、左根等于 −3，解出碰边 u，再逐个查开闭，拼出区间那一块。"); },
  "rt-check0":()=>{ const q=S.rt;
    if(near(num(q.iso),0)&&near(num(q.lo),4)&&near(num(q.hi),9)&&q.loInc==="open"&&q.hiInc==="open"){
      markDone("rt",0); q.stage=1;
@@ -527,7 +731,9 @@ document.addEventListener("input",ev=>{
      if(el){ el.focus(); el.setSelectionRange(el.value.length,el.value.length); } }
    save(); return; }
  const r=ev.target.closest("[data-range]");
- if(r){ setPath(r.dataset.range,Number(r.value)); revokeIfDone(r.dataset.range.split(".")[0]); render(); }
+ if(r){ setPath(r.dataset.range,Number(r.value));
+   if(!["q1.c","q1.u","q2.u","q3.u","q7.a"].includes(r.dataset.range)) revokeIfDone(r.dataset.range.split(".")[0]);
+   render(); }
 });
 window.__quad06={state:()=>S,render,notesHTML,
  setCur:id=>{S.cur=id;render();}};

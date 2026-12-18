@@ -68,6 +68,9 @@
   .slot-num:focus{ border-color:var(--accent); outline:none; }
   .sign-toggle{ min-width:48px; height:48px; font-size:18px; font-weight:700; border:2px solid var(--line);
     border-radius:8px; background:var(--card2); color:var(--ink); }
+  .pi-key{ min-width:48px; height:48px; font-size:20px; font-weight:700; border:2px solid var(--accent);
+    border-radius:8px; background:var(--accent-soft); color:var(--ink); }
+  .slot-num.wide{ width:132px; }
   .chip{ min-width:44px; min-height:44px; padding:8px 14px; border:1.5px solid var(--line);
     border-radius:999px; background:var(--card); color:var(--ink); font-size:15px; }
   .chip.sel{ border-color:var(--accent); background:var(--accent-soft); font-weight:700; }
@@ -141,6 +144,23 @@ function num(v){ if(v===""||v==null) return NaN;
  const a=Number(m[1]); if(m[2]==null) return a;
  const b=Number(m[2]); return b===0?NaN:a/b; }
 function numFmtBad(v){ return v!==""&&v!=null&&String(v).trim()!==""&&!isFinite(num(v)); }
+/* 角度输入：纯数字按度读；含 π/pi/rad 按弧度读并换成度。
+   接受 π、pi、π/2、2π、2π/3、πrad/2、π rad、2rad、90°、90度。 */
+function angleDeg(v){ if(v===""||v==null) return NaN;
+ let t=String(v).trim().replace(/−/g,"-").replace(/\s+/g,"").toLowerCase();
+ if(!t) return NaN;
+ t=t.replace(/pi/g,"π").replace(/°$/,"").replace(/度$/,"");
+ const hasRad=t.includes("rad"); t=t.replace(/rad/g,"");
+ if(t.includes("π")){
+   const m=t.match(/^([+-]?(?:\d+(?:\.\d+)?(?:\/\d+(?:\.\d+)?)?)?)π(?:\/(\d+(?:\.\d+)?))?$/);
+   if(!m) return NaN;
+   let coef=m[1]===""||m[1]==="+"?1:m[1]==="-"?-1:num(m[1]);
+   const den=m[2]==null?1:Number(m[2]);
+   if(!isFinite(coef)||den===0) return NaN;
+   return coef*180/den; }
+ const n=num(t); if(!isFinite(n)) return NaN;
+ return hasRad?n*180/Math.PI:n; }
+function angleFmtBad(v){ return v!==""&&v!=null&&String(v).trim()!==""&&!isFinite(angleDeg(v)); }
 function fmt(n){ return String(Math.round(n*10000)/10000).replace("-","−"); }
 function near(v,t){ return isFinite(v)&&Math.abs(v-t)<=1e-9; }
 let FB={cls:"",txt:""};
@@ -173,9 +193,10 @@ function progressHTML(id){ const e=EXPS.find(x=>x.id===id);
   (missing.length?'　<b>还差：'+missing.join("、")+'</b>':'　<b>本实验已完成</b>')+'</div>'; }
 function fbHTML(){ return FB.txt?'<div class="feedback show '+FB.cls+'" id="feedback">'+esc(FB.txt)+'</div>'
  :'<div class="feedback" id="feedback"></div>'; }
-function numInput(path,val,label){ return '<span class="inrow" style="display:inline-flex"><label>'+label+
+function numInput(path,val,label,piKey){ return '<span class="inrow" style="display:inline-flex"><label>'+label+
  '</label><button class="sign-toggle" data-act="sign" data-arg="'+path+'" aria-label="切换正负号">±</button>'+
- '<input class="slot-num" inputmode="decimal" data-num="'+path+'" value="'+esc(val)+'" aria-label="'+label+'"></span>'; }
+ '<input class="slot-num'+(piKey?" wide":"")+'" inputmode="'+(piKey?"text":"decimal")+'" data-num="'+path+'" value="'+esc(val)+'" aria-label="'+label+'">'+
+ (piKey?'<button class="pi-key" data-act="pi" data-arg="'+path+'" aria-label="插入 π">π</button>':"")+'</span>'; }
 function chip(path,val,label,sel){ return '<button class="chip'+(sel?" sel":"")+'" data-chip="'+path+":"+val+'">'+label+'</button>'; }
 /* ---------- graph ---------- */
 const W=720,H=500,CX=250,CY=270,SC=68;
@@ -281,9 +302,10 @@ function panelQ3(){ const q=S.q3;
    '<input type="range" min="0" max="2" step="0.05" data-range="q3.a" value="'+q.a+'"></label>';
  h+='<div class="inrow"><button class="btn" data-act="q3-save">保存这一帧</button></div>';
  h+=framesText(q.frames,f=>"a="+fmt(f));
- h+='<div class="task"><p>三帧存好后，写出它们对应的角度（度）。</p></div>';
- h+='<div class="inrow">'+numInput("q3.deg.0",q.deg[0],"四分之一圆 =")+
-   numInput("q3.deg.1",q.deg[1],"半圆 =")+numInput("q3.deg.2",q.deg[2],"整圆 =")+'<span>度</span></div>';
+ h+='<div class="task"><p>三帧存好后，每格写出对应角的大小。填纯数字按度读，填 π 表达式按弧度读，两种都收。例如填 45 表示 45 度，填 π/4 表示 π/4 rad。π 不用打键盘，点每格右边的 π 键插入，再补 / 和数字。</p></div>';
+ h+='<div class="inrow">'+numInput("q3.deg.0",q.deg[0],"四分之一圆 =",true)+'<span>度，或弧度</span></div>';
+ h+='<div class="inrow">'+numInput("q3.deg.1",q.deg[1],"半圆 =",true)+'<span>度，或弧度</span></div>';
+ h+='<div class="inrow">'+numInput("q3.deg.2",q.deg[2],"整圆 =",true)+'<span>度，或弧度</span></div>';
  h+='<div class="inrow"><span>由此得到：</span>'+
    chip("q3.concl","pi180","180°=π rad",q.concl==="pi180")+
    chip("q3.concl","pi360","360°=π rad",q.concl==="pi360")+
@@ -410,6 +432,8 @@ const ACTIONS={
  "hint":id=>{ S.hints[id]=Math.min(3,(S.hints[id]||0)+1); },
  "sign":path=>{ const v=String(getPath(path)||"");
    setPath(path,v.startsWith("-")||v.startsWith("−")?v.slice(1):"-"+v); },
+ "pi":path=>{ const v=String(getPath(path)||"");
+   if(!v.includes("π")&&!/pi/i.test(v)){ setPath(path,v+"π"); revokeForPath(path); } },
  "q1-lock":()=>{ const q=S.q1;
    if(!q.pred) fb("bad","先选一个预测，再锁定。");
    else { if(!q.firstPred) q.firstPred=q.pred;
@@ -444,11 +468,11 @@ const ACTIONS={
      fb("info","已存帧：a="+fmt(q.a)+"。已存 "+q.frames.length+" 帧。"); } },
  "q3-check":()=>{ const q=S.q3;
    const need=[0.5,1,2];
-   if(q.deg.some(numFmtBad)) fb("bad","格式不对：角度可填小数或分数。");
+   if(q.deg.some(angleFmtBad)) fb("bad","格式不对：每格填纯数字按度读，如 45；或填 π 表达式按弧度读，如 π/4、2π。π 点格子右边的 π 键插入。");
    else if(!need.every(v=>q.frames.some(f=>near(f,v))))
      fb("bad","证据不够：四分之一圆、半圆、整圆三帧都要亲手拖到并保存。");
-   else if(!(near(num(q.deg[0]),90)&&near(num(q.deg[1]),180)&&near(num(q.deg[2]),360)))
-     fb("bad","角度不对：四分之一圆、半圆、整圆各占整圈的几分之几？");
+   else if(!(near(angleDeg(q.deg[0]),90)&&near(angleDeg(q.deg[1]),180)&&near(angleDeg(q.deg[2]),360)))
+     fb("bad","角度不对：四分之一圆、半圆、整圆各占整圈的几分之几？填度或填弧度都可以。");
    else if(q.concl!=="pi180") fb("bad","半圆的 a 是 1，对应角度是多少？由此读出换算。");
    else { markDone("q3",0); markDone("q3",1);
      fb("good","对：四分之一圆 π/2、半圆 π、整圆 2π，所以 180°=π rad。"); } },
@@ -523,7 +547,9 @@ document.addEventListener("click",ev=>{
    const path=chipEl.dataset.chip.slice(0,i), val=chipEl.dataset.chip.slice(i+1);
    setPath(path,val); revokeForPath(path); render(); return; }
  const act=ev.target.closest("[data-act]");
- if(act&&ACTIONS[act.dataset.act]){ ACTIONS[act.dataset.act](act.dataset.arg); render(); }
+ if(act&&ACTIONS[act.dataset.act]){ ACTIONS[act.dataset.act](act.dataset.arg); render();
+   if(act.dataset.act==="pi"){ const el=document.querySelector('[data-num="'+act.dataset.arg+'"]');
+     if(el){ el.focus(); el.setSelectionRange(el.value.length,el.value.length); } } }
 });
 document.addEventListener("input",ev=>{
  const n=ev.target.closest("[data-num]");
@@ -535,7 +561,7 @@ document.addEventListener("input",ev=>{
  const r=ev.target.closest("[data-range]");
  if(r){ setPath(r.dataset.range,Number(r.value)); render(); }
 });
-window.__trig01={state:()=>S,render,notesHTML,num,
+window.__trig01={state:()=>S,render,notesHTML,num,angleDeg,
  addPt:(x,y)=>{(S.q6.stage===0?S.q6.pts:S.q6.ptsB).push([x,y]);render();},
  setCur:id=>{S.cur=id;render();}};
 render();

@@ -112,7 +112,7 @@ const $=s=>document.querySelector(s);
    出口B 截距6,6：高6−x，S=6x−x²，最大9在3×3，S=8 宽2或4。
    隔日 截距10,4 限宽4：高4−2x/5，S=4x−2x²/5，顶点x=5不可行，最优(4,12/5) S=48/5。
    隔周 围栏12靠墙：S=x(12−2x)，最大18在(3,6)，S=16 时x=2或4。 */
-const H=x=>4-x/2, SA=x=>x*H(x), SB=x=>x*(6-x);
+const H=x=>4-x/2, SA=x=>x*H(x), SB=x=>x*(6-x), MC=c=>c<=0?null:(c<4?SA(c):8);
 const EXPS=[
  {id:"q1",name:"实验一 一个点带动两条边",steps:["存帧","写关系"]},
  {id:"q2",name:"实验二 把面积画出来",steps:["锁预测","采样","写表达式"]},
@@ -125,8 +125,8 @@ function fresh(){return{stage:0,done:[0,0,0,0,0,0,0],test:false,notesOpen:false,
  q1:{x:2,frames:[],pred:"",first:"",ha:"",hb:"",range:""},
  q2:{pred:"",locked:false,x:1,samples:[],ea:"",eb:"",dom:""},
  q3:{pred:"",locked:false,w1:"",w2:"",h1:"",h2:"",sq:"",sqa:"",maxw:"",maxh:"",maxs:""},
- q4:{pred:"",locked:false,c:3,x:1,cand:false,bx:"",bs:"",frames:[],c0:"",p1:"",p2:"",zero:"",r1x:"",r1s:"",r2x:"",r2s:""},
- q5:{pred:"",first:"",locked:false,sw:"",sat:"",maxx:"",maxs:"",ea:"",eb:""},
+ q4:{pred:"",first:"",locked:false,c:3,x:1,moved:false,xin:"",cand:false,candOk:false,candGuess:"",bx:"",bs:"",frames:[],mpts:[],c0:"",p1:"",p2:"",zero:"",r1x:"",r1s:"",r2x:"",r2s:""},
+ q5:{pred:"",first:"",locked:false,x:1,trace:[],afterPred:"",u5view:false,u5maxx:"",u5maxs:"",sw:"",sat:"",maxx:"",maxs:"",ea:"",eb:""},
  q6:{view:"A",ptsA:[],aw:"",ah:"",as:"",ptsB:[],bh:"",bmaxw:"",bmaxs:"",bw1:"",bw2:""},
  rt:{stage:0,a1:"",a2:"",a3:"",b1:"",b2:"",b3:"",b4:"",pts0:[],pts1:[],done0:0,done1:0}};}
 let S=fresh(); let snapshot=null;
@@ -139,7 +139,11 @@ function sanitize(base,v){if(Array.isArray(base))return Array.isArray(v)?v.filte
 try{const r=localStorage.getItem("quad10-v1");if(r){const p=JSON.parse(r);if(p&&p.q1){S=sanitize(fresh(),p);
  S.stage=Math.max(0,Math.min(6,S.stage|0));S.test=false;
  for(const k of["q6","rt"])for(const f of["ptsA","ptsB","pts0","pts1"])if(S[k][f])S[k][f]=S[k][f].filter(pt=>Array.isArray(pt)&&isFinite(pt[0])&&isFinite(pt[1]));
- if(!S.q6.view)S.q6.view="A";}}}catch(e){S=fresh();}
+ if(S.q6.view!=="A"&&S.q6.view!=="B")S.q6.view="A";
+ S.q4.mpts=(S.q4.mpts||[]).filter(pt=>Array.isArray(pt)&&isFinite(pt[0])&&isFinite(pt[1]));
+ S.q5.trace=(S.q5.trace||[]).filter(v=>isFinite(v));
+ if(S.q4.locked&&!S.q4.first)S.q4.first=S.q4.pred;
+ if(S.q4.cand&&S.done[3]){S.q4.candOk=true;S.q4.moved=true;}}}}catch(e){S=fresh();}
 function save(){if(!S.test){try{localStorage.setItem("quad10-v1",JSON.stringify(S));}catch(e){}}}
 const esc=s=>String(s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;");
 function num(v){if(v==null)return NaN;let s=String(v).trim().replace(/−/g,"-").replace(/\s+/g,"");if(!s)return NaN;
@@ -147,7 +151,7 @@ function num(v){if(v==null)return NaN;let s=String(v).trim().replace(/−/g,"-")
   if(!isFinite(a)||!isFinite(b)||b===0)return NaN;return a/b;}
  const n=Number(s);return isFinite(n)?n:NaN;}
 const eq=(v,t,tol)=>{const n=num(v);return isFinite(n)&&Math.abs(n-t)<=(tol||1e-9);};
-const fmtBad=vals=>vals.some(v=>!isFinite(num(v)))?"格式不对：空格或非法写法（如分母为零）先改成数字或分数（如 1/2），再判数学。":"";
+const fmtBad=vals=>vals.some(v=>!isFinite(num(v)))?"格式不对：空格或非法写法（如分母为零）先改成数字或分数（如 3/7），再判数学。":"";
 const fmt=n=>{const r=Math.round(n*100)/100;return String(r).replace("-","−");};
 function fb(id,kind,msg){S.fb[id]={kind,msg};}
 function fbHtml(id){const f=S.fb[id];return f?'<div class="feedback show '+f.kind+'">'+esc(f.msg)+'</div>':"";}
@@ -250,9 +254,9 @@ function geomSvg(x,opts){opts=opts||{};const W=560,Hh=340,ox=60,oy=290,sx=52,sy=
  if(opts.c!=null)g+='<rect x="'+X(opts.c)+'" y="'+Y(4.6)+'" width="'+(X(8.6)-X(opts.c))+'" height="'+(Y(0)-Y(4.6))+'" fill="var(--bad)" opacity="0.10"/>'+
   '<line x1="'+X(opts.c)+'" y1="'+Y(0)+'" x2="'+X(opts.c)+'" y2="'+Y(4.6)+'" stroke="var(--bad)" stroke-width="3"/>'+
   '<text x="'+(X(opts.c)+4)+'" y="'+Y(4.4)+'" fill="var(--bad)" font-size="14">挡板 c='+fmt(opts.c)+"</text>";
- const path=opts.bent?[[0,4],[2,4],[8,0]]:[[0,4],[8,0]];
+ const bu=opts.u||2;const path=opts.bent?[[0,4],[bu,4],[8,0]]:[[0,4],[8,0]];
  g+='<polyline points="'+path.map(p=>X(p[0])+","+Y(p[1])).join(" ")+'" fill="none" stroke="var(--orig)" stroke-width="3"/>';
- const h=opts.bent?(x<=2?4:4-2*(x-2)/3):H(x);
+ const h=opts.bent?(x<=bu?4:4*(8-x)/(8-bu)):H(x);
  if(x>0&&h>0)g+='<rect x="'+X(0)+'" y="'+Y(h)+'" width="'+(X(x)-X(0))+'" height="'+(Y(0)-Y(h))+'" fill="var(--accent)" opacity="0.22" stroke="var(--accent)" stroke-width="2"/>';
  g+='<circle cx="'+X(x)+'" cy="'+Y(h)+'" r="7" fill="var(--curve)"/>';
  g+='<text x="'+(X(x)+8)+'" y="'+(Y(h)-8)+'" font-size="15" fill="var(--ink)">P 宽 '+fmt(x)+" 高 "+fmt(h)+"</text>";
@@ -266,7 +270,7 @@ function areaSvg(fn,xmax,ymax,pts,opts){opts=opts||{};const W=560,Hh=340,ox=60,o
  if(opts.curve){let d="";for(let v=0;v<=xmax;v+=0.1){const y=fn(v);if(y<-0.01)continue;d+=(d?"L":"M")+X(v).toFixed(1)+" "+Y(Math.max(0,y)).toFixed(1)+" ";}
   g+='<path d="'+d+'" fill="none" stroke="var(--curve)" stroke-width="3"/>';}
  (pts||[]).forEach(p=>{g+='<circle cx="'+X(p[0])+'" cy="'+Y(p[1])+'" r="6" fill="var(--target)"/>';});
- g+='<text x="'+X(xmax)+'" y="'+(Y(0)+38)+'" font-size="14" fill="var(--muted)">宽 x</text><text x="'+(X(0)-8)+'" y="'+(Y(ymax)-8)+'" font-size="14" fill="var(--muted)">面积 S</text></svg>';return g;}
+ g+='<text x="'+X(xmax)+'" y="'+(Y(0)+38)+'" font-size="14" fill="var(--muted)">'+(opts.xlab||"宽 x")+'</text><text x="'+(X(0)-8)+'" y="'+(Y(ymax)-8)+'" font-size="14" fill="var(--muted)">'+(opts.ylab||"面积 S")+'</text></svg>';return g;}
 function checkPts(pts,fn,xmax,vertexX){ /* 返回错误串或"" */
  if(!pts.length)return "还没有画图：先在空白网格上亲手落点。";
  for(const p of pts){if(pts.some(q=>q!==p&&Math.abs(q[0]-p[0])<0.01&&Math.abs(q[1]-p[1])>0.5))
@@ -316,17 +320,20 @@ function panel(){const i=S.stage;let h="<h2>"+EXPS[i].name+"</h2>"+progress(i);
  if(i===3){const q=S.q4;
   h+='<div class="task"><p>施工限制：宽最多只有 3（挡板 x ≤ 3）。原来的最佳方案还能施工吗？先锁定判断，再给出限宽下最好的可行方案。</p></div>';
   if(!q.locked){h+='<div class="inrow">'+chip("q4.pred","yes","原最佳仍可施工")+chip("q4.pred","no","原最佳不可行，要换方案")+'</div><div class="inrow"><button class="btn primary" data-act="q4-lock">锁定判断</button></div>';}
-  else{h+='<div class="sub">首猜：'+(q.pred==="yes"?"原最佳仍可施工":"原最佳不可行")+"（对照证据后可修正）</div>";
+  else{h+='<div class="sub">首猜（固定保留）：'+(q.first==="yes"?"原最佳仍可施工":"原最佳不可行")+"</div>";
    h+='<div class="inrow">'+chip("q4.pred","yes","修正为：原最佳仍可施工")+chip("q4.pred","no","修正为：原最佳不可行")+"</div>";
    h+='<div class="inrow">'+numIn("q4.bx","限宽3时最优宽")+numIn("q4.bs","最大面积")+"</div>";
    h+='<h3>自己移动矩形选候选位置</h3>';
    h+='<input type="range" min="0.5" max="7.5" step="0.5" value="'+q.x+'" data-bind="q4.x" aria-label="候选宽">';
-   h+='<div class="inrow"><span>候选宽 '+fmt(q.x)+" 高 "+fmt(H(q.x))+" 面积 "+fmt(SA(q.x))+'</span><button class="btn small" data-act="q4-cand">提交这个候选</button></div>';
+   h+='<div class="inrow"><span>候选宽 '+fmt(q.x)+" 高 "+fmt(H(q.x))+" 面积 "+fmt(SA(q.x))+'</span>'+numIn("q4.xin","或直接输入宽")+'<button class="btn small" data-act="q4-cand">提交这个候选</button></div>';
+   h+='<div class="sub">'+(q.candGuess!==""?"你的候选猜想：宽 "+esc(q.candGuess)+"。":"还没有亲选候选：先拖动矩形或输入宽度，默认位置不算选择。")+(q.candOk?" 已找到更优的可行方案。":"")+"</div>";
    h+='<h3>连续拖动挡板 c，自己找限制何时失效</h3>';
    h+='<input type="range" min="0" max="8" step="0.1" value="'+q.c+'" data-bind="q4.c" aria-label="挡板 c">';
    const feas=q.c<=0?"无非退化矩形":(q.c>=8?"可行宽 0 &lt; x &lt; 8":"可行宽 0 &lt; x ≤ "+fmt(q.c)+" 且 x &lt; 8");
    h+='<div class="inrow"><span>c='+fmt(q.c)+"，"+feas+'</span><button class="btn small" data-act="q4-frame">保存这一帧</button></div>';
    h+='<div class="sub">已存帧 c：'+(q.frames.map(fmt).join("、")||"无")+"（分界以下、恰好、以上都要有）</div>";
+   h+='<h3>把最大面积投到限宽图上</h3><p class="sub">下方第三张图横轴是限宽 c、纵轴是该限宽下的最大面积 M(c)，是空白网格：点按落点（再点已落的点可回查当时的挡板），分界以下、恰好在分界、以上三类都要有；c=0 没有非退化方案，不要在那里落点。</p>';
+   h+='<div class="inrow"><span>M(c) 图已落点 '+q.mpts.length+'</span><button class="btn small" data-act="q4-clearM">清空 M(c) 落点</button></div>';
    h+='<h3>在空白坐标里记录，亲手生成分段规律</h3>';
    h+='<div class="inrow">'+numIn("q4.r1x","c=2 时最优宽")+numIn("q4.r1s","面积")+"</div>";
    h+='<div class="inrow">'+numIn("q4.r2x","c=6 时最优宽")+numIn("q4.r2s","面积")+"</div>";
@@ -341,13 +348,22 @@ function panel(){const i=S.stage;let h="<h2>"+EXPS[i].name+"</h2>"+progress(i);
   if(!q.locked){h+='<div class="inrow">'+chip("q5.pred","bent","一段直线接一段抛物线")+chip("q5.pred","same","还是同一条抛物线")+'</div><div class="inrow"><button class="btn primary" data-act="q5-lock">锁定预测</button></div>';}
   else{h+='<div class="sub">首次猜想（固定保留）：'+(q.first==="bent"?"一段直线接一段抛物线":"还是同一条抛物线")+"，对照图后可修正：</div>";
    h+='<div class="inrow">'+chip("q5.pred","bent","修正为：一段直线接一段抛物线")+chip("q5.pred","same","修正为：还是同一条抛物线")+"</div>";
+   h+='<h3>先亲手拖 P 留痕</h3><p class="sub">拖动 P，在转角前、转角处、转角后各停一次留痕，面积轨迹只在你走过的位置出现。走过转角之前，先预判转角后的走势。</p>';
+   h+='<div class="inrow"><span>预判转角后面积：</span>'+chip("q5.afterPred","risefall","先增后减")+chip("q5.afterPred","rise","一直增")+chip("q5.afterPred","fall","立刻减")+"</div>";
+   h+='<input type="range" min="0" max="8" step="0.5" value="'+q.x+'" data-bind="q5.x" aria-label="P 的宽">';
+   h+='<div class="inrow"><span>P 宽 '+fmt(q.x)+'</span><button class="btn small" data-act="q5-trace">把 P 停在这里留痕</button><button class="btn small" data-act="q5-clearTrace">清空轨迹</button></div>';
+   h+='<div class="sub">已留痕宽：'+(q.trace.map(fmt).join("、")||"无")+"</div>";
    h+='<div class="inrow">'+numIn("q5.sw","切换位置 x")+numIn("q5.sat","接头处面积")+"</div>";
    h+='<div class="inrow">'+numIn("q5.ea","斜线段 S = ×x 系数")+numIn("q5.eb","− ×x² 系数")+"</div>";
    h+='<div class="inrow">'+numIn("q5.maxx","最大面积在宽")+numIn("q5.maxs","最大面积")+"</div>";
+   h+='<h3>换一条路线：转角移到 (5,4)</h3><p class="sub">路线改为 B→(5,4)→A。斜线段延长线对应的抛物线顶点还在不在这条路线上？独立判断这条新路线的最大面积。</p>';
+   h+='<div class="inrow"><button class="btn small" data-act="q5-u5view">'+(q.u5view?"看回原路线图":"看新路线图")+"</button></div>";
+   h+='<div class="inrow">'+numIn("q5.u5maxx","新路线最大面积在宽")+numIn("q5.u5maxs","新路线最大面积")+"</div>";
    h+=fbHtml("q5")+'<div class="inrow"><button class="btn primary" data-act="q5-check">提交</button></div>';}
   h+=hintHtml("q5");}
  if(i===5){const q=S.q6;
-  h+='<div class="task"><p>出口挑战：手记已锁定。A 先用原尺寸在空白网格上亲手落点复画面积图（点网格落点，再点一次删除），再填最优尺寸。</p></div>';
+  h+='<div class="task"><p>出口挑战：手记已锁定。当前图：'+q.view+'。A 先用原尺寸在空白网格上亲手落点复画面积图（点网格落点，再点一次删除），再填最优尺寸。</p></div>';
+  if(!S.done[5])h+='<div class="inrow"><button class="btn small" data-act="q6-abandon">放弃本次挑战，返回学习</button><span class="sub">放弃只清本次出口的落点与答案，不清前五节记录；重新挑战要新开空图。</span></div>';
   h+='<div class="inrow"><span>A 已落点 '+q.ptsA.length+'</span><button class="btn small" data-act="q6-clearA">清空 A 落点</button></div>';
   h+='<div class="inrow">'+numIn("q6.aw","A 最优宽")+numIn("q6.ah","高")+numIn("q6.as","最大面积")+"</div>";
   h+='<h3>B 换一块地：两截距改为 6 和 6</h3><p class="sub">在下方切换到 B 图后落点（图随最近一次点击的区域切换，用按钮切换）。</p>';
@@ -360,12 +376,12 @@ function panel(){const i=S.stage;let h="<h2>"+EXPS[i].name+"</h2>"+progress(i);
   if(q.stage===0){h+='<div class="task"><p>隔日复测：两截距换为 10 和 4，宽不超过 4。先在空白网格亲手落点画面积图（可只画可施工段），标出候选最优点，再填最优设计（手记锁定）。</p></div>';
    h+='<div class="inrow"><span>已落点 '+q.pts0.length+'</span><button class="btn small" data-act="rt-clear0">清空落点</button></div>';
    h+='<div class="inrow">'+numIn("rt.a1","最优宽")+numIn("rt.a2","高")+numIn("rt.a3","最大面积")+"</div>";
-   h+=fbHtml("rt")+'<div class="inrow"><button class="btn primary" data-act="rt-check0">提交隔日复测</button></div>'+hintHtml("rt0");}
+   h+=fbHtml("rt")+'<div class="inrow"><button class="btn primary" data-act="rt-check0">提交隔日复测</button><button class="btn small" data-act="rt-abandon">放弃本次复测，返回学习</button></div>'+hintHtml("rt0");}
   else{h+='<div class="task"><p>隔周复测：12 米围栏靠直墙围矩形，墙边不用围。令垂直墙的边为 x，先在空白网格亲手落点画面积图（含面积 16 的两个交点），再填最大面积及两种方案。</p></div>';
    h+='<div class="inrow"><span>已落点 '+q.pts1.length+'</span><button class="btn small" data-act="rt-clear1">清空落点</button></div>';
    h+='<div class="inrow">'+numIn("rt.b1","最优 x")+numIn("rt.b2","最大面积")+"</div>";
    h+='<div class="inrow">'+numIn("rt.b3","面积16的 x一")+numIn("rt.b4","x二")+"</div>";
-   h+=fbHtml("rt")+'<div class="inrow"><button class="btn primary" data-act="rt-check1">提交隔周复测</button></div>'+hintHtml("rt1");}}
+   h+=fbHtml("rt")+'<div class="inrow"><button class="btn primary" data-act="rt-check1">提交隔周复测</button><button class="btn small" data-act="rt-abandon">放弃本次复测，返回学习</button></div>'+hintHtml("rt1");}}
  return h;}
 function graph(){const i=S.stage;let g="",cap="";
  if(i===0){g=geomSvg(S.q1.x);cap="拖动宽，观察高怎样变；端点处矩形退化。";}
@@ -375,11 +391,15 @@ function graph(){const i=S.stage;let g="",cap="";
  if(i===3){const q=S.q4;
   if(!q.locked){g=geomSvg(4,{c:3});cap="挡板 c=3，图上是原来的候选方案。先锁定判断：它还能施工吗？";}
   else{const c=q.c,best=c<=0?null:Math.min(c,4);
-   const pts=c>0?[[q.x,SA(q.x)]]:[];if(q.cand&&best!=null)pts.push([best,SA(best)]);
-   g=geomSvg(c>0?q.x:0,{c})+areaSvg(SA,8,10,pts,{curve:true,c});
-   cap=c<=0?"c=0：没有非退化矩形。":(q.cand?"紫点中一个是你的候选，另一个是系统核对的最优点。":"红区不可施工；先自己移动矩形选候选位置，提交后才出现系统最优点。");}}
- if(i===4){g=geomSvg(1,{bent:true})+areaSvg(x=>x<=2?4*x:(16/3)*x-(2/3)*x*x,8,12,[],{curve:S.q5.locked});
-  cap=S.q5.locked?"水平段面积一次增长，斜线段面积是二次式。":"锁定预测后揭示面积图。";}
+   const pts=c>0?[[q.x,SA(q.x)]]:[];if(q.candOk&&best!=null)pts.push([best,SA(best)]);
+   g=geomSvg(c>0?q.x:0,{c})+areaSvg(SA,8,10,pts,{curve:true,c})
+    +areaSvg(c2=>MC(c2)||0,8,10,q.mpts,{click:"M",xlab:"限宽 c",ylab:"最大面积 M(c)",curve:!!S.done[3]});
+   cap=c<=0?"c=0：没有非退化矩形，M(c) 图在 c=0 处空缺。":(q.candOk?"紫点中一个是你的候选，另一个是系统核对的最优点。第三张图是你投的 M(c) 点。":"红区不可施工；先亲选候选位置，找到更优可行方案后才出现系统最优点。第三张空白图横轴是限宽 c。");}}
+ if(i===4){const q=S.q5,uu=q.u5view?5:2;
+  const fn=x=>x<=uu?4*x:4*x*(8-x)/(8-uu);
+  const tpts=q.u5view?[]:q.trace.map(x=>[x,x<=2?4*x:(16/3)*x-(2/3)*x*x]);
+  g=geomSvg(q.locked?q.x:1,{bent:true,u:uu})+areaSvg(fn,8,uu===5?24:12,tpts,{curve:!!S.done[4]&&!q.u5view});
+  cap=q.u5view?"新路线 B→(5,4)→A：先看清转角位置，再独立判断峰值。":(q.locked?"橙点是 P，紫点是你留下的面积轨迹；未走过的位置留空，系统不代画。":"锁定预测后亲手拖 P 留痕。");}
  if(i===5){if(S.q6.view==="B"){g=areaSvg(SB,6,10,S.q6.ptsB,{click:"B"});cap="B 图：空白网格，点按落点画新场地的面积图。";}
   else{g=areaSvg(SA,8,10,S.q6.ptsA,{click:"A"});cap="A 图：空白网格，点按落点复原面积图。";}}
  if(i===6){if(!S.test&&!S.done[6]&&!rtDueNow()){g='<svg viewBox="0 0 560 340" role="img" aria-label="复测未到期"><text x="40" y="120" font-size="19" font-weight="700" fill="var(--muted)">延迟复测还没到期，到期后题目才显示。</text></svg>';cap="复测未到期。";}
@@ -405,7 +425,7 @@ function render(){
  const tb=$("#testBtn");tb.textContent=S.test?"退出测试模式（家长）":"测试模式（家长）";tb.classList.toggle("hidden",!(parentEntry||parentRevealed||S.test));$("#exportBtn").disabled=exitLocked();$("#notesBtn").disabled=exitLocked();save();}
 /* ---------- 判定 ---------- */
 const acts={
- nav:a=>{if(exitLocked()&&+a!==S.stage)return;S.stage=+a;},
+ nav:a=>{if(exitLocked()&&+a!==S.stage)return;const t=+a;if(t===5&&S.stage!==5&&!S.q6.ptsA.length)S.q6.view="A";S.stage=t;},
  "toggle-notes":()=>{if(exitLocked()){S.notesOpen=false;fb(EXPS[S.stage].id,"bad","出口与复测期间手记锁定，独立完成后再看。");return;}S.notesOpen=!S.notesOpen;},
  "toggle-test":()=>{if(!S.test){if(!(parentEntry||parentRevealed))return;snapshot=JSON.stringify(S);S.test=true;}
   else{if(snapshot)S=JSON.parse(snapshot);snapshot=null;S.test=false;parentRevealed=false;}},
@@ -434,38 +454,63 @@ const acts={
   if(q.dom!=="open")return fb("q2","bad","定义域要排除退化端点。");
   S.done[1]=1;fb("q2","good","对：S = 4x − x²/2，采样点长成抛物线，不是折线。");},
  "q3-lock":()=>{if(!S.q3.pred)return fb("q3","bad","先选判断再锁定。");S.q3.locked=true;},
- "q3-check":()=>{const q=S.q3;const fe=fmtBad([q.w1,q.h1,q.w2,q.h2,q.sq,q.sqa,q.maxw,q.maxh,q.maxs]);if(fe)return fb("q3","bad",fe);
+ "q3-check":()=>{const q=S.q3;
   const w1=num(q.w1),w2=num(q.w2);
   const okPair=(w,h)=>isFinite(w)&&eq(h,H(w))&&Math.abs(w*H(w)-6)<1e-9;
+  if(okPair(w1,q.h1)&&okPair(w2,q.h2)&&Math.abs(w1-w2)<0.01)
+   return fb("q3","bad","这两个房间重合（尺寸相同），面积和斜线关系都满足，但不是两种方案——还能找到不同尺寸吗？");
+  const fe=fmtBad([q.w1,q.h1,q.w2,q.h2,q.sq,q.sqa,q.maxw,q.maxh,q.maxs]);if(fe)return fb("q3","bad",fe);
   if(!okPair(w1,q.h1)||!okPair(w2,q.h2)||Math.abs(w1-w2)<0.01)
    return fb("q3","bad","两种尺寸都要真实存在：宽乘高等于 6，且高要落在斜线上。");
   if(!eq(q.sq,8/3,0.01)||!eq(q.sqa,64/9,0.01))return fb("q3","bad","正方形边长要同时满足宽等于高，再算它的面积。");
   if(!eq(q.maxw,4)||!eq(q.maxh,2)||!eq(q.maxs,8))return fb("q3","bad","最大位置不对，和正方形面积比一比再找。");
   S.done[2]=1;fb("q3","good","对：最大 8 在宽 4 高 2，正方形只有 64/9。");},
- "q4-lock":()=>{if(!S.q4.pred)return fb("q4","bad","先选判断再锁定。");S.q4.locked=true;},
+ "q4-lock":()=>{if(!S.q4.pred)return fb("q4","bad","先选判断再锁定。");S.q4.first=S.q4.pred;S.q4.locked=true;},
  "q4-cand":()=>{const q=S.q4;if(q.c<=0)return fb("q4","bad","c=0 时没有非退化矩形可选。");
-  if(q.x>q.c)return fb("q4","bad","候选宽超过挡板，这个位置不可施工。");q.cand=true;fb("q4","info","候选已提交，图上出现系统最优点作比较。");},
+  let x=q.x;if(String(q.xin).trim()!==""){x=num(q.xin);if(!isFinite(x))return fb("q4","bad","格式不对：输入的宽要写成数字或分数（如 3/7）。");q.x=x;}
+  else if(!q.moved)return fb("q4","bad","还没有亲选：默认位置不算选择，先拖动矩形或直接输入宽度。");
+  if(x<=0||x>=8)return fb("q4","bad","这个宽围不成非退化矩形。");
+  if(x>q.c)return fb("q4","bad","候选宽超过挡板，这个位置不可施工。");
+  if(q.candGuess==="")q.candGuess=String(Math.round(x*100)/100);
+  q.cand=true;const best=Math.min(q.c,4);
+  if(Math.abs(x-best)<=0.01){q.candOk=true;fb("q4","info","候选已提交，图上出现系统最优点作比较。");}
+  else fb("q4","info","已把宽 "+fmt(x)+" 记为你的候选猜想（面积 "+fmt(SA(x))+"）。在挡板内还能找到面积更大的可行矩形吗？找到后系统最优点才出现。");},
+ "q4-clearM":()=>{S.q4.mpts=[];S.done[3]=0;delete S.fb.q4;},
  "q4-frame":()=>{const c=Math.round(S.q4.c*10)/10;if(!S.q4.frames.includes(c))S.q4.frames.push(c);},
  "q4-check":()=>{const q=S.q4;const fe=fmtBad([q.bx,q.bs,q.c0,q.r1x,q.r1s,q.r2x,q.r2s]);if(fe)return fb("q4","bad",fe);
-  if(!q.cand)return fb("q4","bad","先自己移动矩形提交一个候选位置，再交卷。");
+  if(!q.candOk)return fb("q4","bad","候选还没亲选到位：先拖动或输入宽度提交候选，并找到更优的可行方案，再交卷。");
   if(q.pred!=="no")return fb("q4","bad","原最优宽超过挡板，还能施工吗？回指实体尺寸想一想。");
   if(!eq(q.bx,3)||!eq(q.bs,7.5))return fb("q4","bad","限宽 3 时可行域里最高点贴在哪里？把宽代回面积核对。");
   if(!q.frames.some(c=>c>0&&c<4)||!q.frames.some(c=>Math.abs(c-4)<0.05)||!q.frames.some(c=>c>4))
    return fb("q4","bad","挡板帧还不够：分界以下、恰好在分界、以上都要存帧。");
   if(!eq(q.r1x,2)||!eq(q.r1s,6)||!eq(q.r2x,4)||!eq(q.r2s,8))
    return fb("q4","bad","空白坐标记录不对：把 c=2 与 c=6 的最优宽和面积分别代回核对。");
+  if(q.mpts.some(p=>p[0]<=0))return fb("q4","bad","M(c) 图在 c=0 处应空缺：没有非退化方案，不能落点。");
+  if(!q.mpts.some(p=>p[0]>0&&p[0]<4)||!q.mpts.some(p=>Math.abs(p[0]-4)<=0.01)||!q.mpts.some(p=>p[0]>4))
+   return fb("q4","bad","M(c) 图还缺证据：分界以下、恰好在分界（实点）、以上三类都要亲手落点，只填数字不算绘图。");
+  if(q.mpts.some(p=>Math.abs(p[1]-MC(p[0]))>0.32))return fb("q4","bad","M(c) 图有点对不上该限宽下的最大面积，点它回查挡板再改。");
   if(!eq(q.c0,4))return fb("q4","bad","限制失效的位置不对：挡板放到哪里刚好放行原最优点？");
   if(q.p1!=="c"||q.p2!=="vertex")return fb("q4","bad","分界两侧最优点贴的位置判断反了，对照你存的帧。");
   if(q.zero!=="none")return fb("q4","bad","c=0 时没有非退化矩形，面积 0 不是可施工方案。");
   S.done[3]=1;fb("q4","good","对：0<c<4 最优贴挡板 x=c，4≤c≤8 限制失效回到宽 4，c=0 无非退化方案。");},
  "q5-lock":()=>{if(!S.q5.pred)return fb("q5","bad","先选预测再锁定。");S.q5.first=S.q5.pred;S.q5.locked=true;},
- "q5-check":()=>{const q=S.q5;const fe=fmtBad([q.sw,q.sat,q.ea,q.eb,q.maxx,q.maxs]);if(fe)return fb("q5","bad",fe);
+ "q5-trace":()=>{const q=S.q5;if(q.x>2&&!q.afterPred)return fb("q5","bad","先预判转角后的走势，再走过转角留痕。");
+  if(!q.trace.includes(q.x))q.trace.push(q.x);delete S.fb.q5;},
+ "q5-clearTrace":()=>{S.q5.trace=[];S.done[4]=0;delete S.fb.q5;},
+ "q5-u5view":()=>{S.q5.u5view=!S.q5.u5view;},
+ "q5-check":()=>{const q=S.q5;const fe=fmtBad([q.sw,q.sat,q.ea,q.eb,q.maxx,q.maxs,q.u5maxx,q.u5maxs]);if(fe)return fb("q5","bad",fe);
+  if(!q.trace.some(x=>x<2)||!q.trace.some(x=>Math.abs(x-2)<=0.01)||!q.trace.some(x=>x>2))
+   return fb("q5","bad","轨迹还不够：转角前、转角处、转角后都要亲手留痕，系统不代画。");
   if(q.pred!=="bent")return fb("q5","bad","水平段高不变，面积变化方式和斜线段一样吗？");
   if(!eq(q.sw,2)||!eq(q.sat,8))return fb("q5","bad","切换位置或接头面积不对，接头只能有一个值。");
   if(!eq(q.ea,16/3,0.01)||!eq(q.eb,2/3,0.01))return fb("q5","bad","斜线段表达式不对：先写高与宽的关系再乘宽。");
   if(!eq(q.maxx,4)||!eq(q.maxs,32/3,0.01))return fb("q5","bad","最大值不对，在斜线段内找顶点并核对接头高度。");
-  S.done[4]=1;fb("q5","good","对：接头 (2,8)，最大 32/3 在宽 4。");},
+  if(!eq(q.u5maxx,5)||!eq(q.u5maxs,20))return fb("q5","bad","新路线不对：斜线段延长线的顶点还在这条路线上吗？回新路线图看转角处。");
+  S.done[4]=1;fb("q5","good","对：接头 (2,8)，最大 32/3 在宽 4；转角移到 5 后延长线顶点不在路线上，最大在转角宽 5、面积 20。");},
  "q6-view":a=>{S.q6.view=a;},
+ "q6-abandon":()=>{const keep=S.done.slice(0,5);S.q6=fresh().q6;S.done[5]=0;S.done.splice(0,5,...keep);
+  delete S.hints.q6a;delete S.hints.q6b;delete S.fb.q6;S.notesOpen=false;S.stage=0;},
+ "rt-abandon":()=>{S.rt=fresh().rt;S.done[6]=0;delete S.hints.rt0;delete S.hints.rt1;delete S.fb.rt;S.notesOpen=false;S.stage=0;},
  "q6-clearA":()=>{S.q6.ptsA=[];S.done[5]=0;},
  "q6-clearB":()=>{S.q6.ptsB=[];S.done[5]=0;},
  "q6-check":()=>{const q=S.q6;
@@ -500,16 +545,18 @@ const acts={
 };
 document.addEventListener("click",ev=>{
  const svg=ev.target.closest("#areaSvg");
- if(svg&&(S.stage===5||S.stage===6)){const r=svg.getBoundingClientRect();const view=svg.dataset.click;
+ if(svg&&(S.stage===3||S.stage===5||S.stage===6)){const r=svg.getBoundingClientRect();const view=svg.dataset.click;
   const xmax=view==="B"||view==="rt1"?6:view==="rt0"?10:8,ymax=view==="rt1"?20:10;
   const sc=Math.min(r.width/560,r.height/340),ox2=(r.width-560*sc)/2,oy2=(r.height-340*sc)/2;
   const px=(ev.clientX-r.left-ox2)/sc,py=(ev.clientY-r.top-oy2)/sc;
   const x=Math.round(((px-60)/(460/xmax))*2)/2,y=Math.round(((290-py)/(240/ymax))*2)/2;
-  if(x>=0&&x<=xmax&&y>=0&&y<=ymax){const pts=view==="B"?S.q6.ptsB:view==="rt0"?S.rt.pts0:view==="rt1"?S.rt.pts1:S.q6.ptsA;
+  if(x>=0&&x<=xmax&&y>=0&&y<=ymax){const pts=view==="M"?S.q4.mpts:view==="B"?S.q6.ptsB:view==="rt0"?S.rt.pts0:view==="rt1"?S.rt.pts1:S.q6.ptsA;
    const idx=pts.findIndex(p=>p[0]===x&&p[1]===y);
-   if(idx>=0)pts.splice(idx,1);else pts.push([x,y]);
+   if(view==="M"&&idx>=0){S.q4.c=x;if(S.q4.x>x)S.q4.x=Math.max(0.5,x);fb("q4","info","已回查限宽 c="+fmt(x)+"：挡板与矩形已恢复到这一帧，核对最大面积。");}
+   else if(idx>=0)pts.splice(idx,1);else pts.push([x,y]);
+   if(view==="M")S.done[3]=0;
    if(S.stage===5)S.done[5]=0;if(view==="rt0")S.rt.done0=0;if(view==="rt1"){S.rt.done1=0;S.done[6]=0;}
-   delete S.fb[EXPS[S.stage].id];render();}return;}
+   if(view!=="M"||idx<0)delete S.fb[EXPS[S.stage].id];render();}return;}
  const el=ev.target.closest("[data-act]");if(!el)return;
  const fn=acts[el.dataset.act];if(fn){const preSig=stateSig(), preEmpty=panelEmpty();
   if(rtActionBlocked(el.dataset.act)){fb("rt","bad","延迟复测还没到期，到期后才能提交。");render();return;}
@@ -518,6 +565,7 @@ document.addEventListener("click",ev=>{
 document.addEventListener("input",ev=>{const el=ev.target.closest("[data-bind]");if(!el)return;
  const[a,b]=el.dataset.bind.split(".");
  S[a][b]=el.type==="range"?parseFloat(el.value):el.value;
+ if(a==="q4"&&b==="x"){S.q4.moved=true;S.q4.xin="";}
  if(el.type!=="range"){S.done[S.stage]=0;delete S.fb[EXPS[S.stage].id];} /* 改答撤成功并撤旧反馈 */
  render();
  const again=document.querySelector('[data-bind="'+el.dataset.bind+'"]');

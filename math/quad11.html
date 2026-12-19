@@ -127,16 +127,16 @@ const EXPS=[
  {id:"q6",name:"实验六 关掉整座实验室",steps:["A 重建关键时刻","B 换开口与窗口"]},
  {id:"rt",name:"延迟复测",steps:["隔日复测","隔周复测"]}];
 function fresh(){return{cur:"q1",test:false,notesOpen:false,hints:{},attempts:{},attemptSigs:{},rtDue1:null,rtDue7:null,done:{},stepsDone:{},
- q1:{t:-0.5,frames:[],guessX:"",guessY:"",guessT:null,guessOk:false,coincide:"",cx:"",cy:"",traj:"",outside:"",outsideL:"",bound0:"",bound2:""},
- q2:{t:-0.5,minA:"",minB:"",minOk:false,minCls:["","",""],minTraj:"",maxFlag:"",maxOk:false,maxCls:["",""],maxEq:"",maxTraj:"",showTraj:false},
+ q1:{t:-0.5,frames:[],guessX:"",guessY:"",guessT:null,guessOk:false,coincide:"",cx:"",cy:"",traj:"",outside:"",outsideL:"",bound0:"",bound2:"",exactT:""},
+ q2:{t:-0.5,predLeave:"",predFold:"",predLocked:false,predFirst:null,minA:"",minB:"",minOk:false,minCls:["","",""],minVal:["","",""],minTraj:"",maxFlag:"",maxOk:false,maxCls:["",""],maxVal:["",""],maxEq:"",maxTraj:"",showTraj:false,auxTraj:false,transferView:false,transferMinA:"",transferMinB:"",transferMaxFlag:"",transferWhy:""},
  q3:{t:0.5,flags:[""],flagVals:null,events:[],cls:[],newFlag:"",exactT:""},
- q4:{lo:"",hi:"",exNN:"",exStruct:"",exA:"",exB:"",both:"",wit0:"",wit1:"",ceT:"",ceX:"",ceY:""},
- q5:{paintShape:"",paintA:"",paintB:"",paintC:"",paintTried:false,dir:["","",""],thr:["","",""],lo1:"",lo2:"",hi2:"",hiClosed:"",t2int:"",t2zero:"",
+ q4:{lo:"",hi:"",exNN:"",exStruct:"",exA:"",exB:"",both:"",wit0:"",wit1:"",ceT:"",ceX:"",ceY:"",ceSupX:"",ceSupY:"",ceWhich:"",fixedX:"",fixedY:""},
+ q5:{paintShape:"",paintA:"",paintB:"",paintC:"",paintTried:false,paintFirst:null,overlapTried:false,overlapFirst:null,dir:["","",""],thr:["","",""],lo1:"",lo2:"",hi2:"",hiClosed:"",t2int:"",t2zero:"",
      strictLo:"",strictLoClosed:"",strictMid:"",strictMidClosed:"",strictHi:"",strictHiClosed:""},
  q6:{stage:0,pts:[],vx:"",vy:"",r1:"",r2:"",minA:"",minB:"",maxFlag:"",rootFlags:"",
      p:0,ptsB:[],openMarkB:false,twoLo:"",twoHi:"",twoHiClosed:"",constLo:"",constHi:"",keepRoot:"",dropRoot:"",dropWhy:""},
  rt:{stage:0,pts0:[],openMark0:false,struct:"",a:"",b:"",t0count:"",
-     sflags:["",""],sflagVals:null,scls:[],twoLo:"",twoHi:"",twoHiClosed:"",constLo:"",constHi:""}};}
+     sflags:[""],sflagVals:null,scls:[],twoLo:"",twoHi:"",twoHiClosed:"",constLo:"",constHi:""}};}
 let S=fresh(); let snapshot=null;
 function mergeDeep(base,over){ if(Array.isArray(base)) return Array.isArray(over)?over:base;
  if(base&&typeof base==="object"){ const out={...base};
@@ -146,6 +146,7 @@ function mergeDeep(base,over){ if(Array.isArray(base)) return Array.isArray(over
  return over===undefined?base:over; }
 try{const raw=localStorage.getItem("quad11-v1"); if(raw){const p=JSON.parse(raw);
  if(p&&p.q1){ S=mergeDeep(fresh(),p);
+  if(near(S.q1.t,0.5)&&!(S.q1.frames||[]).length&&S.q1.guessT==null&&!S.done.q1) S.q1.t=-0.5;
   if(Array.isArray(S.q3.events)) S.q3.events=S.q3.events.map(e=>Array.isArray(e)?e:(e?[e]:[]));
   ["q6.pts","q6.ptsB","rt.pts0"].forEach(path=>{ const a=path.split(".").reduce((o,k)=>o[k],S);
    if(!Array.isArray(a)) return; const ok=a.filter(pt=>Array.isArray(pt)&&pt.every(isFinite));
@@ -237,7 +238,7 @@ function rtActionBlocked(act){ return !S.test&&!S.done.rt&&!rtDueNow()
  &&(/^(rt-|tfD1-)/.test(act)&&!/clear|undo/.test(act)); }
 
 const HINTS={
- q1:["把两个不同参数下的式子作差，看差在哪一个输入上始终为零。","顶点横坐标随参数走，把顶点纵坐标用横坐标表示。","顶点在窗外时，窗内最低点只能在离顶点最近的端点。"],
+ q1:["把两个不同参数下的式子作差，看差在哪一个输入上始终为零。","顶点横坐标随参数走，把顶点纵坐标用横坐标表示。","分别看 t=3 与 t=−3 两帧：顶点不在窗内时，窗内最低点只能在某个端点，逐帧比较两端高度。"],
  q2:["分别给顶点和两个端点做身份卡：谁在窗内，谁有资格取到上下界。","最大值只在两端之间选，比较两端高度何时相等。","等号处把全部取值位置列全，不要只留一端。"],
  q3:["你刚才留下的分界是为哪一个问题服务的？另一个问题一定也在那里变吗？","除了两根碰在一起，还要检查根从窗口边缘进出的瞬间。","逐段在原图回查：代入端点看零点是否正压在边上。"],
  q4:["先把最小高度随参数的变化想清楚，再分别翻译两句话。","恒成立看最小值，存在看最小值能否不高于横轴。","两句话都允许等号，交集可能只剩孤立参数。"],
@@ -274,14 +275,15 @@ const px=x=>(x-X0)/(X1-X0)*W, py=y=>H-(y-Y0)/(Y1-Y0)*H;
 function path(fn,a,b){ let d=""; for(let x=a;x<=b;x+=0.02){ const y=fn(x);
  if(y<Y0-0.5||y>Y1+0.5){ if(d&&!d.endsWith(" ")) d+=" "; continue; }
  d+=(d&&!d.endsWith(" ")?"L":"M")+px(x).toFixed(1)+" "+py(Math.max(Y0,Math.min(Y1,y))).toFixed(1)+" "; } return d; }
-function axes(winR,openR,openL){ let s="";
+function axes(winR,openR,openL,winL){ winL=winL==null?0:winL; let s="";
  for(let x=Math.ceil(X0);x<=X1;x++) s+='<line x1="'+px(x)+'" y1="0" x2="'+px(x)+'" y2="'+H+'" stroke="var(--line2)"/><text x="'+(px(x)+3)+'" y="'+(py(0)+16)+'" font-size="13" fill="var(--muted)">'+fmt(x)+'</text>';
  for(let y=Math.ceil(Y0);y<=Y1;y++) s+='<line x1="0" y1="'+py(y)+'" x2="'+W+'" y2="'+py(y)+'" stroke="var(--line2)"/><text x="'+(px(0)+5)+'" y="'+(py(y)-4)+'" font-size="13" fill="var(--muted)">'+fmt(y)+'</text>';
  s+='<line x1="0" y1="'+py(0)+'" x2="'+W+'" y2="'+py(0)+'" stroke="var(--ink)" stroke-width="1.6"/>';
  s+='<line x1="'+px(0)+'" y1="0" x2="'+px(0)+'" y2="'+H+'" stroke="var(--ink)" stroke-width="1.6"/>';
- s+='<rect x="'+px(0)+'" y="0" width="'+(px(winR)-px(0))+'" height="'+H+'" fill="var(--accent)" opacity="0.06"/>';
+ s+='<rect x="'+px(winL)+'" y="0" width="'+(px(winR)-px(winL))+'" height="'+H+'" fill="var(--accent)" opacity="0.06"/>';
+ s+='<line x1="'+px(winL)+'" y1="0" x2="'+px(winL)+'" y2="'+H+'" stroke="var(--accent)" stroke-width="2"'+(openL?' stroke-dasharray="7 6"':"")+'/>';
  s+='<line x1="'+px(winR)+'" y1="0" x2="'+px(winR)+'" y2="'+H+'" stroke="var(--accent)" stroke-width="2"'+(openR?' stroke-dasharray="7 6"':"")+'/>';
- s+='<text x="'+(px(winR)-58)+'" y="22" font-size="13" fill="var(--accent)">窗口 '+(openL?"(0,":"[0,")+winR+(openR?")":"]")+'</text>';
+ s+='<text x="'+(px(winR)-58)+'" y="22" font-size="13" fill="var(--accent)">窗口 '+(openL?"(":"[")+winL+","+winR+(openR?")":"]")+'</text>';
  return s; }
 function dot(x,y,color){ return '<circle cx="'+px(x)+'" cy="'+py(y)+'" r="7" fill="'+color+'" stroke="'+color+'" stroke-width="2.6"/>'; }
 function label(x,y,t,color){ return '<text x="'+px(x)+'" y="'+py(y)+'" font-size="15" font-weight="600" fill="'+(color||"var(--ink)")+'">'+t+'</text>'; }
@@ -317,8 +319,16 @@ function graphSVG(){ const id=S.cur; let s="";
   s+=label(-1.4,4.1,"空白网格：落点画 t=4/3 的窗内图","var(--predict)");
   (S.q6.pts||[]).forEach(pt=>{ s+=dot(pt[0],pt[1],"var(--target)"); });
   return s+"</svg>"; }
- s='<svg viewBox="0 0 '+W+' '+H+'" role="img" aria-label="函数图象">'+axes(2,false);
  const t=(S[id]&&typeof S[id].t==="number")?S[id].t:0;
+ if(id==="q2"&&S.q2.transferView){ s='<svg viewBox="0 0 '+W+' '+H+'" role="img" aria-label="换窗口图象">'+axes(3,false,false,-1);
+  s+=curve(x=>F(t,x),"var(--predict)",true,X0,-1);
+  s+=curve(x=>F(t,x),"var(--curve)",false,-1,3);
+  s+=curve(x=>F(t,x),"var(--predict)",true,3,X1);
+  if(t>=-1&&t<=3) s+=dot(t,F(t,t),"var(--target)");
+  s+=dot(-1,F(t,-1),"var(--good)"); s+=dot(3,F(t,3),"var(--good)");
+  s+=label(2.15,4.1,"换窗 [−1,3]，t="+fmt(t),"var(--curve)");
+  return s+"</svg>"; }
+ s='<svg viewBox="0 0 '+W+' '+H+'" role="img" aria-label="函数图象">'+axes(2,false);
  if(id==="q1"){ (S.q1.frames||[]).forEach(ft=>{ if(ft!==t) s+=curve(x=>F(ft,x),"var(--predict)",true,0,2);
     s+=dot(ft,F(ft,ft),"var(--target)"); });
   if(S.q1.guessT!=null&&isFinite(num(S.q1.guessX))&&isFinite(num(S.q1.guessY)))
@@ -344,8 +354,8 @@ const CAPTIONS={q1:"拖 t，保存不同帧对照。窗内实线，窗外虚线�
  q6:"出口收起参照：亲手落点重建，再换开口与窗口重新判断。",
  rt:"复测：先独立作图（隔日画图、隔周自画参数尺），再交数字，图与数分别判。"};
 /* ---------- panels ---------- */
-function tSlider(id){ const mx=id==="q1"?3:2.5, st=id==="q3"?0.01:0.25;
- return '<input type="range" min="-1.5" max="'+mx+'" step="'+st+'" data-range="'+id+'.t" value="'+S[id].t+'" aria-label="t">'+
+function tSlider(id){ const mx=id==="q1"?3:2.5, mn=id==="q1"?-3:-1.5, st=id==="q3"?0.01:0.25;
+ return '<input type="range" min="'+mn+'" max="'+mx+'" step="'+st+'" data-range="'+id+'.t" value="'+S[id].t+'" aria-label="t">'+
  '<div class="sub">当前 t='+fmtFrac(S[id].t)+'</div>'; }
 function panelQ1(){ const q=S.q1;
  let h='<h2>实验一 谁动谁不动</h2>'+progressHTML("q1");
@@ -355,6 +365,9 @@ function panelQ1(){ const q=S.q1;
   '<button class="btn small" data-act="q1-guess">记下猜测</button>'+
   '<button class="btn small" data-act="q1-verify">换 t 后验证它还在图上</button></div>';
  h+='<div class="sub">'+(q.guessOk?"猜测已通过换 t 验证。":q.guessT!=null?"已记下猜测（t="+fmtFrac(q.guessT)+" 时），换一个 t 再验证。":"还没有记下猜测。")+'</div>';
+ h+='<div class="inrow">'+numInput("q1.exactT",q.exactT,"精确停到 t=")+
+  '<button class="btn small" data-act="q1-setexact">停到这个 t</button>'+
+  '<span class="sub">滑杆可拖到 t=−3 与 t=3，也可精确输入查看这两帧。</span></div>';
  h+='<div class="inrow"><button class="btn small" data-act="q1-frame">保存这一帧</button><span class="sub">已保存 t='+
   (q.frames.length?q.frames.map(fmtFrac).join("、"):"无")+
   (q.frames.length?"；各帧顶点："+q.frames.map(ft=>"("+fmtFrac(ft)+","+fmtFrac(ft-ft*ft)+")").join("、"):"")+'</span></div>';
@@ -381,15 +394,27 @@ function panelQ1(){ const q=S.q1;
  return h+fbHTML()+hintHTML("q1"); }
 function panelQ2(){ const q=S.q2;
  let h='<h2>实验二 上下两条边界</h2>'+progressHTML("q2");
- h+='<div class="task"><p>不靠软件标最值：先自己插旗，预告最低点、最高点换位置的时刻，再逐段说清由哪个点控制。</p></div>'+tSlider("q2");
+ h+='<div class="task"><p>不靠软件标最值：先锁定预测，再自己插旗，逐段说清最低点、最高点由哪个点控制，并自己写出每段的最值表达式。最后换一个窗口复核。</p></div>'+tSlider("q2");
+ h+='<h3>先锁定预测</h3>';
+ if(q.predLocked){ const pf=q.predFirst||{};
+  h+='<div class="sub">已锁定的预测：最低点刚离开左端时 t='+esc(pf.leave||"")+'；轨迹折角预测已记下。预测对错不拦探索，提交分区后对照。</div>'; }
+ else { h+='<div class="inrow">'+numInput("q2.predLeave",q.predLeave,"让最低点刚离开左端，你打算把 t 停在哪里 t=")+'</div>';
+  h+='<div class="inrow"><span>预测两条轨迹的折角：</span>'+
+   chip("q2.predFold","a","最小值轨迹两处折角，最大值一处",q.predFold==="a")+
+   chip("q2.predFold","b","最大值轨迹两处折角，最小值一处",q.predFold==="b")+
+   chip("q2.predFold","c","两条都没有折角",q.predFold==="c")+
+   '<button class="btn small" data-act="q2-predlock">锁定预测</button></div>'; }
  h+='<h3>最小值分区</h3><div class="inrow">'+numInput("q2.minA",q.minA,"临界旗一 t=")+numInput("q2.minB",q.minB,"临界旗二 t=")+
   '<button class="btn small" data-act="q2-minflags">插旗分段</button></div>';
  if(q.minOk){ ["t&lt;0","0≤t≤2","t&gt;2"].forEach((lab,i)=>{
    h+='<div class="inrow"><span>'+lab+' 最低点在：</span>'+
     chip("q2.minCls."+i,"left","左端点",q.minCls[i]==="left")+
     chip("q2.minCls."+i,"vertex","顶点",q.minCls[i]==="vertex")+
-    chip("q2.minCls."+i,"right","右端点",q.minCls[i]==="right")+'</div>'; });
-  h+='<div class="inrow"><button class="btn small" data-act="q2-traj">生成最小值与最大值轨迹</button></div>';
+    chip("q2.minCls."+i,"right","右端点",q.minCls[i]==="right")+
+    '<span>这一段最小值 =</span>'+
+    chip("q2.minVal."+i,"t","t",q.minVal[i]==="t")+
+    chip("q2.minVal."+i,"v","t−t²",q.minVal[i]==="v")+
+    chip("q2.minVal."+i,"r","4−3t",q.minVal[i]==="r")+'</div>'; });
   h+='<div class="inrow"><span>最小值轨迹为什么换两次人：</span>'+
    chip("q2.minTraj","a","顶点进窗、出窗各换一次",q.minTraj==="a")+
    chip("q2.minTraj","b","两端高度相等两次",q.minTraj==="b")+'</div>';
@@ -397,17 +422,29 @@ function panelQ2(){ const q=S.q2;
  h+='<h3>最大值分区</h3><div class="inrow">'+numInput("q2.maxFlag",q.maxFlag,"换位旗 t=")+
   '<button class="btn small" data-act="q2-maxflag">插旗分段</button></div>';
  if(q.maxOk){ h+='<div class="inrow"><span>旗左侧最高点在：</span>'+
-   chip("q2.maxCls.0","left","左端点",q.maxCls[0]==="left")+chip("q2.maxCls.0","right","右端点",q.maxCls[0]==="right")+'</div>';
+   chip("q2.maxCls.0","left","左端点",q.maxCls[0]==="left")+chip("q2.maxCls.0","right","右端点",q.maxCls[0]==="right")+
+   '<span>这一段最大值 =</span>'+
+   chip("q2.maxVal.0","t","t",q.maxVal[0]==="t")+chip("q2.maxVal.0","r","4−3t",q.maxVal[0]==="r")+'</div>';
   h+='<div class="inrow"><span>旗右侧最高点在：</span>'+
-   chip("q2.maxCls.1","left","左端点",q.maxCls[1]==="left")+chip("q2.maxCls.1","right","右端点",q.maxCls[1]==="right")+'</div>';
+   chip("q2.maxCls.1","left","左端点",q.maxCls[1]==="left")+chip("q2.maxCls.1","right","右端点",q.maxCls[1]==="right")+
+   '<span>这一段最大值 =</span>'+
+   chip("q2.maxVal.1","t","t",q.maxVal[1]==="t")+chip("q2.maxVal.1","r","4−3t",q.maxVal[1]==="r")+'</div>';
   h+='<div class="inrow"><span>恰在旗处最高点在：</span>'+
    chip("q2.maxEq","both","两端并列",q.maxEq==="both")+chip("q2.maxEq","left","只左端",q.maxEq==="left")+
-   chip("q2.maxEq","right","只右端",q.maxEq==="right")+
-   '</div>';
+   chip("q2.maxEq","right","只右端",q.maxEq==="right")+'</div>';
   h+='<div class="inrow"><span>最大值轨迹为什么只换一次人：</span>'+
    chip("q2.maxTraj","a","两端高度只相等一次",q.maxTraj==="a")+
-   chip("q2.maxTraj","b","顶点进窗、出窗各换一次",q.maxTraj==="b")+
-   '<button class="btn primary" data-act="q2-maxcheck">提交最大值分区</button></div>'; }
+   chip("q2.maxTraj","b","顶点进窗、出窗各换一次",q.maxTraj==="b")+'</div>'; }
+ h+='<h3>换窗口复核：x∈[−1,3]</h3>';
+ h+='<div class="inrow"><button class="btn small" data-act="q2-transferview">'+(q.transferView?"回到原窗口 [0,2] 看图":"在图上看换窗 [−1,3]")+'</button></div>';
+ h+='<div class="inrow">'+numInput("q2.transferMinA",q.transferMinA,"新窗最小值旗一 t=")+numInput("q2.transferMinB",q.transferMinB,"旗二 t=")+
+  numInput("q2.transferMaxFlag",q.transferMaxFlag,"新窗最大值换端旗 t=")+'</div>';
+ h+='<div class="inrow"><span>换窗后哪些变了、哪些没变：</span>'+
+  chip("q2.transferWhy","a","最低点换人随顶点进出新窗而变；最高点换端由两端高度相等决定，算出来仍是同一时刻",q.transferWhy==="a")+
+  chip("q2.transferWhy","b","最低点与最高点的换人时刻都随窗口端点同量移动",q.transferWhy==="b")+
+  chip("q2.transferWhy","c","两者都不变",q.transferWhy==="c")+'</div>';
+ h+='<div class="inrow"><button class="btn small" data-act="q2-traj">叠加系统轨迹对照（提交前看记辅助观察）</button>'+
+  '<button class="btn primary" data-act="q2-maxcheck">提交最大值分区与换窗复核</button></div>';
  return h+fbHTML()+hintHTML("q2"); }
 function panelQ3(){ const q=S.q3;
  let h='<h2>实验三 给根做出入记录</h2>'+progressHTML("q3");
@@ -424,12 +461,17 @@ function panelQ3(){ const q=S.q3;
   '<button class="btn primary" data-act="q3-flags">插旗完成，标事件</button></div>';
  if(q.flagVals){ q.flagVals.forEach((v,i)=>{
    const ev=q.events[i]||[];
-   h+='<div class="inrow"><span>t='+fmtFrac(v)+' 处发生的事件（可多选）：</span>'+
+   h+='<div class="inrow"><span>t='+fmtFrac(v)+' 零点事件（可多选）：</span>'+
     chip("q3.events."+i,"merge","两根合并",ev.includes("merge"))+
     chip("q3.events."+i,"right","零点压在右端",ev.includes("right"))+
-    chip("q3.events."+i,"left","零点压在左端",ev.includes("left"))+
+    chip("q3.events."+i,"left","零点压在左端",ev.includes("left"))+'</div>';
+   h+='<div class="inrow"><span>t='+fmtFrac(v)+' 最高点事件：</span>'+
     chip("q3.events."+i,"maxswap","最高点换端",ev.includes("maxswap"))+
-    '<button class="btn small" data-act="q3-replay" data-arg="'+i+'">回到这面旗看图</button></div>'; });
+    '<span class="sub">同一面旗可以同时发生零点事件与最高点事件，分别记录。</span></div>';
+   h+='<div class="inrow"><span>相邻三帧对照：</span>'+
+    '<button class="btn small" data-act="q3-near" data-arg="'+i+':-0.1">临界前</button>'+
+    '<button class="btn small" data-act="q3-replay" data-arg="'+i+'">恰在旗处</button>'+
+    '<button class="btn small" data-act="q3-near" data-arg="'+i+':0.1">临界后</button></div>'; });
   const labs=["t&lt;0","t=0","0&lt;t&lt;1","t=1","1&lt;t&lt;4/3","t=4/3","t&gt;4/3"];
   labs.forEach((lab,i)=>{ h+='<div class="inrow"><span>'+lab+' 窗内不同零点：</span>'+countChips("q3.cls."+i,q.cls[i])+'</div>'; });
   h+='<div class="inrow">'+numInput("q3.newFlag",q.newFlag,"最值表里没有的新临界 t=")+
@@ -452,7 +494,15 @@ function panelQ4(){ const q=S.q4;
  h+='<h3>同时成立</h3><div class="inrow">'+numInput("q4.both",q.both,"交集中的 t（多个用逗号）")+'</div>';
  h+='<div class="inrow">'+numInput("q4.wit0",q.wit0,"较小 t 处取等见证 x=")+numInput("q4.wit1",q.wit1,"较大 t 处取等见证 x=")+'</div>';
  h+='<h3>构造一帧反例</h3><div class="inrow">'+numInput("q4.ceT",q.ceT,"取 t=")+numInput("q4.ceX",q.ceX,"窗内一点 x=")+numInput("q4.ceY",q.ceY,"该点函数值 y=")+
-  '<span class="sub">要求：这一帧存在 F≤0 成立，但恒 F≥0 不成立</span>'+
+  '<span class="sub">要求：这一帧存在 F≤0 成立，但恒 F≥0 不成立</span></div>';
+ h+='<div class="inrow"><span>同一帧再留一个支持点（函数值不为负）：</span>'+
+  numInput("q4.ceSupX",q.ceSupX,"x=")+numInput("q4.ceSupY",q.ceSupY,"y=")+'</div>';
+ h+='<div class="inrow"><span>这一帧推翻了哪句话：</span>'+
+  chip("q4.ceWhich","a","恒 F≥0 被推翻，存在 F≥0 仍成立",q.ceWhich==="a")+
+  chip("q4.ceWhich","b","存在 F≥0 被推翻，恒 F≥0 仍成立",q.ceWhich==="b")+
+  chip("q4.ceWhich","c","两句话都被推翻",q.ceWhich==="c")+'</div>';
+ h+='<div class="inrow"><span>不论 t 怎么变都支持「存在 F≥0」的点（用回实验一的定点）：</span>'+
+  numInput("q4.fixedX",q.fixedX,"x=")+numInput("q4.fixedY",q.fixedY,"y=")+
   '<button class="btn primary" data-act="q4-check">提交交集与见证</button></div>';
  return h+fbHTML()+hintHTML("q4"); }
 function panelQ5(){ const q=S.q5;
@@ -464,6 +514,7 @@ function panelQ5(){ const q=S.q5;
   chip("q5.paintShape","two","两段向外",q.paintShape==="two")+'</div>';
  h+='<div class="inrow">'+numInput("q5.paintA",q.paintA,"左段右端 t=")+numInput("q5.paintB",q.paintB,"中间段左端 t=")+numInput("q5.paintC",q.paintC,"中间段右端 t=")+
   '<button class="btn small" data-act="q5-paint">提交涂色猜想</button></div>';
+ if(q.paintFirst) h+='<div class="sub">首次涂色猜想（保留原样）：形状 '+esc(q.paintFirst.shape)+'，端点 '+esc(q.paintFirst.a)+'、'+esc(q.paintFirst.b)+'、'+esc(q.paintFirst.c)+'。</div>';
  if(q.paintTried){
   h+='<h3>三条整数竖线的参数带</h3>';
   [0,1,2].forEach(i=>{
@@ -471,10 +522,13 @@ function panelQ5(){ const q=S.q5;
     chip("q5.dir."+i,"le","≤",q.dir[i]==="le")+chip("q5.dir."+i,"ge","≥",q.dir[i]==="ge")+
     numInput("q5.thr."+i,q.thr[i],"临界值")+'</div>'; });
   h+='<div class="inrow"><button class="btn primary" data-act="q5-bands">提交三条参数带</button></div>';
-  h+='<h3>恰一个整数解（自己定形状与端点）</h3><div class="inrow">'+numInput("q5.lo1",q.lo1,"第一段右端")+numInput("q5.lo2",q.lo2,"第二段左端")+numInput("q5.hi2",q.hi2,"第二段右端")+'</div>';
+  h+='<h3>叠放三条带，自己涂恰覆盖一次的部分</h3><div class="inrow">'+numInput("q5.lo1",q.lo1,"第一段右端")+numInput("q5.lo2",q.lo2,"第二段左端")+numInput("q5.hi2",q.hi2,"第二段右端")+'</div>';
   h+='<div class="inrow"><span>第二段右端取等吗：</span>'+
    chip("q5.hiClosed","open","不取（开）",q.hiClosed==="open")+
-   chip("q5.hiClosed","closed","取（闭）",q.hiClosed==="closed")+'</div>';
+   chip("q5.hiClosed","closed","取（闭）",q.hiClosed==="closed")+
+   '<button class="btn small" data-act="q5-overlap">提交自主涂色</button></div>';
+  if(q.overlapFirst) h+='<div class="sub">首次叠放涂色（保留原样）：端点 '+esc(q.overlapFirst.lo1)+'、'+esc(q.overlapFirst.lo2)+'、'+esc(q.overlapFirst.hi2)+'。</div>';
+  if(q.overlapTried){
   h+='<div class="inrow"><span>t=2 时整数解个数：</span>'+countChips("q5.t2int",q.t2int)+
    '<span>窗内零点个数：</span>'+countChips("q5.t2zero",q.t2zero)+'</div>';
   h+='<h3>追问：把 ≤ 换成严格 &lt;</h3><div class="inrow">'+
@@ -487,7 +541,7 @@ function panelQ5(){ const q=S.q5;
    numInput("q5.strictHi",q.strictHi,"第二段右端")+
    chip("q5.strictHiClosed","open","不取（开）",q.strictHiClosed==="open")+
    chip("q5.strictHiClosed","closed","取（闭）",q.strictHiClosed==="closed")+
-   '<button class="btn primary" data-act="q5-check">提交恰一个</button></div>'; }
+   '<button class="btn primary" data-act="q5-check">提交恰一个</button></div>'; } }
  return h+fbHTML()+hintHTML("q5"); }
 function panelQ6(){ const q=S.q6;
  let h='<h2>实验六 关掉整座实验室（出口）</h2>'+progressHTML("q6");
@@ -542,16 +596,16 @@ function panelRT(){ const q=S.rt;
  return h+fbHTML()+hintHTML(q.stage===0?"rt0":"rt1"); }
 const PANELS={q1:panelQ1,q2:panelQ2,q3:panelQ3,q4:panelQ4,q5:panelQ5,q6:panelQ6,rt:panelRT};
 function notesHTML(){ const lines={
- q1:"定点 (1/2,1/4)；顶点 (t,t−t²) 轨迹 y=x−x²；顶点在窗外时窗内最低点在近端端点。",
+ q1:"定点 (1/2,1/4)；顶点 (t,t−t²) 轨迹 y=x−x²；t=3 时窗内最低点在右端，t=−3 时在左端。",
  q2:"最小值分界 t=0、2；最大值 t=1 换端且两端并列。",
  q3:"零点分界 t=0、1 两根合并，t=4/3 零点压右端——最值表里没有这一面旗。",
  q4:"恒 F≥0 为 [0,1]；存在 F≤0 为两段向外；同时成立只剩 {0,1}，等号见证不可漏。",
  q5:"整数带叠加后恰一个：t≤0 或 1≤t<4/3。整数解个数与零点个数不是一回事。",
  q6:"换开口与半开窗口后，压在开端的零点不保留，分界逐行重判。",
  rt:"改窗口开闭只动压边那一帧；换函数族后旗位全部重算。"};
- const hinted=e=>hintUsed(e.id)||hintUsed(e.id+"a")||hintUsed(e.id+"b")||hintUsed(e.id+"0")||hintUsed(e.id+"1");
+ const hinted=e=>hintUsed(e.id)||hintUsed(e.id+"a")||hintUsed(e.id+"b")||hintUsed(e.id+"0")||hintUsed(e.id+"1")||(e.id==="q2"&&S.q2.auxTraj);
  let h=EXPS.map(e=>{ const done=S.done[e.id];
-  return "<p><b>"+e.name+"</b>"+(done?"："+esc(lines[e.id])+(hinted(e)?"（用过提示，不记独立完成）":""):"：待完成")+"</p>"; }).join("");
+  return "<p><b>"+e.name+"</b>"+(done?"："+esc(lines[e.id])+(e.id==="q2"&&S.q2.auxTraj?"（提交前看过系统轨迹，记辅助观察，不记独立完成）":hinted(e)?"（用过提示，不记独立完成）":""):"：待完成")+"</p>"; }).join("");
  const indep=EXPS.filter(e=>S.done[e.id]&&!hinted(e)).map(e=>e.name);
  const withHint=EXPS.filter(e=>S.done[e.id]&&hinted(e)).map(e=>e.name);
  const pending=EXPS.filter(e=>!S.done[e.id]).map(e=>e.name);
@@ -559,6 +613,7 @@ function notesHTML(){ const lines={
  h+="<p>独立完成（含独立复画）："+(indep.length?indep.join("、"):"无")+"</p>";
  h+="<p>提示后完成："+(withHint.length?withHint.join("、"):"无")+"</p>";
  h+="<p>仍待完成／可能仍有误解："+(pending.length?pending.join("、"):"无")+"</p>";
+ if(S.q2.auxTraj) h+="<p>实验二提交前看过系统轨迹，记辅助观察，不记独立完成。</p>";
  h+="<p>本节未检（不标已掌握）：第二节条件能否定参、第五节直线与抛物线、第七节翻折与交点、第八节二次项消失、第十节几何约束建模——本节未独立考查，回对应实验复检。</p>";
  return h; }
 function render(){ $("#nav").innerHTML=EXPS.map((e,i)=>
@@ -581,13 +636,15 @@ function revoke(id,steps){ let changed=false;
  if(changed) FB={cls:"info",txt:"已修改答案，当前完成状态撤销，历史帧保留。重新提交核对。"};
  return changed; }
 function revokeForPath(path){ const id=path.split(".")[0];
- if(id==="q1") revoke("q1",[1]);
+ if(id==="q1"){ if(path!=="q1.exactT") revoke("q1",[1]); }
  else if(id==="q2"){ if(path.startsWith("q2.minA")||path.startsWith("q2.minB")) S.q2.minOk=false;
    if(path==="q2.maxFlag") S.q2.maxOk=false;
-   revoke("q2",path.startsWith("q2.min")?[0]:[1]); }
- else if(id==="q3"){ if(path.startsWith("q3.flags")){ S.q3.flagVals=null; revoke("q3",[0,1]); }
+   if(/q2\.(showTraj|auxTraj|transferView|t)$/.test(path)) return;
+   revoke("q2",/q2\.(min|pred)/.test(path)?[0]:[1]); }
+ else if(id==="q3"){ if(path==="q3.exactT") return;
+   if(path.startsWith("q3.flags")){ S.q3.flagVals=null; revoke("q3",[0,1]); }
    else revoke("q3",[1]); }
- else if(id==="q4") revoke("q4",/q4\.(both|wit|ce)/.test(path)?[1]:[0]);
+ else if(id==="q4") revoke("q4",/q4\.(both|wit|ce|fixed)/.test(path)?[1]:[0]);
  else if(id==="q5") revoke("q5",path.startsWith("q5.dir")||path.startsWith("q5.thr")?[0]:[1]);
  else if(id==="q6"){ if(S.done.q6) S.q6.stage=1; revoke("q6",[1]); }
  else if(id==="rt"){ if(path.startsWith("rt.sflags")) S.rt.sflagVals=null;
@@ -621,6 +678,10 @@ const ACTIONS={
      fb("good","换了 t 它还在曲线上——这正是定点的证据。");
      if(q.frames.length>=3) markDone("q1",0); }
    else fb("bad","换了 t 它不在曲线上了，这个猜测不是定点。换一个点再猜。"); },
+ "q1-setexact":()=>{ const q=S.q1;
+   if(numFmtBad(q.exactT)) fb("bad","格式不对：可填小数或分数。");
+   else if(q.exactT==="") fb("bad","先填要精确停到的 t。");
+   else { q.t=num(q.exactT); fb("info","已停到 t="+fmtFrac(q.t)+"，看这一帧窗内最低点在哪。"); } },
  "q1-frame":()=>{ const q=S.q1;
    if(q.frames.some(v=>near(v,q.t))) fb("bad","这一帧已保存，换一个不同的 t 再对照。");
    else { q.frames.push(q.t);
@@ -635,7 +696,7 @@ const ACTIONS={
       q.outside==="right"&&q.outsideL==="left"&&
       ["vertex","left","both"].includes(q.bound0)&&["vertex","right","both"].includes(q.bound2)){
      markDone("q1",1);
-     fb("good","对：定点 (1/2,1/4)，顶点轨迹 y=x−x²，顶点与定点在 t=1/2 重合。窗内最低点：t<0 在左端点，0≤t≤2 在顶点（边界处顶点与端点重合），t>2 在右端点。"); }
+     fb("good","对：定点 (1/2,1/4)，顶点轨迹 y=x−x²，顶点与定点在 t=1/2 重合。你提交的这两帧里，t=3 时窗内最低点在右端点，t=−3 时在左端点，边界处顶点与端点重合。最低点随 t 变化的完整分区，下一实验自己插旗找。"); }
    else if(q.traj==="c")
      fb("bad","轨迹是整条顶点的轨迹，不因窗口截断而改变；窗内段只是其中一部分。");
    else if(q.outside==="vertex"||q.outsideL==="vertex")
@@ -643,27 +704,50 @@ const ACTIONS={
    else if(!near(num(q.cx),0.5)||!near(num(q.cy),0.25))
      fb("bad","定点坐标不对：回看你换 t 验证通过的那个点。");
    else fb("bad","有一项不对：逐项回图核对（重合时刻、两侧窗外最低点、边界重合）。"); },
+ "q2-predlock":()=>{ const q=S.q2;
+   if(numFmtBad(q.predLeave)) fb("bad","格式不对：预测的 t 可填小数或分数。");
+   else if(q.predLeave===""||!q.predFold) fb("bad","还有空格或未选：先把预测停在哪里、折角预测都定下来再锁定。");
+   else { q.predLocked=true; q.predFirst={leave:q.predLeave,fold:q.predFold};
+     fb("good","预测已锁定。接下来自己插旗验证，预测对错不拦探索。"); } },
+ "q2-transferview":()=>{ S.q2.transferView=!S.q2.transferView;
+   fb("info",S.q2.transferView?"已换到窗口 [−1,3] 看图，拖 t 对照最低点与最高点。":"已回到原窗口 [0,2]。"); },
  "q2-minflags":()=>{ const q=S.q2,a=num(q.minA),b=num(q.minB);
-   if([q.minA,q.minB].some(numFmtBad)) fb("bad","格式不对：旗可填小数或分数。");
+   if(!q.predLocked) fb("bad","先锁定预测：让最低点刚离开左端，你打算把 t 停在哪里？锁定后再插旗。");
+   else if([q.minA,q.minB].some(numFmtBad)) fb("bad","格式不对：旗可填小数或分数。");
    else if(setEq([a,b],[0,2])){ q.minOk=true; fb("good","两面旗插对了，逐段说清最低点由谁控制。"); }
    else fb("bad","旗位不对：顶点进窗与出窗的时刻各一面。"); },
- "q2-traj":()=>{ S.q2.showTraj=true;
-   fb("info","轨迹已生成：对照两条轨迹的拐点，解释为什么一条换两次、另一条换一次。"); },
+ "q2-traj":()=>{ const q=S.q2; q.showTraj=true;
+   if(!S.done.q2) q.auxTraj=true;
+   fb("info","系统轨迹已叠加对照。"+(S.done.q2?"":"提交前看系统轨迹记辅助观察，不记独立完成；分段表达式仍要自己写。")); },
  "q2-mincheck":()=>{ const q=S.q2;
-   if(!q.showTraj) fb("bad","先生成最小值与最大值轨迹，从图上看换人时刻再提交。");
-   else if(q.minTraj!=="a") fb("bad","最小值换人原因不对：对照轨迹拐点与顶点进出窗口的时刻。");
-   else if(JSON.stringify(q.minCls)===JSON.stringify(["left","vertex","right"])){
-     markDone("q2",0); fb("good","最小值分区对了：左端、顶点、右端依次接管。"); }
+   if(!q.predLocked) fb("bad","先锁定预测，再提交最小值分区。");
+   else if(q.minCls.some(v=>!v)||q.minVal.some(v=>!v)||!q.minTraj)
+     fb("bad","还有未选：每段最低点位置、最小值表达式与换人原因都要自己定。");
+   else if(q.minTraj!=="a") fb("bad","最小值换人原因不对：对照你的分段与顶点进出窗口的时刻。");
+   else if(JSON.stringify(q.minCls)===JSON.stringify(["left","vertex","right"])&&
+      JSON.stringify(q.minVal)===JSON.stringify(["t","v","r"])){
+     markDone("q2",0);
+     fb("good","最小值分区与分段表达式对了：左端、顶点、右端依次接管。"+(near(num(q.predFirst&&q.predFirst.leave),0)?"你锁定的预测停对了离开左端的时刻。":"对照你锁定的预测：最低点离开左端的时刻与你猜的差在哪？")); }
+   else if(JSON.stringify(q.minCls)===JSON.stringify(["left","vertex","right"]))
+     fb("bad","位置对了，表达式不对：逐段把最低点的坐标代回 F，写出这一段最小值随 t 的式子。");
    else fb("bad","逐段回查：顶点在窗外时，最低点只能在离顶点最近的端点。"); },
  "q2-maxflag":()=>{ const q=S.q2;
    if(numFmtBad(q.maxFlag)) fb("bad","格式不对：旗可填小数或分数。");
    else if(near(num(q.maxFlag),1)){ q.maxOk=true; fb("good","换位旗插对了，说清旗两侧与恰在旗处最高点在哪。"); }
    else fb("bad","旗位不对：比较两端高度，解它们相等时的 t。"); },
  "q2-maxcheck":()=>{ const q=S.q2;
-   if(!q.showTraj) fb("bad","先生成最小值与最大值轨迹，从图上看换人时刻再提交。");
+   if(!q.maxOk) fb("bad","先插最大值换位旗，再提交。");
+   else if(q.maxCls.some(v=>!v)||q.maxVal.some(v=>!v)||!q.maxEq||!q.maxTraj)
+     fb("bad","还有未选：旗两侧最高点位置、最大值表达式、旗处并列与换人原因都要自己定。");
    else if(q.maxTraj!=="a") fb("bad","最大值换人原因不对：最大值只在两端之间选，看两端高度何时相等。");
+   else if(JSON.stringify(q.maxCls)===JSON.stringify(["right","left"])&&q.maxEq==="both"&&
+      JSON.stringify(q.maxVal)!==JSON.stringify(["r","t"]))
+     fb("bad","位置对了，表达式不对：逐段把最高端点的坐标代回 F，写出这一段最大值随 t 的式子。");
+   else if(JSON.stringify(q.maxCls)===JSON.stringify(["right","left"])&&q.maxEq==="both"&&
+      !(setEq([num(q.transferMinA),num(q.transferMinB)],[-1,3])&&near(num(q.transferMaxFlag),1)&&q.transferWhy==="a"))
+     fb("bad","原窗最大值对了，换窗复核还没对：新窗里顶点进出窗口的时刻、两端高度相等的时刻分别重算，并选清哪些变了、哪些没变。");
    else if(JSON.stringify(q.maxCls)===JSON.stringify(["right","left"])&&q.maxEq==="both"){
-     markDone("q2",1); fb("good","最大值分区对了：换端时刻两端并列，全部最高点都列全了。"); }
+     markDone("q2",1); fb("good","最大值分区与换窗复核对了：换端时刻两端并列；换窗后最低点换人时刻变了，最高点换端仍是同一时刻。"); }
    else if(q.maxEq!=="both"&&q.maxEq!=="")
      fb("bad","恰在换位时刻只留一端会漏掉并列的最高点。");
    else fb("bad","最大值只在两端之间选，逐侧比较两端高度。"); },
@@ -676,6 +760,11 @@ const ACTIONS={
  "q3-replay":i=>{ const q=S.q3,v=q.flagVals&&q.flagVals[Number(i)];
    if(v==null) fb("bad","先插旗完成，再回放。");
    else { q.t=v; fb("info","已回到旗 t="+fmtFrac(v)+" 这一帧，比较临界前、恰好、临界后。"); } },
+ "q3-near":arg=>{ const q=S.q3,[i,d]=String(arg).split(":");
+   const v=q.flagVals&&q.flagVals[Number(i)];
+   if(v==null) fb("bad","先插旗完成，再看相邻帧。");
+   else { q.t=Math.round((v+Number(d))*100)/100;
+     fb("info","相邻帧 t="+fmtFrac(q.t)+"：左端高度 F(0)="+fmtFrac(F(q.t,0))+"，右端高度 F(2)="+fmtFrac(F(q.t,2))+"。与旗处、另一侧对照，谁最高、几个零点。"); } },
  "q3-addflag":()=>{ S.q3.flags.push(""); },
  "q3-delflag":i=>{ S.q3.flags.splice(Number(i),1); if(!S.q3.flags.length) S.q3.flags=[""]; S.q3.flagVals=null; },
  "q3-flags":()=>{ const q=S.q3;
@@ -691,19 +780,23 @@ const ACTIONS={
        fb("bad","还漏一面旗：除了两根合并，零点还会从窗口边缘进出。代入右端点查。");
      else fb("bad","旗位不对：逐面回原图验证，那一刻零点个数真的变了吗？"); } },
  "q3-check":()=>{ const q=S.q3;
-   const truth=[["merge","left"],["merge"],["right"]];
+   /* 必须答出的零点事件；t=1 处最高点换端同时发生，是真事件，可选记录，不判错 */
+   const required=[["merge","left"],["merge"],["right"]];
+   const allowed=[["merge","left"],["merge","maxswap"],["right"]];
    const ev=q.events.map(e=>Array.isArray(e)?e:(e?[e]:[]));
-   const wrong=ev.some((e,i)=>e.some(v=>!truth[i].includes(v)));
-   const incomplete=ev.some((e,i)=>truth[i].some(v=>!e.includes(v)));
+   const wrong=ev.some((e,i)=>e.some(v=>!allowed[i].includes(v)));
+   const incomplete=ev.some((e,i)=>required[i].some(v=>!e.includes(v)));
    if(!q.flagVals) fb("bad","先在空参数尺上插旗，再提交出入记录。");
    else if(wrong) fb("bad","有事件标签与这一帧的图对不上：逐面回到旗处看图，错标的标签先去掉。");
+   else if(incomplete&&ev[1].includes("maxswap")&&!ev[1].includes("merge"))
+     fb("info","最高点换端这个现象成立，但它解释的是最大值换人；零点个数为什么变，仍缺根数变化的依据。补上零点事件后再提交。");
    else if(incomplete) fb("info","已找到一个事实，还能补充吗？有一面旗同时发生了两件事，标签可多选，补全后再提交。");
    else if(JSON.stringify(q.cls)!==JSON.stringify(["1","1","0","1","2","2","1"]))
      fb("bad","个数不对：孤立参数单独数，压在闭端上的零点仍保留。逐段回原图数。");
    else if(!near(num(q.newFlag),4/3))
      fb("bad","新临界不对：哪一面旗在最值表里没有出现过？");
    else { markDone("q3",1);
-     fb("good","出入记录对了：t=0 时重根恰压左端，两个事实都记下了；最值的分界不能当零点的全部分界，右端碰边是新事件。"); } },
+     fb("good","出入记录对了：t=0 时重根恰压左端，t=1 时两根合并与最高点换端同时发生，分别记录；右端碰边是零点的新事件。"); } },
  "q4-sets":()=>{ const q=S.q4;
    if(q.exNN!=="all") fb("bad","只换量词那一问不对：想一想最高点是否总能不低于横轴。");
    else if(near(num(q.lo),0)&&near(num(q.hi),1)&&q.exStruct==="two"&&near(num(q.exA),0)&&near(num(q.exB),1)){
@@ -714,23 +807,46 @@ const ACTIONS={
  "q4-check":()=>{ const q=S.q4, both=parseList(q.both);
    const ceT=num(q.ceT),ceX=num(q.ceX),ceY=num(q.ceY);
    const ceOk=isFinite(ceT)&&ceX>=0&&ceX<=2&&Math.abs(ceY-F(ceT,ceX))<=0.01&&ceY<0;
-   if(setEq(both,[0,1])&&near(num(q.wit0),0)&&near(num(q.wit1),1)&&ceOk){
-     markDone("q4",1); fb("good","对：同时成立只剩两个孤立参数，等号见证分别在左端与顶点；你构造的那一帧存在 F≤0 成立、恒 F≥0 不成立。两句话不互斥。"); }
+   const supX=num(q.ceSupX),supY=num(q.ceSupY);
+   const supOk=isFinite(ceT)&&supX>=0&&supX<=2&&Math.abs(supY-F(ceT,supX))<=0.01&&supY>=0;
+   const fixedOk=near(num(q.fixedX),0.5)&&near(num(q.fixedY),0.25);
+   if(setEq(both,[0,1])&&near(num(q.wit0),0)&&near(num(q.wit1),1)&&ceOk&&supOk&&q.ceWhich==="a"&&fixedOk){
+     markDone("q4",1); fb("good","对：同时成立只剩两个孤立参数；同一帧里负值点推翻恒 F≥0，支持点与定点 (1/2,1/4) 让存在 F≥0 始终成立。两句话不互斥。"); }
+   else if(setEq(both,[0,1])&&near(num(q.wit0),0)&&near(num(q.wit1),1)&&ceOk&&!supOk)
+     fb("bad","反例点对了，还差同一帧的支持点：在同一个 t 下再找窗内一点，函数值不为负并算对。");
+   else if(setEq(both,[0,1])&&near(num(q.wit0),0)&&near(num(q.wit1),1)&&ceOk&&supOk&&q.ceWhich!=="a")
+     fb("bad","同一帧两点都对了，判断不对：负值点推翻的是哪句话，支持点保住的是哪句话？");
+   else if(setEq(both,[0,1])&&near(num(q.wit0),0)&&near(num(q.wit1),1)&&ceOk&&supOk&&!fixedOk)
+     fb("bad","还差不论 t 怎么变都支持存在的点：用回实验一的定点。");
    else if(setEq(both,[0,1])&&near(num(q.wit0),0)&&near(num(q.wit1),1))
      fb("bad","交集与见证对了，还差反例帧：找一个 t 与窗内一点，使该点函数值为负。");
    else if(both.length===0||both.some(v=>v>0&&v<1))
      fb("bad","只涂开区间会漏掉等号处：两句话都允许等号，交集在边界上。");
    else fb("bad","见证不对：在交集参数处，哪一个输入使函数值恰为零？"); },
- "q5-paint":()=>{ const q=S.q5; q.paintTried=true;
-   if(q.paintShape==="leftmid"&&near(num(q.paintA),0)&&near(num(q.paintB),1)&&near(num(q.paintC),4/3))
-     fb("good","涂色猜想记下了。下面用三条参数带逐段核对它。");
-   else fb("info","涂色猜想记下了（先不判对错）。下面用三条参数带逐段核对，再修正。"); },
+ "q5-paint":()=>{ const q=S.q5;
+   const need=q.paintShape==="leftmid"?[q.paintA,q.paintB,q.paintC]
+     :q.paintShape==="mid"?[q.paintB,q.paintC]
+     :q.paintShape==="two"?[q.paintA,q.paintB]:null;
+   if(!need) fb("bad","先选你涂的形状，再填它需要的端点。");
+   else if(need.some(v=>v===""||v==null)) fb("bad","还有空格：按你选的形状，把每一段的端点都填上（可以猜错，但不能空着）。");
+   else if(need.some(numFmtBad)) fb("bad","格式不对：端点可填小数或分数。");
+   else { if(!q.paintFirst) q.paintFirst={shape:q.paintShape,a:q.paintA,b:q.paintB,c:q.paintC};
+     q.paintTried=true;
+     fb("info","涂色猜想记下了（先不判对错，首次猜想保留原样）。下面用三条参数带逐段核对，再修正。"); } },
+ "q5-overlap":()=>{ const q=S.q5;
+   if([q.lo1,q.lo2,q.hi2].some(v=>v===""||v==null)||!q.hiClosed)
+     fb("bad","还有空格或未选：把自主涂色的三段端点与右端取等都定下来再提交。");
+   else if([q.lo1,q.lo2,q.hi2].some(numFmtBad)) fb("bad","格式不对：端点可填小数或分数。");
+   else { if(!q.overlapFirst) q.overlapFirst={lo1:q.lo1,lo2:q.lo2,hi2:q.hi2};
+     q.overlapTried=true;
+     fb("info","自主涂色记下了（首次涂色保留原样）。再核对整数解与零点个数、严格小于的追问，最后提交。"); } },
  "q5-bands":()=>{ const q=S.q5;
    if(JSON.stringify(q.dir)===JSON.stringify(["le","ge","ge"])&&
       near(num(q.thr[0]),0)&&near(num(q.thr[1]),1)&&near(num(q.thr[2]),4/3)){
      markDone("q5",0); fb("good","三条参数带对了。叠加计数，找只被覆盖一次的参数。"); }
    else fb("bad","逐条代入整数横坐标，把不等式解到参数一侧。"); },
  "q5-check":()=>{ const q=S.q5;
+   if(!q.overlapTried){ fb("bad","先提交自主涂色，再交恰一个。"); return; }
    const strictOk=near(num(q.strictLo),0)&&q.strictLoClosed==="open"&&
      near(num(q.strictMid),1)&&q.strictMidClosed==="open"&&
      near(num(q.strictHi),4/3)&&q.strictHiClosed==="closed";
@@ -761,7 +877,7 @@ const ACTIONS={
    else if(near(num(q.vx),4/3)&&near(num(q.vy),-4/9)&&setEq([num(q.r1),num(q.r2)],[2/3,2])&&
       setEq([num(q.minA),num(q.minB)],[0,2])&&near(num(q.maxFlag),1)&&
       setEq(parseList(q.rootFlags),[0,1,4/3])){
-     markDone("q6",0); q.stage=1; fb("good","A 对：落点逐个核验通过，三类分界分开重建。进入 B。"); }
+     markDone("q6",0); q.stage=1; fb("info","A 已完成（见进度行）。B 开始：先落点画 p=9/5 的图，并标出右端空心点。"); }
    else fb("bad","逐项核对：顶点、两个零点、最小值旗、最大值旗、零点旗互不照抄。"); },
  "q6-checkB":()=>{ const q=S.q6, pts=q.ptsB||[];
    const onCurve=pt=>pt[0]>=0&&pt[0]<3&&Math.abs(pt[1]-G(9/5,pt[0]))<=0.35;
@@ -777,6 +893,7 @@ const ACTIONS={
    else if(badPt) fb("bad","有落点不在 p=9/5 的窗内图上，或压在了开端之外。逐个代回核对。");
    else if(conflict) fb("bad","同一横坐标落了互相矛盾的点。");
    else if(!cover) fb("bad","还缺图：轴左、轴右与转折附近都要有落点，右支要体现回落（至少两个右支点看出下降）。");
+   else if(!q.openMarkB) fb("bad","图对了，还没在图上标出右端空心点：开端不属于图象，图与所选原因要一致。");
    else if(near(num(q.twoLo),1)&&near(num(q.twoHi),9/5)&&q.twoHiClosed==="open"&&
       near(num(q.constLo),0)&&near(num(q.constHi),1)&&
       near(num(q.keepRoot),3/5)&&near(num(q.dropRoot),3)&&q.dropWhy==="open"){
@@ -797,7 +914,7 @@ const ACTIONS={
    else if(!cover) fb("bad","还缺图：靠近左端与右端都要有落点。");
    else if(!q.openMark0) fb("bad","图对了，还没标出被删去的点：把删去的端点标为空心。");
    else if(q.struct==="a"&&near(num(q.a),1)&&near(num(q.b),4/3)&&q.t0count==="0"){
-     markDone("rt",0); q.stage=1; fb("good","对：图与数都对。左端打开后，压在左端的唯一零点被排除，其余计数不变。"); }
+     markDone("rt",0); q.stage=1; fb("info","隔日复测已完成（见进度行）。隔周复测开始：先在空参数轴上自己插旗，旗数自定。"); }
    else if(q.struct==="b"||q.t0count==="1")
      fb("bad","把闭窗结论沿用了：左端开，压在左端的零点不在窗口内。");
    else fb("bad","只改左端开闭，逐个参数回查唯一零点的位置。"); },
@@ -807,10 +924,12 @@ const ACTIONS={
    if(q.sflags.some(numFmtBad)) fb("bad","格式不对：旗可填小数或分数，如 9/4。");
    else { const vals=q.sflags.map(num).filter(isFinite);
      if(vals.length!==q.sflags.length||!vals.length) fb("bad","先把每面旗的位置填好。");
-     else if(setEq(vals,[2,9/4])){ q.sflagVals=vals.slice().sort((a,b)=>a-b);
-       q.scls=["","","","","","",""];
-       fb("good","旗插齐了。逐段、逐面旗标窗内不同零点个数。"); }
-     else fb("bad","旗位不对：两根合并处与右端碰边处各一面，代入右端点查碰边参数。"); } },
+     else { const uniq=[];
+       vals.forEach(v=>{ if(!uniq.some(u=>near(u,v))) uniq.push(v); });
+       if(setEq(uniq,[0,2,9/4])){ q.sflagVals=uniq.slice().sort((a,b)=>a-b);
+         q.scls=["","","","","","",""];
+         fb("good","旗插齐了。逐段、逐面旗标窗内不同零点个数。"); }
+       else fb("bad","旗位不对：还有根数发生变化的时刻没插旗，或有旗处根数没变。逐处检查两根合并与零点压边，不要照抄旧分界。"); } } },
  "rt-check1":()=>{ const q=S.rt;
    if(!q.sflagVals) fb("bad","还没有自画参数尺：先自己插旗标根数，只交数字不算。");
    else if(JSON.stringify(q.scls)!==JSON.stringify(["1","1","0","1","2","2","1"]))

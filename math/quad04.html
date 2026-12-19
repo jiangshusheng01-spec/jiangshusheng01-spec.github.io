@@ -195,12 +195,12 @@
 </head>
 <body>
 <div class="topbar">
-  <div class="crumb">二次函数 · 从一条曲线到一族函数<br><b>第四节　移动区间，谁取得最值</b></div>
+  <div class="crumb" id="crumb">二次函数 · 从一条曲线到一族函数<br><b>第四节　移动区间，谁取得最值</b></div>
   <div class="spacer"></div>
   <button class="btn small" id="btn-help">使用说明</button>
   <button class="btn small" id="btn-notebook">实验手记</button>
   <button class="btn small" id="btn-export">导出记录</button>
-  <button class="btn small" id="btn-test" aria-pressed="false">测试模式：关</button>
+  <button class="btn small hidden" id="btn-test" aria-pressed="false">测试模式：关</button>
 </div>
 <div class="wrap">
   <div class="nav" id="nav" role="tablist" aria-label="实验导航"></div>
@@ -265,12 +265,12 @@
       <p><b>拖窗</b>：直接拖动图面，或用滑杆、输入 t 的值（支持 −0.1、0.5、9/4；± 按钮切换正负）。精确输入不会被改成别的位置。</p>
       <p><b>插旗</b>：先选最高旗/最低旗，再点窗内曲线落旗；再点同一处收回。可重复落旗，旗旁会显示吸附到的坐标。</p>
       <p><b>快门</b>：把当前帧（窗位置 + 旗）存进手记和样本。点错的帧原样保留，改好后重新保存。</p>
-      <p><b>求助</b>：提示逐级开放，每次只升一级；最高一级要先交一次自己的结论。</p>
+      <p><b>求助</b>：提示逐级开放，L1 直接给，L2 先交一次，L3 再交一次结论；出口与复测最多一级提示。</p>
       <p><b>手记</b>：只记录你已经留下的证据。出口独立作图时暂时锁定。</p>
       <p><b>Apple Pencil</b>：笔悬停在图上会预览吸附落点，落笔一次到位；笔落下时手掌和手指的误触会被忽略。开「草稿笔」后可用笔在图上自由演算（可撤销、清除、橡皮擦整笔），草稿不判分、不进手记；数字框可直接用笔手写填入。</p>
       <p><b>符号键盘</b>：填式子、写理由的框聚焦时，下方会出现符号键盘，点字母、数字、²、−、≤ 或 (t−1)² 这类模板直接插入光标处，式子可以全靠点按拼出，不用手写符号串；键盘上有退格和清空大键。</p>
       <p><b>改答案不用删半天</b>：点进已有内容的框会自动全选，直接写新的就覆盖；每格旁有 × 一键清空；答错后已填内容原样保留，只改反馈指出的那一格。</p>
-      <p><b>测试模式</b>：家长试用入口，开启期间的记录不写入学生存档，关闭后立即恢复原样。</p>
+      <p><b>测试模式</b>：家长入口（学生界面不显示），开启期间的记录不写入学生存档，关闭后立即恢复原样。</p>
     </div>
     <div class="inrow"><button class="btn primary" id="helpclose">知道了</button></div>
   </div>
@@ -559,6 +559,10 @@ function freshState(){
 }
 var S=freshState();
 var testMode=false, testBackup=null;
+/* 家长入口：测试模式按钮对学生不可见。家长用 ?parent=1 打开，
+   或长按标题 2 秒临时显示；退出测试模式后按钮重新隐藏。 */
+var parentEntry=/[?&]parent=1(?:&|$)/.test(location.search);
+var parentRevealed=false;
 function save(){
   if(testMode) return;
   try{ localStorage.setItem(LS_KEY,JSON.stringify(S)); }catch(e){}
@@ -653,7 +657,7 @@ function setTestMode(on){
     btn.textContent="测试模式：开（不记入学生存档）"; btn.classList.add("warn-on"); btn.setAttribute("aria-pressed","true");
     renderAll(); updatePenDiag();
   }else if(!on && testMode){
-    testMode=false;
+    testMode=false; parentRevealed=false;
     try{
       if(testBackup===null) localStorage.removeItem(LS_KEY);
       else localStorage.setItem(LS_KEY,testBackup);
@@ -679,7 +683,7 @@ function completeExp(expId){
 }
 
 /* ============ 视图状态 ============ */
-var V={ mode:"drag", flags:{max:[],min:[]}, hRat:{n:1,d:1},
+var V={ mode:"drag", flags:{max:[],min:[]}, hRat:{n:1,d:1}, hintShown:{}, hintGate:{},
   lowerMode:null, probeTq:null, showTruth:false, sourceMark:null, fitNonce:0, b06Line:false,
   b08View:null, b08Msg:{}, verifyShown:{}, verifyPred:{}, verifyMark:null, verifyRecorded:{},
   zoom:false, hideScale:false, q5Win:null, tSnap:null, tSnapOn:false,
@@ -702,6 +706,16 @@ function exitCurrentPassed(){
          && S.q6.bSub&&S.q6.bSub.ok&&S.q6.bSub.ver===S.q6.bVer);
 }
 function isExitBlind(){ return S.cur==="q6" && !exitCurrentPassed(); }
+/* 出口/复测进行中全锁导航、手记与导出；复测未到期不锁，到期未完成锁。 */
+function retestDueUndone(){
+  return (retestOpen("d1")&&!S.retest.done1)||(retestOpen("d7")&&!S.retest.done7);
+}
+function exitLocked(){
+  if(testMode)return false;
+  if(S.cur==="q6")return !exitCurrentPassed();
+  if(S.cur==="retest")return retestDueUndone();
+  return false;
+}
 
 /* 当前主图上下文：函数、轴、窗宽、开闭、t 范围 */
 function getCtx(){
@@ -1779,10 +1793,11 @@ function renderLower(){
   out+='<text x="'+(LW-16)+'" y="'+(ly(0)-8)+'" font-size="16" fill="var(--muted)">t</text>';
   out+='<text x="'+(lx(0)+8)+'" y="20" font-size="16" fill="var(--muted)">最值</text>';
   if(!blind){
-    S.samples.forEach(function(sm){
+    S.samples.filter(function(sm){return sm.ok&&sm.width===2&&sm.tRat&&sm.vRat;})
+    .forEach(function(sm){
       var col=sm.kind==="max"?"var(--curve)":"var(--orig)";
-      out+='<circle cx="'+lx(sm.tq/4)+'" cy="'+ly(sm.vq/4)+'" r="6" fill="'+col+'" opacity="0.75">'
-        +'<title>样本 t='+fmtRat(rat(sm.tq,4))+'</title></circle>';
+      out+='<circle cx="'+lx(ratVal(sm.tRat))+'" cy="'+ly(ratVal(sm.vRat))+'" r="6" fill="'+col+'" opacity="0.75">'
+        +'<title>样本 t='+fmtRat(sm.tRat)+'</title></circle>';
     });
   }
   var minPts=blind?S.q6.a.minPts:S.q4.minPts, maxPts=blind?S.q6.a.maxPts:S.q4.maxPts;
@@ -1865,9 +1880,10 @@ function renderProbeMini(){
     var x=ratVal(t)+2*i/60, y=(x-1)*(x-1);
     d+=(i?"L":"M")+px(x).toFixed(1)+" "+py(y).toFixed(1)+" ";
   }
-  var mySample=S.samples.filter(function(sm){ return sm.tq===V.probeTq; });
+  var mySample=S.samples.filter(function(sm){
+    return sm.ok&&sm.width===2&&sm.tRat&&Math.abs(ratVal(sm.tRat)-V.probeTq/4)<1e-9; });
   var sel=mySample.length?mySample.map(function(sm){
-      return (sm.kind==="max"?"最高":"最低")+"样本高度 "+fmtRat(rat(sm.vq,4));
+      return (sm.kind==="max"?"最高":"最低")+"样本高度 "+fmtRat(sm.vRat);
     }).join("；"):"这一 t 没有保存样本";
   box.innerHTML='<div class="probe-mini"><div class="sub"><b>反查 t = '+fmtRat(t)+'</b>　窗 ['+fmtRat(t)+", "+fmtRat(ratAdd(t,rat(2)))+"]</div>"
     +'<svg viewBox="0 0 '+W+" "+H+'" style="width:100%;height:auto">'
@@ -2575,7 +2591,8 @@ function hintBlock(expId){
       +'<div class="inrow"><button class="btn small" id="btn-hint-b">B 的提示（首次提交后开放）</button></div>'
       +'<div class="hintbox" id="hintbox"></div>';
   return '<div class="inrow"><button class="btn small" id="btn-hint">求助（逐级提示）</button>'
-    +'<span class="sub" id="hint-level"></span></div><div class="hintbox" id="hintbox"></div>';
+    +'<span class="sub" id="hint-level"></span></div><div class="hintbox" id="hintbox"></div>'
+    +'<div class="sub">提示规则：L1 直接给，L2 先交一次，L3 再交一次结论；级间要新提交。</div>';
 }
 function wireHints(expId){
   if(expId==="q6"){
@@ -2594,23 +2611,28 @@ function wireHints(expId){
     return;
   }
   var btn=$("btn-hint"); if(!btn||!S.exps[expId]) return;
-  var shown=0;
   function upd(){
     var el=$("hint-level");
     if(el) el.textContent=S.exps[expId].hintMax>0?("已用提示至 L"+S.exps[expId].hintMax):"";
+    var shown=V.hintShown[expId]||0, box=$("hintbox");
+    if(box&&shown>0){ box.className="hintbox show";
+      box.innerHTML='<div class="hlab">提示 L'+shown+'</div>'+esc(HINTS[expId][shown-1]); }
   }
   upd();
   btn.addEventListener("click",function(){
+    var shown=V.hintShown[expId]||0;
     if(shown>=3){ showFeedback("info","提示已经到最高一级了。把你现在的结论先交上来，错了也能改。"); return; }
-    if(shown===2&&S.exps[expId].submits===0){
-      showFeedback("info","最高一级提示要等你先交一次自己的结论之后才开放。先交，错了不扣分。");
-      return;
+    if(!testMode&&shown>=1){
+      var subs=(S.exps[expId].submits||0)+(S.exps[expId].records||[]).length, gate=V.hintGate[expId];
+      if(gate==null?subs<shown:subs<=gate){
+        showFeedback("info","提示还没解锁：先自己提交一次新的结论（空交、同一内容重复交不算），再来要下一级提示。先交，错了不扣分。");
+        return;
+      }
     }
     shown++;
+    V.hintShown[expId]=shown;
+    V.hintGate[expId]=(S.exps[expId].submits||0)+(S.exps[expId].records||[]).length;
     if(shown>S.exps[expId].hintMax){ S.exps[expId].hintMax=shown; save(); }
-    var box=$("hintbox");
-    box.className="hintbox show";
-    box.innerHTML='<div class="hlab">提示 L'+shown+'</div>'+esc(HINTS[expId][shown-1]);
     upd();
   });
 }
@@ -2618,6 +2640,9 @@ var NAV=[["q1","01 截出一段"],["q2","02 最小值换人"],["q3","03 最大�
   ["q4","04 画成新函数"],["q5","05 打开一端"],["q6","06 出口"],["retest","延迟复测"]];
 function renderNav(){
   var nav=$("nav"); nav.innerHTML="";
+  $("btn-notebook").disabled=exitLocked();
+  $("btn-export").disabled=exitLocked();
+  $("btn-test").classList.toggle("hidden",!(parentEntry||parentRevealed||testMode));
   var idx=EXP_IDS.indexOf(S.cur);
   var doneCount=EXP_IDS.filter(function(id){return S.exps[id].done;}).length;
   $("statusbar").textContent=S.cur==="retest"
@@ -2634,12 +2659,22 @@ function renderNav(){
     }else if(S.retest.done1&&S.retest.done7) st=' <span class="st">✓</span>';
     b.innerHTML=pair[1]+st;
     if(S.cur===id) b.className="cur";
-    b.addEventListener("click",function(){ gotoExp(id); });
+    if(exitLocked()&&id!==S.cur){ b.classList.add("locked"); b.setAttribute("aria-disabled","true"); }
+    b.addEventListener("click",function(){
+      if(exitLocked()&&id!==S.cur){
+        showFeedback("info","出口/复测进行中，导航、手记与导出已锁定；完成当前任务后再回看。");
+        return;
+      }
+      gotoExp(id);
+    });
     nav.appendChild(b);
   });
 }
 function gotoExp(id){
   S.cur=id; V.flags={max:[],min:[]}; V.mode="drag"; V.lowerMode=null; V.probeTq=null; V.sourceMark=null; V.b06Line=false; V.b08View=null; V.verifyMark=null;
+  /* 进复测前清掉上一题的拖窗验证区/高亮，复测页不预印临界读数 */
+  if(id==="retest"){ delete V.verifyShown.r1; delete V.verifyShown.r7;
+    delete V.verifyPred.r1; delete V.verifyPred.r7; }
   if(id==="q5") restoreQ5ViewH();
   save(); renderAll();
 }
@@ -2679,7 +2714,18 @@ $("fitwin").addEventListener("click",function(){
   V.fitNonce++; renderMain();
   showFeedback("info","已调整取景，整扇窗都在画面内。");
 });
-$("btn-test").addEventListener("click",function(){ setTestMode(!testMode); });
+/* 家长入口：长按标题 2 秒临时显示测试模式按钮 */
+(function(){ var c=$("crumb"),timer=null;
+  function clear(){ if(timer){clearTimeout(timer);timer=null;} }
+  c.addEventListener("pointerdown",function(){ clear();
+    timer=setTimeout(function(){ parentRevealed=true;
+      showFeedback("info","家长入口：测试模式按钮已临时显示。"); renderNav(); },2000); });
+  ["pointerup","pointerleave","pointercancel"].forEach(function(ev){c.addEventListener(ev,clear);});
+})();
+$("btn-test").addEventListener("click",function(){
+  if(!testMode&&!(parentEntry||parentRevealed))return;
+  setTestMode(!testMode);
+});
 function notebookHTML(){
   var out="";
   if(testMode) out+='<div class="known">当前是测试模式记录，不计入学生正式证据。关闭测试模式后恢复学生存档。</div>';
@@ -2710,7 +2756,7 @@ function notebookHTML(){
   return out;
 }
 $("btn-notebook").addEventListener("click",function(){
-  if(isExitBlind()){
+  if(exitLocked()){
     showFeedback("info","独立作图中：为了给你一张真正的空白画布，之前的记录暂时收起来了。两份当前作品都提交通过后就能再看。");
     return;
   }
@@ -2721,6 +2767,10 @@ $("btn-help").addEventListener("click",function(){ $("helpmodal").classList.add(
 $("helpclose").addEventListener("click",function(){ $("helpmodal").classList.remove("show"); });
 $("nbclose").addEventListener("click",function(){ $("nbmodal").classList.remove("show"); });
 $("btn-export").addEventListener("click",function(){
+  if(exitLocked()){
+    showFeedback("info","出口/复测进行中，导出已锁定；完成后再导出。");
+    return;
+  }
   var data=JSON.stringify({lessonId:"quad04",exportedAt:new Date().toISOString(),testMode:testMode,state:S},null,2);
   var blob=new Blob([data],{type:"application/json"});
   var a=document.createElement("a");
@@ -2789,14 +2839,19 @@ function saveFrame(expId){
   });
   if(!dup){
     S.frames.push(fr);
-    if(kind==="both"||kind==="max")
-      V.flags.max.forEach(function(x){
-        S.samples.push({tq:fr.tq,kind:"max",vq:Math.round(Math.pow(ratVal(x)-1,2)*4)});
-      });
-    if(kind==="both"||kind==="min")
-      V.flags.min.forEach(function(x){
-        S.samples.push({tq:fr.tq,kind:"min",vq:Math.round(Math.pow(ratVal(x)-1,2)*4)});
-      });
+    /* 样本池只收正确帧、且只收主图宽 2 窗的帧：错帧与异宽帧不进轨迹样本，
+       t 与高度按精确有理数记录，不取整（t=−0.9 就记 −0.9）。 */
+    var poolOk=fr.ok&&ctx.width===2&&ratEq(ctx.axis,rat(1))&&ctx.dir===1
+      &&ratEq(ctx.off,rat(0))&&!ctx.halfOpen&&!ctx.leftOpen;
+    if(poolOk){
+      var pushSample=function(kind2,x){
+        var d=ratSub(x,rat(1));
+        S.samples.push({tRat:t,kind:kind2,vRat:ratMul(d,d),ok:true,width:2,
+          tq:fr.tq,vq:Math.round(Math.pow(ratVal(x)-1,2)*4)});
+      };
+      if(kind==="both"||kind==="max")V.flags.max.forEach(function(x){pushSample("max",x);});
+      if(kind==="both"||kind==="min")V.flags.min.forEach(function(x){pushSample("min",x);});
+    }
     var parts=[];
     if(kind!=="min") parts.push("最高旗在 x="+fr.max.map(fmtRat).join("、"));
     if(kind!=="max") parts.push("最低旗在 x="+fr.min.map(fmtRat).join("、"));
@@ -5579,10 +5634,16 @@ function panelRetest(){
 function wireRetest(){
   var td1=$("rt-tab-d1"), td7=$("rt-tab-d7");
   if(td1) td1.addEventListener("click",function(){
-    S.retest.active="d1"; V.flags={max:[],min:[]}; save(); renderAll();
+    S.retest.active="d1"; V.flags={max:[],min:[]};
+    delete V.verifyShown.r1; delete V.verifyPred.r1; V.verifyMark=null;
+    save(); renderAll();
   });
   if(td7) td7.addEventListener("click",function(){
-    S.retest.active="d7"; V.flags={max:[],min:[]}; save(); renderAll();
+    S.retest.active="d7"; V.flags={max:[],min:[]};
+    delete V.verifyShown.r7; delete V.verifyPred.r7; V.verifyMark=null;
+    /* 轴的起始位置离开换人临界值，不预印答案 */
+    if(!S.retest.d7frame&&ratEq(V.hRat,rat(2)))V.hRat=rat(1,2);
+    save(); renderAll();
   });
   if(S.retest.active==="d1"&&retestOpen("d1")&&!S.retest.done1)
     setMainTools(flagToolsHTML(["max","min"]));
@@ -5700,6 +5761,7 @@ window.__quad04={
   ratEq:ratEq, rat:rat, ratStr:ratStr, setTestMode:setTestMode,
   isTestMode:function(){ return testMode; },
   notebookHTML:notebookHTML, isExitBlind:isExitBlind, exitCurrentPassed:exitCurrentPassed,
+  exitLocked:exitLocked, retestOpen:retestOpen,
   sourceCounterexample:sourceCounterexample, getCtx:getCtx,
   pen:PEN, penState:function(){ return {penDown:penIsDown(),penCount:PEN.penCount,
     lastType:PEN.lastType,lastAction:PEN.lastAction,

@@ -86,11 +86,11 @@
 </style>
 <body>
 <div class="topbar">
-  <span class="crumb">二次函数 · <b>第十节 几何动点怎样画出二次函数</b></span>
+  <span class="crumb" id="crumb">二次函数 · <b>第十节 几何动点怎样画出二次函数</b></span>
   <span class="spacer"></span>
-  <button class="btn small" data-act="toggle-test" id="testBtn">测试模式</button>
-  <button class="btn small" data-act="toggle-notes">实验手记</button>
-  <button class="btn small" data-act="export">导出记录</button>
+  <button class="btn small hidden" data-act="toggle-test" id="testBtn">测试模式</button>
+  <button class="btn small" data-act="toggle-notes" id="notesBtn">实验手记</button>
+  <button class="btn small" data-act="export" id="exportBtn">导出记录</button>
 </div>
 <div class="wrap">
   <div class="nav" id="nav"></div>
@@ -121,7 +121,7 @@ const EXPS=[
  {id:"q5",name:"实验五 路线拐弯以后",steps:["锁预测","分段与最大"]},
  {id:"q6",name:"实验六 出口 从空白场地重建",steps:["A 复画","B 换地"]},
  {id:"rt",name:"延迟复测",steps:["隔日复测","隔周复测"]}];
-function fresh(){return{stage:0,done:[0,0,0,0,0,0,0],test:false,notesOpen:false,hints:{},fb:{},
+function fresh(){return{stage:0,done:[0,0,0,0,0,0,0],test:false,notesOpen:false,hints:{},attempts:{},attemptSigs:{},rtDue1:null,rtDue7:null,fb:{},
  q1:{x:2,frames:[],pred:"",first:"",ha:"",hb:"",range:""},
  q2:{pred:"",locked:false,x:1,samples:[],ea:"",eb:"",dom:""},
  q3:{pred:"",locked:false,w1:"",w2:"",h1:"",h2:"",sq:"",sqa:"",maxw:"",maxh:"",maxs:""},
@@ -129,7 +129,7 @@ function fresh(){return{stage:0,done:[0,0,0,0,0,0,0],test:false,notesOpen:false,
  q5:{pred:"",first:"",locked:false,sw:"",sat:"",maxx:"",maxs:"",ea:"",eb:""},
  q6:{ptsA:[],aw:"",ah:"",as:"",ptsB:[],bh:"",bmaxw:"",bmaxs:"",bw1:"",bw2:""},
  rt:{stage:0,a1:"",a2:"",a3:"",b1:"",b2:"",b3:"",b4:"",pts0:[],pts1:[],done0:0,done1:0}};}
-let S=fresh();
+let S=fresh(); let snapshot=null;
 try{const r=localStorage.getItem("quad10-v1");if(r){const p=JSON.parse(r);if(p&&p.q1)S=Object.assign(fresh(),p);}}catch(e){}
 function save(){if(!S.test){try{localStorage.setItem("quad10-v1",JSON.stringify(S));}catch(e){}}}
 const esc=s=>String(s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;");
@@ -152,6 +152,62 @@ function stepDone(i,k){const q=S[EXPS[i].id];
  if(i===4)return k===0?q.locked:!!S.done[4];
  if(i===5)return k===0?!!S.done[5]&&q.ptsA.length>0:!!S.done[5];
  return k===0?!!q.done0:!!q.done1;}
+
+/* ===== 模板层（2026-12-19）：家长入口 / 出口复测锁 / 延迟日期门控 / 提示门控 =====
+   测试模式对学生不可见：家长用 ?parent=1 打开，或长按标题 2 秒临时显示，
+   退出后按钮重新隐藏并恢复进入前页面。出口/复测进行中锁导航+手记+导出，
+   完成解锁；复测未到期不锁导航。延迟复测到期才显示题目，测试模式可绕。
+   提示：先提交一次可判答案解锁一级，级间要新提交，出口与复测最多一级。 */
+const parentEntry=/[?&]parent=1(?:&|$)/.test(location.search);
+let parentRevealed=false;
+function hintCap(key){ return (/^q6/.test(key)||/^rt/.test(key))?1:3; }
+function rtStageGate(){ return S.rt.stage>=1?1:0; }
+function rtDueAt(stage){ return stage===0?S.rtDue1:S.rtDue7; }
+function rtDueNow(){ if(S.test) return true;
+ const due=rtDueAt(rtStageGate()); return due!=null&&Date.now()>=due; }
+function exitLocked(){ if(S.test) return false;
+ if(S.stage===5) return !S.done[5];
+ if(S.stage===6) return !S.done[6]&&rtDueNow();
+ return false; }
+function rtGateHTML(){ const stage=rtStageGate(), due=rtDueAt(stage);
+ const name=stage===0?"隔日复测":"隔周复测";
+ if(!S.done[5]) return '<div class="task"><p>先完成出口，复测的到期时间从出口完成时起算：隔日一次、隔周一次。</p></div>';
+ return progress(6)+'<div class="task"><p>'+name+'还没到期。到期时间：'
+  +(due?new Date(due).toLocaleString():"未定")
+  +'。到期前题目不显示，可以先离开这一页；到期后回来独立完成，届时导航、手记与导出将锁定。</p></div>'; }
+function ensureRtDue(){ if(S.done[5]&&!S.rtDue1){ const now=Date.now();
+ S.rtDue1=now+86400000; S.rtDue7=now+7*86400000; } }
+function migrateRtDue(){ if(!S.attempts) S.attempts={}; if(!S.attemptSigs) S.attemptSigs={};
+ if(S.done[5]&&!S.rtDue1&&!S.done[6]){ const now=Date.now();
+  S.rtDue1=now; S.rtDue7=now+6*86400000; } }
+function attemptKeysFor(act){
+ if(act==="q6-check") return ["q6a","q6b"];
+ if(act==="rt-check0") return ["rt0"];
+ if(act==="rt-check1") return ["rt1"];
+ const q=act.match(/^(q[1-5])-/); if(q) return [q[1]];
+ return []; }
+function stateSig(){ const raw=JSON.stringify(S,(k,v)=>
+  ["attempts","attemptSigs","hints","fb","notesOpen"].includes(k)?undefined:v);
+ let h=5381; for(let i=0;i<raw.length;i++) h=((h<<5)+h+raw.charCodeAt(i))>>>0;
+ return h.toString(36)+":"+raw.length; }
+function panelEmpty(){ const nums=[...document.querySelectorAll("#panel input[data-num],#panel input[data-bind]")]
+  .filter(el=>el.type!=="range");
+ return nums.length>0&&nums.every(el=>!String(el.value).trim())
+  &&!document.querySelector("#panel .chip.sel"); }
+function recordAttempt(act,preSig,fbTxt,empty){ if(S.test||empty) return;
+ if(!/check|lock/.test(act)) return;
+ if(/格式不对|还有空格|都要填|先选|先预测|先填|还没有/.test(fbTxt||"")) return;
+ attemptKeysFor(act).forEach(key=>{ const arr=S.attemptSigs[key]||(S.attemptSigs[key]=[]);
+  const sig=act+"|"+preSig; if(arr.includes(sig)) return; arr.push(sig);
+  S.attempts[key]=(S.attempts[key]||0)+1; }); }
+function hintGate(key){ const n=S.hints[key]||0, cap=hintCap(key);
+ if(n>=cap) return cap===1?"出口与复测最多一级提示。":"提示已用满三级。";
+ if(!S.test&&(S.attempts[key]||0)<=n)
+  return "提示还没解锁：先自己提交一次可判的答案（空交、格式错、同一内容重复交不算），再来要提示。每多一级提示，要再提交一次。";
+ return ""; }
+function rtActionBlocked(act){ return !S.test&&!S.done[6]&&!rtDueNow()
+ &&(/^rt-/.test(act)&&!/clear/.test(act)); }
+
 const HINTS={
  q1:["把 P 投影到两条边上，比较宽增加时高怎样变。","宽从 2 到 4 时，高从多少变到多少？","高与宽满足一条一次关系，先量两组再写。"],
  q2:["右图一点记录宽和面积，先用左图长宽还原这一点。","等距取宽，比较相邻面积差是否相等。","面积是宽与高的积，高本身随宽一次变化。"],
@@ -162,10 +218,15 @@ const HINTS={
  q6b:["先从新场地读出宽高约束，再把解搬回去验证。","新高与宽之和恒定，面积是两者的积。","面积给定时两个宽关于最优宽对称。"],
  rt0:["先写高与宽的关系，再看顶点是否在限宽内。","限宽内面积单调时，最优点贴在挡板上。","把最优宽代回高和面积逐一核对。"],
  rt1:["垂直墙的边有两条，材料先扣掉这两条。","平行墙的边等于总长减去两倍的 x。","面积给定时两个 x 关于最优 x 对称，尺寸要代回材料。"]};
-function hintHtml(id){const n=S.hints[id]||0;let h="";
+function hintHtml(id){const n=S.hints[id]||0,cap=hintCap(id);let h="";
  for(let i=0;i<n;i++)h+='<div class="feedback show info">提示'+(i+1)+"："+esc(HINTS[id][i])+"</div>";
- if(n<3)h+='<div class="inrow"><button class="btn small" data-act="hint" data-arg="'+id+'">我卡住了，给我一个方向</button></div>';
+ if(n<cap){const ready=S.test||(S.attempts[id]||0)>n;
+  h+='<div class="inrow"><button class="btn small" data-act="hint" data-arg="'+id+'">'
+   +(ready?"我卡住了，给我一个方向":"提示（先提交一次自己的答案后解锁）")+'</button></div>';}
+ else if(cap===1)h+='<div class="sub">出口与复测最多一级提示。</div>';
  if(n>0)h+='<div class="sub">用过提示后本题不记独立完成。</div>';
+ h+='<div class="sub">提示规则：先自己提交一次可判的答案（空交、格式错不算），解锁一级提示；每多一级，要再提交一次。'
+  +(cap===1?"本环节最多一级提示。":"")+'</div>';
  return h;}
 function numIn(path,label,ph){const[a,b]=path.split(".");
  return '<label>'+label+' <input class="slot-num" inputmode="decimal" data-bind="'+path+'" value="'+esc(S[a][b])+'" placeholder="'+(ph||"")+'"></label>'+
@@ -286,6 +347,7 @@ function panel(){const i=S.stage;let h="<h2>"+EXPS[i].name+"</h2>"+progress(i);
   h+='<div class="inrow">'+numIn("q6.bw1","B 面积8的宽一")+numIn("q6.bw2","宽二")+"</div>";
   h+=fbHtml("q6")+'<div class="inrow"><button class="btn primary" data-act="q6-check">提交出口</button></div>'+hintHtml(q.view==="B"?"q6b":"q6a");}
  if(i===6){const q=S.rt;
+  if(!S.test&&!S.done[6]&&!rtDueNow()){h+=rtGateHTML();return h;}
   if(q.stage===0){h+='<div class="task"><p>隔日复测：两截距换为 10 和 4，宽不超过 4。先在空白网格亲手落点画面积图（可只画可施工段），标出候选最优点，再填最优设计（手记锁定）。</p></div>';
    h+='<div class="inrow"><span>已落点 '+q.pts0.length+'</span><button class="btn small" data-act="rt-clear0">清空落点</button></div>';
    h+='<div class="inrow">'+numIn("rt.a1","最优宽")+numIn("rt.a2","高")+numIn("rt.a3","最大面积")+"</div>";
@@ -307,14 +369,15 @@ function graph(){const i=S.stage;let g="",cap="";
    const pts=c>0?[[q.x,SA(q.x)]]:[];if(q.cand&&best!=null)pts.push([best,SA(best)]);
    g=geomSvg(c>0?q.x:0,{c})+areaSvg(SA,8,10,pts,{curve:true,c});
    cap=c<=0?"c=0：没有非退化矩形。":(q.cand?"紫点中一个是你的候选，另一个是系统核对的最优点。":"红区不可施工；先自己移动矩形选候选位置，提交后才出现系统最优点。");}}
- if(i===4){g=geomSvg(4,{bent:true})+areaSvg(x=>x<=2?4*x:(16/3)*x-(2/3)*x*x,8,12,[],{curve:S.q5.locked});
+ if(i===4){g=geomSvg(1,{bent:true})+areaSvg(x=>x<=2?4*x:(16/3)*x-(2/3)*x*x,8,12,[],{curve:S.q5.locked});
   cap=S.q5.locked?"水平段面积一次增长，斜线段面积是二次式。":"锁定预测后揭示面积图。";}
  if(i===5){if(S.q6.view==="B"){g=areaSvg(SB,6,10,S.q6.ptsB,{click:"B"});cap="B 图：空白网格，点按落点画新场地的面积图。";}
   else{g=areaSvg(SA,8,10,S.q6.ptsA,{click:"A"});cap="A 图：空白网格，点按落点复原面积图。";}}
- if(i===6){g=S.rt.stage===0?areaSvg(x=>x*(4-2*x/5),10,10,S.rt.pts0,{click:"rt0",c:4}):areaSvg(x=>x*(12-2*x),6,20,S.rt.pts1,{click:"rt1"});
-  cap="复测空白网格：点按落点，再点一次删除；红区为不可施工的宽。";}
+ if(i===6){if(!S.test&&!S.done[6]&&!rtDueNow()){g='<svg viewBox="0 0 560 340" role="img" aria-label="复测未到期"><text x="40" y="120" font-size="19" font-weight="700" fill="var(--muted)">延迟复测还没到期，到期后题目才显示。</text></svg>';cap="复测未到期。";}
+  else{g=S.rt.stage===0?areaSvg(x=>x*(4-2*x/5),10,10,S.rt.pts0,{click:"rt0",c:4}):areaSvg(x=>x*(12-2*x),6,20,S.rt.pts1,{click:"rt1"});
+  cap="复测空白网格：点按落点，再点一次删除；红区为不可施工的宽。";}}
  $("#main").innerHTML=g;$("#caption").textContent=cap;}
-function notes(){const locked=S.stage>=5;
+function notes(){const locked=exitLocked();
  if(locked)return "出口与复测期间手记锁定，凭自己的构造作答。";
  const lines=[];
  if(S.done[0])lines.push("高 = 4 − x/2，0 < x < 8 时是非退化矩形。");
@@ -324,21 +387,22 @@ function notes(){const locked=S.stage>=5;
  if(S.done[4])lines.push("拐弯路线面积分段：直线段接抛物线段，接头只有一个值。");
  return lines.length?lines.map(esc).join("<br>"):"完成实验后，这里记录你自己得到的结论。";}
 function render(){
- $("#nav").innerHTML=EXPS.map((e,i)=>'<button data-act="nav" data-arg="'+i+'" class="'+(i===S.stage?"cur":"")+'">'+
+ $("#nav").innerHTML=EXPS.map((e,i)=>'<button data-act="nav" data-arg="'+i+'" class="'+(i===S.stage?"cur":"")+'"'
+  +((exitLocked()&&i!==S.stage)?" disabled":"")+'>'+
   (S.done[i]?'<span class="st">✓</span> ':"")+e.name+"</button>").join("");
  $("#panel").innerHTML=panel();graph();
- $("#notesCard").classList.toggle("hidden",!S.notesOpen);
+ $("#notesCard").classList.toggle("hidden",!S.notesOpen||exitLocked());
  $("#notes").innerHTML=notes();
- $("#testBtn").textContent=S.test?"退出测试模式":"测试模式";save();}
+ const tb=$("#testBtn");tb.textContent=S.test?"退出测试模式（家长）":"测试模式（家长）";tb.classList.toggle("hidden",!(parentEntry||parentRevealed||S.test));$("#exportBtn").disabled=exitLocked();$("#notesBtn").disabled=exitLocked();save();}
 /* ---------- 判定 ---------- */
 const acts={
- nav:a=>{S.stage=+a;},
- "toggle-notes":()=>{S.notesOpen=!S.notesOpen;},
- "toggle-test":()=>{if(S.test){S.test=false;const keep=S.stage;S=fresh();try{const r=localStorage.getItem("quad10-v1");if(r)S=Object.assign(fresh(),JSON.parse(r));}catch(e){}S.stage=keep;}
-  else{S.test=true;const keep=S.stage;S=fresh();S.test=true;S.stage=keep;}},
- export:()=>{const blob=new Blob([JSON.stringify(S,null,2)],{type:"application/json"});
+ nav:a=>{if(exitLocked()&&+a!==S.stage)return;S.stage=+a;},
+ "toggle-notes":()=>{if(exitLocked()){S.notesOpen=false;fb(EXPS[S.stage].id,"bad","出口与复测期间手记锁定，独立完成后再看。");return;}S.notesOpen=!S.notesOpen;},
+ "toggle-test":()=>{if(!S.test){if(!(parentEntry||parentRevealed))return;snapshot=JSON.stringify(S);S.test=true;}
+  else{if(snapshot)S=JSON.parse(snapshot);snapshot=null;S.test=false;parentRevealed=false;}},
+ export:()=>{if(exitLocked()){fb(EXPS[S.stage].id,"bad","出口/复测进行中，导出已锁定；完成后再导出。");return;}const blob=new Blob([JSON.stringify(S,null,2)],{type:"application/json"});
   const a=document.createElement("a");a.href=URL.createObjectURL(blob);a.download="quad10-record.json";a.click();},
- hint:a=>{S.hints[a]=Math.min(3,(S.hints[a]||0)+1);},
+ hint:a=>{const g=hintGate(a);if(g){fb(EXPS[S.stage].id,"bad",g);return;}S.hints[a]=Math.min(hintCap(a),(S.hints[a]||0)+1);},
  sign:a=>{const[x,y]=a.split(".");let v=String(S[x][y]||"").trim();
   S[x][y]=v.startsWith("-")||v.startsWith("−")?v.slice(1):"-"+v;S.done[S.stage]=0;},
  chip:a=>{const[path,val]=a.split("|");const[x,y]=path.split(".");
@@ -403,7 +467,7 @@ const acts={
   if(!eq(q.bh,6)||!eq(q.bmaxw,3)||!eq(q.bmaxs,9))return fb("q6","bad","B 约束或最优不对，从新截距重新读高与宽。");
   const ws=[num(q.bw1),num(q.bw2)].sort((a,b)=>a-b);
   if(!(eq(ws[0],2)&&eq(ws[1],4)))return fb("q6","bad","B 面积 8 的两个宽不全，两个方案位置不同不能漏。");
-  S.done[5]=1;fb("q6","good","出口通过：换地后约束、图、最优与逆向方案都重建对了。");},
+  S.done[5]=1;ensureRtDue();fb("q6","good","出口通过：换地后约束、图、最优与逆向方案都重建对了。");},
  "rt-clear0":()=>{S.rt.pts0=[];S.rt.done0=0;delete S.fb.rt;},
  "rt-clear1":()=>{S.rt.pts1=[];S.rt.done1=0;S.done[6]=0;delete S.fb.rt;},
  "rt-check0":()=>{const q=S.rt;const fe=fmtBad([q.a1,q.a2,q.a3]);if(fe)return fb("rt","bad",fe);
@@ -437,7 +501,10 @@ document.addEventListener("click",ev=>{
    if(S.stage===5)S.done[5]=0;if(view==="rt0")S.rt.done0=0;if(view==="rt1"){S.rt.done1=0;S.done[6]=0;}
    delete S.fb[EXPS[S.stage].id];render();}return;}
  const el=ev.target.closest("[data-act]");if(!el)return;
- const fn=acts[el.dataset.act];if(fn){fn(el.dataset.arg);render();}});
+ const fn=acts[el.dataset.act];if(fn){const preSig=stateSig(), preEmpty=panelEmpty();
+  if(rtActionBlocked(el.dataset.act)){fb("rt","bad","延迟复测还没到期，到期后才能提交。");render();return;}
+  fn(el.dataset.arg);
+  const f=S.fb[EXPS[S.stage].id];recordAttempt(el.dataset.act,preSig,f?f.msg:"",preEmpty);render();}});
 document.addEventListener("input",ev=>{const el=ev.target.closest("[data-bind]");if(!el)return;
  const[a,b]=el.dataset.bind.split(".");
  S[a][b]=el.type==="range"?parseFloat(el.value):el.value;
@@ -445,6 +512,14 @@ document.addEventListener("input",ev=>{const el=ev.target.closest("[data-bind]")
  render();
  const again=document.querySelector('[data-bind="'+el.dataset.bind+'"]');
  if(again&&el.type!=="range"){again.focus();const v=again.value;again.setSelectionRange(v.length,v.length);}});
+
+/* 家长入口：长按标题 2 秒临时显示测试模式按钮 */
+(function(){const c=document.getElementById("crumb");if(!c)return;let timer=null;
+ const clear=()=>{if(timer){clearTimeout(timer);timer=null;}};
+ c.addEventListener("pointerdown",()=>{clear();
+  timer=setTimeout(()=>{parentRevealed=true;render();},2000);});
+ ["pointerup","pointerleave","pointercancel"].forEach(ev=>c.addEventListener(ev,clear));})();
+migrateRtDue();
 window.__quad10={state:()=>S,acts};
 render();
 </script>

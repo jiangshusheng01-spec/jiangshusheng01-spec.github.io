@@ -194,16 +194,17 @@
   .step-mark.done{background:var(--good-soft);color:var(--good)}
   .step-mark.todo{background:var(--warn-soft);color:var(--warn)}
   .submit-missing{color:var(--warn);font-weight:600;margin:8px 0 2px;line-height:1.6}
+  .hidden{display:none !important;}
 </style>
 </head>
 <body>
 <div class="topbar">
-  <div class="crumb">二次函数 · 从一条曲线到一族函数<br><b>第一节　一条抛物线的诞生</b></div>
+  <div class="crumb" id="crumb">二次函数 · 从一条曲线到一族函数<br><b>第一节　一条抛物线的诞生</b></div>
   <div class="spacer"></div>
   <button class="btn small" id="btn-help">使用说明</button>
   <button class="btn small" id="btn-notebook">实验手记</button>
   <button class="btn small" id="btn-export">导出记录</button>
-  <button class="btn small" id="btn-test" aria-pressed="false">测试模式：关</button>
+  <button class="btn small hidden" id="btn-test" aria-pressed="false">测试模式：关</button>
 </div>
 <div class="wrap">
   <div class="nav" id="nav" role="tablist" aria-label="实验导航"></div>
@@ -281,7 +282,7 @@ function clamp(v,a,b){return Math.max(a,Math.min(b,v));}
 function approx(a,b,tol){return a!=null&&Math.abs(a-b)<=(tol==null?0.26:tol);}
 
 function freshState(){ return {
-  exp:"q1", test:false, hintLevel:{},
+  exp:"q1", test:false, hintLevel:{}, attempts:{}, attemptSigs:{}, hintGate:{},
   q1:{rises:{r1:"",r2:"",r3:""},pts:{},reason:{diff:"",left:""},extra:"",done:false,note:[]},
   q2:{pairX:2,records:[],axisX:null,mode:"axis",mirrorPred:null,folded:false,
       foldPoint:[2,4],foldSpecial:false,oldMid:null,
@@ -300,13 +301,17 @@ function freshState(){ return {
       conv:{h:"",r1:"",r2:""},done:false,note:[]},
   q6:{tab:"A",stageA:1,a1:"",a2:"",keepCount:"",ptsA:[],undoA:[],axisA:"",doneA:false,attemptsA:0,
       ptsB:[],undoB:[],axisB:"",doneB:false,attemptsB:0,note:[]},
-  retest:{tab:"d1",pts1:[],undo1:[],done1:false,attempts1:0,pts7:[],undo7:[],attempts7:0,done7:false,note:[]}
+  retest:{tab:"d1",pts1:[],undo1:[],done1:false,attempts1:0,pts7:[],undo7:[],attempts7:0,done7:false,due1:null,due7:null,note:[]}
 };}
 var S=freshState();
 var ui={mode:null,drag:null,draftOn:false,strokes:[],curStroke:null,
         lastPenAt:0,lastPointer:"—",lastAction:"—",penCount:0,
         q2FoldMsg:null,q2Attn:null,navAttn:null};
 var testSnapshot=null;
+/* 家长入口：测试模式按钮对学生不可见。家长用 ?parent=1 打开，
+   或长按标题 2 秒临时显示；退出测试模式后按钮重新隐藏。 */
+var parentEntry=/[?&]parent=1(?:&|$)/.test(location.search);
+var parentRevealed=false;
 function save(){ if(S.test)return;
   try{localStorage.setItem(LS_KEY,JSON.stringify(S));}catch(e){} }
 function load(){ try{var raw=localStorage.getItem(LS_KEY);
@@ -315,7 +320,11 @@ function load(){ try{var raw=localStorage.getItem(LS_KEY);
   for(var e in f){ if(typeof f[e]==="object"&&f[e]&&!Array.isArray(f[e]))
     for(var k2 in f[e]) if(S[e][k2]==null)S[e][k2]=f[e][k2]; }
   S.test=false;
- }catch(e){} }
+ }catch(e){}
+ if(!S.attempts)S.attempts={};
+ if(!S.attemptSigs)S.attemptSigs={};
+ if(!S.hintGate)S.hintGate={};
+ scheduleRetest(); }
 function note(exp,text){ var a=S[exp].note; if(a.indexOf(text)<0)a.push(text); }
 
 /* ---------- 画布 ---------- */
@@ -593,6 +602,13 @@ function drawGraph(){
   }
   if(e==="retest"){
     var rt=S.retest;
+    if(!retestOpen(rt.tab)){
+      var due=rt.tab==="d1"?rt.due1:rt.due7;
+      $("legend").innerHTML="";
+      $("maincap").textContent=due?("复测到期时间："+new Date(due).toLocaleString()+"。到期前题目不显示。")
+        :"完成出口后，这里会出现隔日与隔周两次复测的到期时间。";
+      $("main").innerHTML=s; drawDraft(); return;
+    }
     if(rt.tab==="d1"){
       s+=ptSVG(-2,1,"var(--predict)","顶点 (−2,1)",7);
       s+=ptSVG(0,-7,"var(--predict)","经过 (0,−7)",7);
@@ -745,12 +761,66 @@ function unlocked(e){
   if(i<=0)return true;
   return expDone(order[i-1])||expDone(e);
 }
+/* 延迟复测日期门控（推广 quad04 实现）：出口完成时排期 D+1/D+7，
+   到期前题目不显示；测试模式可绕过预览。旧存档出口已完成但无排期时从现在起排。 */
+function scheduleRetest(){
+  if(S.test||S.retest.due1||expDone("retest"))return;
+  if(!expDone("q6"))return;
+  var now=Date.now();
+  S.retest.due1=now+24*3600*1000;
+  S.retest.due7=now+7*24*3600*1000;
+}
+function retestOpen(which){
+  if(S.test)return true;
+  var due=which==="d1"?S.retest.due1:S.retest.due7;
+  return !!(due&&Date.now()>=due);
+}
+function retestDueUndone(){
+  return (retestOpen("d1")&&!S.retest.done1)||(retestOpen("d7")&&!S.retest.done7);
+}
+/* 出口/复测进行中全锁导航、手记与导出：完成前不能回看前面实验与结论。
+   复测未到期时不锁（只看日期，可离开）；到期未完成时锁。 */
+function exitLocked(){
+  if(S.test)return false;
+  if(S.exp==="q6")return !expDone("q6");
+  if(S.exp==="retest")return retestDueUndone();
+  return false;
+}
+/* 提示门槛：L1 直接给；L2 要先交一次；L3 要再交一次结论（级间新提交，
+   同一内容重复交、空交、格式错不计数）。出口与复测最多 L1。 */
+function hintCap(){ return (S.exp==="q6"||S.exp==="retest")?1:3; }
+var SUBMIT_ACTS={"q1-submit":1,"q2-submit":1,"q2-abs":1,"q2-transfer":1,"q2-counter":1,
+  "q2-fold":1,"q2-record":1,
+  "q3-submit":1,"q3-deep":1,"q4-submit":1,"q4-through":1,"q4-transfer-check":1,"q4-record":1,
+  "q5-submit":1,"q5-axis-verify":1,"q5-axis-lock":1,"q5-record":1,
+  "q6-lock":1,"q6-submitA":1,"q6-submitB":1,
+  "rt-submit1":1,"rt-submit7":1};
+function attemptSig(exp){
+  return JSON.stringify(S[exp],function(k,v){
+    return /^(note|done|doneA|doneB|done1|done7|attempts|attemptsA|attemptsB|attempts1|attempts7)$/.test(k)?undefined:v;});
+}
+function markAttempt(exp){
+  var fb=$("feedback").textContent||"";
+  if(/格式|还没填|没有填|未填/.test(fb))return;
+  var sig=attemptSig(exp);
+  var fresh=freshState();
+  var freshSig=JSON.stringify(fresh[exp],function(k,v){
+    return /^(note|done|doneA|doneB|done1|done7|attempts|attemptsA|attemptsB|attempts1|attempts7)$/.test(k)?undefined:v;});
+  if(sig===freshSig)return;
+  if(S.attemptSigs[exp]===sig)return;
+  S.attemptSigs[exp]=sig;
+  S.attempts[exp]=(S.attempts[exp]||0)+1;
+}
 function renderNav(){
+  var xlock=exitLocked();
+  $("btn-notebook").disabled=xlock;
+  $("btn-export").disabled=xlock;
+  $("btn-test").classList.toggle("hidden",!(parentEntry||parentRevealed||S.test));
   $("nav").innerHTML=EXPS.map(function(x){
-    var lock=!unlocked(x[0]);
+    var lock=!unlocked(x[0])||(xlock&&x[0]!==S.exp);
     return '<button data-nav="'+x[0]+'" class="'+(S.exp===x[0]?"cur":"")+
       (lock?" locked":"")+(ui.navAttn===x[0]?" attn":"")+'"'+
-      (lock?' aria-disabled="true" title="尚未开放，单击查看还缺什么"':"")+'>'+
+      (lock?' aria-disabled="true" title="'+(xlock&&x[0]!==S.exp?"出口/复测进行中，导航已锁定":"尚未开放，单击查看还缺什么")+'"':"")+'>'+
       esc(x[1])+(expDone(x[0])?' <span class="st">✓</span>':lock?" 🔒":"")+'</button>';
   }).join("");
   var doneCount=EXPS.filter(function(x){return expDone(x[0]);}).length;
@@ -977,7 +1047,7 @@ function panelHTML(){
       (q.backPoint?"，你送到 ("+fmt(q.backPoint[0])+","+fmt(q.backPoint[1])+")":"")+
       '。先求平移后图象上点 (4,3) 在平移前的对应点，再说输入怎样变。</p>'+
     '<div class="inrow"><button class="btn'+(q.mode==="back"?" sel":"")+'" data-act="q3-mode" data-arg="back">放置平移前的对应点</button></div>'+
-    (q.backPoint&&approx(q.backPoint[0],2,0.26)&&approx(q.backPoint[1],4,0.26)?
+    (q.done?
       '<p class="big-q">平移后函数的解析式为 g(x)=f(x−2)−1；其中内层函数 u=x−2，外层函数 y=f(u)。</p>':"")+
     stepH("第四步：写出平移后函数的解析式",st[3].done)+
     '<div class="inrow"><span class="pt-lab">平移后函数的解析式 y=(x−</span>'+
@@ -1188,6 +1258,12 @@ function panelHTML(){
     '<div class="tabs"><button class="btn'+(q.tab==="d1"?" sel":"")+'" data-act="rt-tab" data-arg="d1">D+1 复测'+(q.done1?" ✓":"")+'</button>'+
     '<button class="btn'+(q.tab==="d7"?" sel":"")+'" data-act="rt-tab" data-arg="d7">D+7 复测'+(q.done7?" ✓":"")+'</button></div>'+
     (S.test?'<p class="sub">测试模式可预览复测；正式记录按预定日期开放。</p>':"");
+    if(!retestOpen(q.tab)){
+      var due=q.tab==="d1"?q.due1:q.due7;
+      return head+'<p class="big-q">'+(due?
+        ("到期时间："+new Date(due).toLocaleString()+"。到期前题目不显示——复测测的是隔一段时间后还记不记得，不是当场重做。")
+        :"完成出口（实验六任务 A、B 都通过）后，这里会出现两次复测：隔日一次、隔周一次。")+'</p>';
+    }
     if(q.tab==="d1"){
       return head+
       stepH("D+1 复测（1 天后）：逐点独立作图",q.done1)+'<div class="known">已知条件：抛物线的顶点为 (−2,1)，并且经过点 (0,−7)。不显示参照曲线。要做的是：在图上单击逐点画出满足条件的抛物线，并找出与点 (0,−7) 纵坐标相同的另一个点。</div>'+
@@ -1225,9 +1301,9 @@ var HINTS={
   q2:["记录每条水平弦的中点，观察这些中点的位置。",
       "再取纵坐标不相同的两点，观察其中点是否仍在同一条直线上。",
       "先算一对纵坐标相同两点的中点横坐标，再算 A、B 的中点横坐标，比较两者。"],
-  q3:["先确定顶点平移的横向、纵向距离，再用同一平移向量确定 P 或 Q 的对应点。",
-      "每个点都按同一平移向量移动：向右 2 个单位、向下 1 个单位。",
-      "顶点从 (0,0) 到 (2,−1)：每个点的横、纵坐标各变多少？P、Q 也按同样变化。"],
+  q3:["顶点从 (0,0) 到 (2,−1)：每个点的横、纵坐标各变多少？P、Q 也按同样变化。",
+      "先确定顶点平移的横向、纵向距离，再用同一平移向量确定 P 或 Q 的对应点。",
+      "每个点都按同一平移向量移动：向右 2 个单位、向下 1 个单位。"],
   q4:["比较 a 与 −a 时，x=3 处的函数值相对于顶点纵坐标的位置。",
       "x=3 处的函数值为 a×(3−1)²+1 = 4a+1。",
       "把 a 与 −a 两次的函数值相加，看和与顶点纵坐标有什么关系。"],
@@ -1246,8 +1322,11 @@ function renderHint(){
   if(lv>0){box.className="hintbox show";
     box.innerHTML='<span class="hlab">提示 L'+lv+'</span><br>'+esc(HINTS[S.exp][lv-1]);}
   else{box.className="hintbox";box.innerHTML="";}
-  $("hint-note").textContent=lv===0?"一次只升一级，提示会被记录。":
-    lv<3?"已用到 L"+lv+"，再点升一级；用过提示后本题不记独立完成。":"已是 L3 方向提示；用过提示后本题不记独立完成。";
+  var cap=S.test?3:hintCap();
+  $("btn-hint").disabled=lv>=cap;
+  $("hint-note").textContent=(cap===1?"出口与复测最多一级提示。":"提示规则：L1 直接给，L2 先交一次，L3 再交一次结论；级间要新提交。")+
+    (lv===0?" 提示会被记录。":lv<cap?" 已用到 L"+lv+"；用过提示后本题不记独立完成。"
+      :" 已是最高一级提示；用过提示后本题不记独立完成。");
 }
 
 /* ---------- 判分 ---------- */
@@ -1682,7 +1761,7 @@ var ACTIONS={
     else{S.retest.undo7.push(S.retest.pts7.slice());S.retest.pts7=[];S.retest.done7=false;}
     render();
   },
-  "rt-submit1":function(){
+  "rt-submit1":function(){ if(!retestOpen("d1")){feedback("info","复测未到期，题目尚未开放。");return;}
     var q=S.retest;
     var probs=judgeRedraw(q.pts1,function(x){var d=x+2;return -2*d*d+1;},
       {axis:-2,pairs:false,must:[[-2,1,"顶点 (−2,1)"],[0,-7,"经过点 (0,−7)"],[-4,-7,"与 (0,−7) 纵坐标相同的另一个点"]]});
@@ -1695,7 +1774,7 @@ var ACTIONS={
     feedback("good","D+1 复测通过。抛物线开口向下，对称轴为直线 x=−2，纵坐标相同的两点关于对称轴对称。");
     render();
   },
-  "rt-submit7":function(){
+  "rt-submit7":function(){ if(!retestOpen("d7")){feedback("info","复测未到期，题目尚未开放。");return;}
     var q=S.retest,target=[[-5,0],[-1,3],[3,-1]],probs=[];
     if(q.pts7.length!==3)probs.push("需要恰好放置 3 个顶点");
     target.forEach(function(t){
@@ -1720,6 +1799,7 @@ function svgPoint(ev){
   return [(ev.clientX-(r.left||0))/w*W,(ev.clientY-(r.top||0))/h*H];
 }
 function graphClick(mx,my){
+  if(S.exp==="retest"&&!retestOpen(S.retest.tab))return;
   var e=S.exp;
   if(e==="q1"){
     var x=Math.round(mx),y=Math.round(my);
@@ -2087,6 +2167,7 @@ function helpHTML(){
 function openModal(html){$("modal-sheet").innerHTML=html;$("modal").className="modal show";}
 function closeModal(){$("modal").className="modal";}
 function exportJSON(){
+  if(exitLocked()){feedback("bad","出口/复测进行中，导出已锁定；完成后再导出。");return;}
   var data=JSON.stringify({course:"Q01",version:"quad01-v1",exportedAt:new Date().toISOString(),state:S},null,2);
   var blob=new Blob([data],{type:"application/json"});
   var a=document.createElement("a");
@@ -2097,10 +2178,10 @@ function setTest(on){
   if(on&&!S.test){
     testSnapshot=JSON.stringify(S);
     S.test=true;
-    feedback("info","测试模式开：可直达全部实验，改动不进正式记录，退出恢复。");
+    feedback("info","测试模式（家长）开：可直达全部实验，改动不进正式记录，退出恢复，按钮重新隐藏。");
   }else if(!on&&S.test){
     var snap=testSnapshot;testSnapshot=null;
-    S=JSON.parse(snap);S.test=false;
+    S=JSON.parse(snap);S.test=false;parentRevealed=false;
     feedback("info","测试模式关：已恢复正式记录。");
   }
   $("btn-test").textContent="测试模式："+(S.test?"开":"关");
@@ -2182,6 +2263,10 @@ function bindEvents(){
     var nav=ev.target.closest("[data-nav]");
     if(nav){
       var target=nav.getAttribute("data-nav");
+      if(exitLocked()&&target!==S.exp){
+        feedback("info","出口/复测进行中，导航、手记与导出已锁定；完成当前任务后再回看。");
+        return;
+      }
       if(!unlocked(target)){
         /* 尚未开放的导航也可单击：就地点名先完成哪个实验，并高亮它，不再禁用无反馈 */
         var order=EXPS.map(function(x){return x[0];}),ti=order.indexOf(target);
@@ -2216,7 +2301,9 @@ function bindEvents(){
     if(act){
       var name=act.getAttribute("data-act");
       if(name==="close-modal"){closeModal();return;}
-      if(ACTIONS[name])ACTIONS[name](act.getAttribute("data-arg"));
+      if(ACTIONS[name]){ACTIONS[name](act.getAttribute("data-arg"));
+        if(SUBMIT_ACTS[name])markAttempt(S.exp);
+        scheduleRetest();save();}
       return;
     }
   });
@@ -2253,12 +2340,23 @@ function bindEvents(){
     }
   });
   $("btn-help").addEventListener("click",function(){openModal(helpHTML());});
-  $("btn-notebook").addEventListener("click",function(){openModal(notebookHTML());});
+  $("btn-notebook").addEventListener("click",function(){
+    if(exitLocked()){feedback("info","出口/复测进行中，手记已锁定；完成后再看。");return;}
+    openModal(notebookHTML());});
   $("btn-export").addEventListener("click",exportJSON);
-  $("btn-test").addEventListener("click",function(){setTest(!S.test);});
+  $("btn-test").addEventListener("click",function(){
+    if(!S.test&&!(parentEntry||parentRevealed))return;
+    setTest(!S.test);});
   $("btn-hint").addEventListener("click",function(){
-    var lv=S.hintLevel[S.exp]||0;
-    if(lv<3)S.hintLevel[S.exp]=lv+1;
+    var lv=S.hintLevel[S.exp]||0,cap=S.test?3:hintCap();
+    if(lv>=cap){feedback("info",cap===1?"出口与复测最多一级提示。":"提示已经到最高一级了。");return;}
+    if(!S.test&&lv>=1){
+      var att=S.attempts[S.exp]||0,gate=S.hintGate[S.exp];
+      var needNew=gate==null?att<lv:att<=gate;
+      if(needNew){feedback("bad","提示还没解锁：先自己提交一次新的答案（空交、格式错、同一内容重复交不算），再来要下一级提示。");return;}
+    }
+    S.hintLevel[S.exp]=lv+1;
+    S.hintGate[S.exp]=S.attempts[S.exp]||0;
     renderHint();save();
   });
   $("modal").addEventListener("click",function(ev){
@@ -2273,6 +2371,14 @@ function bindEvents(){
   $("draft-undo").addEventListener("click",function(){ui.strokes.pop();drawDraft();});
   $("draft-clear").addEventListener("click",function(){ui.strokes=[];ui.curStroke=null;drawDraft();});
 }
+/* 家长入口：长按标题 2 秒临时显示测试模式按钮 */
+(function(){ var c=$("crumb"),timer=null;
+  function clear(){ if(timer){clearTimeout(timer);timer=null;} }
+  c.addEventListener("pointerdown",function(){ clear();
+    timer=setTimeout(function(){ parentRevealed=true;
+      feedback("info","家长入口：测试模式按钮已临时显示。"); renderNav(); },2000); });
+  ["pointerup","pointerleave","pointercancel"].forEach(function(ev){c.addEventListener(ev,clear);});
+})();
 load();
 bindGraph();bindEvents();bindMathKB();
 render();
@@ -2281,6 +2387,7 @@ window.__quad01={
   gotoExp:function(e){S.exp=e;render();},
   graphClick:graphClick,graphDrag:graphDrag,
   notebookHTML:notebookHTML,setTest:setTest,parseNum:parseNum,parseMulti:parseMulti,
+  exitLocked:exitLocked,retestOpen:retestOpen,hintCap:hintCap,
   render:render,view:view,curveSVG:curveSVG,q5Params:q5Params,ptsStatus:ptsStatus,
   XY:function(x,y){return [X(x),Y(y)];}
 };

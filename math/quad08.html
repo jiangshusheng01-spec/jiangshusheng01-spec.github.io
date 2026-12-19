@@ -86,11 +86,11 @@
 </style>
 <body>
 <div class="topbar">
-  <span class="crumb">二次函数 · <b>第八节 二次项消失的那一刻</b></span>
+  <span class="crumb" id="crumb">二次函数 · <b>第八节 二次项消失的那一刻</b></span>
   <span class="spacer"></span>
-  <button class="btn small" data-act="toggle-test" id="testBtn">测试模式</button>
-  <button class="btn small" data-act="toggle-notes">实验手记</button>
-  <button class="btn small" data-act="export">导出记录</button>
+  <button class="btn small hidden" data-act="toggle-test" id="testBtn">测试模式</button>
+  <button class="btn small" data-act="toggle-notes" id="notesBtn">实验手记</button>
+  <button class="btn small" data-act="export" id="exportBtn">导出记录</button>
 </div>
 <div class="wrap">
   <div class="nav" id="nav"></div>
@@ -128,13 +128,13 @@ function rootsOf(m){ if(m===0) return [0.5]; const d=4-4*m;
  const r=Math.sqrt(d); return [(2-r)/(2*m),(2+r)/(2*m)].sort((a,b)=>a-b); }
 const EXPS=[
  {id:"q1",name:"实验一 固定点与变形",steps:["连续变形保存三类图","追踪顶点对称轴零点与共点","构造过 (0,3) 的函数族"]},
- {id:"q2",name:"实验二 跑到画外的根",steps:["正侧近零帧","恰为零帧","负侧近零帧"]},
+ {id:"q2",name:"实验二 系数极小与恰为零",steps:["正侧近零帧","恰为零帧","负侧近零帧"]},
  {id:"q3",name:"实验三 两种单交点",steps:["保存两张单交点图","成因与相邻参数"]},
  {id:"q4",name:"实验四 给整个参数轴分区",steps:["自主插旗与两侧证据","参数轴分区与代数依据"]},
  {id:"q5",name:"实验五 三系数退化工坊",steps:["构造四种状态"]},
  {id:"q6",name:"实验六 换一个系数开关",steps:["A 重建两种单交点","B 陌生参数找齐","C 结构迁移"]},
  {id:"rt",name:"延迟复测",steps:["隔日复测","隔周复测"]}];
-function fresh(){return{cur:"q1",test:false,notesOpen:false,hints:{},done:{},stepsDone:{},
+function fresh(){return{cur:"q1",test:false,notesOpen:false,hints:{},attempts:{},attemptSigs:{},done:{},stepsDone:{},rtDue:{d1:null,d7:null},
  q1:{m:1,predType:"",frames:{},approach:[],cx:"",cy:"",vertex:"",axis:"",track:"",
      famB:"",famM1:"",famM2:"",famBuilt:false,famCx:"",famCy:""},
  q2:{m:0.01,mCustom:"",predCount:"",predSide:"",locked:false,firstPred:"",frames:{},zoom:false,observed:null,located:null},
@@ -160,6 +160,15 @@ try{const raw=localStorage.getItem("quad08-v1"); if(raw){const p=JSON.parse(raw)
   if(!Array.isArray(S.q4.flags)) S.q4.flags=[];
   if(!Array.isArray(S.q5.construct)||S.q5.construct.length!==4) S.q5=fresh().q5;
  }}}catch(e){}
+if(!S.attempts) S.attempts={};
+if(!S.attemptSigs) S.attemptSigs={};
+if(!S.rtDue) S.rtDue={d1:null,d7:null};
+/* 旧存档已完成出口但无到期记录：完成时间未知，按已到期处理，不追溯加锁 */
+if(S.done&&S.done.q6&&!S.rtDue.d1&&!S.done.rt){ const t=Date.now(); S.rtDue={d1:t,d7:t}; }
+/* 家长入口：测试模式按钮对学生不可见。家长用 ?parent=1 打开，
+   或长按标题 2 秒临时显示；退出测试模式后按钮重新隐藏（同 quad05）。 */
+const parentEntry=/[?&]parent=1(?:&|$)/.test(location.search);
+let parentRevealed=false;
 function save(){ if(!S.test){try{localStorage.setItem("quad08-v1",JSON.stringify(S));}catch(e){}} }
 function esc(s){return String(s).replace(/&/g,"&amp;").replace(/</g,"&lt;");}
 function num(v){ if(v===""||v==null) return NaN;
@@ -176,7 +185,24 @@ let FB={cls:"",txt:""};
 function fb(cls,txt){FB={cls,txt};}
 function markDone(id,step){ S.stepsDone[id+":"+step]=true;
  const e=EXPS.find(x=>x.id===id);
- if(e.steps.every((_,i)=>S.stepsDone[id+":"+i])) S.done[id]=true; }
+ if(e.steps.every((_,i)=>S.stepsDone[id+":"+i])){ S.done[id]=true;
+  /* 延迟复测日期门控（同 quad04）：出口首次完成时锚定隔日/隔周到期，改答撤销不重置 */
+  if(id==="q6"&&!S.test&&!S.rtDue.d1){ const now=Date.now();
+   S.rtDue={d1:now+24*3600*1000,d7:now+7*24*3600*1000}; } } }
+function rtOpen(stage){ if(S.test||stage>=2) return true;
+ const due=stage===0?S.rtDue.d1:S.rtDue.d7;
+ return !!(due&&Date.now()>=due); }
+function rtWaiting(){ return S.cur==="rt"&&S.rt.stage<2&&!rtOpen(S.rt.stage); }
+/* 出口/复测进行中全锁导航、手记、导出；等待到期时导航放开，手记/导出锁到复测完成 */
+function exitLocked(){ return !S.test&&((S.cur==="q6"&&!S.done.q6)||
+ (S.cur==="rt"&&!S.done.rt&&!rtWaiting())); }
+function notesLocked(){ return !S.test&&((S.cur==="q6"&&!S.done.q6)||(S.done.q6&&!S.done.rt)); }
+/* 真诚提交计数：同内容重复交不重复计数；提示级间强制一次新提交 */
+function attempt(key,sig){ if(!S.attempts) S.attempts={};
+ if(!S.attemptSigs) S.attemptSigs={};
+ const seen=S.attemptSigs[key]||(S.attemptSigs[key]=[]);
+ if(sig!=null){ if(seen.includes(sig)) return; seen.push(sig); }
+ S.attempts[key]=(S.attempts[key]||0)+1; }
 function unlocked(i){ if(S.test) return true; if(i===0) return true;
  return !!S.done[EXPS[i-1].id]||!!S.done[EXPS[i].id]; }
 function hintUsed(id){ return (S.hints[id]||0)>0; }
@@ -191,10 +217,16 @@ const HINTS={
  q6c:["把乘在平方项前面的整块和判别式分别写出来，再逐个参数核对。","判别式为零的那一刻，二次项系数可能同时消失。","恰一个零点只来自降次；常数函数一个零点也没有。"],
  rt0:["不要急着约掉公因式，先看哪一个根始终存在。","系数非零时两个根都在。","恰一根只在降次时。"],
  rt1:["单交点逐一区分降次与重根。","使平方项整块消失的参数要单独列。","两组参数分别代回核对。"]};
-function hintHTML(id){ const n=S.hints[id]||0; let h="";
+function hintCap(id){ return (id.indexOf("q6")===0||id.indexOf("rt")===0)?1:3; }
+function hintHTML(id){ const n=S.hints[id]||0, cap=hintCap(id); let h="";
  for(let i=0;i<n;i++) h+='<div class="feedback info show">提示'+(i+1)+'：'+HINTS[id][i]+'</div>';
  if(n>0) h+='<div class="sub">用过提示后，本实验不记独立完成。</div>';
- if(n<3) h+='<div class="inrow"><button class="btn small" data-act="hint" data-arg="'+id+'">我卡住了，给我一个方向</button></div>';
+ if(n<cap){ const ready=S.test||(S.attempts[id]||0)>n;
+  h+='<div class="inrow"><button class="btn small" data-act="hint" data-arg="'+id+'">'+
+   (ready?"我卡住了，给我一个方向":"提示（先提交一次自己的答案后解锁）")+'</button></div>'; }
+ else if(cap===1) h+='<div class="sub">出口与复测最多一级提示。</div>';
+ h+='<div class="sub">提示规则：先自己提交一次可判的答案（空交、格式错、同一内容重复交不算），解锁一级提示；每多一级，要再提交一次。'+
+  (cap===1?"本环节最多一级提示。":"")+'</div>';
  return h; }
 function progressHTML(id){ const e=EXPS.find(x=>x.id===id);
  const parts=e.steps.map((s,i)=>S.stepsDone[id+":"+i]?"✓ "+s:"○ "+s);
@@ -318,7 +350,7 @@ function graphSVG(){ let s='<svg viewBox="0 0 '+W+' '+H+'" role="img" aria-label
   if(q.compare!==null&&q.compare!==undefined){ const c=q.compare,m=q.m;
    s+=curve(x=>fm(c,x),"var(--predict)",true);
    s+=curve(x=>fm(m,x),"var(--curve)"); s+=rootDots(m); s+=offCanvasMark(m);
-   s+=label(1.9,5.4,"当前 m="+fmt(m)+"（虚线：临界 m="+fmt(c)+"）","var(--ink)");
+   s+=label(1.9,5.4,"当前 m="+fmt(m)+"（虚线：你保存的单交点图）","var(--ink)");
   } else if(!q.predLocked){ s+=label(-2.8,5.4,"先锁定交点个数预测，再揭示图象","var(--predict)"); return s+"</svg>"; }
   else { const m=q.m; s+=curve(x=>fm(m,x),"var(--curve)"); s+=dot(0,1,"var(--good)");
    if(m!==0){ const vx=1/m,vy=1-1/m;
@@ -346,13 +378,18 @@ function graphSVG(){ let s='<svg viewBox="0 0 '+W+' '+H+'" role="img" aria-label
    s+=label(2.5,5.4,"g(x)=(p−1)x²+2x+1，p="+fmt(p),"var(--curve)"); }
   else { const p=q.gpP; s+=curve(x=>p*(p-1)*x*x+2*p*x+1,"var(--curve)");
    const A=p*(p-1);
+   /* 根标记不钳制：画内才落点，画外只标方向，不把标记压到画布边缘与曲线脱离 */
+   const markRoot=rx=>{ if(rx>X0&&rx<X1) s+=dot(rx,0,"var(--good)");
+     else s+=label(rx>=X1?3.2:-2.9,0.55,rx>=X1?"零点在右侧画外 →":"← 零点在左侧画外","var(--good)"); };
    if(A!==0){ const D=4*p; if(D>0){ const r=Math.sqrt(D);
-     [(-2*p-r)/(2*A),(-2*p+r)/(2*A)].forEach(rx=>{ if(rx>X0&&rx<X1) s+=dot(rx,0,"var(--good)"); }); }
-    else if(D===0){ const rx=-1/(p-1); if(rx>X0&&rx<X1) s+=dot(rx,0,"var(--good)"); } }
+     [(-2*p-r)/(2*A),(-2*p+r)/(2*A)].forEach(markRoot); }
+    else if(D===0) markRoot(-1/(p-1)); }
    else if(p===1) s+=dot(-0.5,0,"var(--good)");
    s+=label(2.3,5.4,"g(x)=p(p−1)x²+2p x+1，p="+fmt(p),"var(--curve)"); }
  } else { const q=S.rt;
-  if(q.stage===0){ s+=label(-2.8,5.4,"空白网格：复画 k=0 的直线与 k=1 的抛物线","var(--predict)");
+  if(q.stage<2&&!rtOpen(q.stage))
+   s+=label(-2.8,5.4,"复测未到期：题目与图象到期后才显示","var(--predict)");
+  else if(q.stage===0){ s+=label(-2.8,5.4,"空白网格：复画 k=0 的直线与 k=1 的抛物线","var(--predict)");
    (q.pts0||[]).forEach(pt=>{ s+=dot(pt[0],pt[1],"var(--target)"); }); }
   else if(q.stage===1){ s+=label(-2.8,5.4,"空白网格：复画降次直线与重根抛物线","var(--predict)");
    (q.pts1||[]).forEach(pt=>{ s+=dot(pt[0],pt[1],"var(--target)"); }); }
@@ -360,7 +397,7 @@ function graphSVG(){ let s='<svg viewBox="0 0 '+W+' '+H+'" role="img" aria-label
    s+=label(2.7,5.4,"复测完成","var(--ink)"); } }
  return s+"</svg>"; }
 const CAPTIONS={q1:"拖 m。先判断图的类型再保存帧；系数恰为零时看哪些对象消失。",
- q2:"近窗只看见一个根时先锁定预测，再在远窗完整曲线上亲手点中远根交点，定位后才能保存帧。",
+ q2:"近窗只看见一个根时先锁定预测，再在远窗完整曲线上亲手定位交点，定位后才能保存帧。",
  q3:"两张图都只有一个交点。保存前先预测个数，再判断成因。",
  q4:"给整个参数轴分区；每面临界旗两侧各选一个参数看图判断，孤立参数单独列。",
  q5:"自己选三系数构造四种状态，图上核对你选的系数画出什么。",
@@ -409,9 +446,9 @@ function panelQ1(){ const q=S.q1;
   '<button class="btn small" data-act="q1-family-off">返回变形图</button></div>';
  return h+fbHTML()+hintHTML("q1"); }
 function panelQ2(){ const q=S.q2;
- let h='<h2>实验二 跑到画外的根</h2>'+progressHTML("q2");
+ let h='<h2>实验二 系数极小与恰为零</h2>'+progressHTML("q2");
  h+='<div class="known">近窗里只看见一个根，另一个根真的没了吗？把系数取得极小但非零，与系数恰为零分开判断。</div>';
- h+='<div class="task"><p>选一个 m。先预测根的个数与另一个根的位置，锁定后远窗显示完整曲线并按远根位置自适应缩放：亲手点击远根与横轴的交点（恰为零时点击唯一交点），定位后才能保存帧。正侧近零、恰为零、负侧近零各留一帧。</p></div>';
+ h+='<div class="task"><p>选一个 m。先预测根的个数与另一个根的位置，锁定后远窗显示完整曲线并自适应缩放：亲手点击你在远窗里找到的交点，定位后才能保存帧。正侧近零、恰为零、负侧近零各留一帧。</p></div>';
  h+='<div class="inrow"><span>m=</span>'+["-0.1","-0.01","0","0.01","0.1","0.5"].map(v=>
   chip("q2.msel",v,fmt(Number(v)),q.m===Number(v))).join("")+'</div>';
  h+='<div class="inrow">'+numInput("q2.mCustom",q.mCustom,"或自己选一个 m=")+
@@ -444,16 +481,16 @@ function panelQ3(){ const q=S.q3;
  h+='<div class="task"><p>选一个临界后，用上面的滑杆连续拖过它（临界两侧各 0.5 以内）：画布、滑杆与下面题目的参数始终是同一个 m。拖到左侧、再拖到右侧，系统记录你实际停留的参数；交点跑到画外时画布边缘会标出方向。</p></div>';
  const sideTxt=(c,side)=>{ const v=q.cmpSide&&q.cmpSide[c]?q.cmpSide[c][side]:null;
    return v===null||v===undefined?"未拖到":"m="+fmt(v); };
- h+='<div class="inrow"><button class="btn small" data-act="q3-compare" data-arg="0">连续拖过降次临界 m=0</button>'+
-  '<button class="btn small" data-act="q3-compare" data-arg="1">连续拖过相切临界 m=1</button>'+
+ h+='<div class="inrow"><button class="btn small" data-act="q3-compare" data-arg="0">连续拖过直线那张单交点图的参数'+(q.frames.cross!=null?"":"（先保存那一帧）")+'</button>'+
+  '<button class="btn small" data-act="q3-compare" data-arg="1">连续拖过抛物线那张单交点图的参数'+(q.frames.tangent!=null?"":"（先保存那一帧）")+'</button>'+
   (cmp!==null?'<button class="btn small" data-act="q3-compare-off">结束对照</button>':"")+'</div>';
- h+='<div class="sub">拖过记录：降次临界左侧 '+sideTxt(0,"left")+'、右侧 '+sideTxt(0,"right")+
-  '；相切临界左侧 '+sideTxt(1,"left")+'、右侧 '+sideTxt(1,"right")+'</div>';
+ h+='<div class="sub">拖过记录：直线那张左侧 '+sideTxt(0,"left")+'、右侧 '+sideTxt(0,"right")+
+  '；抛物线那张左侧 '+sideTxt(1,"left")+'、右侧 '+sideTxt(1,"right")+'</div>';
  if(cmp!==null)
   h+='<div class="sub">当前 m='+fmt(q.m)+'，虚线是临界 m='+fmt(cmp)+' 的图，绿点是当前交点。</div>';
- h+='<div class="inrow"><span>降次临界左侧（你拖到的 '+sideTxt(0,"left")+'）交点：</span>'+countChips("q3.adjCrossLow",q.adjCrossLow)+
+ h+='<div class="inrow"><span>直线那张左侧（你实际停留的 '+sideTxt(0,"left")+'）交点：</span>'+countChips("q3.adjCrossLow",q.adjCrossLow)+
   '<span>右侧（'+sideTxt(0,"right")+'）交点：</span>'+countChips("q3.adjCrossHigh",q.adjCrossHigh)+'</div>';
- h+='<div class="inrow"><span>相切临界左侧（你拖到的 '+sideTxt(1,"left")+'）交点：</span>'+countChips("q3.adjLow",q.adjLow)+
+ h+='<div class="inrow"><span>抛物线那张左侧（你实际停留的 '+sideTxt(1,"left")+'）交点：</span>'+countChips("q3.adjLow",q.adjLow)+
   '<span>右侧（'+sideTxt(1,"right")+'）交点：</span>'+countChips("q3.adjHigh",q.adjHigh)+'</div>';
  h+='<h3>成因判断</h3>';
  h+='<div class="inrow"><span>直线那张的成因：</span>'+
@@ -556,6 +593,12 @@ function panelQ6(){ const q=S.q6;
  return h+fbHTML()+hintHTML(q.stage===0?"q6a":q.stage===1?"q6b":"q6c"); }
 function panelRT(){ const q=S.rt;
  let h='<h2>延迟复测</h2>'+progressHTML("rt");
+ if(q.stage<2&&!rtOpen(q.stage)){
+  const due=q.stage===0?S.rtDue.d1:S.rtDue.d7;
+  h+='<div class="task"><p>'+(q.stage===0?"隔日":"隔周")+'复测还没到期。'+
+   (due?"到期时间："+new Date(due).toLocaleString()+"。":"完成出口后，这里会出现到期时间。")+
+   '到期前题目不显示——复测测的是隔一段时间后还记不记得，不是当场重做。可以先离开本页，到期再回来；复测完成前实验手记与导出保持锁定。</p></div>';
+  return h+fbHTML(); }
  if(q.stage===0){ h+='<div class="task"><p>隔日复测：k x²+x=0。先在左侧空白网格复画两张图：k=0 的直线与 k=1 的抛物线（关键结构：共同的零点、抛物线的另一个零点、每张图至少两个非共用落点）。再回答：何时恰有一个不同实根？k=2 与 k=−1 时除恒有根外的另一个根。</p></div>';
   h+='<div class="sub">已落点 '+(q.pts0||[]).length+' 个</div>';
   h+='<div class="inrow">'+numInput("rt.kSingle",q.kSingle,"恰一根时 k=")+numInput("rt.rootK0",q.rootK0,"该根 x=")+'</div>';
@@ -570,7 +613,9 @@ function panelRT(){ const q=S.rt;
  } else h+='<div class="task"><p>复测完成。</p></div>';
  return h+fbHTML()+hintHTML(q.stage===0?"rt0":"rt1"); }
 const PANELS={q1:panelQ1,q2:panelQ2,q3:panelQ3,q4:panelQ4,q5:panelQ5,q6:panelQ6,rt:panelRT};
-function notesHTML(){ const lines={
+function notesHTML(){ if(notesLocked())
+  return "<p>独立作答中：实验手记已锁定，出口与复测都完成后再看。</p>";
+ const lines={
  q1:"所有图共点 (0,1)。m 恰为零时是直线，顶点与竖直对称轴不存在。",
  q2:"系数极小非零时仍有两根，远根在画外：正侧在右侧、负侧在左侧。系数恰为零时降次，只剩一根。近窗看不见与不存在不同，要到远窗定位。",
  q3:"单交点两种成因：降次穿过与顶点相切。相邻参数一侧两交点、另一侧无交点。",
@@ -580,14 +625,21 @@ function notesHTML(){ const lines={
  rt:"隔日恰一根只在系数为零时；隔周两种单交点成因不同。"};
  return EXPS.map(e=>{ const done=S.done[e.id];
   return "<p><b>"+e.name+"</b>"+(done?"："+esc(lines[e.id])+((hintUsed(e.id)||hintUsed(e.id+"a")||hintUsed(e.id+"b")||hintUsed(e.id+"c")||hintUsed(e.id+"0")||hintUsed(e.id+"1"))?"（用过提示，不记独立完成）":""):"：待完成")+"</p>"; }).join(""); }
-function render(){ $("#nav").innerHTML=EXPS.map((e,i)=>
-  '<button data-nav="'+e.id+'" class="'+(S.cur===e.id?"cur":"")+'" '+(unlocked(i)?"":"disabled")+'>'+
+function render(){ const locked=exitLocked();
+ $("#nav").innerHTML=EXPS.map((e,i)=>
+  '<button data-nav="'+e.id+'" class="'+(S.cur===e.id?"cur":"")+'" '+
+  ((unlocked(i)&&!(locked&&e.id!==S.cur))?"":"disabled")+'>'+
   e.name+(S.done[e.id]?' <span class="st">✓</span>':"")+'</button>').join("");
- $("#main").innerHTML=graphSVG(); $("#caption").textContent=CAPTIONS[S.cur];
+ $("#main").innerHTML=graphSVG(); $("#caption").textContent=CAPTIONS[S.cur]+
+  (locked?" 出口/复测进行中：导航、手记与导出已锁定，独立完成后再对照。":"");
  $("#panel").innerHTML=PANELS[S.cur]();
- $("#notesCard").classList.toggle("hidden",!S.notesOpen);
+ $("#notesCard").classList.toggle("hidden",!S.notesOpen||locked||notesLocked());
  $("#notes").innerHTML=notesHTML();
- $("#testBtn").textContent=S.test?"退出测试模式":"测试模式";
+ const tb=$("#testBtn");
+ tb.textContent=S.test?"退出测试模式（家长）":"测试模式（家长）";
+ tb.classList.toggle("hidden",!(parentEntry||parentRevealed||S.test));
+ $("#notesBtn").disabled=locked||notesLocked();
+ $("#exportBtn").disabled=locked||notesLocked();
  save(); }
 function renderGraphOnly(){ $("#main").innerHTML=graphSVG(); $("#caption").textContent=CAPTIONS[S.cur]; save(); }
 function setPath(path,val){ const p=path.split("."); let o=S;
@@ -600,6 +652,8 @@ function revoke(id,steps){ let changed=false;
  if(changed) FB={cls:"info",txt:"已修改答案，当前完成状态撤销，历史帧保留。重新提交核对。"};
  return changed; }
 function revokeForPath(path){ const id=path.split(".")[0];
+ if(id==="q2"&&(path==="q2.predCount"||path==="q2.predSide")){
+   S.q2.locked=false; S.q2.observed=null; S.q2.located=null; }
  if(id==="q1"){ if(path.startsWith("q1.fam")){ if(!path.startsWith("q1.famC")) S.q1.famBuilt=false; revoke("q1",[2]); }
    else revoke("q1",[1]); }
  else if(id==="q3"){ if(path==="q3.pred") S.q3.predLocked=false; revoke("q3",[1]); }
@@ -617,14 +671,23 @@ function revokeForPath(path){ const id=path.split(".")[0];
    revoke("q6",path.includes(".gp")?[2]:[1]); }
  else if(id==="rt"){ if(S.done.rt) S.rt.stage=1; revoke("rt",[1]); } }
 const ACTIONS={
- "toggle-test":()=>{ if(!S.test){ snapshot=JSON.stringify(S); S.test=true; fb("info","测试模式：进度不保存，退出后恢复。"); }
-   else { const keep=S.cur; S=JSON.parse(snapshot); S.test=false; S.cur=keep; fb("info","已退出测试模式，恢复正式进度。"); } },
- "toggle-notes":()=>{ if(S.cur==="q6"||S.cur==="rt"){ S.notesOpen=false;
-     fb("bad","出口与复测期间手记锁定，独立完成后再看。"); }
+ "toggle-test":()=>{ if(!S.test){ if(!(parentEntry||parentRevealed)) return;
+    snapshot=JSON.stringify(S); S.test=true;
+    fb("info","测试模式（家长）：进度不保存，退出后恢复进入前的页面与进度，按钮重新隐藏。"); }
+   else { S=JSON.parse(snapshot); S.test=false; snapshot=null; parentRevealed=false;
+    fb("info","已退出测试模式，恢复进入前的页面与正式进度。"); } },
+ "toggle-notes":()=>{ if(exitLocked()||notesLocked()){ S.notesOpen=false;
+     fb("bad","出口/复测期间手记锁定，独立完成后再看。"); }
    else S.notesOpen=!S.notesOpen; },
- "export":()=>{ const blob=new Blob([JSON.stringify(S,null,2)],{type:"application/json"});
+ "export":()=>{ if(exitLocked()||notesLocked()){
+     fb("bad","出口/复测进行中，导出锁定。独立完成后再导出。"); return; }
+   const blob=new Blob([JSON.stringify(S,null,2)],{type:"application/json"});
    const a=document.createElement("a"); a.href=URL.createObjectURL(blob); a.download="quad08-record.json"; a.click(); },
- "hint":id=>{ S.hints[id]=Math.min(3,(S.hints[id]||0)+1); },
+ "hint":id=>{ const n=S.hints[id]||0, cap=hintCap(id);
+   if(!S.test&&n>=cap){ fb("info","出口与复测最多一级提示。"); return; }
+   if(!S.test&&(S.attempts[id]||0)<=n){
+     fb("bad","提示还没解锁：先自己提交一次可判的答案（空交、格式错、同一内容重复交不算），再来要提示。每多一级提示，要再提交一次。"); return; }
+   S.hints[id]=Math.min(cap,n+1); },
  "sign":path=>{ const v=String(getPath(path)||"");
    setPath(path,v.startsWith("-")||v.startsWith("−")?v.slice(1):"-"+v); },
  "q2-custom":()=>{ const q=S.q2, v=num(q.mCustom);
@@ -633,6 +696,7 @@ const ACTIONS={
    else { q.m=v; q.locked=false; q.predCount=""; q.predSide=""; q.zoom=false; q.observed=null; q.located=null;
      fb("info","已用你选的 m="+fmt(v)+"。先预测，再锁定。"); } },
  "q3-lock":()=>{ const q=S.q3;
+   if(q.pred!=="") attempt("q3","lock:"+q.m+":"+q.pred);
    if(q.pred==="") fb("bad","先预测交点个数，再锁定揭示。");
    else { q.predLocked=true;
      fb(Number(q.pred)===rootsOf(q.m).length?"good":"info",
@@ -673,6 +737,7 @@ const ACTIONS={
    else { q.approach.push(q.m);
      fb("info","已记录 m="+fmt(q.m)+"，顶点横坐标 "+fmt(Math.round(1/q.m*100)/100)+"。再拖近 0 记录一次，对比顶点跑多远。"); } },
  "q1-frame":()=>{ const q=S.q1, truth=q.m>0?"up":q.m<0?"down":"line";
+   if(q.predType) attempt("q1","frame:"+q.m+":"+q.predType);
    if(!q.predType) fb("bad","先判断图的类型，再保存这一帧。");
    else if(q.predType!==truth)
      fb("bad",q.m===0?"系数恰为零时二次项消失，图已不是抛物线。重新判断类型。":"类型判错了：开口方向由二次项系数的符号决定。");
@@ -680,6 +745,7 @@ const ACTIONS={
      fb("good","保存成功：m="+fmt(q.m)+"。");
      if(q.frames.up!=null&&q.frames.down!=null&&q.frames.line!=null) markDone("q1",0); } },
  "q1-check":()=>{ const q=S.q1;
+   if(q.track||q.cx) attempt("q1",JSON.stringify([q.track,q.cx,q.cy,q.vertex,q.axis]));
    if(q.track!=="far"&&q.track)
      fb("bad","追踪判错了：m 取正数越来越接近 0 时，顶点横坐标 1/m 越来越大，顶点与对称轴跑向画外。拖 m 盯住顶点再判。");
    else if(q.track==="far"&&!(Array.isArray(q.approach)&&q.approach.some((a,i)=>q.approach.some((b,j)=>j>i&&b<=a/2&&b<=0.2))))
@@ -698,12 +764,14 @@ const ACTIONS={
    else { q.famBuilt=true;
      fb("good","两条图已同图显示。找它们共同经过的点，填在下面。"); } },
  "q1-family-check":()=>{ const q=S.q1;
+   if(q.famCx) attempt("q1","fam:"+q.famCx+":"+q.famCy);
    if(!q.famBuilt) fb("bad","先构造两条图，再判断共同经过的点。");
    else if(near(num(q.famCx),0)&&near(num(q.famCy),3)){ markDone("q1",2);
      fb("good","对：m 与 b 怎样变，x=0 时含 m、b 的项都为零，所有图共点 (0,3)。"); }
    else fb("bad","共点不对：找一个输入，使含 m 与 b 的项同时为零。"); },
  "q1-family-off":()=>{ S.q1.famBuilt=false; fb("info","已返回变形图，构造的系数保留。"); },
  "q2-lock":()=>{ const q=S.q2;
+   if(q.predCount!==""&&q.predSide) attempt("q2","lock:"+q.m+":"+q.predCount+":"+q.predSide);
    if(q.predCount===""||!q.predSide) fb("bad","先预测根的个数与另一个根的位置，再锁定。");
    else { if(!q.firstPred) q.firstPred="m="+fmt(q.m)+" 预测 "+q.predCount+" 个根，另一个根："+q.predSide;
      q.locked=true;
@@ -711,13 +779,10 @@ const ACTIONS={
      const truthSide=q.m===0?"none":q.m>0?"right":"left";
      if(Number(q.predCount)===truthCount&&q.predSide===truthSide)
        fb("good","预测对了。到远窗完整曲线上亲手点中远根交点，再保存这一帧。");
-     else if(q.m!==0&&q.predCount==="1")
-       fb("bad","把极小非零系数当成了零。窗口里只看见一个根，扩大范围再数。预测已保留，改判后重新锁定。");
-     else if(q.m===0&&q.predCount!=="1")
-       fb("bad","系数恰为零时方程降次，与极小非零不同。改判后重新锁定。");
-     else fb("bad","方向判错了：系数符号改变，远根出现的方向随之改变。改判后重新锁定。");
+     else fb("bad","预测与实际不一致（首份预测已保留）。对照近窗图象与系数符号重新判断个数与位置，再重新锁定；反馈不直接报答案。");
      if(!(Number(q.predCount)===truthCount&&q.predSide===truthSide)) q.locked=false; } },
  "q2-frame":()=>{ const q=S.q2;
+   if(q.locked) attempt("q2","frame:"+q.m);
    if(!q.locked) fb("bad","先锁定正确预测，再保存这一帧。");
    else if(q.observed!==q.m||q.located===null||q.located===undefined)
      fb("bad","还没有亲手定位：先在远窗完整曲线上点击远根交点（恰为零时点击唯一交点），定位后才能保存这一帧。");
@@ -727,6 +792,7 @@ const ACTIONS={
      else { q.frames[key]=q.m; markDone("q2",key==="pos"?0:key==="zero"?1:2);
        fb("good","保存成功："+(key==="zero"?"恰为零帧，降次后一根。":key==="pos"?"正侧近零帧，远根在右侧画外。":"负侧近零帧，远根在左侧画外。")); } } },
  "q3-frame":()=>{ const q=S.q3, truth=rootsOf(q.m).length;
+   if(q.predLocked&&q.pred!=="") attempt("q3","frame:"+q.m+":"+q.pred);
    if(!q.predLocked) fb("bad","先锁定预测揭示图象，再保存这一帧。");
    else if(q.pred==="") fb("bad","先预测交点个数，再保存这一帧。");
    else if(Number(q.pred)!==truth)
@@ -737,22 +803,26 @@ const ACTIONS={
      fb("good","保存成功：m="+fmt(q.m)+" 恰一个交点。");
      if(q.frames.cross!=null&&q.frames.tangent!=null) markDone("q3",0); } },
  "q3-compare":arg=>{ const q=S.q3,c=Number(arg);
+   if(c===0&&q.frames.cross==null){ fb("bad","先自己拖 m 保存直线那张单交点帧，再连续拖过它的参数。临界值不预印。"); return; }
+   if(c===1&&q.frames.tangent==null){ fb("bad","先自己拖 m 保存抛物线那张单交点帧，再连续拖过它的参数。临界值不预印。"); return; }
    q.compare=c; q.m=c;
    if(!q.cmpSide) q.cmpSide={0:{left:null,right:null},1:{left:null,right:null}};
-   fb("info","已停在临界 m="+fmt(c)+"。用滑杆连续拖到左侧、再拖到右侧，画布与题目参数同步，数两侧交点个数。"); },
+   fb("info","已停在你保存的那张单交点图的参数处。用滑杆连续拖到左侧停下、再拖到右侧停下，系统记录你实际停留的参数，数两侧交点个数。"); },
  "q3-compare-off":()=>{ S.q3.compare=null; fb("info","已结束对照，滑杆恢复全范围。"); },
  "q3-check":()=>{ const q=S.q3;
+   if(q.causeCross||q.causeTan) attempt("q3",JSON.stringify([q.causeCross,q.causeTan,q.adjLow,q.adjHigh,q.adjCrossLow,q.adjCrossHigh]));
    if(!q.viewed[0]||!q.viewed[1])
      fb("bad","还差连续拖过临界的证据：两个临界都要用滑杆拖到左侧、再拖到右侧，再提交。");
    else if(q.adjCrossLow!=="2"||q.adjCrossHigh!=="2")
      fb("bad","降次临界两侧判错了：两侧都是两交点，只是远根换了方向。拖过临界时看画外指示与绿点。");
    else if(q.causeCross==="cross"&&q.causeTan==="tangent"&&q.adjLow==="2"&&q.adjHigh==="0"){
      markDone("q3",1);
-     fb("good","对：一个单交点来自降次穿过，另一个来自顶点落在横轴上相切。相邻参数一侧两交点、另一侧无交点。"); }
+     fb("good","对：一个单交点来自降次穿过，另一个来自顶点落在横轴上相切。降次临界两侧都是两交点（远根换方向）；相切临界一侧两交点、另一侧无交点。两种临界两侧的情形不同，不能一概而论。"); }
    else if(q.causeCross==="tangent"||q.causeTan==="cross")
      fb("bad","两种成因对调了：直线是穿过横轴，抛物线是顶点落在横轴上。");
    else fb("bad","再核对相邻参数：根先分开、后消失，临界处合并。"); },
  "q4-check":()=>{ const q=S.q4, flags=[...q.flags].sort((a,b)=>a-b);
+   if(flags.length) attempt("q4",JSON.stringify([flags,q.clsSeg,q.clsFlag,q.basis]));
    const has0=flags.some(f=>near(f,0)), has1=flags.some(f=>near(f,1));
    if(!flags.length) fb("bad","先自己决定在哪里插旗，再提交分区。");
    else if(!has0||!has1)
@@ -779,6 +849,7 @@ const ACTIONS={
    q.view=[num(c.a),num(c.b),num(c.c)]; q.viewIdx=i;
    fb("info","第"+(i+1)+"组 "+k+" 已归零，图上已实时预览这一组。"); },
  "q5-save":arg=>{ const q=S.q5,i=Number(arg),c=q.construct[i];
+   if([c.a,c.b,c.c].every(v=>isFinite(num(v)))) attempt("q5","save"+i+":"+c.a+","+c.b+","+c.c);
    const a=num(c.a),b=num(c.b),cc=num(c.c);
    if([c.a,c.b,c.c].some(numFmtBad)) fb("bad","格式不对：系数可填小数或分数。");
    else if(![a,b,cc].every(isFinite)) fb("bad","三个系数都要选好，再保存构造。");
@@ -800,6 +871,7 @@ const ACTIONS={
        if(q.construct.every(x=>x.saved)) markDone("q5",0); }
      else { c.saved=false; q.view=[a,b,cc]; q.viewIdx=i; fb("bad","这一构造还不是「"+Q5_TARGETS[i]+"」："+why); } } },
  "q6-checkA":()=>{ const q=S.q6, pts=q.pts||[];
+   if(pts.length||q.mA) attempt("q6a",JSON.stringify([pts,q.mA,q.rootA,q.mB,q.rootB]));
    const onLine=pt=>Math.abs(pt[1]-(-2*pt[0]+1))<=0.13;
    const onPar=pt=>Math.abs(pt[1]-(pt[0]-1)*(pt[0]-1))<=0.13;
    const badPt=pts.find(pt=>!onLine(pt)&&!onPar(pt));
@@ -827,6 +899,7 @@ const ACTIONS={
    else if(ok){ markDone("q6",0); q.stage=1; fb("good","A 对：落点逐个核验通过。进入 B：参数写法变了，先找整个二次项系数何时消失。"); }
    else fb("bad","两组要一降次一相切，交点横坐标分别代回原式核对。"); },
  "q6-checkB":()=>{ const q=S.q6;
+   if(q.pLine||q.cls.some(v=>v)) attempt("q6b",JSON.stringify([q.pLine,q.rootLine,q.pTan,q.rootTan,q.cls]));
    if([q.pLine,q.rootLine,q.pTan,q.rootTan].some(numFmtBad))
      fb("bad","格式不对：参数与交点可填小数或分数，如 −1/2。");
    else if(!q.flagsOk) fb("bad","先自己插两面临界旗分段，再提交分区。");
@@ -844,6 +917,7 @@ const ACTIONS={
      fb("good","两面临界旗插对了，逐段数零点。注意旗处本身也要单独判。"); }
    else fb("bad","旗位不对：一面是判别式为零且二次项系数也为零处，一面是降次处。"); },
  "q6-checkC":()=>{ const q=S.q6;
+   if(q.gpSingle||q.gpCls.some(v=>v)) attempt("q6c",JSON.stringify([q.gpSingle,q.gpRoot,q.gpZero,q.gpCls,q.gpBasis]));
    if([q.gpSingle,q.gpRoot].some(numFmtBad))
      fb("bad","格式不对：参数与零点可填小数或分数，如 −1/2。");
    else if(!q.gpFlagsOk) fb("bad","先自己插两面临界旗分段，再提交分区。");
@@ -861,6 +935,8 @@ const ACTIONS={
      fb("bad","只看判别式会把 p=0 误判为一零点。先审查二次项系数 p(p−1)。");
    else fb("bad","逐段核对：拖 p 到每一段取一个值看图数零点，旗处单独判。"); },
  "rt-check0":()=>{ const q=S.rt, pts=q.pts0||[];
+   if(!rtOpen(0)){ fb("bad","隔日复测还没到期，到期后才能提交。"); return; }
+   if(pts.length||q.kSingle) attempt("rt0",JSON.stringify([pts,q.kSingle,q.rootK0,q.otherK2,q.otherKm1]));
    const onLine=pt=>Math.abs(pt[1]-pt[0])<=0.13;
    const onPar=pt=>Math.abs(pt[1]-(pt[0]*pt[0]+pt[0]))<=0.13;
    const badPt=pts.find(pt=>!onLine(pt)&&!onPar(pt));
@@ -876,9 +952,11 @@ const ACTIONS={
    else if(near(num(q.kSingle),0)&&near(num(q.rootK0),0)&&
       near(num(q.otherK2),-0.5)&&near(num(q.otherKm1),1)){
      markDone("rt",0); q.stage=1;
-     fb("good","对：复画落点核验通过。恰一根只在系数为零时；系数非零时恒有根与另一个根并存。"); }
+     fb("good","隔日复测对了。隔周复测到期后独立作答，题目到期前不显示。"); }
    else fb("bad","不要约掉公因式丢根。先找恒有的根，再看系数何时使方程降次。"); },
  "rt-check1":()=>{ const q=S.rt, pts=q.pts1||[];
+   if(!rtOpen(1)){ fb("bad","隔周复测还没到期，到期后才能提交。"); return; }
+   if(pts.length||q.pLine) attempt("rt1",JSON.stringify([pts,q.pLine,q.rootLine,q.pTan,q.rootTan]));
    const onLine=pt=>Math.abs(pt[1]-(-4*pt[0]+2))<=0.13;
    const onPar=pt=>Math.abs(pt[1]-2*(pt[0]-1)*(pt[0]-1))<=0.13;
    const badPt=pts.find(pt=>!onLine(pt)&&!onPar(pt));
@@ -905,7 +983,9 @@ const ACTIONS={
 document.addEventListener("click",ev=>{
  const svg=ev.target.closest("#main svg");
  if(svg&&svg.dataset&&svg.dataset.far&&S.cur==="q2"){ const r=svg.getBoundingClientRect();
-   if(r.width>0&&r.height>0){ const sx=(ev.clientX-r.left)/r.width*FAR.w, sy=(ev.clientY-r.top)/r.height*FAR.h;
+   if(r.width>0&&r.height>0){ const sc=Math.min(r.width/FAR.w,r.height/FAR.h);
+     const sx=(ev.clientX-(r.left+(r.width-FAR.w*sc)/2))/sc;
+     const sy=(ev.clientY-(r.top+(r.height-FAR.h*sc)/2))/sc;
      const {half,yLo,yHi}=farRange(S.q2.m);
      const gx=-half+(sx-FAR.ml)/(FAR.w-FAR.ml-FAR.mr)*2*half;
      const gy=yLo+(1-(sy-FAR.mt)/(FAR.h-FAR.mt-FAR.mb))*(yHi-yLo);
@@ -915,14 +995,22 @@ document.addEventListener("click",ev=>{
    :(S.cur==="rt"&&S.rt.stage===0)?S.rt.pts0
    :(S.cur==="rt"&&S.rt.stage===1)?S.rt.pts1:null;
  if(svg&&ptTarget){ const r=svg.getBoundingClientRect();
-   const gx=X0+(ev.clientX-r.left)/r.width*(X1-X0);
-   const gy=Y1-(ev.clientY-r.top)/r.height*(Y1-Y0);
+   /* 落点映射按 preserveAspectRatio 的 letterbox 实际绘图区换算，竖屏限高不偏 */
+   const sc=Math.min(r.width/W,r.height/H);
+   const ox=r.left+(r.width-W*sc)/2, oy=r.top+(r.height-H*sc)/2;
+   const gx=X0+(ev.clientX-ox)/(W*sc)*(X1-X0);
+   const gy=Y1-(ev.clientY-oy)/(H*sc)*(Y1-Y0);
+   if(gx<X0-0.3||gx>X1+0.3||gy<Y0-0.3||gy>Y1+0.3) return;
    const pt=[Math.round(gx*2)/2,Math.round(gy*2)/2];
-   const i=ptTarget.findIndex(a=>a[0]===pt[0]&&a[1]===pt[1]);
-   if(i>=0) ptTarget.splice(i,1); else ptTarget.push(pt);
+   /* 删点可靠：点中已有落点附近即删最近的那个 */
+   let bi=-1,bd=1e9;
+   ptTarget.forEach((a,i)=>{ const dx=Math.abs(a[0]-gx),dy=Math.abs(a[1]-gy);
+     if(dx<=0.4&&dy<=0.4&&dx+dy<bd){ bd=dx+dy; bi=i; } });
+   if(bi>=0) ptTarget.splice(bi,1); else ptTarget.push(pt);
    render(); return; }
  const nav=ev.target.closest("[data-nav]");
- if(nav&&!nav.disabled){ S.cur=nav.dataset.nav; FB={cls:"",txt:""}; render(); return; }
+ if(nav&&!nav.disabled){ if(exitLocked()&&nav.dataset.nav!==S.cur) return;
+   S.cur=nav.dataset.nav; FB={cls:"",txt:""}; render(); return; }
  const chipEl=ev.target.closest("[data-chip]");
  if(chipEl){ const i=chipEl.dataset.chip.lastIndexOf(":");
    const path=chipEl.dataset.chip.slice(0,i), val=chipEl.dataset.chip.slice(i+1);
@@ -957,18 +1045,28 @@ document.addEventListener("input",ev=>{
      if(lab) lab.textContent=q5m[2]+"="+fmt(val);
    } else { setPath(path,val);
      if(path==="q3.m"){ const q=S.q3;
-       if(q.compare!==null&&q.compare!==undefined){ const c=q.compare;
-         if(!q.cmpSide) q.cmpSide={0:{left:null,right:null},1:{left:null,right:null}};
-         if(val<c-0.001&&val>=c-0.5) q.cmpSide[c].left=val;
-         if(val>c+0.001&&val<=c+0.5) q.cmpSide[c].right=val;
-         if(q.cmpSide[c].left!==null&&q.cmpSide[c].right!==null) q.viewed[c]=true;
-       } else { q.predLocked=false; q.pred=""; } } }
+       if(q.compare===null||q.compare===undefined){ q.predLocked=false; q.pred=""; }
+       /* 对照模式拖动中不记录：记录的是松手时实际停留的参数（见 change 处理），
+          不是跨越临界前一瞬的参数 */ } }
    renderGraphOnly(); }
 });
 document.addEventListener("change",ev=>{
  const r=ev.target.closest("[data-range]");
- if(r) render();
+ if(r){ if(r.dataset.range==="q3.m"){ const q=S.q3, val=Number(r.value);
+   if(q.compare!==null&&q.compare!==undefined){ const c=q.compare;
+     if(!q.cmpSide) q.cmpSide={0:{left:null,right:null},1:{left:null,right:null}};
+     if(val<c-0.001&&val>=c-0.5) q.cmpSide[c].left=val;
+     if(val>c+0.001&&val<=c+0.5) q.cmpSide[c].right=val;
+     if(q.cmpSide[c].left!==null&&q.cmpSide[c].right!==null) q.viewed[c]=true; } }
+  render(); }
 });
+/* 家长入口：长按标题 2 秒临时显示测试模式按钮 */
+(function(){ const c=document.getElementById("crumb"); if(!c) return; let timer=null;
+ const clear=()=>{ if(timer){ clearTimeout(timer); timer=null; } };
+ c.addEventListener("pointerdown",()=>{ clear();
+  timer=setTimeout(()=>{ parentRevealed=true;
+   fb("info","家长入口：测试模式按钮已临时显示。"); render(); },2000); });
+ ["pointerup","pointerleave","pointercancel"].forEach(ev=>c.addEventListener(ev,clear)); })();
 window.__quad08={state:()=>S,render,notesHTML,num,locateFar,farRange,
  addPt:(x,y)=>{ const t=(S.cur==="rt"&&S.rt.stage===0)?S.rt.pts0
    :(S.cur==="rt"&&S.rt.stage===1)?S.rt.pts1:S.q6.pts; t.push([x,y]);render(); },

@@ -199,16 +199,17 @@
   .step-mark.done{background:var(--good-soft);color:var(--good)}
   .step-mark.todo{background:var(--warn-soft);color:var(--warn)}
   .submit-missing{color:var(--warn);font-weight:600;margin:8px 0 2px;line-height:1.6}
+  .hidden{display:none !important;}
 </style>
 </head>
 <body>
 <div class="topbar">
-  <div class="crumb">二次函数 · 从一条曲线到一族函数<br><b>第二节　一张图能确定几个系数</b></div>
+  <div class="crumb" id="crumb">二次函数 · 从一条曲线到一族函数<br><b>第二节　一张图能确定几个系数</b></div>
   <div class="spacer"></div>
   <button class="btn small" id="btn-help">使用说明</button>
   <button class="btn small" id="btn-notebook">实验手记</button>
   <button class="btn small" id="btn-export">导出记录</button>
-  <button class="btn small" id="btn-test" aria-pressed="false">测试模式：关</button>
+  <button class="btn small hidden" id="btn-test" aria-pressed="false">测试模式：关</button>
 </div>
 <div class="wrap">
   <div class="nav" id="nav" role="tablist" aria-label="实验导航"></div>
@@ -295,7 +296,7 @@ function countK04(k){
 }
 
 function freshState(){ return {
-  exp:"q1", test:false, hintLevel:{},
+  exp:"q1", test:false, hintLevel:{}, attempts:{}, attemptSigs:{}, hintGate:{},
   q1:{mode:"intercept",intercept:null,axisX:null,opening:"",oppT:1,
       signs:{a:"",b:"",c:""},reasonB:"",reasonNote:"",deepDiff:"",done:false,note:[]},
   q2:{pred:null,finalPt:null,rulerX:1.5,b:-2,records:[],axisZeroB:"",
@@ -303,23 +304,27 @@ function freshState(){ return {
   q3:{mode:"amb",place:{amb:null,apb:null,four:null},
       read:{amb:"",apb:"",four:""},diff:"",diffEq:"",
       deepT:"",deepDiffVal:"",deepFormula:"",identity:"",whySame:"",deepDone:false,done:false,note:[]},
-  q4:{stage:1,aTry:-1,extDown:null,extUp:null,invariant:"",degenerate:"",
+  q4:{stage:1,aTry:-0.5,extDown:null,extUp:null,invariant:"",degenerate:"",
       pred:{c:"",f1:"",max:"",none:""},predSnap:null,predLocked:false,
-      verifySel:"max",aVerify:-1,foundTwo:[],combo1:"",combo2:"",
+      verifySel:"redundant",aVerify:-0.5,foundTwo:[],combo1:"",combo2:"",
       done:false,note:[]},
-  q5:{axisSide:"",vertexPos:"",axisX:"",revealed:false,k:3,crit:"",compare:"",
-      range04:"",range24:"",fneg:"",t:0,monoOK:false,rangeOK:false,rootOK:false,
-      pTry:0.5,pairOK:false,compEnd:"",compHole:"",compOpen:"",compShift:"",done:false,skipped:false,note:[]},
+  q5:{axisSide:"",vertexPos:"",axisX:"",revealed:false,k:0.5,crit:"",compare:"",
+      range04:"",range24:"",fneg:"",t:-2.5,monoOK:false,rangeOK:false,rootOK:false,
+      pTry:1,pairOK:false,compEnd:"",compHole:"",compOpen:"",compShift:"",done:false,skipped:false,note:[]},
   q6:{tab:"A",ptsA:[],axisA:"",doneA:false,attA:0,attB:0,histA:[],histB:[],
       ptsB:[],axisB:"",exprB:"",exprForm:"",exprP:"",exprQ:"",exprR:"",doneB:false,
       migUnlocked:false,kTry:1,savedK:[],thirdKind:"",restoreSel:"",infoUseful:"",doneC:false,
       ptsD:[],histD:[],noRootWhy:"",doneD:false,attD:0,note:[]},
-  retest:{tab:"d1",pts1:[],done1:false,att1:0,att7:0,hist1:[],hist7:[],stage7:1,a1:"",a2:"",pts7:[],done7:false,note:[]}
+  retest:{tab:"d1",pts1:[],done1:false,att1:0,att7:0,hist1:[],hist7:[],stage7:1,a1:"",a2:"",pts7:[],done7:false,due1:null,due7:null,note:[]}
 };}
 var S=freshState();
 var ui={drag:null,draftOn:false,strokes:[],curStroke:null,undoStack:{},
         lastPenAt:0,lastPointer:"—",lastAction:"—",penCount:0};
 var testSnapshot=null;
+/* 家长入口：测试模式按钮对学生不可见。家长用 ?parent=1 打开，
+   或长按标题 2 秒临时显示；退出测试模式后按钮重新隐藏。 */
+var parentEntry=/[?&]parent=1(?:&|$)/.test(location.search);
+var parentRevealed=false;
 function save(){ if(S.test)return;
   try{localStorage.setItem(LS_KEY,JSON.stringify(S));}catch(e){} }
 function deepMerge(dst,src){
@@ -335,13 +340,24 @@ function load(){ try{var raw=localStorage.getItem(LS_KEY);
   if(o&&typeof o==="object")deepMerge(S,o);
   S.test=false;
   if(["q1","q2","q3","q4","q5","q6","retest"].indexOf(S.exp)<0)S.exp="q1";
- }catch(e){ S=freshState(); } }
+ }catch(e){ S=freshState(); }
+ if(!S.attempts)S.attempts={};
+ if(!S.attemptSigs)S.attemptSigs={};
+ if(!S.hintGate)S.hintGate={};
+ scheduleRetest(); }
 function note(exp,text){ var a=S[exp].note; if(a.indexOf(text)<0)a.push(text); }
 function clearDoneFor(path){
   if(/deep|switch|cond|rulerX|axisTry|aTry|aVerify|verifySel|oppT|q5\.k|q5\.t|q6\.kTry|q5\.pTry/.test(path))return; /* 选做拓展与验证拖动不撤销主任务完成状态，判分不按拖动次数 */
   var e=path.split(".")[0];
   if(e==="q6"){ if(S.q6.tab==="A")S.q6.doneA=false; else if(S.q6.tab==="B")S.q6.doneB=false; else if(S.q6.tab==="C")S.q6.doneC=false; else S.q6.doneD=false; }
-  else if(e==="retest"){ if(S.retest.tab==="d1")S.retest.done1=false; else S.retest.done7=false; }
+  else if(e==="retest"){
+    if(!retestOpen(S.retest.tab)){
+      var due=S.retest.tab==="d1"?S.retest.due1:S.retest.due7;
+      $("legend").innerHTML="";
+      $("maincap").textContent=due?("复测到期时间："+new Date(due).toLocaleString()+"。到期前题目不显示。")
+        :"完成出口后，这里会出现隔日与隔周两次复测的到期时间。";
+      $("main").innerHTML=gridSVG(); return;
+    } if(S.retest.tab==="d1")S.retest.done1=false; else S.retest.done7=false; }
   else if(S[e]&&"done" in S[e])S[e].done=false;
 }
 
@@ -701,9 +717,61 @@ function unlocked(e){
   if(e==="retest")return expDone("q6")||expDone(e);
   return false;
 }
+/* 延迟复测日期门控（推广 quad04 实现）：出口完成时排期 D+1/D+7，
+   到期前题目不显示；测试模式可绕过预览。旧存档出口已完成但无排期时从现在起排。 */
+function scheduleRetest(){
+  if(S.test||S.retest.due1||expDone("retest"))return;
+  if(!(S.q6.doneA&&S.q6.doneB))return; /* 出口 A/B 通过即排期，构造/迁移不拦复测 */
+  var now=Date.now();
+  S.retest.due1=now+24*3600*1000;
+  S.retest.due7=now+7*24*3600*1000;
+}
+function retestOpen(which){
+  if(S.test)return true;
+  var due=which==="d1"?S.retest.due1:S.retest.due7;
+  return !!(due&&Date.now()>=due);
+}
+function retestDueUndone(){
+  return (retestOpen("d1")&&!S.retest.done1)||(retestOpen("d7")&&!S.retest.done7);
+}
+/* 出口/复测进行中全锁导航、手记与导出。出口以任务 A、B 通过为界
+   （构造反例/迁移在 B 后解锁，不锁）；复测未到期不锁，到期未完成锁。 */
+function exitLocked(){
+  if(S.test)return false;
+  if(S.exp==="q6")return !(S.q6.doneA&&S.q6.doneB);
+  if(S.exp==="retest")return retestDueUndone();
+  return false;
+}
+/* 提示门槛：L1 直接给；L2 先交一次；L3 再交一次结论（级间新提交，
+   空交、格式错、同一内容重复交不计数）。出口与复测最多 L1。 */
+function hintCap(){ return (S.exp==="q6"||S.exp==="retest")?1:3; }
+var SUBMIT_ACTS={"q1-submit":1,"q2-submit":1,"q2-deep":1,"q2-save":1,"q3-submit":1,"q3-deep":1,
+  "q4-submit":1,"q4-pred-lock":1,"q4-save-extreme":1,"q4-save-max":1,
+  "q5-submit":1,"q5-reveal":1,"q5-save-rev":1,"q5-save-pair":1,
+  "q6-submitA":1,"q6-submitB":1,"q6-submitC":1,"q6-submitD":1,"q6-saveK":1,
+  "rt-submit1":1,"rt-submit7":1,"rt7-lock":1};
+function attemptSig(exp){
+  return JSON.stringify(S[exp],function(k,v){
+    return /^(note|done|doneA|doneB|doneC|doneD|done1|done7|attA|attB|attD|att1|att7|histA|histB|histD|hist1|hist7|deepDone|skipped)$/.test(k)?undefined:v;});
+}
+function markAttempt(exp){
+  var fb=$("feedback").textContent||"";
+  if(/格式|没读懂|还没填|没有填|未填|还没有填/.test(fb))return;
+  var sig=attemptSig(exp),fresh=freshState();
+  var freshSig=JSON.stringify(fresh[exp],function(k,v){
+    return /^(note|done|doneA|doneB|doneC|doneD|done1|done7|attA|attB|attD|att1|att7|histA|histB|histD|hist1|hist7|deepDone|skipped)$/.test(k)?undefined:v;});
+  if(sig===freshSig)return;
+  if(S.attemptSigs[exp]===sig)return;
+  S.attemptSigs[exp]=sig;
+  S.attempts[exp]=(S.attempts[exp]||0)+1;
+}
 function renderNav(){
+  var xlock=exitLocked();
+  $("btn-notebook").disabled=xlock;
+  $("btn-export").disabled=xlock;
+  $("btn-test").classList.toggle("hidden",!(parentEntry||parentRevealed||S.test));
   $("nav").innerHTML=EXPS.map(function(x){
-    var lock=!unlocked(x[0]);
+    var lock=!unlocked(x[0])||(xlock&&x[0]!==S.exp);
     var skip=x[0]==="q5"&&S.q5.skipped&&!S.q5.done;
     return '<button data-nav="'+x[0]+'" class="'+(S.exp===x[0]?"cur":"")+'"'+
       (lock?" disabled":"")+'>'+esc(x[1])+(expDone(x[0])?' <span class="st">✓</span>':skip?" · 已跳过":lock?" 🔒":"")+'</button>';
@@ -889,8 +957,8 @@ function panelHTML(){
     '<p class="big-q">在 y 轴两侧放一对与 y 轴距离相同的竖直直线 x=t 与 x=−t（t>0，可自己选 t），先指出哪一侧的函数值更大，再滑动两条直线核对。把 f(t)=at²+bt+c 与 f(−t)=at²−bt+c 相减，哪些项会抵消、剩下什么，由你自己算。用这条路径判断时，请选上面的「比较自变量互为相反数时的函数值」，并完成下面一问；用对称轴与开口方向判断时，下面一问可作为核对。</p>'+
     fragRow("q1.oppT",[["1","t=1"],["2","t=2"]],String(q.oppT||1),"我选","。")+
     '<p class="big-q">当前 t='+fmt(q.oppT||1)+'：对照图象，右侧 x='+fmt(q.oppT||1)+' 与左侧 x='+fmt(-(q.oppT||1))+' 两处，哪一侧的函数值更大？先自己判断，再选下面一问。</p>'+
-    fragRow("q1.deepDiff",[["pos","f(1)−f(−1)>0，与 b 同号"],
-      ["neg","f(1)−f(−1)<0，与 b 异号"],["zero","f(1)−f(−1)=0"]],
+    fragRow("q1.deepDiff",[["neg","f(1)−f(−1)<0，与 b 异号"],
+      ["pos","f(1)−f(−1)>0，与 b 同号"],["zero","f(1)−f(−1)=0"]],
       q.deepDiff,"我判断","。")+
     submitMissingHTML("q1")+'<div class="inrow"><button class="btn primary" data-act="q1-submit">提交系数符号与依据</button></div>'+
     (q.done?doneBanner("实验一完成：a<0，c>0，对称轴为直线 x=1，由 b=−2ah 得 b>0。对称轴在 y 轴右侧只说明 a、b 异号。"):"");
@@ -920,20 +988,20 @@ function panelHTML(){
     (q.finalPt?"你放置的验证后的共同点：("+fmt(q.finalPt[0])+","+fmt(q.finalPt[1])+")，单击图可修改。":"还没有放置验证后的共同点。")+'</p>'+
     '<div class="inrow"><span class="pt-lab">竖直直线 x = <span id="q2-rread">'+fmt(q.rulerX)+'</span></span>'+
     '<input type="range" min="-2" max="2" step="0.5" value="'+q.rulerX+'" data-range="q2.rulerX" aria-label="移动竖直直线"></div>'+
-    (q.records.length?'<p class="big-q">在 x='+fmt(q.rulerX)+' 处，'+q.records.map(function(b){
+    (q.records.length?'<p class="big-q" id="q2-rvals">在 x='+fmt(q.rulerX)+' 处，'+q.records.map(function(b){
       return "b="+fmt(b)+" 时函数值为 "+fmt(-q.rulerX*q.rulerX+b*q.rulerX+3);}).join("；")+'。</p>':"")+
     '<div class="inrow">'+numInput("q2.axisZeroB",q.axisZeroB,"对称轴恰好为 y 轴时，b =")+'</div>'+
-    fragRow("q2.deep.unique",[["only","只有点 (0,3) 对所有 b 都相同"],
-      ["more","还有其他横坐标处也对所有 b 相同"]],q.deep.unique,
+    fragRow("q2.deep.unique",[["more","还有其他横坐标处也对所有 b 相同"],
+      ["only","只有点 (0,3) 对所有 b 都相同"]],q.deep.unique,
       "共同经过的点是否唯一：","。")+
     '<h3>拓展探究（选做，不影响提交）</h3>'+
 
-    fragRow("q2.deep.sides",[["lr","x>0 处函数值增大，x<0 处函数值减小"],
-      ["rl","x>0 处函数值减小，x<0 处函数值增大"],
-      ["both","两侧函数值都增大"]],q.deep.sides,
+    fragRow("q2.deep.sides",[["rl","x>0 处函数值减小，x<0 处函数值增大"],
+      ["both","两侧函数值都增大"],
+      ["lr","x>0 处函数值增大，x<0 处函数值减小"]],q.deep.sides,
       "当 b 增大时，","。")+
-    fragRow("q2.deep.opposite",[["yaxis","关于 y 轴对称"],
-      ["xaxis","关于 x 轴对称"],["same","两条曲线完全相同"]],q.deep.opposite,
+    fragRow("q2.deep.opposite",[["xaxis","关于 x 轴对称"],
+      ["yaxis","关于 y 轴对称"],["same","两条曲线完全相同"]],q.deep.opposite,
       "b 与 −b 对应的两条曲线","。")+
     '<div class="inrow"><button class="btn" data-act="q2-deep">提交拓展探究</button></div>'+
     submitMissingHTML("q2")+'<div class="inrow"><button class="btn primary" data-act="q2-submit">提交验证后的共同点与三条曲线</button></div>'+
@@ -958,19 +1026,19 @@ function panelHTML(){
     '<div class="inrow">'+numInput("q3.diff",q.diff,"f(1) − f(−1) 的值 =")+'</div>'+
     fragRow("q3.diffEq",[["a","等于 a"],["twob","等于 2b"],["c","等于 c"]],
       q.diffEq,"这个差","。")+
-    fragRow("q3.whySame",[["sym","x=−1 与 x=3 关于对称轴 x=1 对称，所以函数值相同；改变 b 后对称轴移动，两处函数值一般不再相同"],
-      ["same","因为 a−b+c 代入 x=3 展开也得到 a−b+c"],
-      ["zero","因为两个位置的函数值都是 0，所以对任意二次函数都相同"]],
+    fragRow("q3.whySame",[["same","因为 a−b+c 代入 x=3 展开也得到 a−b+c"],
+      ["zero","因为两个位置的函数值都是 0，所以对任意二次函数都相同"],
+      ["sym","x=−1 与 x=3 关于对称轴 x=1 对称，所以函数值相同；改变 b 后对称轴移动，两处函数值一般不再相同"]],
       q.whySame,"为什么原图上 x=3 处的函数值也与 a−b+c 相同：","。")+
-    fragRow("q3.identity",[["point","只能断定 f(−1)=0，不能断定对任意 x 都有 f(x)=0"],
-      ["all","可以断定对任意 x 都有 f(x)=0"],
+    fragRow("q3.identity",[["all","可以断定对任意 x 都有 f(x)=0"],
+      ["point","只能断定 f(−1)=0，不能断定对任意 x 都有 f(x)=0"],
       ["coeffs","可以断定 a=b=c=0"]],q.identity,
       "若 a−b+c=0，","。")+
     '<h3>拓展探究（选做，不影响提交）：把竖直直线 x=t 与 x=−t 放在一起看</h3>'+
     '<p class="big-q">对一般的 t，f(t)−f(−t) 应等于什么？先取 t=2，用图象核对。</p>'+
     '<div class="inrow">'+numInput("q3.deepDiffVal",q.deepDiffVal,"f(2) − f(−2) 的值 =")+'</div>'+
-    fragRow("q3.deepFormula",[["2bt","f(t)−f(−t)=2bt"],["bt","f(t)−f(−t)=bt"],
-      ["2at","f(t)−f(−t)=2at"]],q.deepFormula,"一般地，","。")+
+    fragRow("q3.deepFormula",[["bt","f(t)−f(−t)=bt"],["2at","f(t)−f(−t)=2at"],
+      ["2bt","f(t)−f(−t)=2bt"]],q.deepFormula,"一般地，","。")+
 
     '<div class="inrow"><button class="btn" data-act="q3-deep">提交拓展探究</button></div>'+
     submitMissingHTML("q3")+'<div class="inrow"><button class="btn primary" data-act="q3-submit">提交表达式、竖直直线位置与函数值</button></div>'+
@@ -987,7 +1055,7 @@ function panelHTML(){
       stepH("第一步：改变 a，观察这一族曲线",st[0].done)+
       '<div class="inrow"><span class="pt-lab">当前 a = <span id="q4-aread">'+fmt(a)+'</span></span>'+
       '<input type="range" min="-3" max="3" step="0.25" value="'+a+'" data-range="q4.aTry" aria-label="改变二次项系数 a"></div>'+
-      '<p class="big-q">当前曲线在 x=0 处的函数值为 '+fmt(fam(a,0))+'，在 x=3 处的函数值为 '+fmt(fam(a,3))+
+      '<p class="big-q" id="q4-desc">当前曲线在 x=0 处的函数值为 '+fmt(fam(a,0))+'，在 x=3 处的函数值为 '+fmt(fam(a,3))+
       (a===0?'。a=0 时图象是直线 y=−x+3。':'；顶点为 ('+fmt(Math.round(v[0]*100)/100)+','+fmt(Math.round(v[1]*100)/100)+')，开口'+(a>0?'向上':'向下')+'。')+'</p>'+
       '<div class="inrow"><button class="btn" data-act="q4-save-extreme" data-arg="down">保存为开口向下、最高点的纵坐标大于 5 的曲线</button>'+
       '<button class="btn" data-act="q4-save-extreme" data-arg="up">保存为开口向上、最低点在 x 轴下方的曲线</button></div>'+
@@ -1004,10 +1072,10 @@ function panelHTML(){
       '<div class="inrow"><button class="btn primary" data-act="q4-to2">进入第二步：预测第三个条件</button></div>'+
       (q.done?doneBanner("实验四已完成。"):"");
     }
-    var counts=[["many","许多条"],["one","恰好一条"],["two","恰好两条"],["zero","一条也没有"]];
-    var counts2=[["one","恰好一条"],["zero","一条也没有"],["many","许多条"],["two","恰好两条"]];
-    var counts3=[["two","恰好两条"],["many","许多条"],["zero","一条也没有"],["one","恰好一条"]];
-    var counts4=[["zero","一条也没有"],["two","恰好两条"],["one","恰好一条"],["many","许多条"]];
+    var counts=[["one","恰好一条"],["many","许多条"],["zero","一条也没有"],["two","恰好两条"]];
+    var counts2=[["many","许多条"],["two","恰好两条"],["zero","一条也没有"],["one","恰好一条"]];
+    var counts3=[["zero","一条也没有"],["one","恰好一条"],["two","恰好两条"],["many","许多条"]];
+    var counts4=[["two","恰好两条"],["zero","一条也没有"],["many","许多条"],["one","恰好一条"]];
     var predRows=
       fragRow("q4.pred.c",counts,q.pred.c,"再增加条件「c=3」，满足全部条件的抛物线有","；")+
       fragRow("q4.pred.f1",counts2,q.pred.f1,"再增加条件「f(1)=4」，满足全部条件的抛物线有","；")+
@@ -1026,8 +1094,8 @@ function panelHTML(){
         verify+='<div class="inrow"><span class="pt-lab">当前 a = <span id="q4-vread">'+fmt(av)+'</span>'+
         '，顶点纵坐标（最大值）为 <span id="q4-vmax">'+(vv?fmt(Math.round(vv[1]*100)/100):"—")+'</span></span>'+
         '<input type="range" min="-2" max="-0.02" step="0.01" value="'+av+'" data-range="q4.aVerify" aria-label="改变 a 验证最大值"></div>'+
-        '<div class="inrow"><button class="btn" data-act="q4-save-max">保存当前这条最大值为 4 的曲线</button></div>'+
-        '<p class="big-q">已保存最大值为 4 的曲线对应的 a 值：'+(q.foundTwo.length?q.foundTwo.map(fmt).join("、"):"还没有")+
+        '<div class="inrow"><button class="btn" data-act="q4-save-max">保存当前曲线（核对最大值）</button></div>'+
+        '<p class="big-q">已保存曲线（最大值等于或近似等于 4）对应的 a 值：'+(q.foundTwo.length?q.foundTwo.map(fmt).join("、"):"还没有")+
         '（需要两条不同的曲线）。改变 a 时最大值先怎样变化，再想一想为什么会有两条。</p>';
       }else if(q.verifySel==="redundant"){
         verify+='<p class="big-q">图上两条不同的曲线都经过点 (0,3)，所以 c 本来就等于 3。条件「c=3」没有增加新信息，满足全部条件的抛物线仍有许多条。</p>';
@@ -1113,20 +1181,22 @@ function panelHTML(){
     '<p class="big-q">橙色粗线是区间 [t,t+2] 上的一段。分别移动区间满足三个要求并保存；保存时系统只判断当前区间是否满足要求。</p>'+
     stepH("第四步：定义域 x≥0 时，哪些位置还有纵坐标相同的同伴",st[3].done)+
     '<p class="big-q">有人说：只剩 x≥0，就再没有两个不同的点纵坐标相同了。移动 P，观察关于对称轴 x=1 的同伴 Q 反向移动，保存一对反驳这句话。</p>'+
-    '<div class="inrow"><span class="pt-lab">当前 P 的横坐标 x = <span id="q5-pread">'+fmt(q.pTry)+'</span>，同伴 Q 的横坐标为 '+(2-q.pTry>=0?fmt(2-q.pTry):fmt(2-q.pTry)+"（不在定义域内）")+'</span>'+
+    '<div class="inrow"><span class="pt-lab">当前 P 的横坐标 x = <span id="q5-pread">'+fmt(q.pTry)+'</span>，同伴 Q 的横坐标为 <span id="q5-qread">'+(2-q.pTry>=0?fmt(2-q.pTry):fmt(2-q.pTry)+"（不在定义域内）")+'</span></span>'+
     '<input type="range" min="0" max="3" step="0.5" value="'+q.pTry+'" data-range="q5.pTry" aria-label="移动点 P 的横坐标">'+
     '<button class="btn" data-act="q5-save-pair">保存这一对同伴'+(q.pairOK?" ✓":"")+'</button></div>'+
-    fragRow("q5.compEnd",[["x2","右边的点最远走到 x=2，同伴在 x=0；再往右同伴横坐标为负，不在定义域内"],
-      ["x4","右边的点最远走到 x=4"],["inf","右边的点可以无限远"]],q.compEnd,
+    fragRow("q5.compEnd",[["x4","右边的点最远走到 x=4"],["inf","右边的点可以无限远"],
+      ["x2","右边的点最远走到 x=2，同伴在 x=0；再往右同伴横坐标为负，不在定义域内"]],q.compEnd,
       "右边的点最远能走到哪里还找得到同伴：","。")+
-    fragRow("q5.compHole",[["hole1","x=1 只有自己，没有不同的同伴；有同伴的位置是 [0,1)∪(1,2]"],
-      ["all","区间 [0,2] 中每个位置都有同伴"],["hole0","只有 x=0 没有同伴"]],q.compHole,
+    fragRow("q5.compHole",[["all","区间 [0,2] 中每个位置都有同伴"],
+      ["hole1","x=1 只有自己，没有不同的同伴；有同伴的位置是 [0,1)∪(1,2]"],
+      ["hole0","只有 x=0 没有同伴"]],q.compHole,
       "区间 [0,2] 中，","。")+
-    fragRow("q5.compOpen",[["both","x=0 与 x=2 同时失去同伴，x=1 仍没有同伴；有同伴的位置是 (0,1)∪(1,2)"],
-      ["only0","只有 x=0 失去同伴，x=2 的同伴还在"],["none","没有位置失去同伴"]],q.compOpen,
+    fragRow("q5.compOpen",[["only0","只有 x=0 失去同伴，x=2 的同伴还在"],["none","没有位置失去同伴"],
+      ["both","x=0 与 x=2 同时失去同伴，x=1 仍没有同伴；有同伴的位置是 (0,1)∪(1,2)"]],q.compOpen,
       "把定义域改为 x>0 后，","。")+
-    fragRow("q5.compShift",[["shift","有同伴的位置是 [0.5,1)∪(1,1.5]，右端随左端一起移动"],
-      ["same","有同伴的位置仍是 [0,1)∪(1,2]"],["right2","有同伴的位置是 [0.5,1)∪(1,2]"]],q.compShift,
+    fragRow("q5.compShift",[["same","有同伴的位置仍是 [0,1)∪(1,2]"],
+      ["shift","有同伴的位置是 [0.5,1)∪(1,1.5]，右端随左端一起移动"],
+      ["right2","有同伴的位置是 [0.5,1)∪(1,2]"]],q.compShift,
       "独立预测：定义域改为 x≥0.5 时，","。")+
     submitMissingHTML("q5")+
     '<div class="inrow"><button class="btn primary" data-act="q5-submit">提交判断</button>'+
@@ -1162,14 +1232,14 @@ function panelHTML(){
       '<input type="range" min="-2" max="2.5" step="0.5" value="'+q.kTry+'" data-range="q6.kTry" aria-label="移动顶点纵坐标 k">'+
       '<button class="btn" data-act="q6-saveK">保存当前曲线</button></div>'+
       '<p class="big-q">已保存 '+q.savedK.length+' 条曲线'+(q.savedK.length?"（顶点纵坐标分别为 "+q.savedK.map(fmt).join("、")+"，与横轴公共点个数分别为 "+counts.join("、")+"）":"")+'。保存时只判断公共点个数是否与已保存的不同，不按移动次数判分。</p>'+
-      fragRow("q6.thirdKind",[["yes","还能造出第三种情况：公共点个数可以是 2、1、0 三种"],
-        ["no","造不出第三种情况"]],q.thirdKind,"保存两条之后，","。")+
+      fragRow("q6.thirdKind",[["no","造不出第三种情况"],
+        ["yes","还能造出第三种情况：公共点个数可以是 2、1、0 三种"]],q.thirdKind,"保存两条之后，","。")+
       fragRow("q6.restoreSel",[["saved","恢复点 (−1,0) 后，我保存的曲线中有一条能保留"],
         ["none","恢复点 (−1,0) 后，我保存的曲线都不行，需要重新移动顶点再保存一条"]],q.restoreSel,
         "最后恢复已知点 (−1,0)：","。")+
-      fragRow("q6.infoUseful",[["combo","对称轴 x=−2 是重复信息；经过点 (−1,0) 能唯一确定；经过点 (−1,3) 时不存在满足条件的抛物线"],
-        ["axis","对称轴 x=−2 能唯一确定抛物线"],
-        ["both","经过点 (−1,0) 与经过点 (−1,3) 都能唯一确定抛物线"]],q.infoUseful,
+      fragRow("q6.infoUseful",[["axis","对称轴 x=−2 能唯一确定抛物线"],
+        ["both","经过点 (−1,0) 与经过点 (−1,3) 都能唯一确定抛物线"],
+        ["combo","对称轴 x=−2 是重复信息；经过点 (−1,0) 能唯一确定；经过点 (−1,3) 时不存在满足条件的抛物线"]],q.infoUseful,
         "哪条信息真正有用：","。")+
       '<p class="sub">若选「都不行」，把 k 移到能使曲线经过 (−1,0) 的位置再保存一条，然后提交。保存的曲线都有同一条对称轴 x=−2，想一想这条信息有没有继续缩小范围。</p>'+
       submitMissingHTML("q6")+'<div class="inrow"><button class="btn primary" data-act="q6-submitC">提交构造反例</button></div>'+
@@ -1183,9 +1253,9 @@ function panelHTML(){
       '<div class="inrow"><button class="btn" data-act="pts-undo" data-arg="D">撤销上一步放置</button>'+
       '<button class="btn" data-act="q6-clear" data-arg="D">清除全部点</button></div>'+
       (q.histD.length?'<p class="sub">被替换的原稿记录：'+esc(q.histD.join("；"))+'</p>':"")+
-      fragRow("q6.noRootWhy",[["vertex-pos","开口向上且顶点纵坐标大于 0，所以与横轴没有公共点"],
-        ["two-roots","开口向上，所以一定与横轴有两个公共点"],
-        ["axis","对称轴为直线 x=1，所以与横轴没有公共点"]],q.noRootWhy,
+      fragRow("q6.noRootWhy",[["two-roots","开口向上，所以一定与横轴有两个公共点"],
+        ["axis","对称轴为直线 x=1，所以与横轴没有公共点"],
+        ["vertex-pos","开口向上且顶点纵坐标大于 0，所以与横轴没有公共点"]],q.noRootWhy,
         "这条曲线与横轴的公共点情况是：","。")+
       submitMissingHTML("q6")+'<div class="inrow"><button class="btn primary" data-act="q6-submitD">提交迁移任务</button></div>'+
       (q.doneD?doneBanner("迁移任务完成：同伴点为 (2,1.5)、(−1,3)，顶点为 (1,1)，x=4 处的点为 (4,5.5)，解析式为 y=½(x−1)²+1，开口向上且顶点纵坐标大于 0，与横轴没有公共点。"):"");
@@ -1220,6 +1290,12 @@ function panelHTML(){
     '<div class="tabs"><button class="btn'+(q.tab==="d1"?" sel":"")+'" data-act="rt-tab" data-arg="d1">D+1 复测'+(q.done1?" ✓":"")+'</button>'+
     '<button class="btn'+(q.tab==="d7"?" sel":"")+'" data-act="rt-tab" data-arg="d7">D+7 复测'+(q.done7?" ✓":"")+'</button></div>'+
     (S.test?'<p class="sub">测试模式可预览复测；正式记录按预定日期开放。</p>':"");
+    if(!retestOpen(q.tab)){
+      var due=q.tab==="d1"?q.due1:q.due7;
+      return head+'<p class="big-q">'+(due?
+        ("到期时间："+new Date(due).toLocaleString()+"。到期前题目不显示——复测测的是隔一段时间后还记不记得，不是当场重做。")
+        :"完成出口（实验六全部任务通过）后，这里会出现两次复测：隔日一次、隔周一次。")+'</p>';
+    }
     if(q.tab==="d1"){
       return head+
       stepH("D+1 复测（1 天后）：逐点独立作图",q.done1)+
@@ -1315,8 +1391,10 @@ function renderHint(){
   if(lv>0){box.className="hintbox show";
     box.innerHTML='<span class="hlab">提示 L'+lv+'</span><br>'+esc(HINTS[key][lv-1]);}
   else{box.className="hintbox";box.innerHTML="";}
-  $("hint-note").textContent=lv===0?"一次只升一级，提示会被记录。":
-    lv<3?"已用到 L"+lv+"，再点升一级。":"已是 L3 完整提示。";
+  var cap=S.test?3:hintCap();
+  $("btn-hint").disabled=lv>=cap;
+  $("hint-note").textContent=(cap===1?"出口与复测最多一级提示。":"提示规则：L1 直接给，L2 先交一次，L3 再交一次结论；级间要新提交。")+
+    (lv===0?" 提示会被记录。":lv<cap?" 已用到 L"+lv+"。":" 已是最高一级提示。");
 }
 
 /* ---------- 判分 ---------- */
@@ -1609,8 +1687,9 @@ var ACTIONS={
     if(q.foundTwo.some(function(v){return Math.abs(v-a)<=0.3;})){
       feedback("info","a="+fmt(a)+" 与已保存的曲线太接近，算同一条附近的曲线。请找到另一条不同的、最大值为 4 的曲线。");render();return;}
     q.foundTwo.push(a);q.done=false;
-    note("q4","保存最大值为 4 的曲线：a="+fmt(a)+"。");
-    feedback("good","已保存 a="+fmt(a)+" 的曲线，它的最大值为 4。已保存 "+q.foundTwo.length+" / 2 条。"+
+    var vmax=famVertex(a)[1],exact=Math.abs(vmax-4)<=0.005;
+    note("q4","保存曲线：a="+fmt(a)+"，最大值"+(exact?"恰为 4":"≈"+fmt(Math.round(vmax*100)/100)+"（近似等于 4，不是恰好 4）")+"。");
+    feedback("good","已保存 a="+fmt(a)+" 的曲线，它的最大值"+(exact?"恰为 4":"≈"+fmt(Math.round(vmax*100)/100)+"，近似等于 4（滑杆步长下取不到精确值，按近似记录）")+"。已保存 "+q.foundTwo.length+" / 2 条。"+
       (q.foundTwo.length>=2?"两条不同的曲线都满足全部条件。":"再找一条不同的。"));
     render();
   },
@@ -1629,7 +1708,7 @@ var ACTIONS={
     q.done=true;
     var snap=q.predSnap||q.pred;
     var predRight=Object.keys(want).filter(function(k){return snap[k]===want[k];}).length;
-    note("q4","锁定预测四类第三个条件，预测正确 "+predRight+" / 4 类；验证后结论为：c=3 是重复信息（许多条），f(1)=4 唯一确定 a=−1，最大值为 4 有两条（a="+q.foundTwo.map(fmt).join(" 与 a=")+"），经过点 (1,1) 且开口向下无解。组合条件 f(1)−f(−1)=4 等价于 b=2，a+b+c=4 等价于 f(1)=4，都是独立条件。");
+    note("q4","锁定预测四类第三个条件，预测正确 "+predRight+" / 4 类；验证后结论为：c=3 是重复信息（许多条），f(1)=4 唯一确定 a=−1，最大值为 4 有两条（保存的 a="+q.foundTwo.map(function(v){var mv=famVertex(v)[1];return fmt(v)+(Math.abs(mv-4)<=0.005?"（最大值恰为 4）":"（最大值≈"+fmt(Math.round(mv*100)/100)+"，近似）");}).join(" 与 a=")+"），经过点 (1,1) 且开口向下无解。组合条件 f(1)−f(−1)=4 等价于 b=2，a+b+c=4 等价于 f(1)=4，都是独立条件。");
     feedback("good","正确。锁定预测正确 "+predRight+" / 4 类。c=3 是重复信息，f(1)=4 唯一确定，最大值为 4 有两条，经过点 (1,1) 且开口向下无解；两个组合条件都是独立条件。");
     render();
   },
@@ -1821,7 +1900,7 @@ var ACTIONS={
     else{S.retest.pts7=[];S.retest.done7=false;}
     render();
   },
-  "rt-submit1":function(){
+  "rt-submit1":function(){ if(!retestOpen("d1")){feedback("info","复测未到期，题目尚未开放。");return;}
     var q=S.retest;
     var probs=judgeRedraw(q.pts1,function(x){var d=x-2;return -d*d+5;},
       {axis:2,pairs:true,min:6,known:[[0,1],[1,4]],extraFrom:[0,1,2,4],
@@ -1832,7 +1911,7 @@ var ACTIONS={
     feedback("good","D+1 复测通过。对称轴和两个已知点共同确定开口方向和开口大小。");
     render();
   },
-  "rt7-lock":function(){
+  "rt7-lock":function(){ if(!retestOpen("d7")){feedback("info","复测未到期，题目尚未开放。");return;}
     var q=S.retest,a1=parseNum(q.a1),a2=parseNum(q.a2),probs=[];
     if(numCheck(q.a1).state==="bad")probs.push(formatProb("第一条曲线的 a"));
     if(numCheck(q.a2).state==="bad")probs.push(formatProb("第二条曲线的 a"));
@@ -1847,7 +1926,7 @@ var ACTIONS={
     feedback("info","两条曲线都满足原有条件。现在增加条件“经过点 (0,−8)”，请独立画出满足全部条件的抛物线。");
     render();
   },
-  "rt-submit7":function(){
+  "rt-submit7":function(){ if(!retestOpen("d7")){feedback("info","复测未到期，题目尚未开放。");return;}
     var q=S.retest;
     var probs=judgeRedraw(q.pts7,function(x){return 2*x*x-8;},
       {axis:0,pairs:true,min:5,known:[[-2,0],[2,0],[0,-8]],extraFrom:[-2,2,0],
@@ -1889,6 +1968,7 @@ function ptsUndo(key){
   feedback("info","已撤销上一步放置。");render();
 }
 function graphClick(mx,my){
+  if(S.exp==="retest"&&!retestOpen(S.retest.tab))return;
   var e=S.exp;
   if(e==="q1"){
     if(S.q1.mode==="intercept")S.q1.intercept=[snap(mx,0.25),snap(my,0.25)];
@@ -1999,6 +2079,7 @@ function helpHTML(){
 function openModal(html){$("modal-sheet").innerHTML=html;$("modal").className="modal show";}
 function closeModal(){$("modal").className="modal";}
 function exportJSON(){
+  if(exitLocked()){feedback("bad","出口/复测进行中，导出已锁定；完成后再导出。");return;}
   var data=JSON.stringify({course:"Q02",version:"quad02-v1",exportedAt:new Date().toISOString(),state:S},null,2);
   var blob=new Blob([data],{type:"application/json"});
   var a=document.createElement("a");
@@ -2009,10 +2090,10 @@ function setTest(on){
   if(on&&!S.test){
     testSnapshot=JSON.stringify(S);
     S.test=true;
-    feedback("info","测试模式开：可直达全部实验，改动不进入正式记录，退出恢复。");
+    feedback("info","测试模式（家长）开：可直达全部实验，改动不进入正式记录，退出恢复，按钮重新隐藏。");
   }else if(!on&&S.test){
     var snap=testSnapshot;testSnapshot=null;
-    S=JSON.parse(snap);S.test=false;
+    S=JSON.parse(snap);S.test=false;parentRevealed=false;
     feedback("info","测试模式关：已恢复正式记录。");
   }
   $("btn-test").textContent="测试模式："+(S.test?"开":"关");
@@ -2100,7 +2181,10 @@ function render(){
 function bindEvents(){
   document.addEventListener("click",function(ev){
     var nav=ev.target.closest("[data-nav]");
-    if(nav){S.exp=nav.getAttribute("data-nav");clearFeedback();render();return;}
+    if(nav){var ntarget=nav.getAttribute("data-nav");
+      if(exitLocked()&&ntarget!==S.exp){
+        feedback("info","出口/复测进行中，导航、手记与导出已锁定；完成当前任务后再回看。");return;}
+      S.exp=ntarget;clearFeedback();render();return;}
     var chip=ev.target.closest("[data-chip]");
     if(chip){
       var parts=chip.getAttribute("data-chip").split(":");
@@ -2119,7 +2203,9 @@ function bindEvents(){
     if(act){
       var name=act.getAttribute("data-act");
       if(name==="close-modal"){closeModal();return;}
-      if(ACTIONS[name])ACTIONS[name](act.getAttribute("data-arg"));
+      if(ACTIONS[name]){ACTIONS[name](act.getAttribute("data-arg"));
+        if(SUBMIT_ACTS[name])markAttempt(S.exp);
+        scheduleRetest();save();}
       return;
     }
   });
@@ -2153,31 +2239,51 @@ function bindEvents(){
       save();drawGraph();
     }
     if(el.hasAttribute&&el.hasAttribute("data-range")){
-      setPath(el.getAttribute("data-range"),Number(el.value));
-      clearDoneFor(el.getAttribute("data-range"));
-      var rd=$("q2-bread");if(rd)rd.textContent=fmt(Number(el.value));
-      var rr=$("q2-rread");if(rr)rr.textContent=fmt(Number(el.value));
-      var ra=$("q4-aread");if(ra)ra.textContent=fmt(Number(el.value));
-      var rt=$("q4-tryread");if(rt)rt.textContent=fmt(Number(el.value));
-      var rv=$("q4-tryval");if(rv)rv.textContent=fmt(3*Number(el.value)+3);
-      var vr=$("q4-vread");if(vr)vr.textContent=fmt(Number(el.value));
-      var vm=$("q4-vmax");if(vm&&Number(el.value)!==0)vm.textContent=fmt(Math.round(famVertex(Number(el.value))[1]*100)/100);
-      var q6kr=$("q6-kread");if(q6kr)q6kr.textContent=fmt(Number(el.value));
-      var kr=$("q5-kread");if(kr)kr.textContent=fmt(Number(el.value));
-      var kc=$("q5-kcount");if(kc)kc.textContent=countK04(Number(el.value));
-      var pr5=$("q5-pread");if(pr5)pr5.textContent=fmt(Number(el.value));
-      var tr=$("q5-tread");if(tr)tr.textContent=fmt(Number(el.value));
-      var tr2=$("q5-tread2");if(tr2)tr2.textContent=fmt(Number(el.value)+2);
+      /* 只更新本滑杆对应的读数与说明，绝不串扰其他滑杆的读数；
+         说明行（顶点/开口/同伴）随当前值同步重算，与画布一致。 */
+      var rpath=el.getAttribute("data-range"),rv2=Number(el.value);
+      setPath(rpath,rv2);
+      clearDoneFor(rpath);
+      function setTxt(id,txt){var n=$(id);if(n)n.textContent=txt;}
+      if(rpath==="q2.b")setTxt("q2-bread",fmt(rv2));
+      else if(rpath==="q2.rulerX"){setTxt("q2-rread",fmt(rv2));
+        var rvEl=$("q2-rvals");
+        if(rvEl)rvEl.textContent="在 x="+fmt(rv2)+" 处，"+S.q2.records.map(function(b){
+          return "b="+fmt(b)+" 时函数值为 "+fmt(-rv2*rv2+b*rv2+3);}).join("；")+"。";}
+      else if(rpath==="q4.aTry"){setTxt("q4-aread",fmt(rv2));
+        var dEl=$("q4-desc");
+        if(dEl){var vv2=rv2!==0?famVertex(rv2):null;
+          dEl.textContent="当前曲线在 x=0 处的函数值为 "+fmt(fam(rv2,0))+"，在 x=3 处的函数值为 "+fmt(fam(rv2,3))+
+            (rv2===0?"。a=0 时图象是直线 y=−x+3。"
+              :"；顶点为 ("+fmt(Math.round(vv2[0]*100)/100)+","+fmt(Math.round(vv2[1]*100)/100)+")，开口"+(rv2>0?"向上":"向下")+"。");}}
+      else if(rpath==="q4.aVerify"){setTxt("q4-vread",fmt(rv2));
+        if(rv2!==0)setTxt("q4-vmax",fmt(Math.round(famVertex(rv2)[1]*100)/100));}
+      else if(rpath==="q6.kTry")setTxt("q6-kread",fmt(rv2));
+      else if(rpath==="q5.k"){setTxt("q5-kread",fmt(rv2));setTxt("q5-kcount",countK04(rv2));}
+      else if(rpath==="q5.t"){setTxt("q5-tread",fmt(rv2));setTxt("q5-tread2",fmt(rv2+2));}
+      else if(rpath==="q5.pTry"){setTxt("q5-pread",fmt(rv2));
+        setTxt("q5-qread",2-rv2>=0?fmt(2-rv2):fmt(2-rv2)+"（不在定义域内）");}
       save();drawGraph();
     }
   });
   $("btn-help").addEventListener("click",function(){openModal(helpHTML());});
-  $("btn-notebook").addEventListener("click",function(){openModal(notebookHTML());});
+  $("btn-notebook").addEventListener("click",function(){
+    if(exitLocked()){feedback("info","出口/复测进行中，手记已锁定；完成后再看。");return;}
+    openModal(notebookHTML());});
   $("btn-export").addEventListener("click",exportJSON);
-  $("btn-test").addEventListener("click",function(){setTest(!S.test);});
+  $("btn-test").addEventListener("click",function(){
+    if(!S.test&&!(parentEntry||parentRevealed))return;
+    setTest(!S.test);});
   $("btn-hint").addEventListener("click",function(){
-    var key=hintKey(),lv=S.hintLevel[key]||0;
-    if(lv<3)S.hintLevel[key]=lv+1;
+    var key=hintKey(),lv=S.hintLevel[key]||0,cap=S.test?3:hintCap();
+    if(lv>=cap){feedback("info",cap===1?"出口与复测最多一级提示。":"提示已经到最高一级了。");return;}
+    if(!S.test&&lv>=1){
+      var att=S.attempts[S.exp]||0,gate=S.hintGate[key];
+      var needNew=gate==null?att<lv:att<=gate;
+      if(needNew){feedback("bad","提示还没解锁：先自己提交一次新的答案（空交、格式错、同一内容重复交不算），再来要下一级提示。");return;}
+    }
+    S.hintLevel[key]=lv+1;
+    S.hintGate[key]=S.attempts[S.exp]||0;
     renderHint();save();
   });
   $("modal").addEventListener("click",function(ev){
@@ -2192,6 +2298,14 @@ function bindEvents(){
   $("draft-undo").addEventListener("click",function(){ui.strokes.pop();drawDraft();});
   $("draft-clear").addEventListener("click",function(){ui.strokes=[];ui.curStroke=null;drawDraft();});
 }
+/* 家长入口：长按标题 2 秒临时显示测试模式按钮 */
+(function(){ var c=$("crumb"),timer=null;
+  function clear(){ if(timer){clearTimeout(timer);timer=null;} }
+  c.addEventListener("pointerdown",function(){ clear();
+    timer=setTimeout(function(){ parentRevealed=true;
+      feedback("info","家长入口：测试模式按钮已临时显示。"); renderNav(); },2000); });
+  ["pointerup","pointerleave","pointercancel"].forEach(function(ev){c.addEventListener(ev,clear);});
+})();
 load();
 bindGraph();bindEvents();bindMathKB();
 render();
@@ -2201,7 +2315,7 @@ window.__quad02={
   graphClick:graphClick,
   notebookHTML:notebookHTML,setTest:setTest,
   parseNum:parseNum,exprCoeffs:exprCoeffs,exprOK:exprOK,
-  judgeRedraw:judgeRedraw,hintKey:hintKey,
+  judgeRedraw:judgeRedraw,hintKey:hintKey,exitLocked:exitLocked,retestOpen:retestOpen,hintCap:hintCap,
   render:render
 };
 </script>

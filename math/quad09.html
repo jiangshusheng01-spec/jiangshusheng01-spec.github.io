@@ -167,6 +167,11 @@ function repairState(){ const d=fresh();
  ["pred","challengeD","d","x1","x2"].forEach(k=>str(S.q5,k)); str(S.q2,"pred");
  ["lo","hi","loOpen","hiOpen","src4","src1","keep1","compare"].forEach(k=>str(S.q4,k));
  ["wit","counter","exist","every"].forEach(k=>str(S.q1,k));
+ ["loA","hiA","loOpenA","hiOpenA","loHalf","hiHalf","loOpenHalf","hiOpenHalf",
+  "loB","hiB","loOpenB","hiOpenB","whyB","eqHiB","eqHiOpenB"].forEach(k=>str(S.q6,k));
+ ["lo","hi","loOpen","hiOpen"].forEach(k=>str(S.rt,k));
+ [S.q6,S.rt,S.q5].forEach(o=>Object.keys(o).forEach(k=>{
+   if(o[k]==="undefined"||o[k]==="null") o[k]=""; }));
  arr(S.q6,"pts",[]); arr(S.q6,"ptsB",[]); arr(S.q6,"crit",["","",""]); arr(S.q6,"rel",["","",""]);
  arr(S.rt,"pts",[]); arr(S.rt,"pts2",[]); arr(S.rt,"crit",["",""]); arr(S.rt,"rel",["",""]);
  arr(S.rt,"crit2",["",""]); arr(S.rt,"rel2",["",""]);
@@ -306,7 +311,7 @@ function fbHTML(){ return FB.txt?'<div class="feedback show '+FB.cls+'" id="feed
  :'<div class="feedback" id="feedback"></div>'; }
 function numInput(path,val,label){ return '<span class="inrow" style="display:inline-flex"><label>'+label+
  '</label><button class="sign-toggle" data-act="sign" data-arg="'+path+'" aria-label="切换正负号">±</button>'+
- '<input class="slot-num" inputmode="decimal" data-num="'+path+'" value="'+esc(val)+'" aria-label="'+label+'"></span>'; }
+ '<input class="slot-num" inputmode="decimal" data-num="'+path+'" value="'+esc(val==null?"":val)+'" aria-label="'+label+'"></span>'; }
 function chip(path,val,label,sel){ return '<button class="chip'+(sel?" sel":"")+'" data-chip="'+path+":"+val+'">'+label+'</button>'; }
 function relChips(path,cur){ return [["ge","t ≥"],["gt","t &gt;"],["le","t ≤"],["lt","t &lt;"]]
  .map(([v,l])=>chip(path,v,l,cur===v)).join(""); }
@@ -349,8 +354,26 @@ function rangeLine(lo,hi,loOpen,hiOpen,t){ const x=px(3.28);
   s+='<circle cx="'+x+'" cy="'+py(hi)+'" r="7" fill="'+(hiOpen?"var(--card)":"var(--target)")+'" stroke="var(--target)" stroke-width="2.6"/>'; }
  if(t!=null) s+='<line x1="'+(x-16)+'" y1="'+py(t)+'" x2="'+(x+16)+'" y2="'+py(t)+'" stroke="var(--curve)" stroke-width="3"/>';
  return s+label(3.02,4.72,"值域","var(--target)"); }
-function endMark(x,y,mark,labelTxt){ if(!mark) return "";
- return dot(x,y,"var(--target)",mark==="open")+label(x-0.32,y+0.38,labelTxt+(mark==="open"?"空心":"实心"),"var(--target)"); }
+/* 独立复画端点：题面只给定义域端点横坐标，纵坐标由学生代入算出并落点；
+   系统不自动画端点。空心/实心只设置在学生自己画的端点落点上——
+   没有学生落点时，选了标记也不在图上出现端点。 */
+function studentPts(pts,ends){ let out="";
+ (pts||[]).forEach(pt=>{ const e=(ends||[]).find(e=>Math.abs(pt[0]-e.x)<=0.01&&Math.abs(pt[1]-e.y)<=0.26);
+  if(e&&e.mark) out+=dot(pt[0],pt[1],"var(--target)",e.mark==="open")
+   +label(pt[0]-0.32,pt[1]+0.38,e.lab+(e.mark==="open"?"空心":"实心"),"var(--target)");
+  else out+=dot(pt[0],pt[1],"var(--target)"); });
+ return out; }
+function endCheck(pts,fn,xa,xb,markL,markR,wantL,wantR){
+ if(!pts||!pts.length) return ""; /* 空图由 ptsCheck 报还没有画图 */
+ const at=x=>(pts||[]).filter(pt=>Math.abs(pt[0]-x)<=0.01);
+ const L=at(xa),R=at(xb);
+ if(!L.length||!R.length)
+  return "端点还没画全：题面只给定义域端点横坐标，自己代入算出纵坐标，在算出的位置落点，再对自己画的点标实心/空心。";
+ if(L.some(pt=>Math.abs(pt[1]-fn(xa))>0.26)||R.some(pt=>Math.abs(pt[1]-fn(xb))>0.26))
+  return "有端点落点位置不对：把端点横坐标代入重新算纵坐标，删掉错点后在算出的位置落点。";
+ if(markL!==wantL||markR!==wantR)
+  return "图上端点开闭未标对：对自己画的两个端点逐个判取到还是取不到，取到标实心、取不到标空心。";
+ return ""; }
 function endChips(path,cur,lab){ return '<span>'+lab+'</span>'+chip(path,"closed","实心（取到）",cur==="closed")+chip(path,"open","空心（取不到）",cur==="open"); }
 function quantCanvas(fn,a,b,loOpen,hiOpen,rangeLo,rangeHi,rangeLoOpen,rangeHiOpen){
  const c=S.canvas; let s=seg(fn,a,b,"var(--orig)"); s+=qualifiedSeg(fn,a,b,c.t,c.rel);
@@ -391,24 +414,20 @@ function graphSVG(){ let s='<svg viewBox="0 0 '+W+' '+H+'" role="img" aria-label
    (aOut||bOut)?"var(--bad)":"var(--orig)");
  } else if(id==="q6"){ if(S.q6.stage===0){
    s+=label(-3.3,4.6,"空白网格：点按落点，亲手画出 f 在 [0,3] 上的图","var(--predict)");
-   (S.q6.pts||[]).forEach(pt=>{ s+=dot(pt[0],pt[1],"var(--target)"); });
-   s+=endMark(0,1,S.q6.endA.l,"左端"); s+=endMark(3,4,S.q6.endA.r,"右端"); }
+   s+=studentPts(S.q6.pts,[{x:0,y:1,mark:S.q6.endA.l,lab:"左端"},{x:3,y:4,mark:S.q6.endA.r,lab:"右端"}]); }
   else if(S.q6.stage===1){
    s+=label(-3.3,4.6,"空白网格：点按落点，亲手画出 g 在 [−3,0) 上的图","var(--predict)");
-   (S.q6.ptsB||[]).forEach(pt=>{ s+=dot(pt[0],pt[1],"var(--target)"); });
-   s+=endMark(-3,-1,S.q6.endB.l,"左端"); s+=endMark(0,2,S.q6.endB.r,"右端"); }
+   s+=studentPts(S.q6.ptsB,[{x:-3,y:-1,mark:S.q6.endB.l,lab:"左端"},{x:0,y:2,mark:S.q6.endB.r,lab:"右端"}]); }
   else s+=label(-2.5,4.6,"出口完成","var(--good)");
  } else { const q=S.rt;
   if(q.stage===0&&!q.drawn){ s+=label(-3.35,4.65,"隔日空白网格：落点画出 g(x)=(x+1)²，x∈(−1,1]","var(--predict)");
-    (q.pts||[]).forEach(pt=>{s+=dot(pt[0],pt[1],"var(--target)");});
-    s+=endMark(-1,0,q.end0.l,"左端"); s+=endMark(1,4,q.end0.r,"右端"); }
+    s+=studentPts(q.pts,[{x:-1,y:0,mark:q.end0.l,lab:"左端"},{x:1,y:4,mark:q.end0.r,lab:"右端"}]); }
   else if(q.stage===1&&!q.drawn2){ s+=label(-3.35,4.65,"隔周空白网格：落点画出 g(x)=4−x²，x∈(−2,2)","var(--predict)");
-    (q.pts2||[]).forEach(pt=>{s+=dot(pt[0],pt[1],"var(--target)");});
-    s+=endMark(-2,0,q.end1.l,"左端"); s+=endMark(2,0,q.end1.r,"右端"); }
+    s+=studentPts(q.pts2,[{x:-2,y:0,mark:q.end1.l,lab:"左端"},{x:2,y:0,mark:q.end1.r,lab:"右端"}]); }
   else if(q.stage===0){ s+=label(-3.35,4.65,"你的复画（隔日）：g(x)=(x+1)²，x∈(−1,1]","var(--orig)");
-    (q.pts||[]).forEach(pt=>{s+=dot(pt[0],pt[1],"var(--target)");}); }
+    s+=studentPts(q.pts,[{x:-1,y:0,mark:q.end0.l,lab:"左端"},{x:1,y:4,mark:q.end0.r,lab:"右端"}]); }
   else { s+=label(-3.35,4.65,"你的复画（隔周）：g(x)=4−x²，x∈(−2,2)","var(--orig)");
-    (q.pts2||[]).forEach(pt=>{s+=dot(pt[0],pt[1],"var(--target)");}); } }
+    s+=studentPts(q.pts2,[{x:-2,y:0,mark:q.end1.l,lab:"左端"},{x:2,y:0,mark:q.end1.r,lab:"右端"}]); } }
  return s+"</svg>"; }
 const CAPTIONS={q1:"同一张图：合格点与不合格点同时存在。见证证明存在，反例推翻任意。",
  q2:"拖横线 t。任意条件要求整段都合格，临界由最难满足的位置决定。",
@@ -530,15 +549,15 @@ function panelQ5(){ const q=S.q5;
 function panelQ6(){ const q=S.q6;
  let h='<h2>实验六 方向与端点一起换（出口）</h2>'+progressHTML("q6");
  if(q.stage===0){ h+='<div class="task"><p>A：先在左侧空白网格点按落点亲手画出 f(x)=(x−1)² 在 [0,3] 上的图（顶点、两端、左右分支齐全，落点逐个核验；再点一次可删），再写两种定义域的值域。只填数字不算复画。端点逐个判实心/空心。</p></div>';
-  h+='<div class="sub">已落点 '+(q.pts||[]).length+' 个。图上两端点另行标记开闭，与值域开闭分开判：</div>';
-  h+='<div class="inrow">'+endChips("q6.endA.l",q.endA.l,"图左端 (0,1)")+endChips("q6.endA.r",q.endA.r,"图右端 (3,4)")+'</div>';
+  h+='<div class="sub">已落点 '+(q.pts||[]).length+' 个。端点只给横坐标：自己代入算纵坐标落点，系统不预画端点；再对自己画的点标实心/空心，与值域开闭分开判：</div>';
+  h+='<div class="inrow">'+endChips("q6.endA.l",q.endA.l,"图左端 x=0")+endChips("q6.endA.r",q.endA.r,"图右端 x=3")+'</div>';
   h+=rangeRow("q6.",q.loA,q.hiA,q.loOpenA,q.hiOpenA,"[0,3] ","A");
   h+='<div class="inrow"><span>[0,3) 值域下端</span>'+numInput("q6.loHalf",q.loHalf,"")+openChips("q6.loOpenHalf",q.loOpenHalf)+'</div>';
   h+='<div class="inrow"><span>[0,3) 值域上端</span>'+numInput("q6.hiHalf",q.hiHalf,"")+openChips("q6.hiOpenHalf",q.hiOpenHalf)+
    '<button class="btn primary" data-act="q6-checkA">提交 A</button></div>';
  } else if(q.stage===1){ h+='<div class="known">B：g(x)=3−(x+1)²，x∈[−3,0)。独立画图，找三句话的 t。</div>';
-  h+='<div class="sub">已落点 '+(q.ptsB||[]).length+' 个。图上两端点另行标记开闭（右端高度位置用空心/实心标记，不用普通落点）：</div>';
-  h+='<div class="inrow">'+endChips("q6.endB.l",q.endB.l,"图左端 (−3,−1)")+endChips("q6.endB.r",q.endB.r,"图右端 (0,2)")+'</div>';
+  h+='<div class="sub">已落点 '+(q.ptsB||[]).length+' 个。端点只给横坐标：自己代入算纵坐标落点（取不到的端点也要画出位置再标空心），系统不预画端点：</div>';
+  h+='<div class="inrow">'+endChips("q6.endB.l",q.endB.l,"图左端 x=−3")+endChips("q6.endB.r",q.endB.r,"图右端 x=0")+'</div>';
   h+=rangeRow("q6.",q.loB,q.hiB,q.loOpenB,q.hiOpenB,"B ","B");
   h+='<div class="inrow"><span>值域上端为什么这样判开闭：</span>'+
    chip("q6.whyB","vertex","最高点在定义域内取得",q.whyB==="vertex")+
@@ -556,16 +575,16 @@ function panelRT(){ const q=S.rt;
  if(!S.test&&!S.done.rt&&!rtDueNow()) return rtGateHTML()+fbHTML();
  let h='<h2>延迟复测</h2>'+progressHTML("rt");
  if(q.stage===0&&!q.drawn){ h+='<div class="task"><p>隔日独立复画：先在左侧空白网格落点画出 g(x)=(x+1)²，x∈(−1,1]，顶点、端点与分支齐全，再答题。</p></div>';
-  h+='<div class="sub">已落点 '+(q.pts||[]).length+' 个。图上两端点另行标记开闭：</div>';
-  h+='<div class="inrow">'+endChips("rt.end0.l",q.end0.l,"图左端 (−1,0)")+endChips("rt.end0.r",q.end0.r,"图右端 (1,4)")+'</div>';
+  h+='<div class="sub">已落点 '+(q.pts||[]).length+' 个。端点只给横坐标：自己代入算纵坐标落点，系统不预画端点；再对自己画的点标实心/空心：</div>';
+  h+='<div class="inrow">'+endChips("rt.end0.l",q.end0.l,"图左端 x=−1")+endChips("rt.end0.r",q.end0.r,"图右端 x=1")+'</div>';
   h+='<div class="inrow"><button class="btn primary" data-act="rt-draw0">提交复画</button></div>'; }
  else if(q.stage===0){ h+='<div class="task"><p>隔日复测：g(x)=(x+1)²，x∈(−1,1]。先写值域，再逐句写 t 的范围。</p></div>';
   h+=rangeRow("rt.",q.lo,q.hi,q.loOpen,q.hiOpen,"");
   h+=condRows("rt.",q.crit,q.rel,["任意 g(x)&gt;t","存在 g(x)≤t"]);
   h+='<div class="inrow"><button class="btn primary" data-act="rt-check0">提交隔日复测</button></div>';
  } else if(q.stage===1&&!q.drawn2){ h+='<div class="task"><p>隔周独立复画：先在左侧空白网格落点画出 g(x)=4−x²，x∈(−2,2)，顶点、两端与分支齐全，再答题。</p></div>';
-  h+='<div class="sub">已落点 '+(q.pts2||[]).length+' 个。图上两端点另行标记开闭：</div>';
-  h+='<div class="inrow">'+endChips("rt.end1.l",q.end1.l,"图左端 (−2,0)")+endChips("rt.end1.r",q.end1.r,"图右端 (2,0)")+'</div>';
+  h+='<div class="sub">已落点 '+(q.pts2||[]).length+' 个。端点只给横坐标：自己代入算纵坐标落点，系统不预画端点；再对自己画的点标实心/空心：</div>';
+  h+='<div class="inrow">'+endChips("rt.end1.l",q.end1.l,"图左端 x=−2")+endChips("rt.end1.r",q.end1.r,"图右端 x=2")+'</div>';
   h+='<div class="inrow"><button class="btn primary" data-act="rt-draw1">提交复画</button></div>'; }
  else if(q.stage===1){ h+='<div class="task"><p>隔周复测：g(x)=4−x²，x∈(−2,2)。逐句写 t 的范围。</p></div>';
   h+='<div class="inrow"><span>任意 g(x)&lt;t，t 的范围：</span>'+relChips("rt.rel2.0",q.rel2[0])+
@@ -622,13 +641,13 @@ function rangeOk(lo,hi,loOpen,hiOpen,tlo,thi,tloOpen,thiOpen){
 function condOk(crit,rel,truth){ return truth.every(([r,c],i)=>rel[i]===r&&near(num(crit[i]),c)); }
 function ptsCheck(pts,fn,xa,xb,need,opt){ opt=opt||{}; /* need: [顶点x,顶点y] */
  if(!pts.length) return "还没有画图：先在空白网格落点亲手画图，只填数字不算复画。";
- const on=pt=>pt[0]>=xa-0.01&&(opt.rightOpen?pt[0]<xb-0.01:pt[0]<=xb+0.01)&&Math.abs(pt[1]-fn(pt[0]))<=0.26;
+ const on=pt=>pt[0]>=xa-0.01&&pt[0]<=xb+0.01&&Math.abs(pt[1]-fn(pt[0]))<=0.26;
  if(pts.some(pt=>!on(pt))) return "有落点不在曲线上或不在定义域内，逐个代回核对后删掉或改对。";
  const conflict=pts.some((a,i)=>pts.some((b,j)=>j>i&&a[0]===b[0]&&Math.abs(a[1]-b[1])>0.26));
  if(conflict) return "同一横坐标落了互相矛盾的点，检查哪一个在曲线上。";
  const hasVertex=pts.some(pt=>Math.abs(pt[0]-need[0])<=0.01&&Math.abs(pt[1]-need[1])<=0.26);
  const left=pts.some(pt=>pt[0]<need[0]-0.01), right=pts.some(pt=>pt[0]>need[0]+0.01);
- const ends=(opt.leftOpen?pts.some(pt=>pt[0]>xa+0.01&&pt[0]<xa+0.51):pts.some(pt=>Math.abs(pt[0]-xa)<=0.01))&&(opt.rightOpen?pts.some(pt=>pt[0]>xb-0.51&&pt[0]<xb-0.01):pts.some(pt=>Math.abs(pt[0]-xb)<=0.01));
+ const ends=pts.some(pt=>Math.abs(pt[0]-xa)<=0.01)&&pts.some(pt=>Math.abs(pt[0]-xb)<=0.01);
  if(!hasVertex||!left||!right||!ends) return "还缺图：顶点、两端、左右分支都要落点。";
  return ""; }
 function truthQuant(quant,rel,t,hiOpen){ const lo=0,hi=4;
@@ -671,18 +690,15 @@ const ACTIONS={
      fb("good","半开证据已保存（与闭区间证据分开存）。"); }
    else fb("bad","证据不够：闭区间要双动点取到最大差；半开要挖掉右端并逼近但不等于上确界。"); },
  "rt-draw0":()=>{ const pts=S.rt.pts||[]; const fn=x=>(x+1)*(x+1);
+   const endErr=pts.length?endCheck(pts,fn,-1,1,S.rt.end0.l,S.rt.end0.r,"open","closed"):"";
    if(!pts.length) fb("bad","还没有复画：先在空白网格落点。");
+   else if(endErr) fb("bad",endErr);
    else if(pts.some(pt=>pt[0]<-1.01||pt[0]>1.01||Math.abs(pt[1]-fn(pt[0]))>0.26)) fb("bad","有落点不在曲线上或不在定义域内，逐个核对。");
-   else if(pts.some(pt=>Math.abs(pt[0]+1)<=0.01))
-     fb("bad","左端 (−1,0) 不在定义域内，不能用普通落点画到端点；用图端点标记标空心。");
-   else if(S.rt.end0.l!=="open"||S.rt.end0.r!=="closed")
-     fb("bad","图上端点开闭未标对：左端取不到标空心，右端取到标实心。");
-   else if(!pts.some(pt=>Math.abs(pt[0]-1)<=0.01)||!pts.some(pt=>pt[0]>-0.99&&pt[0]<0.99))
-     fb("bad","还缺图：右端与中间分支都要落点。");
+   else if(!pts.some(pt=>pt[0]>-0.99&&pt[0]<0.99))
+     fb("bad","还缺图：中间分支也要落点。");
    else { S.rt.drawn=true; fb("good","隔日复画通过。再写值域与两句话。"); } },
- "rt-draw1":()=>{ const err=ptsCheck(S.rt.pts2||[],x=>4-x*x,-2,2,[0,4],{leftOpen:true,rightOpen:true})
-   ||((S.rt.pts2||[]).some(pt=>Math.abs(pt[0]+2)<=0.01)?"左端 (−2,0) 不在定义域内，不能用普通落点画到端点；用图端点标记标空心。":"")
-   ||(S.rt.end1.l==="open"&&S.rt.end1.r==="open"?"":"图上端点开闭未标对：两端都取不到，须标空心。");
+ "rt-draw1":()=>{ const err=endCheck(S.rt.pts2||[],x=>4-x*x,-2,2,S.rt.end1.l,S.rt.end1.r,"open","open")
+   ||ptsCheck(S.rt.pts2||[],x=>4-x*x,-2,2,[0,4],{leftOpen:true,rightOpen:true});
    if(err) fb("bad",err); else { S.rt.drawn2=true; fb("good","隔周复画通过。再逐句判断。"); } },
  "toggle-test":()=>{ if(!S.test){ if(!(parentEntry||parentRevealed)) return;
     snapshot=JSON.stringify(S); S.test=true;
@@ -778,7 +794,7 @@ const ACTIONS={
    else { markDone("q5",0);
      fb("good","对：最紧界限由值域长度决定；半开时高度差取不到上确界，但最小的 d 仍是该上确界。"); } },
  "q6-checkA":()=>{ const q=S.q6;
-   const err=ptsCheck(q.pts||[],f,0,3,[1,0])||(q.endA.l==="closed"&&q.endA.r==="closed"?"":"图上端点开闭未标对：[0,3] 两端都取到，须在图上标实心。");
+   const err=endCheck(q.pts||[],f,0,3,q.endA.l,q.endA.r,"closed","closed")||ptsCheck(q.pts||[],f,0,3,[1,0]);
    if([q.loA,q.hiA,q.loHalf,q.hiHalf].some(numFmtBad)) fb("bad","格式不对：值域端点可填小数或分数。");
    else if(err) fb("bad",err);
    else if(!rangeOk(q.loA,q.hiA,q.loOpenA,q.hiOpenA,0,4,"closed","closed"))
@@ -787,7 +803,7 @@ const ACTIONS={
      fb("bad","半开值域不对：只挖右端点，上端高度的来源只剩被删的那一个。");
    else { markDone("q6",0); q.stage=1; fb("good","A 对：落点逐个核验通过。进入 B：方向与端点一起换。"); } },
  "q6-checkB":()=>{ const q=S.q6;
-   const err=ptsCheck(q.ptsB||[],x=>3-(x+1)*(x+1),-3,0,[-1,3],{rightOpen:true})||(q.endB.l==="closed"&&q.endB.r==="open"?"":"图上端点开闭未标对：左端取到标实心，右端 (0,2) 取不到须标空心，不能用普通落点代替。");
+   const err=endCheck(q.ptsB||[],x=>3-(x+1)*(x+1),-3,0,q.endB.l,q.endB.r,"closed","open")||ptsCheck(q.ptsB||[],x=>3-(x+1)*(x+1),-3,0,[-1,3],{rightOpen:true});
    if([q.loB,q.hiB,q.eqHiB].concat(q.crit).some(numFmtBad)) fb("bad","格式不对：可填小数或分数。");
    else if(err) fb("bad",err);
    else if(!rangeOk(q.loB,q.hiB,q.loOpenB,q.hiOpenB,-1,3,"closed","closed"))

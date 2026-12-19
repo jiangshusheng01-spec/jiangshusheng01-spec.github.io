@@ -127,10 +127,19 @@ function fresh(){return{stage:0,done:[0,0,0,0,0,0,0],test:false,notesOpen:false,
  q3:{pred:"",locked:false,w1:"",w2:"",h1:"",h2:"",sq:"",sqa:"",maxw:"",maxh:"",maxs:""},
  q4:{pred:"",locked:false,c:3,x:1,cand:false,bx:"",bs:"",frames:[],c0:"",p1:"",p2:"",zero:"",r1x:"",r1s:"",r2x:"",r2s:""},
  q5:{pred:"",first:"",locked:false,sw:"",sat:"",maxx:"",maxs:"",ea:"",eb:""},
- q6:{ptsA:[],aw:"",ah:"",as:"",ptsB:[],bh:"",bmaxw:"",bmaxs:"",bw1:"",bw2:""},
+ q6:{view:"A",ptsA:[],aw:"",ah:"",as:"",ptsB:[],bh:"",bmaxw:"",bmaxs:"",bw1:"",bw2:""},
  rt:{stage:0,a1:"",a2:"",a3:"",b1:"",b2:"",b3:"",b4:"",pts0:[],pts1:[],done0:0,done1:0}};}
 let S=fresh(); let snapshot=null;
-try{const r=localStorage.getItem("quad10-v1");if(r){const p=JSON.parse(r);if(p&&p.q1)S=Object.assign(fresh(),p);}}catch(e){}
+function sanitize(base,v){if(Array.isArray(base))return Array.isArray(v)?v.filter(x=>x!=null&&(typeof x!=="object"||Array.isArray(x))):base;
+ if(base&&typeof base==="object"){const o={};for(const k in base)o[k]=sanitize(base[k],v&&typeof v==="object"?v[k]:undefined);return o;}
+ if(typeof base==="number")return typeof v==="number"&&isFinite(v)?v:base;
+ if(typeof base==="boolean")return typeof v==="boolean"?v:base;
+ if(typeof base==="string")return typeof v==="string"?v:(typeof v==="number"&&isFinite(v)?String(v):base);
+ return v===undefined?base:v;}
+try{const r=localStorage.getItem("quad10-v1");if(r){const p=JSON.parse(r);if(p&&p.q1){S=sanitize(fresh(),p);
+ S.stage=Math.max(0,Math.min(6,S.stage|0));S.test=false;
+ for(const k of["q6","rt"])for(const f of["ptsA","ptsB","pts0","pts1"])if(S[k][f])S[k][f]=S[k][f].filter(pt=>Array.isArray(pt)&&isFinite(pt[0])&&isFinite(pt[1]));
+ if(!S.q6.view)S.q6.view="A";}}}catch(e){S=fresh();}
 function save(){if(!S.test){try{localStorage.setItem("quad10-v1",JSON.stringify(S));}catch(e){}}}
 const esc=s=>String(s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;");
 function num(v){if(v==null)return NaN;let s=String(v).trim().replace(/−/g,"-").replace(/\s+/g,"");if(!s)return NaN;
@@ -443,7 +452,7 @@ const acts={
   if(!eq(q.bx,3)||!eq(q.bs,7.5))return fb("q4","bad","限宽 3 时可行域里最高点贴在哪里？把宽代回面积核对。");
   if(!q.frames.some(c=>c>0&&c<4)||!q.frames.some(c=>Math.abs(c-4)<0.05)||!q.frames.some(c=>c>4))
    return fb("q4","bad","挡板帧还不够：分界以下、恰好在分界、以上都要存帧。");
-  if(!eq(q.r1x,2)||!eq(q.r1s,7)||!eq(q.r2x,4)||!eq(q.r2s,8))
+  if(!eq(q.r1x,2)||!eq(q.r1s,6)||!eq(q.r2x,4)||!eq(q.r2s,8))
    return fb("q4","bad","空白坐标记录不对：把 c=2 与 c=6 的最优宽和面积分别代回核对。");
   if(!eq(q.c0,4))return fb("q4","bad","限制失效的位置不对：挡板放到哪里刚好放行原最优点？");
   if(q.p1!=="c"||q.p2!=="vertex")return fb("q4","bad","分界两侧最优点贴的位置判断反了，对照你存的帧。");
@@ -493,7 +502,8 @@ document.addEventListener("click",ev=>{
  const svg=ev.target.closest("#areaSvg");
  if(svg&&(S.stage===5||S.stage===6)){const r=svg.getBoundingClientRect();const view=svg.dataset.click;
   const xmax=view==="B"||view==="rt1"?6:view==="rt0"?10:8,ymax=view==="rt1"?20:10;
-  const px=(ev.clientX-r.left)/r.width*560,py=(ev.clientY-r.top)/r.height*340;
+  const sc=Math.min(r.width/560,r.height/340),ox2=(r.width-560*sc)/2,oy2=(r.height-340*sc)/2;
+  const px=(ev.clientX-r.left-ox2)/sc,py=(ev.clientY-r.top-oy2)/sc;
   const x=Math.round(((px-60)/(460/xmax))*2)/2,y=Math.round(((290-py)/(240/ymax))*2)/2;
   if(x>=0&&x<=xmax&&y>=0&&y<=ymax){const pts=view==="B"?S.q6.ptsB:view==="rt0"?S.rt.pts0:view==="rt1"?S.rt.pts1:S.q6.ptsA;
    const idx=pts.findIndex(p=>p[0]===x&&p[1]===y);

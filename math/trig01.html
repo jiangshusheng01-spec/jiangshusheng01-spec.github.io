@@ -86,7 +86,12 @@
   .paintbar button.sel{ background:var(--good-soft); border-color:var(--good); font-weight:700; }
   .notebook{ line-height:1.8; font-size:15px; }
   .hidden{ display:none !important; }
-</style><body>
+</style>
+<style>/* 滚动保持：反馈粘在屏幕底部可见，不再 scrollIntoView 拽到页尾 */
+html,body{overflow-anchor:none}
+.feedback.show{position:sticky;bottom:10px;z-index:35;box-shadow:0 4px 18px rgba(20,50,66,.22)}
+</style>
+<body>
 <div class="topbar">
   <span class="crumb" id="crumb">三角函数 · <b>第一节 弧度制</b></span>
   <span class="spacer"></span>
@@ -1742,7 +1747,7 @@ document.addEventListener("click",ev=>{
   const preKeys=attemptKeysFor(act.dataset.act);
   ACTIONS[act.dataset.act](act.dataset.arg); recordAttempt(act.dataset.act,preSig,FB.txt,preEmpty,preKeys); render();
    if(act.dataset.act==="pi"){ const el=document.querySelector('[data-num="'+act.dataset.arg+'"]');
-     if(el){ el.focus(); el.setSelectionRange(el.value.length,el.value.length); } } }
+     if(el){ try{el.focus({preventScroll:true});}catch(e){el.focus();} el.setSelectionRange(el.value.length,el.value.length); } } }
 });
 let tfDrag=false;
 document.addEventListener("pointerdown",ev=>{
@@ -1759,7 +1764,7 @@ document.addEventListener("input",ev=>{
  if(n){ const old=getPath(n.dataset.num); setPath(n.dataset.num,n.value);
    if(String(old)!==n.value){ revokeForPath(n.dataset.num); render();
      const el=document.querySelector('[data-num="'+n.dataset.num+'"]');
-     if(el){ el.focus(); el.setSelectionRange(el.value.length,el.value.length); } }
+     if(el){ try{el.focus({preventScroll:true});}catch(e){el.focus();} el.setSelectionRange(el.value.length,el.value.length); } }
    save(); return; }
  const r=ev.target.closest("[data-range]");
  if(r){ setPath(r.dataset.range,Number(r.value));
@@ -1793,6 +1798,32 @@ window.__trig01={state:()=>S,render,notesHTML,num,angleDeg,piNum,tfDone,arcPtsCh
  addD1Pt:deg=>{S.rt.tfD1.pts.push(deg*Math.PI/180);render();},
  setCur:id=>{S.cur=id;render();}};
 render();
+</script>
+<script>
+/* 滚动保持（同 quad 全章修复，真机反馈：中间操作后窗口滑到最底下）：
+   面板 innerHTML 重建会让浏览器丢失/钳制滚动位置，反馈与回焦还会主动滚。
+   统一在渲染前后保存并恢复窗口与画布栏滚动；切实验（导航）不恢复。 */
+(function(){
+  function snap(){ var g=document.querySelector(".graphcol");
+    return {x:window.scrollX||0,y:window.scrollY||0,g:g?g.scrollTop:0}; }
+  function restore(s){ if(!s)return;
+    try{ if(Math.abs((window.scrollY||0)-s.y)>1||Math.abs((window.scrollX||0)-s.x)>1)
+      window.scrollTo(s.x,s.y); }catch(e){}
+    var g=document.querySelector(".graphcol");
+    if(g&&Math.abs(g.scrollTop-s.g)>1)g.scrollTop=s.g; }
+  function expKey(){ try{ var q=window.__trig01; if(!q||!q.state)return "";
+      return String(q.state().cur); }catch(e){return "";} }
+  var lastCur=expKey();
+  ["render"].forEach(function(name){
+    var orig=window[name]; if(typeof orig!=="function"||orig.__scrollKeep)return;
+    var wrapped=function(){ var s=snap(),k0=expKey(),nav=(k0!==lastCur),r=orig.apply(this,arguments);
+      lastCur=expKey();
+      if(!nav&&lastCur===k0){ restore(s);
+        if(window.requestAnimationFrame)requestAnimationFrame(function(){restore(s);}); }
+      return r; };
+    wrapped.__scrollKeep=true; window[name]=wrapped; });
+  window.__scrollKeep={snap:snap,restore:restore};
+})();
 </script>
 </body>
 </html>

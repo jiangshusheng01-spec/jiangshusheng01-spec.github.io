@@ -86,7 +86,12 @@
   .paintbar button.sel{ background:var(--good-soft); border-color:var(--good); font-weight:700; }
   .notebook{ line-height:1.8; font-size:15px; }
   .hidden{ display:none !important; }
-</style><body>
+</style>
+<style>/* 滚动保持：反馈粘在屏幕底部可见，不再 scrollIntoView 拽到页尾 */
+html,body{overflow-anchor:none}
+.feedback.show{position:sticky;bottom:10px;z-index:35;box-shadow:0 4px 18px rgba(20,50,66,.22)}
+</style>
+<body>
 <div class="topbar">
   <span class="crumb" id="crumb">三角函数 · <b>第二节 任意角与终边</b></span>
   <span class="spacer"></span>
@@ -949,7 +954,7 @@ const ACTS={
   setPath(arg,v.startsWith("-")?v.slice(1):"-"+v); onEdit(arg); },
  "pi":arg=>{ setPath(arg,String(getPath(arg)||"")+"π"); onEdit(arg);
   render(); const el=document.querySelector('[data-num="'+arg+'"]');
-  if(el){ el.focus(); el.setSelectionRange(el.value.length,el.value.length); } return; },
+  if(el){ try{el.focus({preventScroll:true});}catch(e){el.focus();} el.setSelectionRange(el.value.length,el.value.length); } return; },
  "q1-lock":()=>{ const q=S.q1;
   if(!q.pred){ fb("bad","先选一个预测再锁定。"); return; }
   q.locked=true; q.firstPred=q.pred; markDone("q1",0);
@@ -1250,7 +1255,7 @@ document.addEventListener("input",ev=>{
  if(numEl){ setPath(numEl.dataset.num,numEl.value); onEdit(numEl.dataset.num);
   const pos=numEl.selectionStart; render();
   const el=document.querySelector('[data-num="'+numEl.dataset.num+'"]');
-  if(el){ el.focus(); try{el.setSelectionRange(pos,pos);}catch(e){} } return; }
+  if(el){ try{el.focus({preventScroll:true});}catch(e){el.focus();} try{el.setSelectionRange(pos,pos);}catch(e){} } return; }
  const rangeEl=ev.target.closest("[data-range]");
  if(rangeEl){ const path=rangeEl.dataset.range, v=Number(rangeEl.value);
   if(path==="q7.net") q7TurnTo(v);
@@ -1276,6 +1281,32 @@ migrateRtDue();
 window.__trig02={state:()=>S,render,setCur:id=>{S.cur=id;render();},notesHTML,num,angleDeg,quadrant,checkPts,
  parseRad,unwrapDeg,unwrapRad,q7TurnTo,q7DragRaw,routeFit,oppositeAmount,pathLength,exactDeg,exactSetOk,exactSameTerminal,exactEqDeg};
 render();
+</script>
+<script>
+/* 滚动保持（同 quad 全章修复，真机反馈：中间操作后窗口滑到最底下）：
+   面板 innerHTML 重建会让浏览器丢失/钳制滚动位置，反馈与回焦还会主动滚。
+   统一在渲染前后保存并恢复窗口与画布栏滚动；切实验（导航）不恢复。 */
+(function(){
+  function snap(){ var g=document.querySelector(".graphcol");
+    return {x:window.scrollX||0,y:window.scrollY||0,g:g?g.scrollTop:0}; }
+  function restore(s){ if(!s)return;
+    try{ if(Math.abs((window.scrollY||0)-s.y)>1||Math.abs((window.scrollX||0)-s.x)>1)
+      window.scrollTo(s.x,s.y); }catch(e){}
+    var g=document.querySelector(".graphcol");
+    if(g&&Math.abs(g.scrollTop-s.g)>1)g.scrollTop=s.g; }
+  function expKey(){ try{ var q=window.__trig02; if(!q||!q.state)return "";
+      return String(q.state().cur); }catch(e){return "";} }
+  var lastCur=expKey();
+  ["render"].forEach(function(name){
+    var orig=window[name]; if(typeof orig!=="function"||orig.__scrollKeep)return;
+    var wrapped=function(){ var s=snap(),k0=expKey(),nav=(k0!==lastCur),r=orig.apply(this,arguments);
+      lastCur=expKey();
+      if(!nav&&lastCur===k0){ restore(s);
+        if(window.requestAnimationFrame)requestAnimationFrame(function(){restore(s);}); }
+      return r; };
+    wrapped.__scrollKeep=true; window[name]=wrapped; });
+  window.__scrollKeep={snap:snap,restore:restore};
+})();
 </script>
 </body>
 </html>

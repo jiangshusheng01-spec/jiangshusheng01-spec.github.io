@@ -97,7 +97,12 @@
   .prop-table .cell-lab{ font-size:14.5px; color:var(--muted); white-space:nowrap; }
   .prop-table input{ width:100%; }
   .hidden{ display:none !important; }
-</style><body>
+</style>
+<style>/* 滚动保持：反馈粘在屏幕底部可见，不再 scrollIntoView 拽到页尾 */
+html,body{overflow-anchor:none}
+.feedback.show{position:sticky;bottom:10px;z-index:35;box-shadow:0 4px 18px rgba(20,50,66,.22)}
+</style>
+<body>
 <div class="topbar">
   <span class="crumb" id="crumb">三角函数 · <b>第六节 性质</b></span>
   <span class="spacer"></span>
@@ -1113,7 +1118,7 @@ document.addEventListener("click",ev=>{
    const val=cur.value.slice(0,at)+sym.dataset.sym+cur.value.slice(at);
    setPath(path,val); onEdit(path); render();
    const el=document.querySelector('[data-input="'+path+'"]');
-   if(el){ el.focus(); el.setSelectionRange(at+sym.dataset.sym.length,at+sym.dataset.sym.length); } }
+   if(el){ try{el.focus({preventScroll:true});}catch(e){el.focus();} el.setSelectionRange(at+sym.dataset.sym.length,at+sym.dataset.sym.length); } }
   return; }
  const nav=ev.target.closest("[data-nav]");
  if(nav&&!nav.disabled){ if(exitLocked()&&nav.dataset.nav!==S.cur) return; S.cur=nav.dataset.nav; FB={cls:"",txt:""}; render(); return; }
@@ -1203,7 +1208,7 @@ document.addEventListener("input",ev=>{
  if(txt){ const path=txt.dataset.input, at=txt.selectionStart;
   setPath(path,txt.value); onEdit(path); render();
   const el=document.querySelector('[data-input="'+path+'"]');
-  if(el){ el.focus(); if(at!=null) el.setSelectionRange(at,at); }
+  if(el){ try{el.focus({preventScroll:true});}catch(e){el.focus();} if(at!=null) el.setSelectionRange(at,at); }
   return; }
  const rangeEl=ev.target.closest("[data-range]");
  if(rangeEl){ const rp=rangeEl.dataset.range;
@@ -1225,6 +1230,32 @@ migrateRtDue();
 legacyEvidenceCheck();
 window.__trig06={state:()=>S,render,setCur:id=>{S.cur=id;render();},notesHTML,curveErr,curveMinPts,interpAt};
 render();
+</script>
+<script>
+/* 滚动保持（同 quad 全章修复，真机反馈：中间操作后窗口滑到最底下）：
+   面板 innerHTML 重建会让浏览器丢失/钳制滚动位置，反馈与回焦还会主动滚。
+   统一在渲染前后保存并恢复窗口与画布栏滚动；切实验（导航）不恢复。 */
+(function(){
+  function snap(){ var g=document.querySelector(".graphcol");
+    return {x:window.scrollX||0,y:window.scrollY||0,g:g?g.scrollTop:0}; }
+  function restore(s){ if(!s)return;
+    try{ if(Math.abs((window.scrollY||0)-s.y)>1||Math.abs((window.scrollX||0)-s.x)>1)
+      window.scrollTo(s.x,s.y); }catch(e){}
+    var g=document.querySelector(".graphcol");
+    if(g&&Math.abs(g.scrollTop-s.g)>1)g.scrollTop=s.g; }
+  function expKey(){ try{ var q=window.__trig06; if(!q||!q.state)return "";
+      return String(q.state().cur); }catch(e){return "";} }
+  var lastCur=expKey();
+  ["render"].forEach(function(name){
+    var orig=window[name]; if(typeof orig!=="function"||orig.__scrollKeep)return;
+    var wrapped=function(){ var s=snap(),k0=expKey(),nav=(k0!==lastCur),r=orig.apply(this,arguments);
+      lastCur=expKey();
+      if(!nav&&lastCur===k0){ restore(s);
+        if(window.requestAnimationFrame)requestAnimationFrame(function(){restore(s);}); }
+      return r; };
+    wrapped.__scrollKeep=true; window[name]=wrapped; });
+  window.__scrollKeep={snap:snap,restore:restore};
+})();
 </script>
 </body>
 </html>

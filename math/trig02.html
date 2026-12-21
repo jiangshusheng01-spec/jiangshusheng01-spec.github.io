@@ -125,7 +125,7 @@ const $=s=>document.querySelector(s);
    [0,2π) 内同终边角 -5π/2+4π=3π/2；须留轨迹过程，只报终点不算。 */
 const EXPS=[
  {id:"q1",name:"实验一 拖终边转多圈",steps:["预测锁定","存帧对比"]},
- {id:"q2",name:"实验二 同一终边三个角",steps:["构造三个角","判断相等"]},
+ {id:"q2",name:"实验二 同一终边三个角",steps:["构造三个角","判断相等","充分必要反例"]},
  {id:"q7",name:"实验三 终边相同，走法不同",steps:["三条走法","退回判断","归纳集合"]},
  {id:"q3",name:"实验四 象限与轴线角",steps:["逐个判定","构造轴线角"]},
  {id:"q4",name:"实验五 参数轴插旗",steps:["自己插旗","写出集合"]},
@@ -134,7 +134,7 @@ const EXPS=[
  {id:"rt",name:"延迟复测",steps:["隔日复测","隔周复测 D7"]}];
 function fresh(){return{cur:"q1",test:false,notesOpen:false,hints:{},attempts:{},attemptSigs:{},rtDue1:null,rtDue7:null,done:{},stepsDone:{},
  q1:{deg:60,pred:"",locked:false,firstPred:"",frames:[],concl:""},
- q2:{a:["","",""],judge:""},
+ q2:{a:["","",""],judge:"",ce1:"",ce2:"",cond:""},
  q7:{net:0,total:0,path:[0],saved:[],retreat:null,judge:"",base:"",period:"",revealed:false},
  q3:{cls:["","","",""],axis:""},
  q4:{flagIn:"",flags:[],base:"",period:""},
@@ -161,6 +161,9 @@ try{const raw=localStorage.getItem("trig02-v1"); if(raw){const p=JSON.parse(raw)
    if(S.q6.stage>1) S.q6.stage=S.stepsDone["q6:0"]?1:0; }
   if(S.rt.d7Saved==null){ delete S.stepsDone["rt:1"]; delete S.done.rt;
    if(S.rt.stage>1) S.rt.stage=S.stepsDone["rt:0"]?1:0; }
+  if(S.done.q2&&!(S.q2.ce1&&S.q2.ce2&&S.q2.cond)){ delete S.done.q2; delete S.stepsDone["q2:2"]; }
+  if(Array.isArray(S.q7.saved)) S.q7.saved=S.q7.saved.map(sv=>sv&&sv.kind?sv:
+   Object.assign({},sv,{kind:sv.net<0?"cw":sv.net>360?"ccw2":"ccw1"}));
   if(!EXPS.some(e=>e.id===S.cur)) S.cur="q1"; }}}catch(e){}
 function save(){ if(!S.test){try{localStorage.setItem("trig02-v1",JSON.stringify(S));}catch(e){}} }
 function esc(s){return String(s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;");}
@@ -276,9 +279,11 @@ function stateSig(){ const raw=JSON.stringify(S,(k,v)=>
  return h.toString(36)+":"+raw.length; }
 function panelEmpty(){ const nums=[...document.querySelectorAll("#panel input[data-num],#panel input[data-bind]")]
   .filter(el=>el.type!=="range");
- return nums.length>0&&nums.every(el=>!String(el.value).trim())
+ const graphEvidence=S.q1.frames.length||S.q7.saved.length||S.q4.flags.length||
+  S.q6.pts.length||S.q6.bRoutes.some(v=>v!=null)||S.rt.d7Path.length>1;
+ return !graphEvidence&&nums.length>0&&nums.every(el=>!String(el.value).trim())
   &&!document.querySelector("#panel .chip.sel"); }
-function recordAttempt(act,preSig,fbTxt,empty){ if(S.test||empty) return;
+function recordAttempt(act,preSig,fbTxt,empty){ if(empty) return; /* 家长仿真只豁免到期，提示门控照常 */
  if(!/check|lock|guess|flags|sets|bands/.test(act)) return;
  if(/格式不对|还有空格|都要填|都选完|先选|先预测|先填|先定一个|先自己选|还没有|先移动两个动点|先标半圈|先猜哪个|先在空参数尺|先在统一画布|先在同一横线|先完成一次攻防|先完成三条走法|先把 r 收缩|先把两根|先亲手/.test(fbTxt||"")) return;
  attemptKeysFor(act).forEach(key=>{ const arr=S.attemptSigs[key]||(S.attemptSigs[key]=[]);
@@ -286,15 +291,15 @@ function recordAttempt(act,preSig,fbTxt,empty){ if(S.test||empty) return;
   S.attempts[key]=(S.attempts[key]||0)+1; }); }
 function hintGate(key){ const n=S.hints[key]||0, cap=hintCap(key);
  if(n>=cap) return cap===1?"出口与复测最多一级提示。":"提示已用满三级。";
- if(!S.test&&(S.attempts[key]||0)<=n)
+ if((S.attempts[key]||0)<=n)
   return "提示还没解锁：先自己提交一次可判的答案（空交、格式错、同一内容重复交不算），再来要提示。每多一级提示，要再提交一次。";
  return ""; }
 function rtActionBlocked(act){ return !S.test&&!S.done.rt&&!rtDueNow()
  &&(/^(rt-|tfD1-)/.test(act)&&!/clear|undo/.test(act)); }
 
 const HINTS={
- q1:["终边转满一圈回到哪里？角的数值变了多少？","比较相差 360° 的两帧：终边位置、象限、数值各怎样？","终边只记得余数，角的数值记得圈数。"],
- q2:["在 60° 上加或减整圈，终边动不动？","一个取负角，一个超过 360°，都与 60° 相差整圈的倍数。","终边相同只说明相差 k·360°，角本身不相等。"],
+ q1:["终边转满一圈回到哪里？角的数值变了多少？","找两帧终边重合的，自己算它们的数值之差，再看象限。","终边只记得停在哪里，角的数值记得转了几圈。"],
+ q2:["在 60° 上加或减整圈，终边动不动？","一个取负角，一个超过 360°，都与 60° 相差整圈的倍数。","推翻一个方向，只需一个满足前提却不满足结论的角；两个方向各找一个。"],
  q3:["先把角减去整圈，余数落在哪一段？","余数恰好是 0°、90°、180°、270° 时终边在坐标轴上。","轴线角不属于任何象限。"],
  q4:["从 60° 出发，向左右各走整圈，落在范围内的有几个？","相邻两面旗相差多少度？","集合写成 60°+k·360°，k 取整数。"],
  q5:["加减整圈把角搬进 0° 到 360° 之间，终边不变。","180° 与 -180° 的终边在哪里？数值相等吗？","化简只改代表角，不改终边；边界代表不唯一。"],
@@ -312,7 +317,7 @@ const HINTS={
 function hintHTML(id){ const n=S.hints[id]||0, cap=hintCap(id); let h="";
  for(let i=0;i<n;i++) h+='<div class="feedback info show">提示'+(i+1)+'：'+HINTS[id][i]+'</div>';
  if(n>0) h+='<div class="sub">用过提示后，本实验不记独立完成。</div>';
- if(n<cap){ const ready=S.test||(S.attempts[id]||0)>n;
+ if(n<cap){ const ready=(S.attempts[id]||0)>n;
   h+='<div class="inrow"><button class="btn small" data-act="hint" data-arg="'+id+'">'
    +(ready?"我卡住了，给我一个方向":"提示（先提交一次自己的答案后解锁）")+'</button></div>'; }
  else if(cap===1) h+='<div class="sub">出口与复测最多一级提示。</div>';
@@ -519,12 +524,13 @@ function panelQ1(){ const q=S.q1;
  let h='<h2>实验一 拖终边转多圈</h2>'+progressHTML("q1");
  h+='<div class="known">始边与 x 轴正半轴重合。拖动 θ 让终边转起来，可以超过一圈，也可以反方向转。</div>';
  if(!q.locked){
-  h+='<div class="task"><p>先预测：θ 从 60° 转到 420°，终边位置会怎样？锁定后再拖动验证。</p></div>';
-  h+='<div class="inrow">'+chip("q1.pred","same","回到同一位置",q.pred==="same")+
-    chip("q1.pred","diff","停在不同位置",q.pred==="diff")+'</div>';
+  h+='<div class="task"><p>先预测：从 60° 出发，让终边转满一圈再回到原来的方向，此时终边位置与 θ 的数值会怎样？锁定后再拖动验证。</p></div>';
+  h+='<div class="inrow">'+    chip("q1.pred","same","终边回到同一位置，θ 数值变大",q.pred==="same")+
+    chip("q1.pred","diff","终边停在不同位置",q.pred==="diff")+
+    chip("q1.pred","value-same","终边与 θ 数值都不变",q.pred==="value-same")+'</div>';
   h+='<div class="inrow"><button class="btn primary" data-act="q1-lock">锁定预测</button></div>';
  } else {
-  h+='<div class="task"><p>拖动 θ，至少保存三帧，其中要有两帧相差恰好 360°，再判断什么记得圈数。</p></div>';
+  h+='<div class="task"><p>拖动 θ，至少保存三帧，其中要有两帧终边重合但 θ 数值不同（自己算一算它们相差多少），再判断什么记得圈数。</p></div>';
   h+='<label>θ='+fmt(q.deg)+'°<input type="range" min="-360" max="720" step="30" data-range="q1.deg" value="'+q.deg+'"></label>';
   h+='<div class="inrow"><button class="btn" data-act="q1-save">保存这一帧</button></div>';
   h+=framesText(q.frames,f=>"θ="+fmt(f)+"°");
@@ -543,6 +549,14 @@ function panelQ2(){ const q=S.q2;
  h+='<div class="inrow"><span>这三个角彼此：</span>'+
    chip("q2.judge","diff","终边相同但角不相等",q.judge==="diff")+
    chip("q2.judge","same","角也相等",q.judge==="same")+'</div>';
+ h+='<div class="task"><p>充分与必要：记条件 P 为「θ 大于一整圈」，条件 Q 为「θ 与 60° 终边相同」。自己构造两个反例角——一个满足 P 却不满足 Q，一个满足 Q 却不满足 P——再判断 P 是 Q 的什么条件。</p></div>';
+ h+='<div class="inrow">'+numInput("q2.ce1",q.ce1,"反例一（满足 P、不满足 Q）θ =",true)+'<span>度，或弧度</span></div>';
+ h+='<div class="inrow">'+numInput("q2.ce2",q.ce2,"反例二（满足 Q、不满足 P）θ =",true)+'<span>度，或弧度</span></div>';
+ h+='<div class="inrow"><span>P 是 Q 的：</span>'+
+   chip("q2.cond","suff","充分不必要条件",q.cond==="suff")+
+   chip("q2.cond","iff","充要条件",q.cond==="iff")+
+   chip("q2.cond","neither","既不充分也不必要条件",q.cond==="neither")+
+   chip("q2.cond","nec","必要不充分条件",q.cond==="nec")+'</div>';
  h+='<div class="inrow"><button class="btn primary" data-act="q2-check">提交判断</button></div>';
  return h+fbHTML()+hintHTML("q2"); }
 function panelQ7(){ const q=S.q7;
@@ -551,10 +565,17 @@ function panelQ7(){ const q=S.q7;
  h+='<div class="task"><p>先转到终边正上方，保存这条走法；保持终点不变，再找一条反方向的走法和一条多转一圈的走法，逐条保存。三条走法的方向与圈数都要有变化。</p></div>';
  h+='<label>净转角 θ='+fmt(q.net)+'°（'+fmtRadFromDeg(q.net)+' rad）　累计路程 Σ|Δθ|='+fmt(q.total)+'°'+
   '<input type="range" min="-720" max="1080" step="15" data-range="q7.net" value="'+q.net+'"></label>';
- h+='<div class="inrow"><button class="btn" data-act="q7-save">保存当前走法</button>'+
-  '<button class="btn" data-act="q7-retreat">沿原路退回 90°</button>'+
-  '<button class="btn" data-act="q7-reset">重置走法</button></div>';
- h+=framesText(q.saved,(sv,i)=>"走法"+(i+1)+" θ="+fmt(sv.net)+"°（"+fmtRadFromDeg(sv.net)+" rad）");
+ const retreatAmt=Math.min(90,Math.abs(q.net));
+ h+='<div class="inrow"><button class="btn" data-act="q7-retreat">'
+  +(q.net===0?"沿原路退回（先转出走法）":"沿原路退回 "+fmt(retreatAmt)+"°")+'</button>'+
+  '<button class="btn" data-act="q7-reset">重置当前走法</button></div>';
+ h+='<div class="task"><p>三种走法分别锁定构造：每种先把终边转到正上方，再点对应按钮锁定；锁错可删除后重选，回看可把当前终边载入该走法。</p></div>';
+ [["ccw1","逆时针不到一圈"],["cw","顺时针（反方向）"],["ccw2","逆时针超过一圈"]].forEach(([kind,label])=>{
+  const sv=q.saved.find(x=>x.kind===kind);
+  h+='<div class="inrow"><span>'+label+'：'+(sv?"已锁定 θ="+fmt(sv.net)+"°（"+fmtRadFromDeg(sv.net)+" rad）":"未锁定")+'</span>'+
+   '<button class="btn small" data-act="q7-save-kind" data-arg="'+kind+'">'+(sv?"重新锁定为当前走法":"锁定当前走法")+'</button>'+
+   (sv?'<button class="btn small" data-act="q7-load-route" data-arg="'+kind+'">回看</button>'+
+       '<button class="btn small" data-act="q7-del-route" data-arg="'+kind+'">删除</button>':"")+'</div>'; });
  if(q.retreat) h+='<div class="progress">退回记录：净转角 '+fmt(q.retreat.beforeNet)+'° → '+fmt(q.retreat.afterNet)+
   '°；累计路程 '+fmt(q.retreat.beforeTotal)+'° → '+fmt(q.retreat.afterTotal)+'°。</div>';
  h+='<div class="inrow"><button class="btn primary" data-act="q7-checkPaths">提交三条走法</button></div>';
@@ -725,14 +746,14 @@ const ACTS={
   fb("info","预测已锁定，首份猜想保留。拖动 θ 存帧验证。"); },
  "q1-save":()=>{ const q=S.q1;
   if(q.frames.some(f=>near(f,q.deg))){ fb("bad","这一帧已经存过，换一个 θ 再存。"); return; }
-  q.frames.push(q.deg); fb("info","已存帧 θ="+fmt(q.deg)+"°，终边余数 "+fmt(rem360(q.deg))+"°。"); },
+  q.frames.push(q.deg); fb("info","已存帧 θ="+fmt(q.deg)+"°。"); },
  "q1-check":()=>{ const q=S.q1;
-  const pair=q.frames.some(a=>q.frames.some(b=>near(Math.abs(a-b),360)));
-  if(q.frames.length<3||!pair) fb("bad","证据不够：至少三帧，且要有两帧相差恰好 360°。");
-  else if(q.concl!=="value") fb("bad","看相差 360° 的两帧：终边和象限都一样，什么不一样？");
-  else { markDone("q1",1); fb("good","对：终边只记得余数，角的数值记得转了几圈。"); } },
+  const pair=q.frames.some(a=>q.frames.some(b=>a!==b&&near(rem360(a),rem360(b))));
+  if(q.frames.length<3||!pair) fb("bad","证据不够：至少三帧，且要有两帧终边重合但 θ 数值不同。");
+  else if(q.concl!=="value") fb("bad","看终边重合的两帧：终边和象限都一样，什么不一样？");
+  else { markDone("q1",1); fb("good","对：终边只记得停在哪里，角的数值记得转了几圈。"); } },
  "q2-check":()=>{ const q=S.q2, vals=q.a.map(angleDeg);
-  if(q.a.some(fmtBad)) fb("bad","格式不对：可填度数、分数或 π 表达式，例如 420、π/3、-5π/6。");
+  if(q.a.some(fmtBad)) fb("bad","格式不对：可填度数、分数或 π 表达式。");
   else if(vals.some(v=>!isFinite(v))) fb("bad","三个角都要填。");
   else if(new Set(vals.map(v=>Math.round(v*1e6))).size<3) fb("bad","三个角必须互不相同，终边相同不等于角相等。");
   else if(vals.some(v=>!near(rem360(v),60))) fb("bad","有一个角的终边与 60° 不同：与 60° 的差必须是整圈的倍数。");
@@ -740,7 +761,17 @@ const ACTS={
   else if(!vals.some(v=>v>360)) fb("bad","还要一个超过 360° 的角：多转一圈到同一终边。");
   else if(q.judge!=="diff") fb("bad","三个角数值不同、终边相同，这说明什么？");
   else { markDone("q2",0); markDone("q2",1);
-   fb("good","对：终边相同只说明相差 k·360°，角本身不相等。"); } },
+   const ce1=angleDeg(q.ce1), ce2=angleDeg(q.ce2);
+   if(fmtBad(q.ce1)||fmtBad(q.ce2)) fb("bad","反例角格式不对：可填度数、分数或 π 表达式。");
+   else if(!isFinite(ce1)||!isFinite(ce2)) fb("bad","两个反例角都要填：一个满足 P 不满足 Q，一个满足 Q 不满足 P。");
+   else if(!(ce1>360)||near(rem360(ce1),60))
+    fb("bad","反例一不成立：它要大于一整圈（满足 P），且终边与 60° 不同（不满足 Q）。");
+   else if(!near(rem360(ce2),60)||ce2>360)
+    fb("bad","反例二不成立：它要与 60° 终边相同（满足 Q），且不大于一整圈（不满足 P）。");
+   else if(q.cond!=="neither")
+    fb("bad","两个反例各推翻一个方向：P 推不出 Q，Q 也推不出 P，再判断条件类型。");
+   else { markDone("q2",2);
+    fb("good","对：终边相同只说明相差整圈的倍数；P 既推不出 Q，Q 也推不出 P，是既不充分也不必要条件。"); } } },
  "q3-check":()=>{ const q=S.q3, want=["1","4","axis","axis"];
   if(q.cls.some(v=>!v)) fb("bad","四个角都要判定，轴线角也是一种判定。");
   else if(q.cls.some((v,i)=>v!==want[i])) fb("bad","逐个减整圈看余数：余数在坐标轴方向上时不属于任何象限。");
@@ -771,10 +802,21 @@ const ACTS={
   else if(q.bound!=="same") fb("bad","180° 与 −180° 终边都在 x 轴负半轴，数值相等吗？");
   else { markDone("q5",0); markDone("q5",1);
    fb("good","对：化简只换代表角，终边不变；边界代表不唯一。"); } },
- "q7-save":()=>{ const q=S.q7;
-  if(q.saved.some(sv=>near(sv.net,q.net))){ fb("bad","这条走法已经保存过，换一条方向或圈数不同的走法。"); return; }
-  q.saved.push({net:q.net,total:q.total}); revoke("q7",0);
-  fb("info","已保存走法 θ="+fmt(q.net)+"°（"+fmtRadFromDeg(q.net)+" rad），绳已连到角轴。"); },
+ "q7-save-kind":kind=>{ const q=S.q7;
+  const label={ccw1:"逆时针不到一圈",cw:"顺时针",ccw2:"逆时针超过一圈"}[kind];
+  if(!near(rem360(q.net),90)){ fb("bad","终边还没停在正上方，不能锁定「"+label+"」走法。"); return; }
+  const fit=kind==="cw"?q.net<0:kind==="ccw2"?q.net>360:(q.net>=0&&q.net<360);
+  if(!fit){ fb("bad","当前走法 θ="+fmt(q.net)+"° 不属于「"+label+"」：方向或圈数不对，换一条再锁定。"); return; }
+  q.saved=q.saved.filter(sv=>sv.kind!==kind);
+  q.saved.push({net:q.net,total:q.total,kind}); revoke("q7",0);
+  fb("info","已锁定「"+label+"」走法 θ="+fmt(q.net)+"°（"+fmtRadFromDeg(q.net)+" rad），绳已连到角轴。"); },
+ "q7-del-route":kind=>{ const q=S.q7;
+  q.saved=q.saved.filter(sv=>sv.kind!==kind); revoke("q7",0);
+  fb("info","该走法已删除，可重新转出并锁定。"); },
+ "q7-load-route":kind=>{ const q=S.q7, sv=q.saved.find(x=>x.kind===kind);
+  if(!sv){ fb("bad","这条走法还没有锁定。"); return; }
+  q.net=sv.net; if(q.path[q.path.length-1]!==q.net) q.path.push(q.net);
+  fb("info","回看已锁定走法 θ="+fmt(sv.net)+"°：终边与角轴位置已载入，累计路程不变。"); },
  "q7-retreat":()=>{ const q=S.q7;
   if(q.net===0){ fb("bad","净转角为 0，还没有走法可退回：先转到正上方。"); return; }
   const beforeNet=q.net,beforeTotal=q.total;
@@ -782,18 +824,16 @@ const ACTS={
   q7TurnTo(target);
   q.retreat={beforeNet,afterNet:q.net,beforeTotal,afterTotal:q.total};
   revoke("q7",1);
-  fb("info","已沿原路退回：净转角 "+fmt(beforeNet)+"° → "+fmt(q.net)+
+  fb("info","已沿原路退回 "+fmt(Math.abs(beforeNet-q.net))+"°：净转角 "+fmt(beforeNet)+"° → "+fmt(q.net)+
    "°，累计路程 "+fmt(beforeTotal)+"° → "+fmt(q.total)+"°。"); },
  "q7-reset":()=>{ const q=S.q7;
   q.net=0; q.total=0; q.path=[0]; q.retreat=null; revoke("q7",1);
   fb("info","走法已重置，已保存的三条走法保留。"); },
  "q7-checkPaths":()=>{ const q=S.q7, nets=q.saved.map(sv=>sv.net);
-  if(nets.length<3) fb("bad","证据不够：至少保存三条走法，终边都停在正上方。");
+  const kinds=["ccw1","cw","ccw2"].filter(k=>q.saved.some(sv=>sv.kind===k));
+  if(kinds.length<3) fb("bad","证据不够：三种走法（逆时针不到一圈、顺时针、逆时针超过一圈）要分别锁定，终边都停在正上方。");
   else if(nets.some(v=>!near(rem360(v),90)))
    fb("bad","有一条走法的终边不在正上方：三条终边必须重合。");
-  else if(!nets.some(v=>v<0)) fb("bad","还要一条反方向（顺时针）的走法。");
-  else if(!nets.some(v=>v>360)) fb("bad","还要一条多转一圈的走法。");
-  else if(!nets.some(v=>v>=0&&v<360)) fb("bad","还要一条逆时针不到一圈的走法。");
   else { markDone("q7",0);
    fb("good","对：终边相同，净转角相差整圈的倍数，方向与圈数都记在净转角里。"); } },
  "q7-checkJudge":()=>{ const q=S.q7;
@@ -804,7 +844,7 @@ const ACTS={
    fb("good","对：退回让净转角的绝对值减小，累计路程却继续增加，两量不能互相代替。"); } },
  "q7-checkGeneral":()=>{ const q=S.q7;
   if(fmtBad(q.base)||fmtBad(q.period))
-   fb("bad","格式不对：基准角与周期可填度数、分数或 π 表达式，例如 90 与 360，或 π/2 与 2π。");
+   fb("bad","格式不对：基准角与周期可填度数、分数或 π 表达式。");
   else if(!S.stepsDone["q7:0"]||!S.stepsDone["q7:1"])
    fb("bad","先完成三条走法与退回判断，再归纳集合。");
   else if(!near(rem360(angleDeg(q.base)),90)||!near(angleDeg(q.period),360))
@@ -826,7 +866,7 @@ const ACTS={
   const th1=parseRad(q.bTheta1),l1=parseRad(q.bLen1),
         th2=parseRad(q.bTheta2),l2=parseRad(q.bLen2);
   if([q.bTheta1,q.bLen1,q.bTheta2,q.bLen2].some(radBad))
-   fb("bad","格式不对：转角与弧长可填纯数、分数或 π 表达式，例如 -3/2、2π-1.5。");
+   fb("bad","格式不对：转角与弧长可填纯数、分数或 π 表达式。");
   else if([th1,l1,th2,l2].some(v=>!isFinite(v)))
    fb("bad","两条路线的转角与弧长都要填。");
   else if(q.bRoutes[0]==null||q.bRoutes[1]==null)
@@ -864,7 +904,7 @@ const ACTS={
  "rt-check1":()=>{ const q=S.rt, mark=parseRad(q.d7Mark);
   const target=-5*Math.PI/2, want=3*Math.PI/2;
   if(radBad(q.d7Mark))
-   fb("bad","格式不对：同终边角可填纯数、分数或 π 表达式，例如 3π/2。");
+   fb("bad","格式不对：同终边角可填纯数、分数或 π 表达式。");
   else if(!isFinite(mark)) fb("bad","同终边角要填。");
   else if(q.d7Saved==null)
    fb("bad","还没有画图：亲手画出转过 −5π/2 的轨迹并保存，只报终点不算。");

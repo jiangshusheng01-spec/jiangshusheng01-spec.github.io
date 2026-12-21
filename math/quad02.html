@@ -291,6 +291,43 @@ function F(x){return -x*x+2*x+3;}
 /* 实验四一族曲线：经过点 (0,3)、(3,0) 得 c=3、b=−3a−1 */
 function fam(a,x){return a*x*x-(3*a+1)*x+3;}
 function famVertex(a){var h=(3*a+1)/(2*a);return [h,fam(a,h)];}
+/* 实验四第三个条件：只给仪器读数，证据帧由学生自己保存 */
+var Q4_CONDS={c:"c=3",f1:"f(1)=4",max:"最大值为 4",none:"经过点 (1,1) 且开口向下"};
+function q4Key(k){return k==="redundant"?"c":k==="unique"?"f1":k;}
+function q4Sat(key,a){
+  if(a===0||!isFinite(a))return false;
+  if(key==="c")return true;
+  if(key==="f1")return Math.abs(fam(a,1)-4)<=0.021;
+  if(key==="max")return a<0&&Math.abs(famVertex(a)[1]-4)<=0.06;
+  if(key==="none")return a<0&&Math.abs(fam(a,1)-1)<=0.021;
+  return false;
+}
+function q4Frames(q,key){
+  if(!q.evidence)q.evidence={c:[],f1:[],max:[],none:[]};
+  if(!Array.isArray(q.evidence[key]))q.evidence[key]=[];
+  return q.evidence[key];
+}
+function q4Evidence(q,key){
+  var frames=q4Frames(q,key),pred=q.pred[key]||"",sat=[],brk=[];
+  frames.forEach(function(a){(q4Sat(key,a)?sat:brk).push(a);});
+  var distinctSat=sat.some(function(a,i){return sat.some(function(b,j){return j>i&&Math.abs(a-b)>0.3;});});
+  var satBreak=sat.some(function(a){return brk.some(function(b){return Math.abs(a-b)>0.1;});});
+  var conflict=key==="none"&&frames.some(function(a){return Math.abs(fam(a,1)-1)<=0.021;})&&
+    frames.some(function(a){return a<0&&Math.abs(fam(a,1)-1)>0.1;});
+  var done=false,need="";
+  if(pred==="many"||pred==="two"){done=distinctSat;
+    need="保存两条 a 相差足够大、都满足「"+Q4_CONDS[key]+"」的曲线（已保存满足帧 "+sat.length+" 条）";}
+  else if(pred==="one"){done=satBreak;
+    need="保存一条满足「"+Q4_CONDS[key]+"」的曲线，再拖离它保存一条不满足的曲线（满足帧 "+sat.length+" 条、不满足帧 "+brk.length+" 条）";}
+  else if(pred==="zero"){done=conflict;
+    need=key==="none"?"保存两帧证明两个要求打架：一帧经过点 (1,1)，另一帧开口向下但不经过点 (1,1)":
+      "你预测一条也没有：先试着找一条满足「"+Q4_CONDS[key]+"」的曲线；若找到，这个预测就站不住，请改结论再交证据";}
+  else need="先对「"+Q4_CONDS[key]+"」作出预测";
+  return {done:done,need:need,sat:sat,brk:brk,frames:frames};
+}
+function q4AllEvidence(q){
+  return Object.keys(Q4_CONDS).every(function(k){return q4Evidence(q,k).done;});
+}
 /* 实验五：水平线 y=k 与 f 在 [0,4] 上的交点个数 */
 function countK04(k){
   if(k>4||k<-5)return 0;
@@ -310,7 +347,7 @@ function freshState(){ return {
       deepT:"",deepDiffVal:"",deepFormula:"",identity:"",whySame:"",deepDone:false,done:false,note:[]},
   q4:{stage:1,aTry:-0.5,extDown:null,extUp:null,invariant:"",degenerate:"",
       pred:{c:"",f1:"",max:"",none:""},predSnap:null,predLocked:false,
-      verifySel:"redundant",aVerify:-0.5,foundTwo:[],combo1:"",combo2:"",
+      verifySel:"c",aVerify:-0.5,foundTwo:[],evidence:{c:[],f1:[],max:[],none:[]},combo1:"",combo2:"",
       done:false,note:[]},
   q5:{axisSide:"",vertexPos:"",axisX:"",revealed:false,k:0.5,crit:"",compare:"",
       range04:"",range24:"",fneg:"",t:-2.5,monoOK:false,rangeOK:false,rootOK:false,
@@ -348,6 +385,13 @@ function load(){ try{var raw=localStorage.getItem(LS_KEY);
  if(!S.attempts)S.attempts={};
  if(!S.attemptSigs)S.attemptSigs={};
  if(!S.hintGate)S.hintGate={};
+ if(S.q4){
+   if(!S.q4.evidence)S.q4.evidence={c:[],f1:[],max:[],none:[]};
+   ["c","f1","max","none"].forEach(function(k){if(!Array.isArray(S.q4.evidence[k]))S.q4.evidence[k]=[];});
+   if(!S.q4.evidence.max.length&&Array.isArray(S.q4.foundTwo))S.q4.evidence.max=S.q4.foundTwo.slice();
+   S.q4.verifySel=q4Key(S.q4.verifySel||"c");
+   if(S.q4.done&&!q4AllEvidence(S.q4))S.q4.done=false; /* 旧档缺新证据待补验，不继承完成 */
+ }
  scheduleRetest(); }
 function note(exp,text){ var a=S[exp].note; if(a.indexOf(text)<0)a.push(text); }
 function clearDoneFor(path){
@@ -520,29 +564,22 @@ function drawGraph(){
       else s+=labelSVG(X(1.5),Y(1.5),"a=0：图象是直线，不是抛物线","var(--bad)");
       $("maincap").textContent="只给出两个已知点。改变 a，观察这一族曲线：哪些点始终不动，顶点怎样移动；a=0 时图象变成什么。";
     }else if(!q.predLocked){
-      $("maincap").textContent="先预测四类第三个条件分别使满足全部条件的抛物线有几条，并锁定预测；锁定后才显示验证图象。";
-    }else if(q.verifySel==="max"){
-      s+=lineSVG(view().xmin,4,view().xmax,4,"var(--target)","4 5",1.8);
-      s+=labelSVG(X(4.2),Y(4),"y=4","var(--target)");
-      q.foundTwo.forEach(function(av){
-        s+=curveSVG(function(x){return fam(av,x);},"var(--predict)",2.4,"6 5");});
+      $("maincap").textContent="先预测四类第三个条件分别使满足全部条件的抛物线有几条，并锁定预测；锁定后只给 a 滑杆仪器，自己保存证据帧。";
+    }else{
+      var key=q4Key(q.verifySel);
+      if(key==="max"){s+=lineSVG(view().xmin,4,view().xmax,4,"var(--target)","4 5",1.8);
+        s+=labelSVG(X(4.2),Y(4),"y=4","var(--target)");}
+      if(key==="f1")s+=ptSVG(1,4,"var(--target)","条件点 (1,4)",8);
+      if(key==="none")s+=ptSVG(1,1,"var(--target)","条件点 (1,1)",8);
+      q4Frames(q,key).forEach(function(av){
+        s+=curveSVG(function(x){return fam(av,x);},q4Sat(key,av)?"var(--predict)":"var(--curve)",2.4,"6 5");});
       var av2=q.aVerify;
       s+=curveSVG(function(x){return fam(av2,x);},"var(--orig)",3.5);
       if(av2!==0){var v2=famVertex(av2);
-        s+=ptSVG(v2[0],v2[1],"var(--target)","顶点纵坐标 "+fmt(Math.round(v2[1]*100)/100),7);}
-      $("maincap").textContent="验证「最大值为 4」：改变 a（保持开口向下），使顶点纵坐标等于 4，保存两条不同的曲线。";
-    }else if(q.verifySel==="unique"){
-      s+=curveSVG(function(x){return fam(-1,x);},"var(--orig)",3.5);
-      s+=ptSVG(1,4,"var(--target)","新增条件：经过点 (1,4)",8);
-      $("maincap").textContent="验证「f(1)=4」：满足全部条件的曲线只有 a=−1 这一条。";
-    }else if(q.verifySel==="redundant"){
-      s+=curveSVG(function(x){return fam(-1,x);},"var(--orig)",3);
-      s+=curveSVG(function(x){return fam(1,x);},"var(--curve)",3);
-      $("maincap").textContent="验证「c=3」：两条不同的曲线都经过点 (0,3)，c 本来就等于 3，这个条件没有增加新信息。";
-    }else{
-      s+=curveSVG(function(x){return fam(0.5,x);},"var(--orig)",3.5);
-      s+=ptSVG(1,1,"var(--target)","新增条件：经过点 (1,1)",8);
-      $("maincap").textContent="验证「经过点 (1,1) 且开口向下」：经过点 (1,1) 的曲线 a=0.5，开口向上，与开口向下矛盾。";
+        if(v2[0]>view().xmin&&v2[0]<view().xmax&&v2[1]>view().ymin&&v2[1]<view().ymax)
+          s+=ptSVG(v2[0],v2[1],"var(--target)","顶点 ("+fmt(Math.round(v2[0]*100)/100)+","+fmt(Math.round(v2[1]*100)/100)+")",7);}
+      else s+=labelSVG(X(1.5),Y(1.5),"a=0：图象是直线，不是抛物线","var(--bad)");
+      $("maincap").textContent="仪器验证「"+Q4_CONDS[key]+"」：自己改变 a，系统只报读数；保存证据帧证明你的预测。虚线是你保存的帧。";
     }
     $("legend").innerHTML='<span><span class="sw" style="border-color:var(--orig)"></span>当前曲线</span>'+
       '<span><span class="sw" style="border-color:var(--predict)"></span>已知点与你保存的曲线</span>';
@@ -843,7 +880,10 @@ function expSteps(e){
     var sub2=[];
     if(!q.predLocked)sub2.push("先预测四类第三个条件分别使满足全部条件的抛物线有几条，并锁定预测再验证");
     else{
-      if(q.foundTwo.length<2)sub2.push("验证「最大值为 4」：改变 a，保存两条不同的、最大值为 4 的曲线（已保存 "+q.foundTwo.length+" / 2 条）");
+      Object.keys(Q4_CONDS).forEach(function(k){
+        var ev=q4Evidence(q,k);
+        if(!ev.done)sub2.push("「"+Q4_CONDS[k]+"」证据未齐："+ev.need);
+      });
     }
     var sub3=[];
     if(!q.combo1)sub3.push("把条件 f(1)−f(−1)=4 翻译成系数或函数值的信息");
@@ -851,7 +891,7 @@ function expSteps(e){
     return [
       {label:"第一步",done:q.stage===2||!!q.done,
        miss:q.stage===1?(sub1.length?sub1.join("、"):"点「进入第二步」"):""},
-      {label:"第二步",done:q.predLocked&&q.foundTwo.length>=2,
+      {label:"第二步",done:q.predLocked&&q4AllEvidence(q),
        miss:q.stage===1?"第二步（预测第三个条件）："+sub2.join("、"):sub2.join("、")},
       {label:"第三步",done:sub3.length===0,miss:sub3.join("、")}];
   }
@@ -1087,30 +1127,26 @@ function panelHTML(){
       fragRow("q4.pred.none",counts4,q.pred.none,"再增加条件「经过点 (1,1) 且开口向下」，满足全部条件的抛物线有","。");
     var verify="";
     if(q.predLocked){
-      var av=q.aVerify,vv=av!==0?famVertex(av):null;
-      verify='<p class="big-q">预测已锁定。逐个验证：单击下面的条件，图上显示相应的验证图象。</p>'+
+      var av=q.aVerify,vv=av!==0?famVertex(av):null,key=q4Key(q.verifySel),ev=q4Evidence(q,key);
+      verify='<p class="big-q">预测已锁定（首次预测保留）。下面不给验证图象，只给仪器：逐个条件自己改变 a、保存证据帧。证据凑不齐，就说明预测可能错了，可改结论再交证据。</p>'+
       '<div class="inrow">'+
-      '<button class="btn'+(q.verifySel==="redundant"?" sel":"")+'" data-act="q4-verify" data-arg="redundant">验证 c=3</button>'+
-      '<button class="btn'+(q.verifySel==="unique"?" sel":"")+'" data-act="q4-verify" data-arg="unique">验证 f(1)=4</button>'+
-      '<button class="btn'+(q.verifySel==="max"?" sel":"")+'" data-act="q4-verify" data-arg="max">验证最大值为 4</button>'+
-      '<button class="btn'+(q.verifySel==="none"?" sel":"")+'" data-act="q4-verify" data-arg="none">验证经过点 (1,1) 且开口向下</button></div>';
-      if(q.verifySel==="max"){
-        verify+='<div class="inrow"><span class="pt-lab">当前 a = <span id="q4-vread">'+fmt(av)+'</span>'+
-        '，顶点纵坐标（最大值）为 <span id="q4-vmax">'+(vv?fmt(Math.round(vv[1]*100)/100):"—")+'</span></span>'+
-        '<input type="range" min="-2" max="-0.02" step="0.01" value="'+av+'" data-range="q4.aVerify" aria-label="改变 a 验证最大值"></div>'+
-        '<div class="inrow"><button class="btn" data-act="q4-save-max">保存当前曲线（核对最大值）</button></div>'+
-        '<p class="big-q">已保存曲线（最大值等于或近似等于 4）对应的 a 值：'+(q.foundTwo.length?q.foundTwo.map(fmt).join("、"):"还没有")+
-        '（需要两条不同的曲线）。改变 a 时最大值先怎样变化，再想一想为什么会有两条。</p>';
-      }else if(q.verifySel==="redundant"){
-        verify+='<p class="big-q">图上两条不同的曲线都经过点 (0,3)，所以 c 本来就等于 3。条件「c=3」没有增加新信息，满足全部条件的抛物线仍有许多条。</p>';
-      }else if(q.verifySel==="unique"){
-        verify+='<p class="big-q">由经过点 (0,3)、(3,0) 可写出 f(1)=2−2a。令 f(1)=4 得 a=−1，满足全部条件的抛物线恰好一条。</p>';
-      }else{
-        verify+='<p class="big-q">经过点 (1,1) 要求 f(1)=2−2a=1，得 a=0.5，开口向上，与「开口向下」矛盾，满足全部条件的抛物线一条也没有。</p>';
-      }
+      Object.keys(Q4_CONDS).map(function(k){
+        return '<button class="btn'+(key===k?" sel":"")+'" data-act="q4-verify" data-arg="'+k+'">验证 '+Q4_CONDS[k]+(q4Evidence(q,k).done?" ✓":"")+'</button>';
+      }).join("")+'</div>'+
+      '<p class="big-q">当前条件「'+Q4_CONDS[key]+'」，你的结论是「'+({many:"许多条",two:"恰好两条",one:"恰好一条",zero:"一条也没有"}[q.pred[key]]||"未选")+'」。要交的证据：'+ev.need+'。</p>'+
+      '<div class="inrow"><span class="pt-lab">读数：a = <span id="q4-vread">'+fmt(av)+'</span>'+
+      '，c = <span id="q4-vc">3</span>'+
+      '，f(1) = <span id="q4-vf1">'+fmt(Math.round(fam(av,1)*100)/100)+'</span>'+
+      '，顶点纵坐标 = <span id="q4-vmax">'+(vv?fmt(Math.round(vv[1]*100)/100):"—")+'</span></span>'+
+      '<input type="range" min="-3" max="3" step="0.01" value="'+av+'" data-range="q4.aVerify" aria-label="改变二次项系数 a"></div>'+
+      '<div class="inrow"><button class="btn" data-act="q4-save-frame">保存当前曲线为证据帧</button>'+
+      '<button class="btn" data-act="q4-clear-frames">清除本条件证据帧</button></div>'+
+      '<p class="big-q">本条件已保存证据帧：'+(ev.frames.length?ev.frames.map(function(a){
+        return "a="+fmt(a)+"（"+(q4Sat(key,a)?"满足":"不满足")+"）";}).join("、"):"还没有")+
+      (ev.done?"。证据已齐。":"。证据未齐。")+'</p>';
     }
     return head+
-    '<div class="known">已知条件：抛物线经过点 (0,3) 和 (3,0)。要做的是：先预测下面四类第三个条件分别使满足全部条件的抛物线有几条，锁定预测后再逐个验证；其中「最大值为 4」要亲手保存两条不同的曲线。最后把两个组合条件翻译成系数或函数值的信息。</div>'+
+    '<div class="known">已知条件：抛物线经过点 (0,3) 和 (3,0)。要做的是：先预测下面四类第三个条件分别使满足全部条件的抛物线有几条，锁定预测后只给 a 滑杆仪器，逐个条件亲手保存证据帧验证。最后把两个组合条件翻译成系数或函数值的信息。</div>'+
     stepH("第二步：先预测第三个条件，再逐个验证",st[1].done)+
     predRows+
     (q.predLocked?verify:
@@ -1347,7 +1383,7 @@ var HINTS={
       "把表达式与 a·x²+b·x+c 逐项对照，先确定 x 的值，再读取函数值。",
       "a+b+c=f(1)=4，a−b+c=f(−1)=0，4a+2b+c=f(2)=3。"],
   q4:["先写出经过点 (0,3)、(3,0) 的抛物线中 c 与 b、a 的关系，再逐个判断第三个条件。",
-      "c 由点 (0,3) 决定；f(1)=2−2a；最大值为 4 时顶点纵坐标等于 4，关于 a 的方程可能有两个解。",
+      "c 由点 (0,3) 决定；f(1)=2−2a；用仪器逐个保存证据帧：许多条/两条要两条满足帧，一条要满足帧加拖离后的不满足帧，一条也没有要两帧证明要求打架。",
       "c=3 是重复信息（许多条）；f(1)=4 得 a=−1（一条）；最大值为 4 得 a=−1 或 a=−1/9（两条）；经过点 (1,1) 得 a=0.5，与开口向下矛盾（一条也没有）。"],
   q5:["先结合可见段的开口方向与增减性判断对称轴在哪一侧：开口向下时，单调递减的一段在对称轴右侧，再用纵坐标相同的两个点的中点求对称轴。",
       "定义域 [0,4] 上 f(0)=3、f(1)=4、f(4)=−5；移动水平线 y=k 时注意端点与顶点处的临界值。",
@@ -1679,10 +1715,31 @@ var ACTIONS={
       feedback("info","先对四类第三个条件都作出预测，再锁定预测并验证。");render();return;}
     q.predLocked=true;q.done=false;
     q.predSnap=JSON.parse(JSON.stringify(q.pred));
-    feedback("info","预测已锁定。逐个验证四类条件；验证「最大值为 4」时，亲手保存两条不同的曲线。");
+    feedback("info","预测已锁定。下面只给 a 滑杆仪器，逐个条件自己保存证据帧；证据凑不齐就改结论再交。");
     render();
   },
-  "q4-verify":function(arg){S.q4.verifySel=arg;render();},
+  "q4-verify":function(arg){S.q4.verifySel=q4Key(arg);render();},
+  "q4-save-frame":function(){
+    var q=S.q4,a=q.aVerify,key=q4Key(q.verifySel),frames=q4Frames(q,key);
+    if(a===0){feedback("bad","a=0 时图象是直线，不是抛物线，不能作证据帧。把 a 拖离 0 再保存。");render();return;}
+    if(frames.some(function(v){return Math.abs(v-a)<=0.005;})){
+      feedback("info","a="+fmt(a)+" 已经保存过，同一条曲线不能重复作证据。改变 a 再保存。");render();return;}
+    frames.push(a);q.done=false;
+    if(key==="max"&&q4Sat(key,a)&&!q.foundTwo.some(function(v){return Math.abs(v-a)<=0.3;}))q.foundTwo.push(a);
+    var sat=q4Sat(key,a),ev=q4Evidence(q,key);
+    note("q4","证据帧「"+Q4_CONDS[key]+"」：a="+fmt(a)+"，c=3，f(1)="+fmt(Math.round(fam(a,1)*100)/100)+
+      "，顶点纵坐标="+fmt(Math.round(famVertex(a)[1]*100)/100)+"，"+(sat?"满足":"不满足")+"该条件。");
+    if(q.pred[key]==="zero"&&key!=="none"&&sat)
+      feedback("bad","已保存 a="+fmt(a)+"，它满足「"+Q4_CONDS[key]+"」。至少有一条，你预测的「一条也没有」站不住，请改结论再交证据。");
+    else feedback(ev.done?"good":"info","已保存证据帧 a="+fmt(a)+"（"+(sat?"满足":"不满足")+"「"+Q4_CONDS[key]+"」）。"+
+      (ev.done?"本条件证据已齐。":"还差："+ev.need+"。"));
+    render();
+  },
+  "q4-clear-frames":function(){
+    var q=S.q4,key=q4Key(q.verifySel);
+    q.evidence[key]=[];if(key==="max")q.foundTwo=[];q.done=false;
+    feedback("info","已清除「"+Q4_CONDS[key]+"」的证据帧，可重新保存。");render();
+  },
   "q4-save-max":function(){
     var q=S.q4,a=q.aVerify;
     if(!(a<0&&Math.abs(famVertex(a)[1]-4)<=0.06)){
@@ -1690,7 +1747,7 @@ var ACTIONS={
         "，还不等于 4。继续改变 a，使顶点纵坐标等于 4。");render();return;}
     if(q.foundTwo.some(function(v){return Math.abs(v-a)<=0.3;})){
       feedback("info","a="+fmt(a)+" 与已保存的曲线太接近，算同一条附近的曲线。请找到另一条不同的、最大值为 4 的曲线。");render();return;}
-    q.foundTwo.push(a);q.done=false;
+    q.foundTwo.push(a);q4Frames(q,"max").push(a);q.done=false;
     var vmax=famVertex(a)[1],exact=Math.abs(vmax-4)<=0.005;
     note("q4","保存曲线：a="+fmt(a)+"，最大值"+(exact?"恰为 4":"≈"+fmt(Math.round(vmax*100)/100)+"（近似等于 4，不是恰好 4）")+"。");
     feedback("good","已保存 a="+fmt(a)+" 的曲线，它的最大值"+(exact?"恰为 4":"≈"+fmt(Math.round(vmax*100)/100)+"，近似等于 4（滑杆步长下取不到精确值，按近似记录）")+"。已保存 "+q.foundTwo.length+" / 2 条。"+
@@ -1703,9 +1760,12 @@ var ACTIONS={
     var want={c:"many",f1:"one",max:"two",none:"zero"};
     var names={c:"c=3",f1:"f(1)=4",max:"最大值为 4",none:"经过点 (1,1) 且开口向下"};
     Object.keys(want).forEach(function(k){
-      if(q.pred[k]!==want[k])probs.push("条件「"+names[k]+"」剩下几条还没有判断对：对照验证图象再想一想");
+      if(q.pred[k]!==want[k])probs.push("条件「"+names[k]+"」剩下几条还没有判断对：对照你保存的证据帧再想一想，证据与结论要对得上");
     });
-    if(q.foundTwo.length<2)probs.push("还没有保存两条不同的、最大值为 4 的曲线");
+    Object.keys(Q4_CONDS).forEach(function(k){
+      var ev=q4Evidence(q,k);
+      if(!ev.done)probs.push("条件「"+Q4_CONDS[k]+"」证据未齐："+ev.need);
+    });
     if(q.combo1!=="b2")probs.push("条件 f(1)−f(−1)=4 的翻译还没有判断对：f(1)−f(−1) 等于什么");
     if(q.combo2!=="f1")probs.push("条件 a+b+c=4 的翻译还没有判断对：a+b+c 是 x 取何值时的函数值");
     if(probs.length){q.done=false;feedback("bad","还差一点："+probs.join("；")+"。");render();return;}
@@ -2260,8 +2320,9 @@ function bindEvents(){
           dEl.textContent="当前曲线在 x=0 处的函数值为 "+fmt(fam(rv2,0))+"，在 x=3 处的函数值为 "+fmt(fam(rv2,3))+
             (rv2===0?"。a=0 时图象是直线 y=−x+3。"
               :"；顶点为 ("+fmt(Math.round(vv2[0]*100)/100)+","+fmt(Math.round(vv2[1]*100)/100)+")，开口"+(rv2>0?"向上":"向下")+"。");}}
-      else if(rpath==="q4.aVerify"){setTxt("q4-vread",fmt(rv2));
-        if(rv2!==0)setTxt("q4-vmax",fmt(Math.round(famVertex(rv2)[1]*100)/100));}
+      else if(rpath==="q4.aVerify"){setTxt("q4-vread",fmt(rv2));setTxt("q4-vc","3");
+        setTxt("q4-vf1",fmt(Math.round(fam(rv2,1)*100)/100));
+        setTxt("q4-vmax",rv2!==0?fmt(Math.round(famVertex(rv2)[1]*100)/100):"—");}
       else if(rpath==="q6.kTry")setTxt("q6-kread",fmt(rv2));
       else if(rpath==="q5.k"){setTxt("q5-kread",fmt(rv2));setTxt("q5-kcount",countK04(rv2));}
       else if(rpath==="q5.t"){setTxt("q5-tread",fmt(rv2));setTxt("q5-tread2",fmt(rv2+2));}

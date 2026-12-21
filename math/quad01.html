@@ -196,6 +196,10 @@
   .submit-missing{color:var(--warn);font-weight:600;margin:8px 0 2px;line-height:1.6}
   .hidden{display:none !important;}
 </style>
+<style>/* 滚动保持：反馈粘在屏幕底部可见，不再 scrollIntoView 拽到页尾 */
+html,body{overflow-anchor:none}
+.feedback.show{position:sticky;bottom:10px;z-index:35;box-shadow:0 4px 18px rgba(20,50,66,.22)}
+</style>
 </head>
 <body>
 <div class="topbar">
@@ -1286,12 +1290,7 @@ function panelHTML(){
 function feedback(kind,text){
   var el=$("feedback");el.className="feedback show "+kind;el.textContent=text;
   ui.lastAction=text.slice(0,40);diag();
-  /* 反馈在面板末尾，点按钮时常在屏幕外：不在视口内就滚到可见处，避免「点了没反应」 */
-  try{
-    var r=el.getBoundingClientRect();
-    if((r.bottom<0||r.top>window.innerHeight)&&el.scrollIntoView)
-      el.scrollIntoView({block:"nearest",behavior:"smooth"});
-  }catch(e){}
+  /* 反馈粘性显示在屏幕底部，不自动滚动（真机反馈跳底） */
 }
 function clearFeedback(){$("feedback").className="feedback";$("feedback").textContent="";}
 var HINTS={
@@ -2217,7 +2216,7 @@ function bindMathKB(){
         var start=el.selectionStart==null?el.value.length:el.selectionStart;
         var end=el.selectionEnd==null?el.value.length:el.selectionEnd;
         el.value=el.value.slice(0,start)+ins+el.value.slice(end);
-        el.focus();
+        try{el.focus({preventScroll:true});}catch(e){el.focus();}
         try{el.setSelectionRange(start+ins.length,start+ins.length);}catch(err){}
         el.dispatchEvent(new Event("input",{bubbles:true}));
       });
@@ -2391,6 +2390,32 @@ window.__quad01={
   render:render,view:view,curveSVG:curveSVG,q5Params:q5Params,ptsStatus:ptsStatus,
   XY:function(x,y){return [X(x),Y(y)];}
 };
+</script>
+<script>
+/* 滚动保持（真机反馈：中间操作后窗口滑到最底下）：
+   面板 innerHTML 重建会让浏览器丢失/钳制滚动位置，反馈与回焦还会主动滚。
+   统一在渲染前后保存并恢复窗口与画布栏滚动；切实验（导航）不恢复。 */
+(function(){
+  function snap(){ var g=document.querySelector(".graphcol");
+    return {x:window.scrollX||0,y:window.scrollY||0,g:g?g.scrollTop:0}; }
+  function restore(s){ if(!s)return;
+    try{ if(Math.abs((window.scrollY||0)-s.y)>1||Math.abs((window.scrollX||0)-s.x)>1)
+      window.scrollTo(s.x,s.y); }catch(e){}
+    var g=document.querySelector(".graphcol");
+    if(g&&Math.abs(g.scrollTop-s.g)>1)g.scrollTop=s.g; }
+  function expKey(){ try{ var q=window.__quad01||window.__quad02||window.__quad03||window.__quad04||
+      window.__quad05||window.__quad06||window.__quad07||window.__quad08||window.__quad09||
+      window.__quad10||window.__quad11; if(!q||!q.state)return "";
+      var s=q.state(); return String(s.cur!=null?s.cur:(s.exp!=null?s.exp:s.stage)); }catch(e){return "";} }
+  ["render","renderPanelOnly","renderAll","renderPanel","renderPanelKeepFeedback"].forEach(function(name){
+    var orig=window[name]; if(typeof orig!=="function"||orig.__scrollKeep)return;
+    var wrapped=function(){ var s=snap(),k0=expKey(),r=orig.apply(this,arguments);
+      if(expKey()===k0){ restore(s);
+        if(window.requestAnimationFrame)requestAnimationFrame(function(){restore(s);}); }
+      return r; };
+    wrapped.__scrollKeep=true; window[name]=wrapped; });
+  window.__scrollKeep={snap:snap,restore:restore};
+})();
 </script>
 </body>
 </html>

@@ -146,6 +146,11 @@ if(!S.hintGate)S.hintGate={};
 if(S.q5&&S.q5.stage===0&&S.q5.savedT==null&&!S.q5.touched&&!S.done.q5)S.q5.t=2;
 if(S.q5&&!Array.isArray(S.q5.pieces))S.q5.pieces=[];
 if(S.q5&&!Array.isArray(S.q5.pieces2))S.q5.pieces2=[];
+/* 滑杆精度（真机反馈 b=-4.13873961895457）：旧档里滑杆写入的长小数（number 型）
+   收回到 2 位；学生精确输入是字符串（如 1.99999 临界异侧），原样保留不回填改写 */
+[["q3","c"],["q3","b"],["q5","t"]].forEach(([a,b])=>{
+ if(S[a]&&typeof S[a][b]==="number"&&isFinite(S[a][b]))
+  S[a][b]=Math.round(S[a][b]*100)/100; });
 if(S.rt&&!Array.isArray(S.rt.drawPts1))S.rt.drawPts1=[];
 if(S.rt&&!Array.isArray(S.rt.drawPts7))S.rt.drawPts7=[];
 scheduleRetest();
@@ -294,8 +299,12 @@ function paintHTML(path,p){ let h='<div class="paintbar">';
  for(let i=0;i<2;i++) h+='<button class="chip'+(p.ends[i]?" sel":"")+'" data-act="pend" data-arg="'+path+":"+i+'">'+(i?"右端点":"左端点")+(p.ends[i]?" 实心（含）":" 空心（不含）")+'</button>';
  return h+'</div>'; }
 function paintEq(p,r,e){ return r.every((v,i)=>p.regions[i]===v)&&e.every((v,i)=>p.ends[i]===v); }
-function rangeHTML(path,min,max,step,val,label){ return '<div class="inrow"><span data-range-label="'+path+'">'+label+' = '+fmtP(val)+'</span></div>'+
- '<input type="range" min="'+min+'" max="'+max+'" step="'+step+'" data-range="'+path+'" value="'+num(val)+'" aria-label="'+label+'">'; }
+function fmtRangeVal(val){ /* 滑杆读数保留 2 位；精确输入的字符串原样显示，临界异侧不冒充临界 */
+ if(typeof val==="number"&&isFinite(val))
+  return String(Math.round(val*100)/100).replace("-","−");
+ return fmtP(val); }
+function rangeHTML(path,min,max,step,val,label){ return '<div class="inrow"><span data-range-label="'+path+'">'+label+' = '+fmtRangeVal(val)+'</span></div>'+
+ '<input type="range" min="'+min+'" max="'+max+'" step="'+step+'" data-range="'+path+'" value="'+(typeof val==="number"?Math.round(val*100)/100:num(val))+'" aria-label="'+label+'">'; }
 function ctrlLine(mine,fixed){ return '<div class="known">我改的：'+mine+'　｜　固定的：'+fixed+'</div>'; }
 /* ---------- graph ---------- */
 const W=720,H=520; let X0=-5.5,X1=6.5,Y0=-7,Y1=8;
@@ -469,7 +478,7 @@ const SETOPTS=[["empty","空集"],["single","只有一个数"],["allbut","全体
 function panelQ3(){ const q=S.q3; let h='<h2>03 阴影去哪了</h2>'+progressHTML("q3");
  if(q.stage===0){ h+=ctrlLine("只动 c","a=2、b=4、横尺 y=0 固定");
   h+='<div class="task"><p>怎样让 P(x)≤0 的整段阴影缩到只剩一个点？再动一点会怎样？拖动 c（也可精确输入），分别保存临界前、临界、临界后三帧。</p></div>';
-  h+=rangeHTML("q3.c",-3,6,"any",q.c,"c");
+  h+=rangeHTML("q3.c",-3,6,0.01,q.c,"c");
   h+='<div class="inrow">'+numInput("q3.c",q.c,"精确 c=")+
    '<button class="btn" data-act="q3-frame">保存这一帧</button><span>已保存：'+
    ["before","crit","after"].map(k=>q.frames[k]!=null?{before:"临界前",crit:"临界",after:"临界后"}[k]+"（c="+fmtP(q.frames[k])+") ✓":({before:"临界前",crit:"临界",after:"临界后"}[k])).join("、")+'</span></div>';
@@ -481,7 +490,7 @@ function panelQ3(){ const q=S.q3; let h='<h2>03 阴影去哪了</h2>'+progressHT
   h+='<div class="inrow"><button class="btn primary" data-act="q3-sets">提交四个解集</button></div>';
  } else { h+=ctrlLine("只动 b","a=1、c=4 固定，图恒过 (0，4)");
   h+='<div class="task"><p>这次只动中间那个数。空白 b 轴由你插旗：拖动 b 找相切位置，在参数尺上插两面旗（左右各一面），旗插好后才生成三段，再逐段判断交点个数。</p></div>';
-  h+=rangeHTML("q3.b",-6,6,"any",q.b,"b");
+  h+=rangeHTML("q3.b",-6,6,0.01,q.b,"b");
   h+='<div class="inrow">'+numInput("q3.b",q.b,"精确 b=")+
    '<button class="btn" data-act="q3-tan">保存相切帧</button><span>已保存相切 b：'+
    (Object.keys(q.tan).length?Object.keys(q.tan).join("、"):"无")+'</span></div>';
@@ -596,7 +605,7 @@ function panelQ5(){ const q=S.q5; let h='<h2>05 只有一个交点（选做）</
  h+='<div class="known">W(x)=3−2(x+1)²，定义域 [−3，0)。选做，可跳过，不挡出口。</div>';
  if(q.stage===0){ h+=ctrlLine("横尺高度 t","曲线与定义域固定");
   h+='<div class="task"><p>一条横线只碰到一个有效点，它一定是切线吗？停在一张只有一个有效交点、且不是相切的图上，保存这个 t。</p></div>';
-  h+=rangeHTML("q5.t",-6,4,"any",q.t,"t");
+  h+=rangeHTML("q5.t",-6,4,0.01,q.t,"t");
   h+='<div class="inrow">'+numInput("q5.t",q.t,"精确 t=")+
    '<button class="btn primary" data-act="q5-save">保存这个 t</button></div>';
  } else if(q.stage===1){ h+=ctrlLine("在空 t 轴上自己涂集合","曲线与定义域固定");
@@ -610,7 +619,7 @@ function panelQ5(){ const q=S.q5; let h='<h2>05 只有一个交点（选做）</
     '<button class="btn primary" data-act="q5-flag">锁定插旗预测</button></div>';
   } else {
    h+='<div class="task"><p>你插旗的高度是 t='+esc(fmtP(q.flagH))+'（首次预测已保留）。现在亲手点右端点改闭，把横尺停在你插旗的高度比较左右两支的命中点，再在空 t 轴上重新涂出恰好一个交点的高度集合。</p></div>';
-   h+=rangeHTML("q5.t",-6,4,"any",q.t,"t");
+   h+=rangeHTML("q5.t",-6,4,0.01,q.t,"t");
    h+='<div class="inrow"><button class="btn" data-act="q5-toggle">点右端点：现在是'+(q.closed?"实心（闭）":"空心（开）")+'，点我切换</button></div>';
    h+=piecesHTML("pieces2",q.pieces2||[]);
    h+='<div class="inrow"><span>改闭后，哪个高度的交点个数变了？</span>'+
@@ -1115,7 +1124,15 @@ document.addEventListener("input",ev=>{
    /* 涂段结构变化时刷新 t 轴图（不重建输入框，保焦点） */
    return; }
  if(el.dataset&&el.dataset.range){ revokeFor(el.dataset.range);
-   setPath(el.dataset.range,Number(el.value));
+   /* 滑杆只产生步长对齐的 2 位小数，不把长小数回填进精确输入框；
+      临界值附近磁吸（b=±4、c=2、t=−5/1/3），拖到相切/临界不靠运气，
+      临界异侧的细值仍可精确输入（如 1.99999） */
+   let rv=Number(el.value); const stp=Number(el.step);
+   if(isFinite(stp)&&stp>0) rv=Math.round(rv/stp)*stp;
+   rv=Math.round(rv*100)/100;
+   const snaps={"q3.b":[-4,4],"q3.c":[2],"q5.t":[-5,1,3]}[el.dataset.range]||[];
+   snaps.forEach(cv=>{ if(Math.abs(rv-cv)<=0.021) rv=cv; });
+   setPath(el.dataset.range,rv);
    if(el.dataset.range==="q5.t")S.q5.touched=true;
    render(); }
 });

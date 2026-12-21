@@ -64,7 +64,7 @@
   .known{ background:#fdf6dd; border:1.5px solid #dfc26a; border-radius:10px; padding:9px 14px; margin:10px 0;
     line-height:1.65; font-size:14.5px; color:#4d3f10; }
   @media (prefers-color-scheme: dark){ .known{ background:#33300f; color:#ecdfae; border-color:#6b5d1e; } }
-  .progress{ background:var(--card2); border:1px solid var(--line2); border-radius:10px;
+  .progress{ position:sticky; top:60px; z-index:30; background:var(--card2); border:1px solid var(--line2); border-radius:10px;
     padding:9px 14px; margin:10px 0; font-size:14.5px; line-height:1.7; }
   .inrow{ display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin:8px 0; }
   .slot-num{ width:104px; height:48px; font-size:18px; text-align:center; border:2px solid var(--line);
@@ -103,6 +103,7 @@ html,body{overflow-anchor:none}
   <button class="btn small hidden" data-act="toggle-test" id="testBtn">测试模式</button>
   <button class="btn small" data-act="toggle-notes" id="notesBtn">实验手记</button>
   <button class="btn small" data-act="export" id="exportBtn">导出记录</button>
+  <span class="crumb" id="buildId" title="构建号">构建 trig04-20261221-r2</span>
 </div>
 <div class="wrap">
   <div class="nav" id="nav"></div>
@@ -157,13 +158,13 @@ const EXPS=[
  {id:"q6",name:"实验六 出口",steps:["A 三点复画","B 换象限重判","C 总表默写"]},
  {id:"rt",name:"延迟复测",steps:["隔日复测","隔周复测"]}];
 function fresh(){return{cur:"q1",test:false,notesOpen:false,hints:{},attempts:{},attemptSigs:{},pending:{},rtDue1:null,rtDue7:null,done:{},stepsDone:{},
- q1:{mode:"neg",stage:0,ptsNeg:[],ptsPi:[],ptsNeg3:[],ptsPi3:[],f1:"",f2:"",f3:"",f4:"",f5:"",f6:""},
- q2:{mode:"half",stage:0,ptsHalf:[],ptsFull:[],tanHalf:"",tanFull:"",judge:"",undef:"",deg:37,frames:[],quad:""},
- q3:{mode:"plus",stage:0,ptsPlus:[],ptsMinus:[],vals:["","","",""],why:"",ptsPlus3:[],ptsMinus3:[],vals3:["","","","","",""],undef3:""},
+ q1:{mode:"neg",stage:0,ptsNeg:[],ptsPi:[],ptsNeg3:[],ptsPi3:[],verified3:false,f1:"",f2:"",f3:"",f4:"",f5:"",f6:""},
+ q2:{mode:"half",stage:0,ptsHalf:[],ptsFull:[],verified:false,tanHalf:"",tanFull:"",judge:"",undef:"",deg:37,frames:[],quad:""},
+ q3:{mode:"plus",stage:0,ptsPlus:[],ptsMinus:[],verified:false,vals:["","","",""],why:"",whyPhase:false,whyDeg:37,whySame:null,whyDiff:null,whyProj:"",verified3:false,ptsPlus3:[],ptsMinus3:[],vals3:["","","","","",""],undef3:""},
  q4:{seq:[],angle:"",revealed:false,red1:"",red2:"",red3:"",sinVal:""},
- q5:{mode:"a",stage:0,ptsA:[],ptsB:[],deg:37,frames:[],judge:"",reason:""},
- q6:{stage:0,mode:"neg",ptsNeg:[],ptsPi:[],ptsHalf:[],vals:["","",""],ptsPlus:[],ptsMinus:[],valsB:["",""],memo:Array(24).fill("")},
- rt:{stage:0,pts:[],judge:"",alpha:"",lhs:"",rhs:""}};}
+ q5:{mode:"a",stage:0,ptsA:[],ptsB:[],deg:37,frames:[],judge:"",reason:"",guess:"",guessLocked:false,aExpr:"",bExpr:"",zero:"",proofRoute:"coord",vecRel:"",vecLen:"",vecDist:"",finalJudge:""},
+ q6:{stage:0,mode:"neg",ptsNeg:[],ptsPi:[],ptsHalf:[],verifiedA:false,vals:["","",""],ptsPlus:[],ptsMinus:[],verifiedB:false,valsB:["",""],memo:Array(24).fill("")},
+ rt:{stage:0,pts:[],judge:"",alpha:"",lhs:"",rhs:"",mode:"q",ptsQ:[],height:null}};}
 const MEMO=[
  ["2kπ+α（k∈Z）","sinα","cosα","tanα"],
  ["π+α","-sinα","-cosα","tanα"],
@@ -177,11 +178,15 @@ function memoNorm(v){ return String(v==null?"":v).trim().toLowerCase()
  .replace(/−/g,"-").replace(/\s+/g,"").replace(/[()*]/g,""); }
 function memoCellOk(v,want){ const t=memoNorm(v); if(!t) return false;
  if(t===want) return true;
- if(want==="cosα/sinα") return t==="1/tanα"||t==="cotα";
- if(want==="-cosα/sinα") return t==="-1/tanα"||t==="-cotα";
+ /* 商式与 tanα 同定义域（cosα≠0）才等价；cosα/sinα 不接受 1/tanα，
+    后者在 cosα=0 时额外无定义，定义域不等价。 */
+ if(want==="tanα") return t==="sinα/cosα";
+ if(want==="-tanα") return t==="-sinα/cosα";
+ if(want==="cosα/sinα") return t==="cotα";
+ if(want==="-cosα/sinα") return t==="-cotα";
  return false; }
 function memoFmtOk(v){ const t=memoNorm(v);
- return /^-?(sin|cos|tan|cot)α$/.test(t)||/^-?cosα\/sinα$/.test(t)||/^-?1\/tanα$/.test(t); }
+ return /^-?(sin|cos|tan|cot)α$/.test(t)||/^-?(cosα\/sinα|sinα\/cosα)$/.test(t); }
 function memoOk(){ return !!(S.q6&&Array.isArray(S.q6.memo)&&
  MEMO.every((row,r)=>[1,2,3].every(c=>memoCellOk(S.q6.memo[r*3+c-1],row[c])))); }
 let S=fresh(); let snapshot=null;
@@ -196,7 +201,7 @@ try{const raw=localStorage.getItem("trig04-v1"); if(raw){const p=JSON.parse(raw)
    ["q2","ptsHalf"],["q2","ptsFull"],["q3","ptsPlus"],["q3","ptsMinus"],
    ["q3","ptsPlus3"],["q3","ptsMinus3"],["q5","ptsA"],["q5","ptsB"],
    ["q6","ptsNeg"],["q6","ptsPi"],["q6","ptsHalf"],["q6","ptsPlus"],
-   ["q6","ptsMinus"],["rt","pts"]].forEach(([k,f])=>{
+   ["q6","ptsMinus"],["rt","pts"],["rt","ptsQ"]].forEach(([k,f])=>{
    if(Array.isArray(S[k][f])&&S[k][f].length>1) S[k][f]=S[k][f].slice(-1); });
   if(!S.pending||typeof S.pending!=="object") S.pending={};
   if(!S.hints||typeof S.hints!=="object") S.hints={};
@@ -219,6 +224,28 @@ try{const raw=localStorage.getItem("trig04-v1"); if(raw){const p=JSON.parse(raw)
   if(S.stepsDone["q6:0"]&&S.stepsDone["q6:1"]&&S.stepsDone["q6:2"]){ S.done.q6=true; S.q6.stage=3; }
   else if((S.done.q6||S.q6.stage>=2)&&!memoOk()){
    delete S.done.q6; delete S.stepsDone["q6:2"]; S.q6.stage=2; S.pending.q6=true; }
+  /* 2026-12-21 复测整改旧档重算：轴上帧不占象限、证明须自拼、
+     π/4 须亲手构造、隔周须图证；已有答案保留，缺证据待补验。 */
+  if(S.done.q1) S.q1.verified3=true;
+  if(S.done.q2) S.q2.verified=true;
+  if(S.done.q6){ S.q6.verifiedA=true; S.q6.verifiedB=true; }
+  if(S.q3.why==="same"&&S.q3.whySame==null){
+   if(S.done.q3||S.q3.stage>=1){ delete S.done.q3; delete S.stepsDone["q3:2"];
+    S.q3.stage=0; S.q3.whyPhase=true; S.q3.verified=true; S.pending.q3=true; } }
+  if(S.done.q3) { S.q3.verified=true; S.q3.verified3=true; }
+  if(Array.isArray(S.q5.frames)){
+   const vq=new Set(S.q5.frames.filter(f=>((Math.round(f)%90)+90)%90!==0)
+    .map(f=>Math.floor((((f%360)+360)%360)/90)));
+   const proofOk=(S.q5.aExpr==="yx"&&S.q5.bExpr==="nyx"&&S.q5.zero==="both")
+    ||(S.q5.vecRel==="opp"&&S.q5.vecLen==="one"&&S.q5.vecDist==="two");
+   if(S.done.q5&&vq.size<2){ delete S.done.q5; delete S.stepsDone["q5:1"];
+    delete S.stepsDone["q5:2"]; S.q5.stage=1; S.q5.guessLocked=true;
+    if(!S.q5.guess) S.q5.guess=S.q5.judge||"no"; S.pending.q5=true; }
+   else if(S.done.q5&&!proofOk){ delete S.done.q5; delete S.stepsDone["q5:2"];
+    S.q5.stage=1; S.q5.guessLocked=true; if(!S.q5.guess) S.q5.guess="no";
+    S.pending.q5=true; } }
+  if(S.done.rt&&!(Array.isArray(S.rt.ptsQ)&&S.rt.ptsQ.length&&S.rt.height!=null)){
+   delete S.done.rt; delete S.stepsDone["rt:1"]; S.rt.stage=1; S.pending.rt=true; }
  }}}catch(e){}
 function save(){ if(!S.test){try{localStorage.setItem("trig04-v1",JSON.stringify(S));}catch(e){}} }
 function esc(s){return String(s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;");}
@@ -289,8 +316,13 @@ function migrateRtDue(){ if(!S.attempts) S.attempts={}; if(!S.attemptSigs) S.att
  if(S.done.q6&&!S.rtDue1&&!S.done.rt){ const now=Date.now();
   S.rtDue1=now; S.rtDue7=now+6*86400000; } }
 function attemptKeysFor(act){
- const map={"q1-check":"q1a","q1-check2":"q1b","q2-check":"q2a","q2-check2":"q2b",
-  "q3-check":"q3a","q3-check2":"q3b","q4-check":"q4","q5-check":"q5a","q5-check2":"q5b",
+ /* 核图提交只记核图阶段，不给配对/填值阶段攒提示资格 */
+ if(act==="q1-check2") return [S.q1.verified3?"q1b":"q1a"];
+ if(act==="q2-check") return ["q2a"];
+ if(act==="q3-check") return ["q3a"];
+ if(act==="q3-check2") return ["q3b"];
+ const map={"q1-check":"q1a","q2-check2":"q2b",
+  "q3-checkWhy":"q3why","q4-check":"q4","q5-check":"q5a","q5-check2":"q5b",
   "q6-checkA":"q6a","q6-checkB":"q6b","q6-checkC":"q6c","rt-check0":"rt0","rt-check1":"rt1"};
  return map[act]?[map[act]]:[]; }
 function stateSig(){ const raw=JSON.stringify(S,(k,v)=>
@@ -302,10 +334,10 @@ function panelEmpty(){ const nums=[...document.querySelectorAll("#panel input[da
  const hasPts=/pts\w*":\[\[/.test(JSON.stringify(S[S.cur]||{}));
  return nums.length>0&&nums.every(el=>!String(el.value).trim())
   &&!document.querySelector("#panel .chip.sel")&&!hasPts&&(S.q4.seq||[]).length===0; }
-function recordAttempt(act,preSig,fbTxt,empty){ if(empty) return;
+function recordAttempt(act,preSig,fbTxt,empty,preKeys){ if(empty) return;
  if(!/check/.test(act)) return;
- if(/格式不对|无法识别|还有空格|都要填|都选完|先选|先填|先放|先亲手|还没有|先拼|先拖|先存/.test(fbTxt||"")) return;
- attemptKeysFor(act).forEach(key=>{ const arr=S.attemptSigs[key]||(S.attemptSigs[key]=[]);
+ if(/格式不对|无法识别|还有空格|尚有未填项|都要填|都选完|先选|先填|先放|先亲手|还没有|先拼|先拖|先存|先核图|先锁/.test(fbTxt||"")) return;
+ (preKeys||attemptKeysFor(act)).forEach(key=>{ const arr=S.attemptSigs[key]||(S.attemptSigs[key]=[]);
   const sig=act+"|"+preSig; if(arr.includes(sig)) return; arr.push(sig);
   S.attempts[key]=(S.attempts[key]||0)+1; }); }
 function hintGate(key){ const n=S.hints[key]||0, cap=hintCap(key);
@@ -332,6 +364,9 @@ const HINTS={
  q3a:["转四分之一圈后，原来的横投影转到哪个方向？先定两个点各在第几象限。",
   "π/2+α 的点在第二象限，π/2−α 的点在第一象限，两点纵坐标相同。",
   "π/2+α 的点是 (−3/5,4/5)，π/2−α 的点是 (3/5,4/5)。"],
+ q3why:["同图两点是 (x,y) 与 (y,x)：什么时候它们落在同一位置？先拖到横、纵坐标相等的方向存帧。",
+  "再拖到横、纵坐标明显不同的方向存帧，看两个投影哪一个先分开。",
+  "45° 或 225° 时 x=y，两点重合分不出；30° 或 60° 时横、纵投影都不同，交换错误被揭穿。"],
  q3b:["3π/2±α 可以看成在 π/2±α 的基础上再转 π，也可以直接定象限。",
   "两个点的纵坐标相同、横坐标互为相反数；正切用纵坐标除以横坐标。",
   "3π/2+α 的点是 (3/5,−4/5)，3π/2−α 的点是 (−3/5,−4/5)，tan(π/2+α)=−4/3，tan(π/2−α)=4/3。"],
@@ -341,9 +376,9 @@ const HINTS={
  q5a:["两种顺序分别把坐标 (x,y) 变成什么？一步一步写。",
   "顺序甲的点在第一象限，顺序乙的点在第三象限。",
   "甲的点是 (3/5,4/5)，乙的点是 (−3/5,−4/5)。"],
- q5b:["把甲、乙两点的坐标都用 x、y 写出来，再令它们相等。",
-  "由两式相等可以解出 x 与 y 必须满足的条件。",
-  "相等要求 x=y=0，这个点不在单位圆上，所以永不相同。"],
+ q5b:["先锁猜想，再拖 α 在两个不同象限（轴上不算）各存一帧。",
+  "把甲、乙两点的坐标都用 x、y 拼出来，再令它们相等，看迫使哪两个量为零。",
+  "甲=(y,x)、乙=(−y,−x)；相等迫使 x 与 y 都为零，或看甲乙互为相反向量、长度均为 1、距离恒为 2。"],
  q6a:["三个角分别对应哪种反射或转动？先定每个点在第几象限。"],
  q6b:["P 已在第二象限，先判 π/2±α 两点的纵坐标符号，再落点。"],
  q6c:["逐行想落点坐标：先定函数名，再定符号；正切行用正弦行除以余弦行核对。"],
@@ -449,6 +484,10 @@ function graphSVG(){ const id=S.cur;
    drawPts([[Math.cos(t),Math.sin(t),"var(--curve)","α≈"+(q.deg*Math.PI/180).toFixed(2)+" rad"]]),
    "判 π+α 的点在第几象限"); }
  if(id==="q3"){ const q=S.q3;
+  if(q.stage===0&&q.whyPhase){ const t=q.whyDeg*Math.PI/180,x=Math.cos(t),y=Math.sin(t);
+   return unitSVG("原序与交换坐标同图",
+    drawPts([[x,y,"var(--orig)","原序 (x,y)"],[y,x,"var(--target)","交换 (y,x)"]]),
+    "拖 α：找一次分不出、一次能分开"); }
   if(q.stage===0) return unitSVG("放 π/2+α 与 π/2−α 两点",
    drawPts([[0.8,0.6,"var(--orig)","P"]].concat(SP(q.ptsPlus,"var(--curve)","π/2+α"),SP(q.ptsMinus,"var(--target)","π/2−α"))),
    "P=(4/5,3/5)");
@@ -464,6 +503,8 @@ function graphSVG(){ const id=S.cur;
   if(q.stage===0) return unitSVG("顺序甲、乙各放一个点",
    drawPts([[0.8,0.6,"var(--orig)","P"]].concat(SP(q.ptsA,"var(--curve)","顺序甲"),SP(q.ptsB,"var(--target)","顺序乙"))),
    "P=(4/5,3/5)");
+  if(!q.guessLocked) return unitSVG("先锁猜想",
+   drawPts([[0.8,0.6,"var(--orig)","P"]]),"甲、乙能重合吗？先猜再拖");
   const t=q.deg*Math.PI/180,x=Math.cos(t),y=Math.sin(t);
   return unitSVG("拖 α 存帧",
    drawPts([[x,y,"var(--orig)","P"],[y,x,"var(--curve)","甲"],[-y,-x,"var(--target)","乙"]]),
@@ -481,9 +522,17 @@ function graphSVG(){ const id=S.cur;
   drawPts([[0.8,0.6,"var(--orig)","P"]].concat(SP(q.pts,"var(--curve)","2π−α"))),
   "P=(4/5,3/5)");
  const a=angleDeg(q.alpha);
- return unitSVG("隔周：自选角反驳",
-  isFinite(a)?drawPts([[Math.cos(a*Math.PI/180),Math.sin(a*Math.PI/180),"var(--curve)","α"]]):"",
-  "用图反驳错误恒等式"); }
+ let extra="";
+ if(isFinite(a)){ const t=a*Math.PI/180;
+  extra+=drawPts([[Math.cos(t),Math.sin(t),"var(--orig)","P"]].concat(SP(q.ptsQ,"var(--curve)","Q")));
+  if(q.height!=null){ const hy=CY-q.height*R;
+   extra+='<line x1="'+(CX-R-30)+'" y1="'+hy+'" x2="'+(CX+R+30)+'" y2="'+hy+'" style="stroke:var(--target)" stroke-width="1.6" stroke-dasharray="6 5"/>'
+    +'<circle cx="'+CX+'" cy="'+hy+'" r="6" style="fill:var(--target)"/>'
+    +'<text x="'+(CX+12)+'" y="'+(hy-8)+'" font-size="13.5" style="fill:var(--target)">−cos α 高度</text>'; }
+  if(q.ptsQ.length){ const qy=CY-q.ptsQ[0][1]*R;
+   extra+='<line x1="'+(CX-R-30)+'" y1="'+qy+'" x2="'+(CX+R+30)+'" y2="'+qy+'" style="stroke:var(--curve)" stroke-width="1.4" stroke-dasharray="2 5"/>'; } }
+ return unitSVG("隔周：落 Q 标高度",extra,
+  "看 Q 高度与 −cos α 是否重合"); }
 const CAPTIONS={q1:"在单位圆上放点并配对公式；再点新位置替换该目标的旧点，提交后核对。",
  q2:"放点、填值、存帧并判断；再点新位置替换旧点，提交后核对。",
  q3:"放点并填值；再点新位置替换旧点，提交后核对。",
@@ -502,9 +551,13 @@ function panelQ1(){ const q=S.q1;
   h+='<div class="inrow"><button class="btn primary" data-act="q1-check">提交两个目标点</button></div>';
  } else {
   h+='<div class="known">P′=(−4/5,−3/5)，对应角记为 α′。</div>';
-  h+='<div class="task"><p>放 −α′ 与 π−α′ 两点，再配对六条公式（正切公式在有定义处成立）。</p></div>';
+  h+='<div class="task"><p>先放 −α′ 与 π−α′ 两点并提交核图；核图通过后，再配对六条公式（正切公式在有定义处成立）。</p></div>';
   h+=modeBar("q1.mode",q.mode,[["neg3","放 −α′ 的点"],["pi3","放 π−α′ 的点"]]);
   h+='<div class="inrow"><button class="btn small" data-act="q1-clear">清空当前目标点</button></div>';
+  if(!q.verified3){
+   h+='<div class="inrow"><button class="btn primary" data-act="q1-check2">提交两点核图</button></div>';
+   return h+fbHTML()+hintHTML("q1a");
+  }
   h+='<h3>配对公式</h3>';
   const opts=(path,cur,list)=>'<div class="inrow">'+list.map(o=>chip(path,o[0],o[1],cur===o[0])).join("")+'</div>';
   h+='<div class="inrow"><span>sin(−α)=</span></div>'+opts("q1.f1",q.f1,[["-sin","−sin α"],["cos","cos α"],["sin","sin α"],["-cos","−cos α"]]);
@@ -520,9 +573,13 @@ function panelQ2(){ const q=S.q2;
  let h='<h2>实验二 转半圈</h2>'+progressHTML("q2");
  if(q.stage===0){
   h+='<div class="known">P=(4/5,3/5)，对应角记为 α。</div>';
-  h+='<div class="task"><p>放 π+α 与 2π+α 两点，再填正切值并判断。</p></div>';
+  h+='<div class="task"><p>先放 π+α 与 2π+α 两点并提交核图；核图通过后，再填正切值并判断。</p></div>';
   h+=modeBar("q2.mode",q.mode,[["half","放 π+α 的点"],["full","放 2π+α 的点"]]);
   h+='<div class="inrow"><button class="btn small" data-act="q2-clear">清空当前目标点</button></div>';
+  if(!q.verified){
+   h+='<div class="inrow"><button class="btn primary" data-act="q2-check">提交两点核图</button></div>';
+   return h+fbHTML()+hintHTML("q2a");
+  }
   h+='<div class="inrow">'+numInput("q2.tanHalf",q.tanHalf,"tan(π+α)=")+numInput("q2.tanFull",q.tanFull,"tan(2π+α)=")+'</div>';
   h+='<div class="inrow"><span>tan(π+α) 与 tan α：</span>'
    +chip("q2.judge","opp","互为相反数",q.judge==="opp")
@@ -546,25 +603,45 @@ function panelQ2(){ const q=S.q2;
  return h+fbHTML()+hintHTML(q.stage===0?"q2a":"q2b"); }
 function panelQ3(){ const q=S.q3;
  let h='<h2>实验三 四分之一圈</h2>'+progressHTML("q3");
+ if(q.stage===0&&q.whyPhase){
+  h+='<div class="known">只讨论 (x,y) 与交换后的 (y,x)，不带负号。图上原序与交换两点同屏。</div>';
+  h+='<div class="task"><p>拖 α：先找一次两点分不出的方向存帧，再找一次能分开的方向存帧。</p></div>';
+  h+='<input type="range" min="0" max="359" step="1" value="'+q.whyDeg+'" data-range="q3.whyDeg" aria-label="角 α">';
+  h+='<div class="progress">α'+radLabel(q.whyDeg)
+   +'　分不出帧：'+(q.whySame==null?"还没有":"α"+radLabel(q.whySame))
+   +'　能分开帧：'+(q.whyDiff==null?"还没有":"α"+radLabel(q.whyDiff))+'</div>';
+  h+='<div class="inrow"><button class="btn" data-act="q3-saveSame">保存为分不出帧</button>'
+   +'<button class="btn" data-act="q3-saveDiff">保存为能分开帧</button></div>';
+  h+='<div class="inrow"><span>能分开那帧，哪个投影不同？</span></div>';
+  h+='<div class="inrow">'
+   +chip("q3.whyProj","x","只有横坐标不同",q.whyProj==="x")
+   +chip("q3.whyProj","both","横、纵坐标都不同",q.whyProj==="both")
+   +chip("q3.whyProj","y","只有纵坐标不同",q.whyProj==="y")+'</div>';
+  h+='<div class="inrow"><button class="btn primary" data-act="q3-checkWhy">提交构造</button></div>';
+  return h+fbHTML()+hintHTML("q3why");
+ }
  if(q.stage===0){
   h+='<div class="known">P=(4/5,3/5)，对应角记为 α。</div>';
-  h+='<div class="task"><p>同屏放 π/2+α 与 π/2−α 两点，填四个值。</p></div>';
+  h+='<div class="task"><p>先同屏放 π/2+α 与 π/2−α 两点并提交核图；核图通过后，再填四个值。</p></div>';
   h+=modeBar("q3.mode",q.mode,[["plus","放 π/2+α 的点"],["minus","放 π/2−α 的点"]]);
   h+='<div class="inrow"><button class="btn small" data-act="q3-clear">清空当前目标点</button></div>';
+  if(!q.verified){
+   h+='<div class="inrow"><button class="btn primary" data-act="q3-check">提交两点核图</button></div>';
+   return h+fbHTML()+hintHTML("q3a");
+  }
   h+='<div class="inrow">'+numInput("q3.vals.0",q.vals[0],"sin(π/2+α)=")+numInput("q3.vals.1",q.vals[1],"cos(π/2+α)=")+'</div>';
   h+='<div class="inrow">'+numInput("q3.vals.2",q.vals[2],"sin(π/2−α)=")+numInput("q3.vals.3",q.vals[3],"cos(π/2−α)=")+'</div>';
-  h+='<div class="inrow"><span>为什么只拿 α=π/4 测不出把横、纵坐标弄混的错误？</span></div>';
-  h+='<div class="inrow">'
-   +chip("q3.why","same","此时 sin α 与 cos α 相等",q.why==="same")
-   +chip("q3.why","axis","此时点在坐标轴上",q.why==="axis")
-   +chip("q3.why","tan","此时正切无定义",q.why==="tan")+'</div>';
-  h+='<div class="inrow"><button class="btn primary" data-act="q3-check">提交判断</button></div>';
+  h+='<div class="inrow"><button class="btn primary" data-act="q3-check">提交四个值</button></div>';
   return h+fbHTML()+hintHTML("q3a");
  }
  h+='<div class="known">P=(4/5,3/5)，对应角记为 α。</div>';
- h+='<div class="task"><p>同屏放 3π/2+α 与 3π/2−α 两点，填六个值，再判断无定义条件。</p></div>';
+ h+='<div class="task"><p>先同屏放 3π/2+α 与 3π/2−α 两点并提交核图；核图通过后，再填六个值并判断无定义条件。</p></div>';
  h+=modeBar("q3.mode",q.mode,[["plus3","放 3π/2+α 的点"],["minus3","放 3π/2−α 的点"]]);
  h+='<div class="inrow"><button class="btn small" data-act="q3-clear">清空当前目标点</button></div>';
+ if(!q.verified3){
+  h+='<div class="inrow"><button class="btn primary" data-act="q3-check2">提交两点核图</button></div>';
+  return h+fbHTML()+hintHTML("q3b");
+ }
  h+='<div class="inrow">'+numInput("q3.vals3.0",q.vals3[0],"sin(3π/2+α)=")+numInput("q3.vals3.1",q.vals3[1],"cos(3π/2+α)=")+'</div>';
  h+='<div class="inrow">'+numInput("q3.vals3.2",q.vals3[2],"sin(3π/2−α)=")+numInput("q3.vals3.3",q.vals3[3],"cos(3π/2−α)=")+'</div>';
  h+='<div class="inrow">'+numInput("q3.vals3.4",q.vals3[4],"tan(π/2+α)=")+numInput("q3.vals3.5",q.vals3[5],"tan(π/2−α)=")+'</div>';
@@ -595,6 +672,12 @@ function panelQ4(){ const q=S.q4;
   +numInput("q4.sinVal",q.sinVal,"sin(−13π/6)=")+'</div>';
  h+='<div class="inrow"><button class="btn primary" data-act="q4-check">提交判断</button></div>';
  return h+fbHTML()+hintHTML("q4"); }
+function q5FrameInfo(q){
+ const norm=f=>((Math.round(f)%360)+360)%360;
+ const valid=q.frames.filter(f=>norm(f)%90!==0);
+ const quads=new Set(valid.map(f=>Math.floor(norm(f)/90)));
+ const axis=q.frames.length-valid.length;
+ return {quads,axis,valid}; }
 function panelQ5(){ const q=S.q5;
  let h='<h2>实验五 深挖 · 操作顺序</h2>'+progressHTML("q5");
  if(q.stage===0){
@@ -603,38 +686,85 @@ function panelQ5(){ const q=S.q5;
   h+=modeBar("q5.mode",q.mode,[["a","放顺序甲的点"],["b","放顺序乙的点"]]);
   h+='<div class="inrow"><button class="btn small" data-act="q5-clear">清空当前目标点</button></div>';
   h+='<div class="inrow"><button class="btn primary" data-act="q5-check">提交两个点</button></div>';
- } else {
-  h+='<div class="known">拖 α 在两个不同象限各保存一帧，试着让甲、乙两点重合。</div>';
-  h+='<input type="range" min="0" max="359" step="1" value="'+q.deg+'" data-range="q5.deg" aria-label="角 α">';
-  h+='<div class="progress">α'+radLabel(q.deg)+'　已存帧：'+(q.frames.length?q.frames.map(f=>"α"+radLabel(f)).join("　"):"还没有")+'</div>';
-  h+='<div class="inrow"><button class="btn" data-act="q5-save">保存这一帧</button></div>';
-  h+='<div class="inrow"><span>甲、乙两点在单位圆上能重合吗？</span>'
-   +chip("q5.judge","yes","能，换个 α 就行",q.judge==="yes")
-   +chip("q5.judge","no","永不相同",q.judge==="no")+'</div>';
-  h+='<div class="inrow"><span>坐标理由：</span></div>';
-  h+='<div class="inrow">'
-   +chip("q5.reason","origin","相等须 x=y=0，不在单位圆上",q.reason==="origin")
-   +chip("q5.reason","quad","只在第一象限不同",q.reason==="quad")
-   +chip("q5.reason","tan","正切无定义处不同",q.reason==="tan")+'</div>';
-  h+='<div class="inrow"><button class="btn primary" data-act="q5-check2">提交判断</button></div>';
+  return h+fbHTML()+hintHTML("q5a");
  }
- return h+fbHTML()+hintHTML(q.stage===0?"q5a":"q5b"); }
+ if(!q.guessLocked){
+  h+='<div class="task"><p>先猜：拖动 α 时，甲、乙两点能让它们重合吗？锁猜后才能自由拖。</p></div>';
+  h+='<div class="inrow"><span>我的猜想：</span>'
+   +chip("q5.guess","yes","能重合",q.guess==="yes")
+   +chip("q5.guess","no","不能重合",q.guess==="no")+'</div>';
+  h+='<div class="inrow"><button class="btn primary" data-act="q5-lockGuess">锁定猜想，开始拖</button></div>';
+  return h+fbHTML()+hintHTML("q5b");
+ }
+ const info=q5FrameInfo(q);
+ h+='<div class="known">已锁猜想：'+(q.guess==="yes"?"能重合":"不能重合")+'。拖 α 在两个不同象限各保存一帧，试着让甲、乙重合；轴上样本可存观察，不占象限名额。</div>';
+ h+='<input type="range" min="0" max="359" step="1" value="'+q.deg+'" data-range="q5.deg" aria-label="角 α">';
+ h+='<div class="progress">α'+radLabel(q.deg)+'　有效象限 '+info.quads.size+'/2，另有轴上样本 '+info.axis
+  +'　已存帧：'+(q.frames.length?q.frames.map(f=>"α"+radLabel(f)).join("　"):"还没有")+'</div>';
+ h+='<div class="inrow"><button class="btn" data-act="q5-save">保存这一帧</button>'
+  +'<button class="btn small" data-act="q5-clearFrames">清空存帧</button></div>';
+ if(info.quads.size>=2){
+  h+='<h3>自己拼证明</h3>';
+  h+='<div class="inrow"><span>证明路线：</span>'
+   +chip("q5.proofRoute","coord","坐标拼式",q.proofRoute==="coord")
+   +chip("q5.proofRoute","vector","相反向量",q.proofRoute==="vector")+'</div>';
+  if(q.proofRoute==="vector"){
+   h+='<div class="inrow"><span>甲与乙的关系：</span>'
+    +chip("q5.vecRel","same","同向",q.vecRel==="same")
+    +chip("q5.vecRel","opp","互为相反向量",q.vecRel==="opp")
+    +chip("q5.vecRel","perp","互相垂直",q.vecRel==="perp")+'</div>';
+   h+='<div class="inrow"><span>甲、乙的长度：</span>'
+    +chip("q5.vecLen","one","均为 1",q.vecLen==="one")
+    +chip("q5.vecLen","half","均为 1/2",q.vecLen==="half")+'</div>';
+   h+='<div class="inrow"><span>甲、乙的距离：</span>'
+    +chip("q5.vecDist","zero","可以为 0",q.vecDist==="zero")
+    +chip("q5.vecDist","two","恒为 2",q.vecDist==="two")
+    +chip("q5.vecDist","one","恒为 1",q.vecDist==="one")+'</div>';
+  } else {
+   h+='<div class="inrow"><span>甲的坐标是：</span>'
+    +chip("q5.aExpr","xy","(x,y)",q.aExpr==="xy")
+    +chip("q5.aExpr","yx","(y,x)",q.aExpr==="yx")
+    +chip("q5.aExpr","nyx","(−y,x)",q.aExpr==="nyx")+'</div>';
+   h+='<div class="inrow"><span>乙的坐标是：</span>'
+    +chip("q5.bExpr","ynx","(y,−x)",q.bExpr==="ynx")
+    +chip("q5.bExpr","nyx","(−y,−x)",q.bExpr==="nyx")
+    +chip("q5.bExpr","nxy","(−x,−y)",q.bExpr==="nxy")+'</div>';
+   h+='<div class="inrow"><span>若甲、乙相等，迫使：</span>'
+    +chip("q5.zero","xy","x=y",q.zero==="xy")
+    +chip("q5.zero","both","x 与 y 都为零",q.zero==="both")
+    +chip("q5.zero","nxy","x=−y",q.zero==="nxy")+'</div>';
+   h+='<div class="sub">最后回到单位圆：被迫的那个点在不在单位圆上？</div>';
+  }
+  h+='<div class="inrow"><span>结论：甲、乙在单位圆上</span>'
+   +chip("q5.finalJudge","yes","能重合",q.finalJudge==="yes")
+   +chip("q5.finalJudge","no","永不相同",q.finalJudge==="no")+'</div>';
+ }
+ h+='<div class="inrow"><button class="btn primary" data-act="q5-check2">提交判断</button></div>';
+ return h+fbHTML()+hintHTML("q5b"); }
 function panelQ6(){ const q=S.q6;
  let h='<h2>实验六 出口</h2>'+progressHTML("q6");
  if(q.stage===0){
   h+='<div class="known">A：P=(3/5,4/5)，对应角记为 α。</div>';
-  h+='<div class="task"><p>选一种目标放点：−α、π−α、π+α 各一个，再填数值。</p></div>';
+  h+='<div class="task"><p>先选一种目标放点：−α、π−α、π+α 各一个并提交核图；核图通过后，再填数值。</p></div>';
   h+=modeBar("q6.mode",q.mode,[["neg","放 −α 的点"],["pi","放 π−α 的点"],["half","放 π+α 的点"]]);
   h+='<div class="inrow"><button class="btn small" data-act="q6-clear">清空当前目标点</button></div>';
+  if(!q.verifiedA){
+   h+='<div class="inrow"><button class="btn primary" data-act="q6-checkA">提交三点核图</button></div>';
+   return h+fbHTML()+hintHTML("q6a");
+  }
   h+='<div class="inrow">'+numInput("q6.vals.0",q.vals[0],"sin(−α)=")+numInput("q6.vals.1",q.vals[1],"cos(π−α)=")+numInput("q6.vals.2",q.vals[2],"tan(π+α)=")+'</div>';
   h+='<div class="inrow"><button class="btn primary" data-act="q6-checkA">提交 A</button></div>';
   return h+fbHTML()+hintHTML("q6a");
  }
  if(q.stage===1){
  h+='<div class="known">B：P=(−3/5,4/5)，对应角记为 α。</div>';
- h+='<div class="task"><p>两种目标各放一个点，再填数值。</p></div>';
+ h+='<div class="task"><p>先两种目标各放一个点并提交核图；核图通过后，再填数值。</p></div>';
  h+=modeBar("q6.mode",q.mode,[["plus","放 π/2+α 的点"],["minus","放 π/2−α 的点"]]);
  h+='<div class="inrow"><button class="btn small" data-act="q6-clear">清空当前目标点</button></div>';
+ if(!q.verifiedB){
+  h+='<div class="inrow"><button class="btn primary" data-act="q6-checkB">提交两点核图</button></div>';
+  return h+fbHTML()+hintHTML("q6b");
+ }
  h+='<div class="inrow">'+numInput("q6.valsB.0",q.valsB[0],"sin(π/2+α)=")+numInput("q6.valsB.1",q.valsB[1],"cos(π/2−α)=")+'</div>';
  h+='<div class="inrow"><button class="btn primary" data-act="q6-checkB">提交 B</button></div>';
  return h+fbHTML()+hintHTML("q6b");
@@ -665,9 +795,14 @@ function panelRT(){ const q=S.rt;
   return h+fbHTML()+hintHTML("rt0");
  }
  h+='<div class="known">隔周：有人断言 sin(π/2+α)=−cos α。用一个能区分的角反驳它。</div>';
- h+='<div class="task"><p>自选 α，分别填两边的值。样本必须能区分对错。</p></div>';
+ h+='<div class="task"><p>自选 α，先在圆上落旋转后的 Q 点（π/2+α 的点），再在竖轴标 −cos α 的高度；看两个高度是否重合，最后填数值。样本必须能区分对错。</p></div>';
  h+='<div class="inrow">'+numInput("rt.alpha",q.alpha,"α=","π")+'</div>';
- h+='<div class="inrow">'+numInput("rt.lhs",q.lhs,"sin(π/2+α)=")+numInput("rt.rhs",q.rhs,"−cos α=")+'</div>';
+ h+=modeBar("rt.mode",q.mode,[["q","落 Q 点"],["h","标 −cos α 高度"]]);
+ h+='<div class="inrow"><button class="btn small" data-act="rt-clearQ">清空 Q 点与高度</button>'
+  +'<span>Q 点 '+(q.ptsQ.length?"已落":"未落")+'，高度 '+(q.height==null?"未标":"已标")+'</span></div>';
+ if(q.ptsQ.length&&q.height!=null){
+  h+='<div class="inrow">'+numInput("rt.lhs",q.lhs,"sin(π/2+α)=")+numInput("rt.rhs",q.rhs,"−cos α=")+'</div>';
+ }
  h+='<div class="inrow"><button class="btn primary" data-act="rt-check1">'+(q.stage===2?"重新提交隔周":"提交隔周复测")+'</button></div>';
  return h+fbHTML()+hintHTML("rt1"); }
 const PANELS={q1:panelQ1,q2:panelQ2,q3:panelQ3,q4:panelQ4,q5:panelQ5,q6:panelQ6,rt:panelRT};
@@ -704,13 +839,26 @@ function setPath(path,v){ const ks=path.split("."); let o=S;
  for(let i=0;i<ks.length-1;i++) o=o[ks[i]]; o[ks[ks.length-1]]=v; }
 function onEdit(path){
  if(FB.cls==="good") FB={cls:"",txt:""};
- if(path.endsWith(".mode")) return;
+ if(path.endsWith(".mode")||path.endsWith(".proofRoute")) return;
+ if(path==="q1.pts"&&S.q1.stage>=1){ S.q1.verified3=false; revoke("q1",1); revoke("q1",2); return; }
+ if(path==="q2.pts"){ S.q2.verified=false; revoke("q2",0); revoke("q2",1); return; }
+ if(path==="q3.pts"&&S.q3.stage===0){ S.q3.verified=false; revoke("q3",0); revoke("q3",1); return; }
+ if(path==="q3.pts"&&S.q3.stage>=1){ S.q3.verified3=false; revoke("q3",3); return; }
+ if(path==="q6.pts"&&S.q6.stage===0){ S.q6.verifiedA=false; revoke("q6",0); return; }
+ if(path==="q6.pts"&&S.q6.stage===1){ S.q6.verifiedB=false; revoke("q6",1); return; }
+ if(/^q1\.f\d$/.test(path)){ revoke("q1",2); return; }
+ if(/^q2\.(tanHalf|tanFull|judge|undef)$/.test(path)){ revoke("q2",1); return; }
+ if(path==="q2.quad"){ revoke("q2",2); return; }
+ if(path.startsWith("q3.vals.")){ revoke("q3",1); revoke("q3",2); return; }
+ if(path.startsWith("q5.")&&S.q5.stage>=1&&!path.startsWith("q5.guess")){
+  revoke("q5",2); if(S.q5.frames&&q5FrameInfo(S.q5).quads.size<2) revoke("q5",1); return; }
  const top=path.split(".")[0];
  if(top==="q6"){ if(S.q6.stage===0){ revoke("q6",0); }
   else if(S.q6.stage===1){ revoke("q6",1); }
   else { revoke("q6",2); if(S.q6.stage>2) S.q6.stage=2; } }
  else if(top==="rt"){ if(S.rt.stage===0){ revoke("rt",0); }
   else { revoke("rt",1); if(S.rt.stage>1) S.rt.stage=1; } }
+ else if(top==="q3"&&path.startsWith("q3.why")){ revoke("q3",2); }
  else if(top==="q3"&&S.q3.stage>=1){ revoke("q3",3); }
  else if(["q1","q2","q5"].includes(top)&&S[top].stage>=1){
   const from=top==="q1"?1:2;
@@ -741,7 +889,13 @@ const ACTS={
    fb("info","出口与复测期间手记锁定，独立完成。"); }
   else S.notesOpen=!S.notesOpen; },
  "export":()=>{ if(exitLocked()){ fb("bad","出口/复测进行中，导出已锁定；完成后再导出。"); return; }
-  const blob=new Blob([JSON.stringify(S,null,2)],{type:"application/json"});
+  const rec=Object.assign({},S,{_evidence:{
+   build:"trig04-20261221-r2",
+   hintsUsed:Object.assign({},S.hints), attempts:Object.assign({},S.attempts),
+   independent:Object.fromEntries(EXPS.map(e=>[e.id,
+    !!S.done[e.id]&&!Object.keys(S.hints||{}).some(k=>k.startsWith(e.id)&&(S.hints[k]||0)>0)])),
+   firstGuessQ5:S.q5.guess||null, rtDue1:S.rtDue1, rtDue7:S.rtDue7}});
+  const blob=new Blob([JSON.stringify(rec,null,2)],{type:"application/json"});
   const a=document.createElement("a"); a.href=URL.createObjectURL(blob);
   a.download="trig04-record.json"; a.click(); },
  "hint":id=>{ const g=hintGate(id); if(g){ fb("bad",g); return; } S.hints[id]=Math.min(hintCap(id),(S.hints[id]||0)+1); },
@@ -767,6 +921,10 @@ const ACTS={
  "q1-check2":()=>{ const q=S.q1;
   const err=ptsErr([[q.ptsNeg3,[-0.8,0.6],"−α′"],[q.ptsPi3,[0.8,-0.6],"π−α′"]]);
   if(err) fb("bad",err+" 第三象限符号逐个重判。");
+  else if(!q.verified3){ q.verified3=true; markDone("q1",1);
+   fb("good","核图通过。现在配对六条公式。"); }
+  else if(![q.f1,q.f2,q.f3,q.f4,q.f5,q.f6].every(v=>v))
+   fb("bad","尚有未填项：六条公式都选完再提交。");
   else if(q.f1!=="-sin"||q.f2!=="cos"||q.f3!=="sin"||q.f4!=="-cos"||q.f5!=="-tan"||q.f6!=="-tan")
    fb("bad","公式配对还不对：对照两组落点，逐条核对函数名与符号。");
   else { markDone("q1",1); markDone("q1",2);
@@ -776,12 +934,16 @@ const ACTS={
  "q2-check":()=>{ const q=S.q2;
   const err=ptsErr([[q.ptsHalf,[-0.8,-0.6],"π+α"],[q.ptsFull,[0.8,0.6],"2π+α"]]);
   if(err) fb("bad",err+" 转半圈与转整圈分别想。");
+  else if(!q.verified){ q.verified=true; markDone("q2",0);
+   fb("good","核图通过。现在填正切值并判断。"); }
+  else if(!String(q.tanHalf).trim()||!String(q.tanFull).trim()||!q.judge||!q.undef)
+   fb("bad","尚有未填项：正切值与判断都填选完再提交。");
   else if([q.tanHalf,q.tanFull].some(fmtBad)) fb("bad","格式不对：正切值可填分数或小数。");
   else if(!near(val(q.tanHalf),3/4,1e-4)||!near(val(q.tanFull),3/4,1e-4))
    fb("bad","正切值不对：用落点的纵横坐标相除，符号重判。");
   else if(q.judge!=="same") fb("bad","对照 π+α 的落点与 P 的坐标，再判比值；无定义处要单独说。");
   else if(q.undef!=="undef") fb("bad","cos α=0 时分母为零，正切还能算吗？");
-  else { markDone("q2",0); markDone("q2",1); q.stage=1;
+  else { markDone("q2",1); q.stage=1;
    fb("good","对：半圈对径、整圈回原位，正切有定义处半圈同值。换象限复验。"); } },
  "q2-save":()=>{ const q=S.q2;
   if(q.frames.some(f=>near(f,q.deg))){ fb("bad","这一帧已经存过，换一个位置再存。"); return; }
@@ -797,16 +959,41 @@ const ACTS={
   const err=ptsErr([[q.ptsPlus,[-0.6,0.8],"π/2+α"],[q.ptsMinus,[0.6,0.8],"π/2−α"]]);
   const want=[4/5,-3/5,4/5,3/5];
   if(err) fb("bad",err+" 对照 P 的坐标逐个核对。");
+  else if(!q.verified){ q.verified=true; markDone("q3",0);
+   fb("good","核图通过。现在填四个值。"); }
+  else if(q.vals.some(v=>!String(v).trim()))
+   fb("bad","尚有未填项：四个值都填完再提交。");
   else if(q.vals.some(fmtBad)) fb("bad","格式不对：数值可填分数或小数。");
   else if(q.vals.some((v,i)=>!near(val(v),want[i],1e-4)))
    fb("bad","数值不对：对照两个落点的横纵坐标逐个填。");
-  else if(q.why!=="same") fb("bad","α=π/4 时 sin α 与 cos α 有什么关系？");
-  else { markDone("q3",0); markDone("q3",1); markDone("q3",2); q.stage=1; q.mode="plus3";
-   fb("good","对：横纵坐标互换，纵坐标同为 cos α。再做 3π/2±α。"); } },
+  else { markDone("q3",1); q.whyPhase=true;
+   fb("good","四个值对了。接下来亲手构造：什么时候交换坐标分不出来？"); } },
+ "q3-saveSame":()=>{ const q=S.q3,t=q.whyDeg*Math.PI/180;
+  if(Math.abs(Math.cos(t)-Math.sin(t))>0.02)
+   fb("bad","这一帧还分得开：原序与交换两点没有重合，继续拖到两点落在同一位置。");
+  else { q.whySame=q.whyDeg; revoke("q3",2);
+   fb("info","已存分不出帧 α"+radLabel(q.whyDeg)+"。再找一帧能分开的。"); } },
+ "q3-saveDiff":()=>{ const q=S.q3,t=q.whyDeg*Math.PI/180;
+  if(Math.abs(Math.cos(t)-Math.sin(t))<0.25)
+   fb("bad","这一帧还分不开或太接近：拖到横、纵坐标明显不同的方向。");
+  else { q.whyDiff=q.whyDeg; revoke("q3",2);
+   fb("info","已存能分开帧 α"+radLabel(q.whyDeg)+"。"); } },
+ "q3-checkWhy":()=>{ const q=S.q3;
+  if(q.whySame==null||q.whyDiff==null)
+   fb("bad","证据不够：先亲手存一帧分不出的、再存一帧能分开的。");
+  else if(!q.whyProj) fb("bad","尚有未填项：选哪个投影不同。");
+  else if(q.whyProj!=="both")
+   fb("bad","对照能分开那帧的两个点：横坐标与纵坐标分别比一比。");
+  else { q.why="same"; markDone("q3",2); q.whyPhase=false; q.stage=1; q.mode="plus3";
+   fb("good","对：x=y 时交换看不出来，x≠y 时横、纵投影都不同。再做 3π/2±α。"); } },
  "q3-check2":()=>{ const q=S.q3;
   const err=ptsErr([[q.ptsPlus3,[0.6,-0.8],"3π/2+α"],[q.ptsMinus3,[-0.6,-0.8],"3π/2−α"]]);
   const want=[-4/5,3/5,-4/5,-3/5,-4/3,4/3];
   if(err) fb("bad",err+" 对照 P 的坐标逐个核对。");
+  else if(!q.verified3){ q.verified3=true;
+   fb("good","核图通过。现在填六个值并判断无定义条件。"); }
+  else if(q.vals3.some(v=>!String(v).trim())||!q.undef3)
+   fb("bad","尚有未填项：六个值与判断都填选完再提交。");
   else if(q.vals3.some(fmtBad)) fb("bad","格式不对：数值可填分数或小数。");
   else if(q.vals3.some((v,i)=>!near(val(v),want[i],1e-4)))
    fb("bad","数值不对：对照两个落点的坐标逐个算，正切用纵坐标除以横坐标。");
@@ -842,16 +1029,35 @@ const ACTS={
   if(err) fb("bad",err+" 两种顺序分别算坐标。");
   else { markDone("q5",0); q.stage=1;
    fb("good","两点放对了，顺序不同结果不同。拖 α 寻找重合。"); } },
+ "q5-lockGuess":()=>{ const q=S.q5;
+  if(!q.guess) fb("bad","尚有未填项：先选你的猜想。");
+  else { q.guessLocked=true; fb("info","猜想已锁定。拖 α 在两个不同象限各存一帧，轴上样本不占象限名额。"); } },
  "q5-save":()=>{ const q=S.q5;
+  if(!q.guessLocked){ fb("bad","先锁猜想，再拖动存帧。"); return; }
   if(q.frames.some(f=>near(f,q.deg))){ fb("bad","这一帧已经存过，换一个位置再存。"); return; }
-  q.frames.push(q.deg); fb("info","已存帧 α"+radLabel(q.deg)+"。"); },
- "q5-check2":()=>{ const q=S.q5;
-  const quads=new Set(q.frames.map(f=>Math.floor(((f%360)+360)%360/90)));
-  if(quads.size<2) fb("bad","证据不够：先拖 α 在两个不同象限各保存一帧。");
-  else if(q.judge!=="no") fb("bad","把甲、乙坐标都用 x、y 写出来，令它们相等时 x、y 必须满足什么？");
-  else if(q.reason!=="origin") fb("bad","理由不对：由两式相等解出 x、y，再看它在不在单位圆上。");
-  else { markDone("q5",1); markDone("q5",2);
-   fb("good","对：相等须 x=y=0，不在单位圆上，两种顺序永不相同。"); } },
+  q.frames.push(q.deg);
+  const info=q5FrameInfo(q);
+  fb("info","已存帧 α"+radLabel(q.deg)+"。有效象限 "+info.quads.size+"/2，另有轴上样本 "+info.axis+"。"); },
+ "q5-clearFrames":()=>{ S.q5.frames=[]; revoke("q5",1); revoke("q5",2);
+  fb("info","存帧已清空，重新拖。"); },
+ "q5-check2":()=>{ const q=S.q5, info=q5FrameInfo(q);
+  if(!q.guessLocked) fb("bad","先锁猜想，再拖动存帧。");
+  else if(info.quads.size<2)
+   fb("bad","证据不够：有效象限 "+info.quads.size+"/2，另有轴上样本 "+info.axis+"。轴上样本不能占象限名额，再拖到另一个象限存帧。");
+  else if(q.proofRoute==="vector"&&(!q.vecRel||!q.vecLen||!q.vecDist||!q.finalJudge))
+   fb("bad","尚有未填项：相反向量证明三项与结论都选完。");
+  else if(q.proofRoute!=="vector"&&(!q.aExpr||!q.bExpr||!q.zero||!q.finalJudge))
+   fb("bad","尚有未填项：甲、乙坐标式、相等迫使什么、结论都选完。");
+  else if(q.proofRoute==="vector"&&(q.vecRel!=="opp"||q.vecLen!=="one"||q.vecDist!=="two"))
+   fb("bad","证明还不对：对照图上甲、乙的方向、长度与距离逐项核对。");
+  else if(q.proofRoute!=="vector"&&(q.aExpr!=="yx"||q.bExpr!=="nyx"))
+   fb("bad","坐标式还不对：两种顺序分别一步一步算，甲、乙各落到哪里。");
+  else if(q.proofRoute!=="vector"&&q.zero!=="both")
+   fb("bad","令两式相等逐个分量比：迫使哪两个量为零？");
+  else if(q.finalJudge!=="no")
+   fb("bad","结论与你的证明矛盾：被迫的点在不在单位圆上？");
+  else { q.judge="no"; q.reason="origin"; markDone("q5",1); markDone("q5",2);
+   fb("good","对：你拼的证明成立，两种顺序在单位圆上永不相同。"); } },
  "q6-clear":()=>{ const q=S.q6;
   const map={neg:"ptsNeg",pi:"ptsPi",half:"ptsHalf",plus:"ptsPlus",minus:"ptsMinus"};
   q[map[q.mode]]=[]; onEdit("q6.pts"); },
@@ -859,6 +1065,10 @@ const ACTS={
   const err=ptsErr([[q.ptsNeg,[0.6,-0.8],"−α"],[q.ptsPi,[-0.6,0.8],"π−α"],[q.ptsHalf,[-0.6,-0.8],"π+α"]]);
   const want=[-4/5,-3/5,4/3];
   if(err) fb("bad",err+" 换了 P，符号重判。");
+  else if(!q.verifiedA){ q.verifiedA=true;
+   fb("good","核图通过。现在填三个数值。"); }
+  else if(q.vals.some(v=>!String(v).trim()))
+   fb("bad","尚有未填项：三个数值都填完再提交。");
   else if(q.vals.some(fmtBad)) fb("bad","格式不对：数值可填分数或小数。");
   else if(q.vals.some((v,i)=>!near(val(v),want[i],1e-4)))
    fb("bad","数值不对：对照三个落点的坐标逐个算。");
@@ -868,6 +1078,10 @@ const ACTS={
   const err=ptsErr([[q.ptsPlus,[-0.8,-0.6],"π/2+α"],[q.ptsMinus,[0.8,-0.6],"π/2−α"]]);
   const want=[-3/5,4/5];
   if(err) fb("bad",err+" P 在第二象限，对照 P 的坐标逐个核对。");
+  else if(!q.verifiedB){ q.verifiedB=true;
+   fb("good","核图通过。现在填两个数值。"); }
+  else if(q.valsB.some(v=>!String(v).trim()))
+   fb("bad","尚有未填项：两个数值都填完再提交。");
   else if(q.valsB.some(fmtBad)) fb("bad","格式不对：数值可填分数或小数。");
   else if(q.valsB.some((v,i)=>!near(val(v),want[i],1e-4)))
    fb("bad","数值不对：对照两个落点的坐标逐个算。");
@@ -876,8 +1090,9 @@ const ACTS={
  "q6-checkC":()=>{ const q=S.q6;
   if(q.memo.some(v=>!String(v||"").trim()))
    fb("bad","还有空格：总表每一格都要填，填满再提交。");
-  else if(q.memo.some(v=>!memoFmtOk(v)))
-   fb("bad","有格写法无法识别：可写成 sinβ、−cosβ、cosβ/sinβ 这样的形式。");
+  else if(q.memo.some(v=>!memoFmtOk(v))){ const i=q.memo.findIndex(v=>!memoFmtOk(v));
+   fb("bad","有格写法无法识别：第 "+(Math.floor(i/3)+1)+" 行（"+MEMO[Math.floor(i/3)][0]
+    +"）"+["sin","cos","tan"][i%3]+" 栏。可写成 sinβ、−cosβ、cosβ/sinβ、sinβ/cosβ 这样的形式。"); }
   else { let wrong=0;
    MEMO.forEach((row,r)=>{ [1,2,3].forEach(c=>{
     if(!memoCellOk(q.memo[r*3+c-1],row[c])) wrong++; }); });
@@ -885,6 +1100,8 @@ const ACTS={
    else { markDone("q6",2); q.stage=3;
     fb("good","对：总表默写完成，出口完成。"); } } },
  "rt-clear":()=>{ S.rt.pts=[]; onEdit("rt.pts"); },
+ "rt-clearQ":()=>{ S.rt.ptsQ=[]; S.rt.height=null; onEdit("rt.ptsQ");
+  fb("info","Q 点与高度已清空，重新落点。"); },
  "rt-check0":()=>{ const q=S.rt;
   const err=checkPts(q.pts,[[0.8,-0.6]],0.051);
   if(err) fb("bad",err);
@@ -892,14 +1109,23 @@ const ACTS={
   else { markDone("rt",0); q.stage=1; fb("good","隔日通过。"); } },
  "rt-check1":()=>{ const q=S.rt, a=angleDeg(q.alpha);
   if(fmtBadA(q.alpha)||!isFinite(a)) fb("bad","格式不对：α 可填度数或 π 表达式。");
-  else if([q.lhs,q.rhs].some(fmtBad)) fb("bad","格式不对：两边的值可填分数、根式或小数。");
   else if(near(Math.cos(a*Math.PI/180),0,1e-9))
-   fb("bad","这个样本分不出对错：cos α=0 时两边都为零，换一个角。");
+   fb("bad","这个样本分不出对错：cos α=0 时两个高度重合，换一个角。");
+  else if(!q.ptsQ.length||q.height==null)
+   fb("bad","先亲手落 Q 点并标 −cos α 的高度，再填数值核对。");
+  else if(Math.hypot(q.ptsQ[0][0]+Math.sin(a*Math.PI/180),
+      q.ptsQ[0][1]-Math.cos(a*Math.PI/180))>0.08)
+   fb("bad","Q 点位置不对：Q 是把 P 逆时针转 π/2 得到的点，对照 P 的坐标落点。");
+  else if(Math.abs(q.height+Math.cos(a*Math.PI/180))>0.08)
+   fb("bad","高度标得不对：在竖轴上标 −cos α 的高度，与 Q 的高度对照。");
+  else if(!String(q.lhs).trim()||!String(q.rhs).trim())
+   fb("bad","尚有未填项：图已落好，再填两边的值。");
+  else if([q.lhs,q.rhs].some(fmtBad)) fb("bad","格式不对：两边的值可填分数、根式或小数。");
   else if(!near(val(q.lhs),Math.cos(a*Math.PI/180),1e-4)
     ||!near(val(q.rhs),-Math.cos(a*Math.PI/180),1e-4))
    fb("bad","两边的值不对：用你选的 α 分别算 sin(π/2+α) 与 −cos α。");
   else { markDone("rt",1); q.stage=2;
-   fb("good","复测通过：样本能区分，错误恒等式被反驳。"); } }
+   fb("good","复测通过：Q 的高度与 −cos α 不重合，错误恒等式被反驳。"); } }
 };
 document.addEventListener("click",ev=>{
  const nav=ev.target.closest("[data-nav]");
@@ -909,12 +1135,12 @@ document.addEventListener("click",ev=>{
   setPath(path,valv); onEdit(path); render(); return; }
  const act=ev.target.closest("[data-act]");
  if(act){ const fn=ACTS[act.dataset.act];
-  if(fn){ const preSig=stateSig(), preEmpty=panelEmpty();
+  if(fn){ const preSig=stateSig(), preEmpty=panelEmpty(), preKeys=attemptKeysFor(act.dataset.act);
   if(rtActionBlocked(act.dataset.act)){ fb("bad","延迟复测还没到期，到期后才能提交。"); render(); return; }
-  const r=fn(act.dataset.arg); recordAttempt(act.dataset.act,preSig,FB.txt,preEmpty); if(r!==undefined) return; render(); } return; }
+  const r=fn(act.dataset.arg); recordAttempt(act.dataset.act,preSig,FB.txt,preEmpty,preKeys); if(r!==undefined) return; render(); } return; }
  const svg=ev.target.closest("#gridSvg");
  if(svg&&["q1","q2","q3","q5","q6","rt"].includes(S.cur)){
-  if(S.cur==="rt"&&(S.rt.stage!==0||(!S.done.rt&&!rtDueNow()))) return;
+  if(S.cur==="rt"&&(!S.done.rt&&!rtDueNow())) return;
   if(S.cur==="q2"&&S.q2.stage!==0) return;
   if(S.cur==="q5"&&S.q5.stage!==0) return;
   const rect=svg.getBoundingClientRect(); if(!rect.width) return;
@@ -927,6 +1153,9 @@ document.addEventListener("click",ev=>{
    else if(S.cur==="q2"){ pts=S.q2.mode==="half"?S.q2.ptsHalf:S.q2.ptsFull; path="q2.pts"; }
    else if(S.cur==="q3"){ const map={plus:"ptsPlus",minus:"ptsMinus",plus3:"ptsPlus3",minus3:"ptsMinus3"}; pts=S.q3[map[S.q3.mode]]; path="q3.pts"; }
    else if(S.cur==="q5"){ pts=S.q5.mode==="a"?S.q5.ptsA:S.q5.ptsB; path="q5.pts"; }
+   else if(S.cur==="rt"&&S.rt.stage>=1){
+    if(S.rt.mode==="h"){ S.rt.height=gy; onEdit("rt.height"); render(); return; }
+    pts=S.rt.ptsQ; path="rt.ptsQ"; }
    else if(S.cur==="rt"){ pts=S.rt.pts; path="rt.pts"; }
    else { const map={neg:"ptsNeg",pi:"ptsPi",half:"ptsHalf",plus:"ptsPlus",minus:"ptsMinus"};
     pts=S.q6[map[S.q6.mode]]; path="q6.pts"; }
@@ -959,7 +1188,7 @@ document.addEventListener("input",ev=>{
    fb("info","家长入口：测试模式按钮已临时显示。"); render(); },2000); });
  ["pointerup","pointerleave","pointercancel"].forEach(ev=>c.addEventListener(ev,clear)); })();
 migrateRtDue();
-window.__trig04={state:()=>S,render,setCur:id=>{S.cur=id;render();},notesHTML,val,angleDeg,checkPts,applySeq,HINTS,MEMO,memoOk};
+window.__trig04={state:()=>S,render,setCur:id=>{S.cur=id;render();},notesHTML,val,angleDeg,checkPts,applySeq,HINTS,MEMO,memoOk,memoCellOk,memoFmtOk,q5FrameInfo};
 render();
 </script>
 <script>

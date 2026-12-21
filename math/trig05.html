@@ -1,0 +1,908 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+<meta name="color-scheme" content="light dark" />
+<link rel="icon" href="data:,">
+<title>三角函数 · 第五节 波形生成</title>
+<style>
+  :root{ --bg:#e8eef2; --card:#ffffff; --card2:#f3f7fa; --ink:#1c2b33; --muted:#5b6f7a;
+    --line:#c3d4de; --line2:#dce7ee; --accent:#0e6e8c; --accent-ink:#ffffff; --accent-soft:#e0f0f5;
+    --orig:#1d4ed8; --curve:#ea580c; --target:#7c3aed; --predict:#64748b;
+    --good:#1c7c3f; --good-soft:#e4f4e9; --bad:#c0392b; --bad-soft:#fbeae7;
+    --warn:#9a6a00; --warn-soft:#fdf3d7; --shadow:0 2px 10px rgba(20,50,66,.08); --radius:14px; }
+  @media (prefers-color-scheme: dark){ :root{ --bg:#121a1f; --card:#1d282f; --card2:#24323b;
+    --ink:#e6eef2; --muted:#a3b6c0; --line:#3a4d59; --line2:#2d3e49; --accent:#2ba3c7;
+    --accent-soft:#15303d; --orig:#60a5fa; --curve:#f07a3f; --target:#a78bfa; --predict:#94a3b8;
+    --good:#5cc97e; --good-soft:#173325; --bad:#ef8a7d; --bad-soft:#3d201b;
+    --warn:#e3b94e; --warn-soft:#3a3013; --shadow:0 2px 10px rgba(0,0,0,.35); } }
+  *{ box-sizing:border-box; }
+  html{ -webkit-text-size-adjust:100%; touch-action:manipulation; }
+  body{ margin:0; background:var(--bg); color:var(--ink);
+    font-family:"PingFang SC","Hiragino Sans GB","Microsoft YaHei",system-ui,-apple-system,sans-serif;
+    font-size:16px; line-height:1.55; }
+  button{ font:inherit; cursor:pointer; }
+  .topbar{ position:sticky; top:0; z-index:40; background:var(--card); border-bottom:1px solid var(--line);
+    display:flex; align-items:center; gap:8px; padding:8px 14px; flex-wrap:wrap; }
+  .topbar .crumb{ font-size:13px; color:var(--muted); }
+  .topbar .crumb b{ color:var(--ink); font-size:15px; }
+  .topbar .spacer{ flex:1; }
+  .btn{ border:1.5px solid var(--line); background:var(--card); color:var(--ink); border-radius:10px;
+    padding:8px 14px; font-size:15px; min-height:44px; }
+  .btn.primary{ background:var(--accent); border-color:var(--accent); color:var(--accent-ink); font-weight:600; }
+  .btn.small{ padding:6px 12px; font-size:14px; }
+  .btn:disabled{ opacity:.45; cursor:not-allowed; }
+  .btn.sel{ border-color:var(--accent); background:var(--accent-soft); font-weight:700; }
+  .wrap{ max-width:1240px; margin:0 auto; padding:12px 14px 44px; }
+  .nav{ display:flex; gap:6px; flex-wrap:wrap; margin-bottom:12px; }
+  .nav button{ min-height:44px; padding:6px 12px; border-radius:999px; border:1.5px solid var(--line);
+    background:var(--card); color:var(--ink); font-size:14px; }
+  .nav button.cur{ border-color:var(--accent); background:var(--accent-soft); font-weight:700; }
+  .nav button .st{ color:var(--good); font-weight:700; }
+  .stage-grid{ display:grid; grid-template-columns:1fr; gap:14px; align-items:start; }
+  @media (orientation:landscape) and (min-width:760px){
+    .stage-grid{ grid-template-columns:minmax(0,1.55fr) minmax(330px,1fr); }
+    .graphcol{ position:sticky; top:62px; max-height:calc(100vh - 74px); overflow-y:auto; overscroll-behavior:contain; } }
+  .graphbox{ background:var(--card); border:1px solid var(--line2); border-radius:var(--radius);
+    box-shadow:var(--shadow); padding:8px; margin-bottom:12px; }
+  .graphbox svg{ display:block; width:100%; height:auto; touch-action:none; }
+  @media (orientation:portrait){ .graphcol{ position:sticky; top:58px; z-index:20; }
+    .graphbox{ max-height:54vh; overflow-y:auto; overscroll-behavior:contain; }
+    .graphbox svg{ max-height:44vh; } }
+  .caption{ font-size:13.5px; color:var(--muted); margin-top:6px; line-height:1.6; }
+  .card{ background:var(--card); border:1px solid var(--line2); border-radius:var(--radius);
+    box-shadow:var(--shadow); padding:18px; margin-bottom:14px; }
+  h1{ font-size:23px; margin:4px 0 6px; } h2{ font-size:19px; margin:2px 0 10px; }
+  h3{ font-size:16px; margin:16px 0 6px; } .sub{ color:var(--muted); font-size:14px; }
+  .task{ background:var(--accent-soft); border-radius:10px; padding:12px 14px; margin:10px 0; line-height:1.7; font-size:16.5px; }
+  .task p{ margin:0; } .task p+p{ margin-top:8px; }
+  .known{ background:#fdf6dd; border:1.5px solid #dfc26a; border-radius:10px; padding:9px 14px; margin:10px 0;
+    line-height:1.65; font-size:14.5px; color:#4d3f10; }
+  @media (prefers-color-scheme: dark){ .known{ background:#33300f; color:#ecdfae; border-color:#6b5d1e; } }
+  .progress{ background:var(--card2); border:1px solid var(--line2); border-radius:10px;
+    padding:9px 14px; margin:10px 0; font-size:14.5px; line-height:1.7; }
+  .inrow{ display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin:8px 0; }
+  .slot-num{ width:104px; height:48px; font-size:18px; text-align:center; border:2px solid var(--line);
+    border-radius:8px; background:var(--card); color:var(--ink); font-variant-numeric:tabular-nums; }
+  .slot-num:focus{ border-color:var(--accent); outline:none; }
+  .sign-toggle{ min-width:48px; height:48px; font-size:18px; font-weight:700; border:2px solid var(--line);
+    border-radius:8px; background:var(--card2); color:var(--ink); }
+  .pi-key{ min-width:48px; height:48px; font-size:20px; font-weight:700; border:2px solid var(--accent);
+    border-radius:8px; background:var(--accent-soft); color:var(--ink); }
+  .slot-num.wide{ width:132px; }
+  .chip{ min-width:44px; min-height:44px; padding:8px 14px; border:1.5px solid var(--line);
+    border-radius:999px; background:var(--card); color:var(--ink); font-size:15px; }
+  .chip.sel{ border-color:var(--accent); background:var(--accent-soft); font-weight:700; }
+  .feedback{ border-radius:10px; padding:11px 14px; margin:10px 0; line-height:1.65; display:none; }
+  .feedback.show{ display:block; }
+  .feedback.good{ background:var(--good-soft); color:var(--good); }
+  .feedback.bad{ background:var(--bad-soft); color:var(--bad); }
+  .feedback.info{ background:var(--warn-soft); color:var(--warn); }
+  input[type=range]{ width:100%; height:44px; accent-color:var(--accent); }
+  .paintbar{ display:flex; gap:6px; margin:8px 0; }
+  .paintbar button{ flex:1; min-height:52px; border:2px solid var(--line); border-radius:10px;
+    background:var(--card); color:var(--ink); font-size:14px; padding:6px 4px; }
+  .paintbar button.sel{ background:var(--good-soft); border-color:var(--good); font-weight:700; }
+  .notebook{ line-height:1.8; font-size:15px; }
+  .hidden{ display:none !important; }
+</style><body>
+<div class="topbar">
+  <span class="crumb" id="crumb">三角函数 · <b>第五节 波形生成</b></span>
+  <span class="spacer"></span>
+  <button class="btn small hidden" data-act="toggle-test" id="testBtn">测试模式</button>
+  <button class="btn small" data-act="toggle-notes" id="notesBtn">实验手记</button>
+  <button class="btn small" data-act="export" id="exportBtn">导出记录</button>
+</div>
+<div class="wrap">
+  <div class="nav" id="nav"></div>
+  <div class="stage-grid">
+    <div class="graphcol">
+      <div class="graphbox"><div id="main"></div><div class="caption" id="caption"></div></div>
+      <div class="card hidden" id="notesCard"><h2>实验手记</h2><div class="notebook" id="notes"></div></div>
+    </div>
+    <div><div class="card" id="panel"></div></div>
+  </div>
+</div>
+<script>
+"use strict";
+const $=s=>document.querySelector(s);
+/* 开工前三行：①蒙混——背正弦图象形状照描、把圆上坐标 (cos θ,sin θ) 原样搬到
+   右图、只落五个关键点连折线、把 θ 轴当时间轴、出口照抄课内曲线；
+   ②非想不可——首问先落点预测再转动，亲手把高度送到横坐标为 θ 处，
+   下半圈先补图锁定再转圆验证，折线在关键点之间验弯曲，同高回圆找齐
+   两个来源并标升降，换水平投影先画起点与下次归零再生成，拖透明波形
+   重合定平移量，深挖等角与等时间取样同图对照；
+   ③换图证明——出口 A 空白复画并把非轴点回指圆，B 换最上方顺时针记
+   水平坐标，照抄正弦或答负正弦都错；D1 最右端顺转记高度，
+   D7 最左端逆转记水平坐标并标两次过零。
+   数学验算：图点 (θ,sin θ)；y=1/2 在 [0,2π) 来源 π/6（上升）、
+   5π/6（下降）；cos x=sin(x+π/2)，平移量模 2π 等价均可；
+   出口 B 最上方顺时针路程角 t，水平坐标 x=sin t，初段向右增大；
+   D1 x 轴为 t，高度 −sin t；D7 水平坐标 −cos t，过零 t=π/2、3π/2。
+   深挖：等时间取样 θ=2π(1−(1−u)²)，u 为时间占一圈的比例，
+   角速度先快后慢；u=1/2 时 θ=3π/2、高度 −1；横轴为角时两组样本
+   同在正弦曲线上，横轴为时间时前段变化快、后段变化慢。 */
+const EXPS=[
+ {id:"q1",name:"实验一 圆上取样",steps:["首问预测上半圈高度线","自选角把高度送到图上","图点坐标判断"]},
+ {id:"q2",name:"实验二 缺半条图",steps:["上半圈采样","先补下半圈曲线","转圆验证"]},
+ {id:"q3",name:"实验三 表面同高",steps:["回圆找齐来源","标上升与下降","θ 轴不是时间轴"]},
+ {id:"q4",name:"实验四 换水平投影",steps:["先画起点与下次归零","生成余弦曲线","拖透明波形重合"]},
+ {id:"q5",name:"实验五 深挖 取样",steps:["等角与等时间取样","一半时间时转到哪里","横轴换时间"]},
+ {id:"q6",name:"实验六 出口",steps:["A 空白复画正弦","B 换出发点与投影"]},
+ {id:"rt",name:"延迟复测",steps:["隔日复测","隔周复测"]}];
+function fresh(){return{cur:"q1",test:false,notesOpen:false,hints:{},attempts:{},attemptSigs:{},rtDue1:null,rtDue7:null,done:{},stepsDone:{},legacyPending:false,
+ q1:{stage:0,predict:[],deg:0,samples:[],coord:""},
+ q2:{stage:0,deg:0,upper:[],lower:[],frames:[],afterPi:"",valley:""},
+ q3:{sources:[],rise1:"",rise2:"",speed:"",reverse:""},
+ q4:{stage:0,mode:"start",start:[],zero:[],deg:0,samples:[],shift:0,formula:""},
+ q5:{axis:"theta",visited:{theta:true},u16:0,frames:[],halfTheta:"",halfHeight:"",axisTheta:"",axisTime:"",zeroTime:""},
+ q6:{stage:0,mode:"curve",curve:[],peak:[],valley:[],pick:null,circlePt:[],curveB:[],dirB:"",bDrawn:false,formulaB:""},
+ rt:{stage:0,mode:"curve",curve1:[],drawn1:false,formula1:"",curve7:[],zeros:[],drawn7:false,formula7:""}};}
+let S=fresh(); let snapshot=null;
+try{const raw=localStorage.getItem("trig05-v1"); if(raw){const p=JSON.parse(raw);
+ if(p&&p.q1){ const f=fresh(); S=Object.assign(f,p);
+  ["q1","q2","q3","q4","q5","q6","rt"].forEach(k=>{ S[k]=Object.assign(fresh()[k],p[k]||{}); });
+  /* 旧档待补验：只有完成标记、没有逐步证据的记录不直接认完成 */
+  EXPS.forEach(e=>{ if(S.done[e.id]&&!e.steps.every((_,i)=>S.stepsDone[e.id+":"+i])){
+   delete S.done[e.id]; S.legacyPending=true; } }); }}}catch(e){}
+function save(){ if(!S.test){try{localStorage.setItem("trig05-v1",JSON.stringify(S));}catch(e){}} }
+function esc(s){return String(s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;");}
+function fmt(n){ return String(Math.round(n*10000)/10000).replace("-","−"); }
+function near(v,t,tol){ return isFinite(v)&&Math.abs(v-t)<=(tol||1e-6); }
+let FB={cls:"",txt:""};
+function fb(cls,txt){FB={cls,txt};}
+function markDone(id,step){ S.stepsDone[id+":"+step]=true;
+ const e=EXPS.find(x=>x.id===id);
+ if(e.steps.every((_,i)=>S.stepsDone[id+":"+i])){ S.done[id]=true; if(id==="q6") ensureRtDue(); } }
+function revoke(id,step){ delete S.stepsDone[id+":"+step]; delete S.done[id]; }
+function revokeFrom(id,from){ EXPS.find(e=>e.id===id).steps.forEach((_,i)=>{ if(i>=from) revoke(id,i); }); }
+function unlocked(i){ if(S.test) return true; if(i===0) return true;
+ return !!S.done[EXPS[i-1].id]||!!S.done[EXPS[i].id]; }
+
+/* ===== 模板层：家长入口 / 出口复测锁 / 延迟日期门控 / 提示门控 =====
+   测试模式对学生不可见：家长用 ?parent=1 打开，或长按标题 2 秒临时显示，
+   退出后按钮重新隐藏。出口/复测进行中锁导航+手记+导出，完成解锁；
+   复测未到期不锁导航。提示先提交可判答案解锁一级，级间要新提交，
+   出口与复测最多一级。家长仿真只豁免到期与前序，三锁与提示门控照常。 */
+const parentEntry=/[?&]parent=1(?:&|$)/.test(location.search);
+let parentRevealed=false;
+function hintCap(key){ return (/^q6/.test(key)||/^rt/.test(key))?1:3; }
+function rtStageGate(){ return S.rt.stage>=1?1:0; }
+function rtDueAt(stage){ return stage===0?S.rtDue1:S.rtDue7; }
+function rtDueNow(){ if(S.test) return true;
+ const due=rtDueAt(rtStageGate()); return due!=null&&Date.now()>=due; }
+function exitLocked(){
+ if(S.cur==="q6") return !S.done.q6;
+ if(S.cur==="rt") return !S.done.rt&&rtDueNow();
+ return false; }
+function rtGateHTML(){ const stage=rtStageGate(), due=rtDueAt(stage);
+ const name=stage===0?"隔日复测":"隔周复测";
+ if(!S.done.q6) return '<h2>延迟复测</h2><div class="task"><p>先完成出口，复测的到期时间从出口完成时起算：隔日一次、隔周一次。</p></div>';
+ return '<h2>延迟复测</h2>'+progressHTML("rt")+'<div class="task"><p>'+name+'还没到期。到期时间：'
+  +(due?new Date(due).toLocaleString():"未定")
+  +'。到期前题目不显示，可以先离开这一页；到期后回来独立完成，届时导航、手记与导出将锁定。</p></div>'; }
+function ensureRtDue(){ if(S.done.q6&&!S.rtDue1){ const now=Date.now();
+ S.rtDue1=now+86400000; S.rtDue7=now+7*86400000; } }
+function migrateRtDue(){ if(!S.attempts) S.attempts={}; if(!S.attemptSigs) S.attemptSigs={};
+ if(S.done.q6&&!S.rtDue1&&!S.done.rt){ const now=Date.now();
+  S.rtDue1=now; S.rtDue7=now+6*86400000; } }
+function attemptKeysFor(act){
+ if(act==="q6-checkA") return ["q6a"];
+ if(act==="q6-checkB"||act==="q6-drawB") return ["q6b"];
+ if(act==="rt-draw0"||act==="rt-check0") return ["rt0"];
+ if(act==="rt-draw1"||act==="rt-check1") return ["rt1"];
+ const q=act.match(/^(q[1-5])-/); if(q) return [q[1]];
+ return []; }
+function stateSig(){ const raw=JSON.stringify(S,(k,v)=>
+  ["attempts","attemptSigs","hints","fb","notesOpen"].includes(k)?undefined:v);
+ let h=5381; for(let i=0;i<raw.length;i++) h=((h<<5)+h+raw.charCodeAt(i))>>>0;
+ return h.toString(36)+":"+raw.length; }
+function panelEmpty(){
+ const hasPts=/":\[\[/.test(JSON.stringify(S[S.cur]||{}));
+ return !hasPts&&!document.querySelector("#panel .chip.sel"); }
+function recordAttempt(act,preSig,fbTxt,empty){ if(empty) return;
+ if(!/check|draw/.test(act)) return;
+ if(/还没有|先落|先画|先转|先选|先保存|证据不够|覆盖|都要|选完/.test(fbTxt||"")) return;
+ attemptKeysFor(act).forEach(key=>{ const arr=S.attemptSigs[key]||(S.attemptSigs[key]=[]);
+  const sig=act+"|"+preSig; if(arr.includes(sig)) return; arr.push(sig);
+  S.attempts[key]=(S.attempts[key]||0)+1; }); }
+function hintGate(key){ const n=S.hints[key]||0, cap=hintCap(key);
+ if(n>=cap) return cap===1?"出口与复测最多一级提示。":"提示已用满三级。";
+ if((S.attempts[key]||0)<=n)
+  return "提示还没解锁：先自己提交一次可判的答案（空交、同一内容重复交不算），再来要提示。每多一级提示，要再提交一次。";
+ return ""; }
+function rtActionBlocked(act){ return !S.test&&!S.done.rt&&!rtDueNow()
+ &&/^rt-/.test(act)&&!/clear/.test(act); }
+const HINTS={
+ q1:["右图横坐标记录的是转过的角，还是圆上点的横坐标？","高度是圆上点的纵坐标；把它送到横坐标等于 θ 的位置。","图点的两个坐标，一个来自转角，一个来自高度。"],
+ q2:["下半圈里，点在横轴上方还是下方？","从 π 继续转，高度先离开中线向下，到最下方再回来。","关键点之间不是直的：靠近最下方时变化变慢。"],
+ q3:["同一高度在圆上对应几个点？","水平线与单位圆的交点，逐个找齐。","转得快慢改变的是到达时刻，不改变角的位置。"],
+ q4:["出发时水平坐标最大；它何时第一次为零？","水平坐标是圆上点的横坐标，随转角变化。","把正弦波形平移，看它与余弦曲线重合时移了多少。"],
+ q5:["角速度先快后慢，一半时间时转过的角比半圈多还是少？","等时间取样时，相邻样本的角间隔不相等。","横轴是角时看位置，横轴是时间时看到达的快慢。"],
+ q6a:["先定峰、谷与过零方向，再补中间的弯曲。","非轴点回指圆：横坐标就是圆上点的角。"],
+ q6b:["从最上方顺时针出发，水平坐标先向哪边变？","把出发点和转动方向画在圆上，再看水平坐标。"],
+ rt0:["顺时针转，高度先变正还是变负？","与逆时针的高度逐点比较符号。"],
+ rt1:["出发时水平坐标是多少？何时第一次为零？","水平坐标随路程角变化，符号逐段判。"]};
+function hintHTML(id){ const n=S.hints[id]||0, cap=hintCap(id); let h="";
+ for(let i=0;i<n;i++) h+='<div class="feedback info show">提示'+(i+1)+'：'+HINTS[id][i]+'</div>';
+ if(n>0) h+='<div class="sub">用过提示后，本实验不记独立完成。</div>';
+ if(n<cap){ const ready=(S.attempts[id]||0)>n;
+  h+='<div class="inrow"><button class="btn small" data-act="hint" data-arg="'+id+'">'
+   +(ready?"我卡住了，给我一个方向":"提示（先提交一次自己的答案后解锁）")+'</button></div>'; }
+ else if(cap===1) h+='<div class="sub">出口与复测最多一级提示。</div>';
+ h+='<div class="sub">提示规则：先自己提交一次可判的答案（空交不算），解锁一级提示；每多一级，要再提交一次。'
+  +(cap===1?"本环节最多一级提示。":"")+'</div>';
+ return h; }
+function progressHTML(id){ const e=EXPS.find(x=>x.id===id);
+ const parts=e.steps.map((s,i)=>S.stepsDone[id+":"+i]?"✓ "+s:"○ "+s);
+ const missing=e.steps.filter((_,i)=>!S.stepsDone[id+":"+i]);
+ return '<div class="progress">进度：'+parts.join("　")+
+  (missing.length?'　<b>还差：'+missing.join("、")+'</b>':'　<b>本实验已完成</b>')+'</div>'; }
+function fbHTML(){ return FB.txt?'<div class="feedback show '+FB.cls+'" id="feedback">'+esc(FB.txt)+'</div>'
+ :'<div class="feedback" id="feedback"></div>'; }
+function chip(path,valv,label,sel){ return '<button class="chip'+(sel?" sel":"")+'" data-chip="'+path+":"+valv+'">'+label+'</button>'; }
+function modeBar(path,cur,opts){ return '<div class="inrow">'+opts.map(o=>chip(path,o[0],o[1],cur===o[0])).join("")+'</div>'; }
+/* ---------- graph：左圆右图同场景，高度同水平线 ---------- */
+const W=720,H=500,CX=150,CY=255,R=118,GX=322,GW=358,YS=118;
+const SX=GW/(2*Math.PI);
+function gx(t){ return GX+t*SX; }
+function gy(v){ return CY-v*YS; }
+function circleBase(label){ let s='<text x="24" y="38" font-size="16" font-weight="600" style="fill:var(--orig)">'+label+'</text>';
+ s+='<line x1="'+(CX-R-24)+'" y1="'+CY+'" x2="'+(CX+R+24)+'" y2="'+CY+'" style="stroke:var(--ink)" stroke-width="1.4"/>';
+ s+='<line x1="'+CX+'" y1="'+(CY-R-24)+'" x2="'+CX+'" y2="'+(CY+R+24)+'" style="stroke:var(--ink)" stroke-width="1.4"/>';
+ s+='<circle cx="'+CX+'" cy="'+CY+'" r="'+R+'" fill="none" style="stroke:var(--line)" stroke-width="1.8"/>';
+ s+='<circle cx="'+CX+'" cy="'+CY+'" r="4.5" style="fill:var(--ink)"/>';
+ return s; }
+function pPoint(deg,col,label,proj){ const t=deg*Math.PI/180,x=Math.cos(t),y=Math.sin(t);
+ const px=CX+x*R,py=CY-y*R; let s="";
+ if(proj==="height"||proj==="both"){
+  s+='<line x1="'+px.toFixed(1)+'" y1="'+py.toFixed(1)+'" x2="'+px.toFixed(1)+'" y2="'+CY+'" style="stroke:'+col+'" stroke-width="1.8" stroke-dasharray="5 4"/>';
+  s+='<line x1="'+px.toFixed(1)+'" y1="'+py.toFixed(1)+'" x2="'+GX+'" y2="'+py.toFixed(1)+'" style="stroke:'+col+'" stroke-width="1.4" stroke-dasharray="3 5" opacity="0.65"/>'; }
+ if(proj==="horiz"||proj==="both"){
+  s+='<line x1="'+px.toFixed(1)+'" y1="'+py.toFixed(1)+'" x2="'+CX+'" y2="'+py.toFixed(1)+'" style="stroke:'+col+'" stroke-width="1.8" stroke-dasharray="5 4"/>';
+  s+='<line x1="'+px.toFixed(1)+'" y1="'+py.toFixed(1)+'" x2="'+px.toFixed(1)+'" y2="'+CY+'" style="stroke:'+col+'" stroke-width="2.6"/>'; }
+ s+='<line x1="'+CX+'" y1="'+CY+'" x2="'+px.toFixed(1)+'" y2="'+py.toFixed(1)+'" style="stroke:'+col+'" stroke-width="3.2"/>';
+ s+='<circle cx="'+px.toFixed(1)+'" cy="'+py.toFixed(1)+'" r="7" style="fill:'+col+'"/>';
+ if(label) s+='<text x="'+(px+11).toFixed(1)+'" y="'+(py-9).toFixed(1)+'" font-size="14.5" font-weight="700" style="fill:'+col+'">'+label+'</text>';
+ return s; }
+function circlePts(pts,col,label){ return (pts||[]).map(p=>{
+ const px=CX+p[0]*R,py=CY-p[1]*R;
+ return '<line x1="'+CX+'" y1="'+CY+'" x2="'+px.toFixed(1)+'" y2="'+py.toFixed(1)+'" style="stroke:'+col+'" stroke-width="2.4"/>'
+ +'<circle cx="'+px.toFixed(1)+'" cy="'+py.toFixed(1)+'" r="7" style="fill:'+col+'"/>'
+ +(label?'<text x="'+(px+11).toFixed(1)+'" y="'+(py-9).toFixed(1)+'" font-size="13.5" font-weight="700" style="fill:'+col+'">'+label+'</text>':""); }).join(""); }
+function graphAxes(xlabel){ let s="";
+ s+='<line x1="'+GX+'" y1="'+CY+'" x2="'+(GX+GW+14)+'" y2="'+CY+'" style="stroke:var(--ink)" stroke-width="1.6"/>';
+ s+='<line x1="'+GX+'" y1="'+(CY-YS-30)+'" x2="'+GX+'" y2="'+(CY+YS+30)+'" style="stroke:var(--ink)" stroke-width="1.6"/>';
+ const ticks=[[0,"0"],[Math.PI/2,"π/2"],[Math.PI,"π"],[3*Math.PI/2,"3π/2"],[2*Math.PI,"2π"]];
+ ticks.forEach(([t,lab])=>{ s+='<line x1="'+gx(t).toFixed(1)+'" y1="'+(CY-5)+'" x2="'+gx(t).toFixed(1)+'" y2="'+(CY+5)+'" style="stroke:var(--ink)" stroke-width="1.6"/>'
+  +'<text x="'+(gx(t)-10).toFixed(1)+'" y="'+(CY+YS+52)+'" font-size="13.5" style="fill:var(--muted)">'+lab+'</text>'; });
+ [1,-1].forEach(v=>{ s+='<line x1="'+(GX-5)+'" y1="'+gy(v)+'" x2="'+(GX+5)+'" y2="'+gy(v)+'" style="stroke:var(--ink)" stroke-width="1.6"/>'
+  +'<text x="'+(GX-24)+'" y="'+(gy(v)+5)+'" font-size="13.5" style="fill:var(--muted)">'+fmt(v)+'</text>'; });
+ s+='<text x="'+(GX+GW-4)+'" y="'+(CY-12)+'" font-size="15" style="fill:var(--muted)">'+xlabel+'</text>';
+ s+='<text x="'+(GX+8)+'" y="'+(CY-YS-36)+'" font-size="15" style="fill:var(--muted)">y</text>';
+ return s; }
+function ptsPath(pts,col,width,dash,opacity){ if(!pts||!pts.length) return "";
+ const sorted=[...pts].sort((a,b)=>a[0]-b[0]);
+ let s="";
+ if(sorted.length>1) s+='<polyline points="'+sorted.map(p=>gx(p[0]).toFixed(1)+","+gy(p[1]).toFixed(1)).join(" ")
+  +'" fill="none" style="stroke:'+col+'" stroke-width="'+(width||3)+'" stroke-linejoin="round"'
+  +(dash?' stroke-dasharray="'+dash+'"':"")+(opacity?' opacity="'+opacity+'"':"")+'/>';
+ s+=sorted.map(p=>'<circle cx="'+gx(p[0]).toFixed(1)+'" cy="'+gy(p[1]).toFixed(1)+'" r="5.5" style="fill:'+col+'"'
+  +(opacity?' opacity="'+opacity+'"':"")+'/>').join("");
+ return s; }
+function fnPath(fn,x0,x1,col,width,dash,opacity){ const pts=[];
+ for(let i=0;i<=72;i++){ const x=x0+(x1-x0)*i/72; pts.push([x,fn(x)]); }
+ return '<polyline points="'+pts.map(p=>gx(p[0]).toFixed(1)+","+gy(p[1]).toFixed(1)).join(" ")
+  +'" fill="none" style="stroke:'+col+'" stroke-width="'+(width||2.6)+'" stroke-linejoin="round"'
+  +(dash?' stroke-dasharray="'+dash+'"':"")+(opacity?' opacity="'+opacity+'"':"")+'/>'; }
+function markerPts(pts,col,label){ return (pts||[]).map(p=>
+ '<circle cx="'+gx(p[0]).toFixed(1)+'" cy="'+gy(p[1]).toFixed(1)+'" r="10" fill="none" style="stroke:'+col+'" stroke-width="3"/>'
+ +(label?'<text x="'+(gx(p[0])+13).toFixed(1)+'" y="'+(gy(p[1])-10).toFixed(1)+'" font-size="13.5" font-weight="700" style="fill:'+col+'">'+label+'</text>':"")).join(""); }
+function dirArrow(startDeg,cw){ const a0=startDeg*Math.PI/180, a1=a0+(cw?-1:1)*0.9;
+ const x0=CX+Math.cos(a0)*(R+16),y0=CY-Math.sin(a0)*(R+16);
+ const x1=CX+Math.cos(a1)*(R+16),y1=CY-Math.sin(a1)*(R+16);
+ return '<path d="M '+x0.toFixed(1)+' '+y0.toFixed(1)+' A '+(R+16)+' '+(R+16)+' 0 0 '+(cw?1:0)+' '+x1.toFixed(1)+' '+y1.toFixed(1)
+  +'" fill="none" style="stroke:var(--curve)" stroke-width="3"/>'
+  +'<circle cx="'+x1.toFixed(1)+'" cy="'+y1.toFixed(1)+'" r="5" style="fill:var(--curve)"/>'; }
+function svgWrap(inner,label){ return '<svg id="gridSvg" viewBox="0 0 '+W+' '+H+'" role="img" aria-label="'+label+'">'+inner+"</svg>"; }
+function graphSVG(){ const id=S.cur;
+ if(id==="rt"&&!S.test&&!S.done.rt&&!rtDueNow()) return '<svg viewBox="0 0 '+W+' '+H+'" role="img" aria-label="复测未到期"><text x="60" y="120" font-size="20" font-weight="700" style="fill:var(--muted)">延迟复测还没到期，到期后题目才显示。</text></svg>';
+ if(id==="q1"){ const q=S.q1;
+  let s=circleBase(q.stage===0?"P 在最右端，逆时针转到最左端":"转动 P，自选角保存高度");
+  s+=pPoint(q.stage===0?0:q.deg,"var(--orig)","P","height")+graphAxes("θ");
+  s+=ptsPath(q.predict,"var(--predict)",2.6,"7 5");
+  s+=ptsPath(q.samples,"var(--curve)",3.2);
+  return svgWrap(s,"单位圆与高度图"); }
+ if(id==="q2"){ const q=S.q2;
+  let s=circleBase(q.stage===0?"上半圈采样":q.stage===1?"停在最左端，先补下半圈":"转下半圈验证补图");
+  s+=pPoint(q.stage===1?180:q.deg,"var(--orig)","P","height")+graphAxes("θ");
+  s+=ptsPath(q.upper,"var(--orig)",3);
+  s+=ptsPath(q.lower,"var(--curve)",3.2);
+  if(q.stage===2) s+=fnPath(Math.sin,0,2*Math.PI,"var(--target)",2.4,"8 6",0.8);
+  return svgWrap(s,"缺半条图"); }
+ if(id==="q3"){ const q=S.q3;
+  let s=circleBase("回圆找齐同高的来源");
+  s+=graphAxes("θ")+fnPath(Math.sin,0,2*Math.PI,"var(--orig)",3);
+  s+='<line x1="'+GX+'" y1="'+gy(0.5)+'" x2="'+(GX+GW)+'" y2="'+gy(0.5)+'" style="stroke:var(--curve)" stroke-width="2.2" stroke-dasharray="7 5"/>'
+   +'<text x="'+(GX+GW-52)+'" y="'+(gy(0.5)-10)+'" font-size="14" font-weight="700" style="fill:var(--curve)">y=1/2</text>';
+  s+='<line x1="'+(CX-R)+'" y1="'+gy(0.5)+'" x2="'+(CX+R)+'" y2="'+gy(0.5)+'" style="stroke:var(--curve)" stroke-width="1.6" stroke-dasharray="5 4" opacity="0.7"/>';
+  s+=circlePts(q.sources,"var(--curve)","来源");
+  return svgWrap(s,"同高回圆"); }
+ if(id==="q4"){ const q=S.q4;
+  let s=circleBase("换测水平坐标");
+  s+=pPoint(q.deg,"var(--orig)","P","horiz")+graphAxes("θ");
+  s+=fnPath(Math.sin,0,2*Math.PI,"var(--predict)",2.2,"7 5",0.75);
+  s+=markerPts(q.start,"var(--target)","起点")+markerPts(q.zero,"#0e7490","下次归零");
+  s+=ptsPath(q.samples,"var(--curve)",3.2);
+  if(q.stage===2){ const sh=q.shift*Math.PI/180;
+   s+=fnPath(x=>Math.sin(x+sh),0,2*Math.PI,"var(--target)",5,null,0.45); }
+  return svgWrap(s,"水平投影与余弦"); }
+ if(id==="q5"){ const q=S.q5, u=q.u16/16, deg=360*(1-(1-u)*(1-u));
+  let s=circleBase("角速度先快后慢，转一圈");
+  s+=pPoint(deg,"var(--orig)","P","height")+graphAxes(q.axis==="theta"?"θ":"t");
+  s+=fnPath(Math.sin,0,2*Math.PI,"var(--predict)",2.2,"7 5",0.7);
+  const eqA=[],eqT=[];
+  for(let k=0;k<=8;k++){ eqA.push([k*Math.PI/4,Math.sin(k*Math.PI/4)]); }
+  for(let k=0;k<=8;k++){ const uu=k/8,th=2*Math.PI*(1-(1-uu)*(1-uu));
+   eqT.push(q.axis==="theta"?[th,Math.sin(th)]:[uu*2*Math.PI,Math.sin(th)]); }
+  if(q.axis==="theta") s+=ptsPath(eqA,"var(--orig)",0);
+  s+=ptsPath(eqT,"var(--curve)",q.axis==="time"?3:0);
+  return svgWrap(s,"等角与等时间取样"); }
+ if(id==="q6"){ const q=S.q6;
+  if(q.stage===0){ let s=circleBase("非轴点回指圆");
+   s+=circlePts(q.circlePt,"var(--target)","对应点")+graphAxes("θ");
+   s+=ptsPath(q.curve,"var(--curve)",3.2);
+   s+=markerPts(q.peak,"var(--target)","峰")+markerPts(q.valley,"#0e7490","谷");
+   if(q.pick) s+=markerPts([q.pick],"var(--orig)","非轴点");
+   return svgWrap(s,"出口 A 空白复画"); }
+  let s=circleBase("最上方出发，顺时针转");
+  s+=pPoint(90,"var(--orig)","出发","horiz")+dirArrow(90,true)+graphAxes("t");
+  s+=ptsPath(q.curveB,"var(--curve)",3.2);
+  return svgWrap(s,"出口 B"); }
+ const q=S.rt;
+ if(q.stage===0){ let s=circleBase("最右端出发，顺时针转");
+  s+=pPoint(0,"var(--orig)","出发","height")+dirArrow(0,true)+graphAxes("t");
+  s+=ptsPath(q.curve1,"var(--curve)",3.2);
+  return svgWrap(s,"隔日复测"); }
+ let s=circleBase("最左端出发，逆时针转");
+ s+=pPoint(180,"var(--orig)","出发","horiz")+dirArrow(180,false)+graphAxes("t");
+ s+=ptsPath(q.curve7,"var(--curve)",3.2)+markerPts(q.zeros,"var(--target)","过零");
+ return svgWrap(s,"隔周复测"); }
+const CAPTIONS={q1:"左圆右图同高对齐：横坐标是转过的角 θ，纵坐标是高度。",
+ q2:"上半圈已采样；下半圈先补图锁定，再转圆验证。",
+ q3:"同一高度回圆找来源；横轴是角，不是时间。",
+ q4:"灰蓝虚线是正弦图象；换测水平坐标，生成余弦。",
+ q5:"蓝点等角取样，橙点等时间取样；切换横轴对照。",
+ q6:"出口：空白复画，换出发点与投影重判。",
+ rt:"复测：换出发点、方向与投影，重新画图。"};
+/* ---------- 曲线判分：逐点落点，验覆盖、弯曲与矛盾点 ---------- */
+function interpAt(pts,x){ const s=[...pts].sort((a,b)=>a[0]-b[0]);
+ if(!s.length||x<s[0][0]-1e-9||x>s[s.length-1][0]+1e-9) return NaN;
+ for(let i=0;i<s.length-1;i++){ if(x>=s[i][0]&&x<=s[i+1][0]){
+  if(s[i+1][0]===s[i][0]) return s[i][1];
+  const r=(x-s[i][0])/(s[i+1][0]-s[i][0]); return s[i][1]+r*(s[i+1][1]-s[i][1]); } }
+ return s[s.length-1][1]; }
+function curveErr(pts,fn,x0,x1){ /* 返回 "" 或错误说明 */
+ if(pts.length<7) return "还没有画全：逐点落点把整段曲线画出来，点太少看不出弯曲。";
+ const s=[...pts].sort((a,b)=>a[0]-b[0]);
+ if(s[0][0]>x0+0.3||s[s.length-1][0]<x1-0.3)
+  return "曲线覆盖不够：从左端画到右端，两端都要落点。";
+ for(const p of s){ if(Math.abs(p[1]-fn(p[0]))>0.26)
+  return "有一个落点与曲线走向矛盾，逐个核对每个点。"; }
+ const probes=[]; for(let k=0;k<=12;k++) probes.push(x0+(x1-x0)*k/12);
+ let keyOk=true,midBad=false,anyBad=false;
+ probes.forEach(x=>{ const e=Math.abs(interpAt(s,x)-fn(x));
+  const isKey=near(x/(Math.PI/2),Math.round(x/(Math.PI/2)),1e-9);
+  if(e>0.16){ anyBad=true; if(isKey) keyOk=false; else midBad=true; } });
+ if(anyBad&&keyOk&&midBad)
+  return "关键点对了，但关键点之间是直的：曲线在中间弯曲，补上中间的点修正。";
+ if(anyBad) return "曲线还不对：逐段核对峰、谷、过零与中间的弯曲。";
+ return ""; }
+function coverageErr(pts,x0,x1,min){ if(pts.length<min)
+  return "还没有画全：逐点落点，至少落 "+min+" 个点。";
+ const s=[...pts].sort((a,b)=>a[0]-b[0]);
+ if(s[0][0]>x0+0.35||s[s.length-1][0]<x1-0.35)
+  return "覆盖不够：这一段的两端都要落点。";
+ return ""; }
+function spreadErr(samples,needBoth){ if(samples.length<4)
+  return "证据不够：自选四个不同的角，把高度逐个送到图上。";
+ const quads=new Set(samples.map(p=>Math.min(3,Math.floor(p[0]/(Math.PI/2)))));
+ if(needBoth&&!(samples.some(p=>p[0]<Math.PI)&&samples.some(p=>p[0]>Math.PI)))
+  return "证据不够：上半圈与下半圈都要取样。";
+ if(quads.size<3) return "证据不够：取样要分散到至少三个象限。";
+ return ""; }
+/* ---------- panels ---------- */
+function sliderHTML(path,valv,min,max,label){ return '<input type="range" min="'+min+'" max="'+max+'" step="1" value="'+valv+'" data-range="'+path+'" aria-label="'+label+'">'; }
+function panelQ1(){ const q=S.q1;
+ let h='<h2>实验一 圆上取样</h2>'+progressHTML("q1");
+ if(q.stage===0){
+  h+='<div class="known">首问：点 P 从最右端出发，逆时针转到最左端。它的高度在右边纸上会留下怎样一条线？</div>';
+  h+='<div class="task"><p>先预测：在右图横坐标 0 到 π 之间逐点落点，画出你猜的高度线。落错的点再点一次删掉。预测会保留，之后转动验证。</p></div>';
+  h+='<div class="progress">已落 '+q.predict.length+' 点</div>';
+  h+='<div class="inrow"><button class="btn small" data-act="q1-clearPredict">清空预测</button>'
+   +'<button class="btn primary" data-act="q1-lockPredict">锁定预测，开始转动</button></div>';
+ } else {
+  const t=q.deg*Math.PI/180;
+  h+='<div class="known">转动 P 自选角：拖滑杆或点圆上位置。把当前高度亲手送到右图对应横坐标处落点。</div>';
+  h+=sliderHTML("q1.deg",q.deg,0,360,"角 θ");
+  h+='<div class="progress">θ='+fmt(q.deg)+'°（约 '+fmt(t)+' rad）　高度 sin θ 约 '+fmt(Math.sin(t))
+   +'　已保存 '+q.samples.length+' 个样本</div>';
+  h+='<div class="inrow"><button class="btn small" data-act="q1-clearSamples">清空样本</button></div>';
+  h+='<div class="inrow"><span>右图上每个样本点的坐标是：</span></div>';
+  h+='<div class="inrow">'
+   +chip("q1.coord","cos","(cos θ, sin θ)",q.coord==="cos")
+   +chip("q1.coord","theta","(θ, sin θ)",q.coord==="theta")
+   +chip("q1.coord","thetacos","(θ, cos θ)",q.coord==="thetacos")+'</div>';
+  h+='<div class="inrow"><button class="btn primary" data-act="q1-check">提交样本与判断</button></div>';
+ }
+ return h+fbHTML()+hintHTML("q1"); }
+function panelQ2(){ const q=S.q2;
+ let h='<h2>实验二 缺半条图</h2>'+progressHTML("q2");
+ if(q.stage===0){
+  const t=q.deg*Math.PI/180;
+  h+='<div class="known">只转上半圈采样：拖滑杆或点圆上半圈，把高度逐个送到右图。</div>';
+  h+=sliderHTML("q2.deg",q.deg,0,180,"角 θ");
+  h+='<div class="progress">θ='+fmt(q.deg)+'°　高度 sin θ 约 '+fmt(Math.sin(t))+'　已保存 '+q.upper.length+' 个样本</div>';
+  h+='<div class="inrow"><button class="btn small" data-act="q2-clearUpper">清空样本</button>'
+   +'<button class="btn primary" data-act="q2-checkUpper">上半圈采样完成，停机</button></div>';
+ } else if(q.stage===1){
+  h+='<div class="known">停机：P 停在最左端。先补出 π 到 2π 的曲线，再转圆验证。</div>';
+  h+='<div class="task"><p>在右图 π 到 2π 之间逐点落点补图。关键点之间也要落点，看清弯曲。</p></div>';
+  h+='<div class="progress">已落 '+q.lower.length+' 点</div>';
+  h+='<div class="inrow"><button class="btn small" data-act="q2-clearLower">清空补图</button>'
+   +'<button class="btn primary" data-act="q2-lockLower">锁定补图，去转圆验证</button></div>';
+ } else {
+  h+='<div class="known">转下半圈验证：紫色虚线是验证叠层。补图不对可以继续改点，再提交。</div>';
+  h+=sliderHTML("q2.deg",q.deg,180,360,"角 θ");
+  h+='<div class="progress">θ='+fmt(q.deg)+'°　已存帧：'+(q.frames.length?q.frames.map(f=>fmt(f)+"°").join("　"):"还没有")+'</div>';
+  h+='<div class="inrow"><button class="btn" data-act="q2-save">保存这一帧</button>'
+   +'<button class="btn small" data-act="q2-clearLower">清空补图</button></div>';
+  h+='<div class="inrow"><span>转过 π 之后，高度：</span>'
+   +chip("q2.afterPi","up","继续上升",q.afterPi==="up")
+   +chip("q2.afterPi","down","向下离开中线",q.afterPi==="down")
+   +chip("q2.afterPi","flat","保持不变",q.afterPi==="flat")+'</div>';
+  h+='<div class="inrow"><span>一圈中高度最低的位置是：</span>'
+   +chip("q2.valley","pi","θ=π",q.valley==="pi")
+   +chip("q2.valley","twoPi","θ=2π",q.valley==="twoPi")
+   +chip("q2.valley","threeHalf","θ=3π/2",q.valley==="threeHalf")+'</div>';
+  h+='<div class="inrow"><button class="btn primary" data-act="q2-check">提交补图与判断</button></div>';
+ }
+ return h+fbHTML()+hintHTML("q2"); }
+function panelQ3(){ const q=S.q3;
+ let h='<h2>实验三 表面同高</h2>'+progressHTML("q3");
+ h+='<div class="known">图上高度 y=1/2。回到圆上，找齐 [0,2π) 内所有高度为 1/2 的来源。</div>';
+ h+='<div class="task"><p>在圆上点按落点，找齐全部来源；再标每处高度上升还是下降。</p></div>';
+ h+='<div class="progress">已落 '+q.sources.length+' 个来源点</div>';
+ h+='<div class="inrow"><button class="btn small" data-act="q3-clear">清空来源点</button></div>';
+ h+='<div class="inrow"><span>第一象限的来源处，继续逆时针转，高度：</span>'
+  +chip("q3.rise1","fall","下降",q.rise1==="fall")
+  +chip("q3.rise1","rise","上升",q.rise1==="rise")+'</div>';
+ h+='<div class="inrow"><span>第二象限的来源处，继续逆时针转，高度：</span>'
+  +chip("q3.rise2","rise","上升",q.rise2==="rise")
+  +chip("q3.rise2","fall","下降",q.rise2==="fall")+'</div>';
+ h+='<h3>θ 轴不是时间轴</h3>';
+ h+='<div class="inrow"><span>把 P 转得更快，图上同高点的横坐标：</span>'
+  +chip("q3.speed","change","变小，因为到得早",q.speed==="change")
+  +chip("q3.speed","same","不变，横坐标是角",q.speed==="same")
+  +chip("q3.speed","bigger","变大，因为转得快",q.speed==="bigger")+'</div>';
+ h+='<div class="inrow"><span>改从最右端顺时针转，高度先：</span>'
+  +chip("q3.reverse","pos","变正",q.reverse==="pos")
+  +chip("q3.reverse","neg","变负",q.reverse==="neg")
+  +chip("q3.reverse","same","与逆时针相同",q.reverse==="same")+'</div>';
+ h+='<div class="inrow"><button class="btn primary" data-act="q3-check">提交判断</button></div>';
+ return h+fbHTML()+hintHTML("q3"); }
+function panelQ4(){ const q=S.q4;
+ let h='<h2>实验四 换水平投影</h2>'+progressHTML("q4");
+ if(q.stage===0){
+  h+='<div class="known">保留正弦图象（灰蓝虚线）。这次改测 P 的水平坐标，先画起点与下一次归零。</div>';
+  h+='<div class="task"><p>选一种标记，在右图落点：θ=0 时水平坐标的点、下一次水平坐标为零的点。</p></div>';
+  h+=modeBar("q4.mode",q.mode,[["start","放起点"],["zero","放下次归零"]]);
+  h+='<div class="inrow"><button class="btn small" data-act="q4-clearMarks">清空标记</button>'
+   +'<button class="btn primary" data-act="q4-checkMarks">提交两个标记</button></div>';
+ } else if(q.stage===1){
+  const t=q.deg*Math.PI/180;
+  h+='<div class="known">转动 P 生成余弦：把当前水平坐标送到右图横坐标为 θ 处落点。</div>';
+  h+=sliderHTML("q4.deg",q.deg,0,360,"角 θ");
+  h+='<div class="progress">θ='+fmt(q.deg)+'°　水平坐标 cos θ 约 '+fmt(Math.cos(t))
+   +'　已保存 '+q.samples.length+' 个样本</div>';
+  h+='<div class="inrow"><button class="btn small" data-act="q4-clearSamples">清空样本</button>'
+   +'<button class="btn primary" data-act="q4-checkSamples">提交余弦样本</button></div>';
+ } else {
+  h+='<div class="known">拖动透明波形（紫色）与余弦曲线重合，再写出关系。</div>';
+  h+='<input type="range" min="-360" max="360" step="15" value="'+q.shift+'" data-range="q4.shift" aria-label="平移量">';
+  h+='<div class="progress">透明波形为 y=sin(x+s)，当前 s='+fmt(q.shift)+'°</div>';
+  h+='<div class="inrow"><span>两图重合时，余弦与正弦的关系是：</span></div>';
+  h+='<div class="inrow">'
+   +chip("q4.formula","minus","cos x=sin(x−π/2)",q.formula==="minus")
+   +chip("q4.formula","neg","cos x=−sin(x+π/2)",q.formula==="neg")
+   +chip("q4.formula","plus","cos x=sin(x+π/2)",q.formula==="plus")+'</div>';
+  h+='<div class="inrow"><button class="btn primary" data-act="q4-check">提交重合与关系</button></div>';
+ }
+ return h+fbHTML()+hintHTML("q4"); }
+function panelQ5(){ const q=S.q5, u=q.u16/16, deg=360*(1-(1-u)*(1-u));
+ let h='<h2>实验五 深挖 · 等角与等时间取样</h2>'+progressHTML("q5");
+ h+='<div class="known">同一圆，角速度先快后慢，一圈总时间不变。蓝点等角取样，橙点等时间取样。</div>';
+ h+='<div class="task"><p>切换横轴对照两组样本；拖时间滑杆，在一半时间附近保存一帧。</p></div>';
+ h+=modeBar("q5.axis",q.axis,[["theta","横轴是角 θ"],["time","横轴是时间 t"]]);
+ h+='<input type="range" min="0" max="16" step="1" value="'+q.u16+'" data-range="q5.u16" aria-label="时间比例">';
+ h+='<div class="progress">时间走过一圈的 '+fmt(u*100)+'%　已存帧：'
+  +(q.frames.length?q.frames.map(f=>fmt(f/16*100)+"%").join("　"):"还没有")+'</div>';
+ h+='<div class="inrow"><button class="btn" data-act="q5-save">保存这一帧</button></div>';
+ h+='<div class="inrow"><span>一半时间时，转过的角：</span>'
+  +chip("q5.halfTheta","eq","恰好半圈",q.halfTheta==="eq")
+  +chip("q5.halfTheta","less","不到半圈",q.halfTheta==="less")
+  +chip("q5.halfTheta","more","超过半圈",q.halfTheta==="more")+'</div>';
+ h+='<div class="inrow"><span>一半时间时，高度：</span>'
+  +chip("q5.halfHeight","zero","为 0",q.halfHeight==="zero")
+  +chip("q5.halfHeight","top","最高",q.halfHeight==="top")
+  +chip("q5.halfHeight","bottom","最低",q.halfHeight==="bottom")+'</div>';
+ h+='<div class="inrow"><span>横轴是角时，两组样本：</span>'
+  +chip("q5.axisTheta","two","落在两条不同曲线上",q.axisTheta==="two")
+  +chip("q5.axisTheta","same","落在同一条正弦曲线上",q.axisTheta==="same")+'</div>';
+ h+='<div class="inrow"><span>横轴是时间时，高度随时间：</span>'
+  +chip("q5.axisTime","slowfast","前段变化慢、后段变化快",q.axisTime==="slowfast")
+  +chip("q5.axisTime","same","与匀速转动完全相同",q.axisTime==="same")
+  +chip("q5.axisTime","fastslow","前段变化快、后段变化慢",q.axisTime==="fastslow")+'</div>';
+ h+='<div class="inrow"><span>高度下一次回到 0 的时刻，与半圈时间相比：</span>'
+  +chip("q5.zeroTime","eq","恰好半圈时间",q.zeroTime==="eq")
+  +chip("q5.zeroTime","early","早于半圈时间",q.zeroTime==="early")
+  +chip("q5.zeroTime","late","晚于半圈时间",q.zeroTime==="late")+'</div>';
+ h+='<div class="inrow"><button class="btn primary" data-act="q5-check">提交判断</button></div>';
+ return h+fbHTML()+hintHTML("q5"); }
+function panelQ6(){ const q=S.q6;
+ let h='<h2>实验六 出口</h2>'+progressHTML("q6");
+ if(q.stage===0){
+  h+='<div class="known">A：空白坐标，画 [0,2π] 上的正弦曲线，标峰、谷，并把一个非轴点回指到圆。</div>';
+  h+='<div class="task"><p>选工具落点：画曲线逐点落点；放峰点、放谷点；选非轴点后，再点圆上对应位置。</p></div>';
+  h+=modeBar("q6.mode",q.mode,[["curve","画曲线"],["peak","放峰点"],["valley","放谷点"],["pick","选非轴点"]]);
+  h+='<div class="progress">曲线已落 '+q.curve.length+' 点　峰 '+(q.peak.length?"已放":"未放")
+   +'　谷 '+(q.valley.length?"已放":"未放")+'　非轴点 '+(q.pick?"已选":"未选")
+   +'　圆上对应点 '+(q.circlePt.length?"已放":"未放")+'</div>';
+  h+='<div class="inrow"><button class="btn small" data-act="q6-clearA">清空 A</button>'
+   +'<button class="btn primary" data-act="q6-checkA">提交 A</button></div>';
+  return h+fbHTML()+hintHTML("q6a");
+ }
+ h+='<div class="known">B：P 从最上方出发，顺时针转过正的路程角 t，改记水平坐标。画 t 在 [0,2π] 上的图象。</div>';
+ if(!q.bDrawn){
+  h+='<div class="task"><p>在右图逐点落点画曲线，再判断初段水平坐标的变化方向。</p></div>';
+  h+='<div class="progress">已落 '+q.curveB.length+' 点</div>';
+  h+='<div class="inrow"><span>初段水平坐标：</span>'
+   +chip("q6.dirB","left","向左减小",q.dirB==="left")
+   +chip("q6.dirB","right","向右增大",q.dirB==="right")
+   +chip("q6.dirB","flat","保持不变",q.dirB==="flat")+'</div>';
+  h+='<div class="inrow"><button class="btn small" data-act="q6-clearB">清空 B</button>'
+   +'<button class="btn primary" data-act="q6-drawB">提交 B 的图</button></div>';
+ } else {
+  h+='<div class="task"><p>图已锁定。水平坐标 x 与路程角 t 的关系是：</p></div>';
+  h+='<div class="inrow">'
+   +chip("q6.formulaB","negsin","x=−sin t",q.formulaB==="negsin")
+   +chip("q6.formulaB","cos","x=cos t",q.formulaB==="cos")
+   +chip("q6.formulaB","sin","x=sin t",q.formulaB==="sin")+'</div>';
+  h+='<div class="inrow"><button class="btn primary" data-act="q6-checkB">'+(S.done.q6?"重新提交 B":"提交 B")+'</button></div>';
+ }
+ return h+fbHTML()+hintHTML("q6b"); }
+function panelRT(){ const q=S.rt;
+ if(!S.done.q6||(!S.done.rt&&!rtDueNow())) return rtGateHTML()+fbHTML();
+ let h='<h2>延迟复测</h2>'+progressHTML("rt");
+ if(q.stage===0){
+  h+='<div class="known">隔日：P 从最右端出发，顺时针转过正的路程角 t，记录高度。画 t 在 [0,2π] 上的图象。</div>';
+  if(!q.drawn1){
+   h+='<div class="task"><p>在右图逐点落点画曲线。</p></div>';
+   h+='<div class="progress">已落 '+q.curve1.length+' 点</div>';
+   h+='<div class="inrow"><button class="btn small" data-act="rt-clear1">清空</button>'
+    +'<button class="btn primary" data-act="rt-draw0">提交隔日的图</button></div>';
+  } else {
+   h+='<div class="task"><p>图已锁定。高度 y 与路程角 t 的关系是：</p></div>';
+   h+='<div class="inrow">'
+    +chip("rt.formula1","sin","y=sin t",q.formula1==="sin")
+    +chip("rt.formula1","negsin","y=−sin t",q.formula1==="negsin")
+    +chip("rt.formula1","cos","y=cos t",q.formula1==="cos")+'</div>';
+   h+='<div class="inrow"><button class="btn primary" data-act="rt-check0">提交隔日复测</button></div>';
+  }
+  return h+fbHTML()+hintHTML("rt0");
+ }
+ h+='<div class="known">隔周：P 从最左端出发，逆时针转过正的路程角 t，记录水平坐标。画 t 在 [0,2π] 上的图象，并标一圈内两次过零。</div>';
+ if(!q.drawn7){
+  h+=modeBar("rt.mode",q.mode,[["curve","画曲线"],["zero","标过零点"]]);
+  h+='<div class="progress">曲线已落 '+q.curve7.length+' 点　过零点已标 '+q.zeros.length+' 个</div>';
+  h+='<div class="inrow"><button class="btn small" data-act="rt-clear7">清空</button>'
+   +'<button class="btn primary" data-act="rt-draw1">提交隔周的图</button></div>';
+ } else {
+  h+='<div class="task"><p>图已锁定。水平坐标 x 与路程角 t 的关系是：</p></div>';
+  h+='<div class="inrow">'
+   +chip("rt.formula7","cos","x=cos t",q.formula7==="cos")
+   +chip("rt.formula7","sin","x=sin t",q.formula7==="sin")
+   +chip("rt.formula7","negcos","x=−cos t",q.formula7==="negcos")+'</div>';
+  h+='<div class="inrow"><button class="btn primary" data-act="rt-check1">'+(q.stage===2?"重新提交隔周":"提交隔周复测")+'</button></div>';
+ }
+ return h+fbHTML()+hintHTML("rt1"); }
+const PANELS={q1:panelQ1,q2:panelQ2,q3:panelQ3,q4:panelQ4,q5:panelQ5,q6:panelQ6,rt:panelRT};
+function notesHTML(){
+ const lines={
+  q1:S.done.q1?"实验一：图点是 (θ,sin θ)，横坐标是角，不是圆上点的横坐标。":"实验一：待完成",
+  q2:S.done.q2?"实验二：下半圈先向下到谷再回中线，关键点之间弯曲。":"实验二：待完成",
+  q3:S.done.q3?"实验三：同高两个来源一升一降；横轴是角，不是时间。":"实验三：待完成",
+  q4:S.done.q4?"实验四：余弦由水平坐标生成，与正弦相差四分之一圈平移。":"实验四：待完成",
+  q5:S.done.q5?"实验五：等角与等时间取样在角轴上同图，在时间轴上不同。":"实验五：待完成",
+  q6:S.done.q6?"实验六：空白复画正弦，换出发点与投影重判。":"实验六：待完成",
+  rt:S.done.rt?"复测：换出发点、方向与投影后重新画图。":"复测：待完成"};
+ return EXPS.map(e=>"<p>"+esc(lines[e.id])+"</p>").join("")
+  +(S.legacyPending?"<p>旧记录缺少逐步证据，待补验。</p>":""); }
+function render(){
+ $("#nav").innerHTML=EXPS.map((e,i)=>'<button data-nav="'+e.id+'"'+((unlocked(i)&&!(exitLocked()&&e.id!==S.cur))?"":" disabled")+
+  ' class="'+(S.cur===e.id?"cur":"")+'">'+e.name+(S.done[e.id]?' <span class="st">✓</span>':"")+"</button>").join("");
+ $("#main").innerHTML=graphSVG();
+ $("#caption").textContent=CAPTIONS[S.cur];
+ $("#panel").innerHTML=PANELS[S.cur]();
+ $("#notesCard").classList.toggle("hidden",!S.notesOpen||exitLocked());
+ $("#notes").innerHTML=notesHTML();
+ const tb=$("#testBtn"); tb.textContent=S.test?"退出测试模式（家长）":"测试模式（家长）";
+ tb.classList.toggle("hidden",!(parentEntry||parentRevealed||S.test));
+ $("#exportBtn").disabled=exitLocked(); $("#notesBtn").disabled=exitLocked();
+ save(); }
+function getPath(path){ return path.split(".").reduce((o,k)=>o[k],S); }
+function setPath(path,v){ const ks=path.split("."); let o=S;
+ for(let i=0;i<ks.length-1;i++) o=o[ks[i]]; o[ks[ks.length-1]]=v; }
+function onEdit(path){
+ if(FB.cls==="good") FB={cls:"",txt:""};
+ if(path.endsWith(".mode")||path.endsWith(".axis")) return;
+ const top=path.split(".")[0];
+ if(top==="q6"){ if(S.q6.stage===0) revoke("q6",0);
+  else { revoke("q6",1); } }
+ else if(top==="rt"){ revoke("rt",S.rt.stage===0?0:1); }
+ else if(top==="q1") revokeFrom("q1",S.q1.stage===0?0:1);
+ else if(top==="q2") revokeFrom("q2",S.q2.stage);
+ else if(top==="q4") revokeFrom("q4",S.q4.stage);
+ else if(top==="q3"||top==="q5") revokeFrom(top,0); }
+const ACTS={
+ "toggle-test":()=>{ if(!S.test){ if(!(parentEntry||parentRevealed)) return;
+    snapshot=JSON.stringify(S); S.test=true;
+    fb("info","测试模式（家长）：进度不保存，退出后恢复进入前的页面与进度，按钮重新隐藏。"); }
+   else { if(snapshot) S=JSON.parse(snapshot); snapshot=null; S.test=false; parentRevealed=false;
+    fb("info","已退出测试模式，恢复正式进度与进入前页面。"); } },
+ "toggle-notes":()=>{ if(exitLocked()){ S.notesOpen=false;
+   fb("info","出口与复测期间手记锁定，独立完成。"); }
+  else S.notesOpen=!S.notesOpen; },
+ "export":()=>{ if(exitLocked()){ fb("bad","出口/复测进行中，导出已锁定；完成后再导出。"); return; }
+  const blob=new Blob([JSON.stringify(S,null,2)],{type:"application/json"});
+  const a=document.createElement("a"); a.href=URL.createObjectURL(blob);
+  a.download="trig05-record.json"; a.click(); },
+ "hint":id=>{ const g=hintGate(id); if(g){ fb("bad",g); return; } S.hints[id]=Math.min(hintCap(id),(S.hints[id]||0)+1); },
+ "q1-clearPredict":()=>{ S.q1.predict=[]; onEdit("q1.predict"); },
+ "q1-lockPredict":()=>{ const err=coverageErr(S.q1.predict,0,Math.PI,5);
+  if(err) fb("bad",err);
+  else { markDone("q1",0); S.q1.stage=1;
+   fb("good","预测已锁定（灰蓝虚线）。转动 P，把高度逐个送到图上对照。"); } },
+ "q1-clearSamples":()=>{ S.q1.samples=[]; onEdit("q1.samples"); },
+ "q1-check":()=>{ const q=S.q1, err=spreadErr(q.samples,true);
+  if(err) fb("bad",err);
+  else if(!q.coord) fb("bad","先选完：样本点的坐标是什么？");
+  else if(q.coord!=="theta")
+   fb("bad","坐标判断不对：横坐标记录的是转过的角，还是圆上点的横坐标？");
+  else { markDone("q1",1); markDone("q1",2);
+   fb("good","对：高度送到横坐标为 θ 处，图点是 (θ,sin θ)。"); } },
+ "q2-clearUpper":()=>{ S.q2.upper=[]; onEdit("q2.upper"); },
+ "q2-checkUpper":()=>{ const q=S.q2;
+  if(q.upper.length<4) fb("bad","证据不够：上半圈自选四个不同的角采样。");
+  else if(!(q.upper.some(p=>p[0]<Math.PI/3)&&q.upper.some(p=>p[0]>2*Math.PI/3)))
+   fb("bad","证据不够：上半圈两端附近都要采样。");
+  else { markDone("q2",0); q.stage=1; q.deg=180;
+   fb("good","上半圈采样完成，停机。先补下半圈曲线。"); } },
+ "q2-clearLower":()=>{ S.q2.lower=[]; onEdit("q2.lower"); },
+ "q2-lockLower":()=>{ const err=coverageErr(S.q2.lower,Math.PI,2*Math.PI,7);
+  if(err) fb("bad",err);
+  else { markDone("q2",1); S.q2.stage=2; S.q2.deg=180;
+   fb("good","补图已锁定。转下半圈，与验证叠层对照。"); } },
+ "q2-save":()=>{ const q=S.q2;
+  if(q.deg<=180||q.deg>=360){ fb("bad","转到下半圈中间再存帧，端点不算验证。"); return; }
+  if(q.frames.some(f=>near(f,q.deg))){ fb("bad","这一帧已经存过，换一个位置再存。"); return; }
+  q.frames.push(q.deg); fb("info","已存帧 θ="+fmt(q.deg)+"°。"); },
+ "q2-check":()=>{ const q=S.q2, err=curveErr(q.lower,Math.sin,Math.PI,2*Math.PI);
+  if(!q.frames.some(f=>f>180&&f<360)) fb("bad","证据不够：先转下半圈保存一帧验证。");
+  else if(err) fb("bad",err);
+  else if(q.afterPi!=="down"||q.valley!=="threeHalf")
+   fb("bad","判断不对：对照验证叠层，转过 π 后高度往哪边走、最低在哪里？");
+  else { markDone("q2",1); markDone("q2",2);
+   fb("good","对：π 后向下、谷在 3π/2、2π 回中线，中间弯曲。"); } },
+ "q3-clear":()=>{ S.q3.sources=[]; onEdit("q3.sources"); },
+ "q3-check":()=>{ const q=S.q3;
+  const angs=q.sources.map(p=>Math.atan2(p[1],p[0]));
+  const has=a=>angs.some(x=>Math.abs(x-a)<0.19);
+  if(q.sources.length<2) fb("bad","还没有找全：同一高度在圆上不止一个来源。");
+  else if(q.sources.length>2) fb("bad","多落了点：多余的来源点删掉，只留高度为 1/2 的。");
+  else if(!(has(Math.PI/6)&&has(5*Math.PI/6)))
+   fb("bad","来源不对：两个点的高度都要恰好是 1/2，逐个核对。");
+  else if(q.rise1!=="rise"||q.rise2!=="fall")
+   fb("bad","升降标反了：沿逆时针方向继续转，逐处看高度变化。");
+  else if(q.speed!=="same")
+   fb("bad","横轴判断不对：转得快慢改变到达时刻，横坐标记录的是什么？");
+  else if(q.reverse!=="neg")
+   fb("bad","方向判断不对：顺时针转入横轴下方，高度符号怎样？");
+  else { markDone("q3",0); markDone("q3",1); markDone("q3",2);
+   fb("good","对：两个来源一升一降，横轴是角不是时间。"); } },
+ "q4-clearMarks":()=>{ S.q4.start=[]; S.q4.zero=[]; onEdit("q4.marks"); },
+ "q4-checkMarks":()=>{ const q=S.q4;
+  if(!q.start.length||!q.zero.length) fb("bad","先画全：起点与下次归零各放一个标记。");
+  else if(Math.hypot(q.start[0][0]-0,q.start[0][1]-1)>0.22)
+   fb("bad","起点不对：θ=0 时 P 在最右端，水平坐标是多少？");
+  else if(Math.hypot(q.zero[0][0]-Math.PI/2,q.zero[0][1]-0)>0.3)
+   fb("bad","下次归零不对：水平坐标第一次为零时，P 转到哪里？");
+  else { markDone("q4",0); q.stage=1;
+   fb("good","标记放对了。转动 P，把水平坐标逐个送到图上。"); } },
+ "q4-clearSamples":()=>{ S.q4.samples=[]; onEdit("q4.samples"); },
+ "q4-checkSamples":()=>{ const q=S.q4, err=spreadErr(q.samples,true);
+  if(err) fb("bad",err);
+  else { markDone("q4",1); q.stage=2;
+   fb("good","余弦曲线生成。拖透明波形与它重合。"); } },
+ "q4-check":()=>{ const q=S.q4;
+  const sh=((q.shift%360)+360)%360;
+  if(!near(sh,90,1e-9))
+   fb("bad","还没有重合：继续拖透明波形，逐段对照峰、谷与过零。");
+  else if(q.formula!=="plus")
+   fb("bad","关系写反了：重合时透明波形是向哪边移了多少？");
+  else { markDone("q4",2);
+   fb("good","对：cos x=sin(x+π/2)，等价的周期位移同样成立。"); } },
+ "q5-save":()=>{ const q=S.q5;
+  if(q.frames.some(f=>f===q.u16)){ fb("bad","这一帧已经存过，换一个位置再存。"); return; }
+  q.frames.push(q.u16); fb("info","已存帧：时间走过一圈的 "+fmt(q.u16/16*100)+"%。"); },
+ "q5-check":()=>{ const q=S.q5;
+  if(!q.visited.time) fb("bad","证据不够：先切换到横轴是时间，对照两组样本。");
+  else if(!q.frames.some(f=>f>=6&&f<=10))
+   fb("bad","证据不够：先在一半时间附近保存一帧。");
+  else if(q.halfTheta!=="more"||q.halfHeight!=="bottom")
+   fb("bad","一半时间的判断不对：角速度先快后慢，前一半时间转过的角比半圈多还是少？");
+  else if(q.axisTheta!=="same")
+   fb("bad","横轴是角时判断不对：两组样本的纵坐标都是同一转角的高度。");
+  else if(q.axisTime!=="fastslow")
+   fb("bad","横轴是时间时判断不对：前段角速度快，高度变化怎样？");
+  else if(q.zeroTime!=="early")
+   fb("bad","同高时刻判断不对：高度回到 0 时转过半圈，那时时间走过多少？");
+  else { markDone("q5",0); markDone("q5",1); markDone("q5",2);
+   fb("good","对：角轴上两组样本同图，时间轴上波形被转速改变。"); } },
+ "q6-clearA":()=>{ const q=S.q6; q.curve=[]; q.peak=[]; q.valley=[]; q.pick=null; q.circlePt=[]; q.mode="curve";
+  onEdit("q6.curve"); },
+ "q6-checkA":()=>{ const q=S.q6, err=curveErr(q.curve,Math.sin,0,2*Math.PI);
+  if(err) fb("bad",err);
+  else if(!q.peak.length||!q.valley.length) fb("bad","先画全：峰点与谷点都要标。");
+  else if(Math.hypot(q.peak[0][0]-Math.PI/2,q.peak[0][1]-1)>0.3
+    ||Math.hypot(q.valley[0][0]-3*Math.PI/2,q.valley[0][1]+1)>0.3)
+   fb("bad","峰谷标记不对：对照你画的曲线，最高与最低在哪里？");
+  else if(!q.pick||!q.circlePt.length) fb("bad","先选全：选一个非轴点，再点圆上对应位置。");
+  else { const a=Math.atan2(q.circlePt[0][1],q.circlePt[0][0]);
+   const want=((q.pick[0]%(2*Math.PI))+2*Math.PI)%(2*Math.PI);
+   const got=((a%(2*Math.PI))+2*Math.PI)%(2*Math.PI);
+   let d=Math.abs(got-want); d=Math.min(d,2*Math.PI-d);
+   if(d>0.3||Math.abs(q.circlePt[0][1]-q.pick[1])>0.25)
+    fb("bad","回指不对：非轴点的横坐标就是圆上点的角，纵坐标就是它的高度。");
+   else { markDone("q6",0); q.stage=1;
+    fb("good","A 通过。B 换出发点与投影，重新判断。"); } } },
+ "q6-clearB":()=>{ S.q6.curveB=[]; onEdit("q6.curveB"); },
+ "q6-drawB":()=>{ const q=S.q6, err=curveErr(q.curveB,Math.sin,0,2*Math.PI);
+  if(err) fb("bad","B 的曲线："+err+" 从最上方顺时针出发，水平坐标逐段判符号。");
+  else if(q.dirB!=="right")
+   fb("bad","初段方向不对：从最上方顺时针转，水平坐标先向哪边变？");
+  else { q.bDrawn=true; fb("good","B 的图通过。写出水平坐标与路程角的关系。"); } },
+ "q6-checkB":()=>{ const q=S.q6;
+  if(q.formulaB!=="sin")
+   fb("bad","关系不对：顺时针不等于负号，对照你画的图逐段看符号。");
+  else { markDone("q6",1); fb("good","对：最上方顺转记水平坐标，出口完成。"); } },
+ "rt-clear1":()=>{ S.rt.curve1=[]; onEdit("rt.curve1"); },
+ "rt-draw0":()=>{ const err=curveErr(S.rt.curve1,x=>-Math.sin(x),0,2*Math.PI);
+  if(err) fb("bad",err+" 顺时针转，高度逐段判符号。");
+  else { S.rt.drawn1=true; fb("good","隔日的图通过。写出高度与路程角的关系。"); } },
+ "rt-check0":()=>{ if(S.rt.formula1!=="negsin")
+   fb("bad","关系不对：对照你画的图，初段高度是正还是负？");
+  else { markDone("rt",0); S.rt.stage=1; fb("good","隔日通过。"); } },
+ "rt-clear7":()=>{ S.rt.curve7=[]; S.rt.zeros=[]; onEdit("rt.curve7"); },
+ "rt-draw1":()=>{ const q=S.rt, err=curveErr(q.curve7,x=>-Math.cos(x),0,2*Math.PI);
+  if(err) fb("bad",err+" 从最左端逆转，水平坐标逐段判符号。");
+  else if(q.zeros.length!==2) fb("bad","过零点还没有标全：一圈内水平坐标两次为零。");
+  else { const zs=[...q.zeros].sort((a,b)=>a[0]-b[0]);
+   if(Math.abs(zs[0][0]-Math.PI/2)>0.3||Math.abs(zs[1][0]-3*Math.PI/2)>0.3
+     ||zs.some(z=>Math.abs(z[1])>0.2))
+    fb("bad","过零位置不对：水平坐标为零时 P 在最上方或最下方。");
+   else { q.drawn7=true; fb("good","隔周的图通过。写出水平坐标与路程角的关系。"); } } },
+ "rt-check1":()=>{ if(S.rt.formula7!=="negcos")
+   fb("bad","关系不对：对照你画的图，出发时水平坐标是多少？");
+  else { markDone("rt",1); S.rt.stage=2; fb("good","复测通过：换出发点、方向与投影后图象重判。"); } }
+};
+/* ---------- 落点：圆上定位 / 右图逐点落点 ---------- */
+function snapGraph(vx,vy){ const t=Math.round(((vx-GX)/SX)/(Math.PI/12))*(Math.PI/12);
+ const y=Math.round(((CY-vy)/YS)/0.05)*0.05;
+ return [Math.max(0,Math.min(2*Math.PI,t)),Math.max(-1.2,Math.min(1.2,y))]; }
+function toggleCurvePt(pts,p){ const i=pts.findIndex(x=>near(x[0],p[0],1e-9));
+ if(i>=0&&near(pts[i][1],p[1],1e-9)) pts.splice(i,1);
+ else if(i>=0) pts[i]=p; else pts.push(p); }
+function sampleClick(samples,deg,fn,kind){ /* 亲手把当前量送到图上 */
+ return function(p){ const t=deg*Math.PI/180, want=fn(t);
+  if(samples.some(s=>Math.abs(s[0]-t)<0.2)){ fb("bad","这个角附近已经取过样，换一个角再取。"); return; }
+  if(Math.abs(p[0]-Math.cos(t))<0.2&&Math.abs(p[1]-Math.sin(t))<0.15&&Math.abs(Math.cos(t)-t)>0.3&&kind==="height"){
+   fb("bad","这是把圆上坐标原样搬到右图：右图横坐标应是转过的角 θ，不是圆上点的横坐标。"); return; }
+  if(Math.abs(p[1]-want)>0.16){ fb("bad","纵坐标不对：当前"+(kind==="height"?"高度":"水平坐标")+"约 "+fmt(want)+"，落点要与它同高。"); return; }
+  if(Math.abs(p[0]-t)>0.22){ fb("bad","横坐标不对：落点的横坐标应是当前转过的角 θ。"); return; }
+  samples.push(p); fb("info","样本已保存：横坐标是角，纵坐标是"+(kind==="height"?"高度":"水平坐标")+"。"); }; }
+document.addEventListener("click",ev=>{
+ const nav=ev.target.closest("[data-nav]");
+ if(nav&&!nav.disabled){ if(exitLocked()&&nav.dataset.nav!==S.cur) return; S.cur=nav.dataset.nav; FB={cls:"",txt:""}; render(); return; }
+ const chipEl=ev.target.closest("[data-chip]");
+ if(chipEl){ const [path,valv]=chipEl.dataset.chip.split(":");
+  setPath(path,valv); onEdit(path);
+  if(path==="q5.axis") S.q5.visited[valv]=true;
+  render(); return; }
+ const act=ev.target.closest("[data-act]");
+ if(act){ const fn=ACTS[act.dataset.act];
+  if(fn){ const preSig=stateSig(), preEmpty=panelEmpty();
+  if(rtActionBlocked(act.dataset.act)){ fb("bad","延迟复测还没到期，到期后才能提交。"); render(); return; }
+  const r=fn(act.dataset.arg); recordAttempt(act.dataset.act,preSig,FB.txt,preEmpty); if(r!==undefined) return; render(); } return; }
+ const svg=ev.target.closest("#gridSvg");
+ if(!svg) return;
+ const rect=svg.getBoundingClientRect(); if(!rect.width) return;
+ const vx=(ev.clientX-rect.left)/rect.width*W, vy=(ev.clientY-rect.top)/rect.height*H;
+ const inCircle=vx<300, inGraph=vx>=GX-14;
+ const circAng=Math.atan2(CY-vy,vx-CX);
+ const circDeg=((circAng*180/Math.PI)+360)%360;
+ const snapCirc=()=>{ const a=Math.round(circAng/(Math.PI/12))*(Math.PI/12);
+  return [Math.cos(a),Math.sin(a)]; };
+ const p=inGraph?snapGraph(vx,vy):null;
+ const id=S.cur;
+ if(id==="q1"){ const q=S.q1;
+  if(q.stage===0){ if(p&&p[0]<=Math.PI+1e-9){ toggleCurvePt(q.predict,p); onEdit("q1.predict"); } }
+  else if(inCircle){ q.deg=Math.round(circDeg); if(FB.cls==="good") FB={cls:"",txt:""}; }
+  else if(p){ sampleClick(q.samples,q.deg,Math.sin,"height")(p); onEdit("q1.samples"); } }
+ else if(id==="q2"){ const q=S.q2;
+  if(q.stage===0){ if(inCircle&&circDeg<=180) q.deg=Math.round(circDeg);
+   else if(p&&p[0]<=Math.PI+1e-9){ sampleClick(q.upper,q.deg,Math.sin,"height")(p); onEdit("q2.upper"); } }
+  else if(q.stage===1){ if(p&&p[0]>=Math.PI-1e-9){ toggleCurvePt(q.lower,p); onEdit("q2.lower"); } }
+  else { if(inCircle&&circDeg>=180) q.deg=Math.round(circDeg);
+   else if(p&&p[0]>=Math.PI-1e-9){ toggleCurvePt(q.lower,p); onEdit("q2.lower"); } } }
+ else if(id==="q3"){ if(inCircle){ const pt=snapCirc();
+   const i=S.q3.sources.findIndex(x=>near(x[0],pt[0],1e-9)&&near(x[1],pt[1],1e-9));
+   if(i>=0) S.q3.sources.splice(i,1); else S.q3.sources.push(pt);
+   onEdit("q3.sources"); } }
+ else if(id==="q4"){ const q=S.q4;
+  if(q.stage===0&&p){ q[q.mode]=[p]; onEdit("q4.marks"); }
+  else if(q.stage===1){ if(inCircle) q.deg=Math.round(circDeg);
+   else if(p){ sampleClick(q.samples,q.deg,Math.cos,"horiz")(p); onEdit("q4.samples"); } } }
+ else if(id==="q6"){ const q=S.q6;
+  if(q.stage===0){
+   if(inCircle&&q.pick){ q.circlePt=[snapCirc()]; onEdit("q6.circlePt"); }
+   else if(p){ if(q.mode==="curve"){ toggleCurvePt(q.curve,p); onEdit("q6.curve"); }
+    else if(q.mode==="peak"){ q.peak=[p]; onEdit("q6.peak"); }
+    else if(q.mode==="valley"){ q.valley=[p]; onEdit("q6.valley"); }
+    else if(q.mode==="pick"){
+     const key=[0,Math.PI/2,Math.PI,3*Math.PI/2,2*Math.PI];
+     if(key.some(k=>Math.abs(p[0]-k)<0.2)||Math.abs(p[1])<0.15)
+      fb("bad","这是轴上或关键位置的点：选一个不在坐标轴上的普通点回指圆。");
+     else { q.pick=p; q.circlePt=[]; onEdit("q6.pick");
+      fb("info","非轴点已选。再点圆上与它对应的位置。"); } } } }
+  else if(p&&!q.bDrawn){ toggleCurvePt(q.curveB,p); onEdit("q6.curveB"); } }
+ else if(id==="rt"){ const q=S.rt;
+  if(!S.done.rt&&!rtDueNow()) return;
+  if(q.stage===0&&p&&!q.drawn1){ toggleCurvePt(q.curve1,p); onEdit("rt.curve1"); }
+  else if(q.stage>=1&&p&&!q.drawn7){
+   if(q.mode==="zero"){ const i=q.zeros.findIndex(x=>near(x[0],p[0],1e-9)&&near(x[1],p[1],1e-9));
+    if(i>=0) q.zeros.splice(i,1); else q.zeros.push(p); onEdit("rt.zeros"); }
+   else { toggleCurvePt(q.curve7,p); onEdit("rt.curve7"); } } }
+ render(); });
+document.addEventListener("input",ev=>{
+ const rangeEl=ev.target.closest("[data-range]");
+ if(rangeEl){ const rp=rangeEl.dataset.range;
+  setPath(rp,Number(rangeEl.value));
+  if(FB.cls==="good") FB={cls:"",txt:""};
+  if(rp==="q4.shift") onEdit("q4.shift");
+  render(); } });
+
+/* 家长入口：长按标题 2 秒临时显示测试模式按钮 */
+(function(){ const c=document.getElementById("crumb"); if(!c) return; let timer=null;
+ const clear=()=>{ if(timer){ clearTimeout(timer); timer=null; } };
+ c.addEventListener("pointerdown",()=>{ clear();
+  timer=setTimeout(()=>{ parentRevealed=true;
+   fb("info","家长入口：测试模式按钮已临时显示。"); render(); },2000); });
+ ["pointerup","pointerleave","pointercancel"].forEach(ev=>c.addEventListener(ev,clear)); })();
+migrateRtDue();
+window.__trig05={state:()=>S,render,setCur:id=>{S.cur=id;render();},notesHTML,curveErr,interpAt};
+render();
+</script>
+</body>
+</html>

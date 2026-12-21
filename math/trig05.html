@@ -112,7 +112,7 @@ html,body{overflow-anchor:none}
     </div>
     <div><div class="card" id="panel"></div></div>
   </div>
-  <footer class="sub" style="margin-top:18px">构建标识：<span id="buildId" style="user-select:all">trig05-2026-12-21-r2</span>
+  <footer class="sub" style="margin-top:18px">构建标识：<span id="buildId" style="user-select:all">trig05-2026-12-21-r3</span>
    <button class="btn small" data-act="copy-build">复制构建标识</button></footer>
 </div>
 <script>
@@ -142,16 +142,16 @@ const EXPS=[
  {id:"q3",name:"实验三 表面同高",steps:["回圆找齐来源","按落点编号标升降","转得更快，什么会改变？"]},
  {id:"q4",name:"实验四 换水平投影",steps:["先画起点与下次归零","生成余弦曲线","拖透明波形重合"]},
  {id:"q5",name:"实验五 深挖 取样",steps:["固定运动切轴对照采样","半时一定最低吗","两种转法与解释"]},
- {id:"q6",name:"实验六 出口",steps:["A 空白复画正弦","B 换出发点与投影","A/B 同波反向验证"]},
+ {id:"q6",name:"实验六 出口",steps:["A 空白复画正弦","B 换出发点与投影","双圆验证"]},
  {id:"rt",name:"延迟复测",steps:["隔日复测","隔周复测"]}];
 function fresh(){return{cur:"q1",test:false,notesOpen:false,hints:{},attempts:{},attemptSigs:{},rtDue1:null,rtDue7:null,done:{},stepsDone:{},legacyPending:false,
  q1:{stage:0,predict:[],deg:0,samples:[],coord:""},
  q2:{stage:0,deg:0,upper:[],lower:[],frames:[],afterPi:"",valley:"",revealed:false,
   fiveX:["","","","",""],fiveY:["","","","",""]},
- q3:{stage:0,sources:[],rise:[],speedGuess:"",guessLocked:false,thetaDeg:40,speed:"",reverse:"",revealed:false},
+ q3:{stage:0,sources:[],rise:[],speedGuess:"",guessLocked:false,thetaDeg:45,compareAngles:[],timeRatio:"",speed:"",reverse:"",revealed:false},
  q4:{stage:0,mode:"start",start:[],zero:[],deg:0,samples:[],shift:0,formula:""},
  q5:{axis:"theta",visited:{theta:true},u16:0,a6:6,showUniform:false,selBlue:null,guess:"",guessLocked:false,halfSamples:[],halfTheta:"",halfRange:"",halfHeight:"",axisTheta:"",axisTime:"",upperLower:""},
- q6:{stage:0,mode:"curve",curve:[],peak:[],valley:[],pick:null,circlePt:[],curveB:[],dirB:"",bDrawn:false,formulaB:"",revA:[],revB:[],revWhy:""},
+ q6:{stage:0,mode:"curve",curve:[],peak:[],valley:[],pick:null,circlePt:[],curveB:[],dirB:"",bDrawn:false,formulaB:"",revJudge:"",revJudgeFirst:"",revJudgeLocked:false,revA:[],revB:[],revWhy:""},
  rt:{stage:0,mode:"curve",curve1:[],drawn1:false,formula1:"",curve7:[],zeros:[],drawn7:false,formula7:""}};}
 let S=fresh(); let snapshot=null;
 try{const raw=localStorage.getItem("trig05-v1"); if(raw){const p=JSON.parse(raw);
@@ -166,6 +166,16 @@ try{const raw=localStorage.getItem("trig05-v1"); if(raw){const p=JSON.parse(raw)
   if(S.done.q6&&!(p.q6&&p.q6.revWhy)){
    delete S.done.q6; delete S.stepsDone["q6:2"]; S.legacyPending=true;
    if(S.q6.bDrawn&&S.q6.formulaB==="sin") S.q6.stage=2; }
+  if(!Array.isArray(S.q3.compareAngles)) S.q3.compareAngles=[];
+  S.q3.compareAngles=[...new Set(S.q3.compareAngles.filter(v=>v>=15&&v<=345&&v%15===0))];
+  if(!(S.q3.thetaDeg>=15&&S.q3.thetaDeg<=345&&S.q3.thetaDeg%15===0)) S.q3.thetaDeg=45;
+  if(S.done.q3&&!(S.q3.compareAngles.length>=2&&S.q3.timeRatio==="half")){
+   delete S.done.q3; delete S.stepsDone["q3:2"]; S.legacyPending=true;
+   if(S.q3.guessLocked) S.q3.stage=3; }
+  if(S.done.q6){ const angs=(S.q6.revA||[]).map(pt=>Math.atan2(pt[1],pt[0]));
+   const distinguishing=angs.some(a=>Math.abs(a-Math.PI/4)>0.12);
+   if(!(S.q6.revJudgeLocked&&S.q6.revJudge==="same"&&distinguishing)){
+    delete S.done.q6; delete S.stepsDone["q6:2"]; S.legacyPending=true; S.q6.stage=2; } }
   /* 旧档待补验：只有完成标记、没有逐步证据的记录不直接认完成 */
   EXPS.forEach(e=>{ if(S.done[e.id]&&!e.steps.every((_,i)=>S.stepsDone[e.id+":"+i])){
    delete S.done[e.id]; S.legacyPending=true; } });
@@ -229,6 +239,7 @@ function attemptKeysFor(act){
  if(act==="q6-checkA") return ["q6a"];
  if(act==="q6-drawB") return /B 的曲线/.test(fbTxtCache)?["q6bDraw"]:["q6bDir"];
  if(act==="q6-checkB") return ["q6bRel"];
+ if(act==="q6-checkJudge") return ["q6judge"];
  if(act==="q6-checkRev") return ["q6c"];
  if(act==="rt-draw0") return ["rt0Draw"];
  if(act==="rt-check0") return ["rt0Rel"];
@@ -484,18 +495,19 @@ function graphSVG(){ const id=S.cur;
   return svgWrap(s,"等角与等时间采样"); }
  if(id==="q6"){ const q=S.q6;
   if(q.stage>=2){
-   const mini=(cx,label,pt,kind,col)=>{ let t='<text x="'+(cx-R)+'" y="60" font-size="16" font-weight="700" style="fill:'+col+'">'+label+'</text>'
+   const mini=(cx,label,pts,kind,col)=>{ let t='<text x="'+(cx-R)+'" y="60" font-size="16" font-weight="700" style="fill:'+col+'">'+label+'</text>'
      +'<line x1="'+(cx-R-24)+'" y1="'+CY+'" x2="'+(cx+R+24)+'" y2="'+CY+'" style="stroke:var(--ink)" stroke-width="1.4"/>'
      +'<line x1="'+cx+'" y1="'+(CY-R-24)+'" x2="'+cx+'" y2="'+(CY+R+24)+'" style="stroke:var(--ink)" stroke-width="1.4"/>'
      +'<circle cx="'+cx+'" cy="'+CY+'" r="'+R+'" fill="none" style="stroke:var(--line)" stroke-width="1.8"/>';
-    if(pt&&pt.length){ const px=cx+pt[0][0]*R,py=CY-pt[0][1]*R;
+    if(q.revJudgeLocked) (pts||[]).forEach((pt,i)=>{ const px=cx+pt[0]*R,py=CY-pt[1]*R;
      t+='<line x1="'+cx+'" y1="'+CY+'" x2="'+px.toFixed(1)+'" y2="'+py.toFixed(1)+'" style="stroke:'+col+'" stroke-width="2.6"/>';
      if(kind==="height") t+='<line data-rev-height="1" x1="'+px.toFixed(1)+'" y1="'+py.toFixed(1)+'" x2="'+px.toFixed(1)+'" y2="'+CY+'" style="stroke:'+col+'" stroke-width="4"/>';
      else t+='<line data-rev-horiz="1" x1="'+cx+'" y1="'+py.toFixed(1)+'" x2="'+px.toFixed(1)+'" y2="'+py.toFixed(1)+'" style="stroke:'+col+'" stroke-width="4"/>';
-     t+='<circle cx="'+px.toFixed(1)+'" cy="'+py.toFixed(1)+'" r="7" style="fill:'+col+'"/>'; }
+     t+='<circle cx="'+px.toFixed(1)+'" cy="'+py.toFixed(1)+'" r="7" style="fill:'+col+'"/>'
+      +'<text x="'+(px+11).toFixed(1)+'" y="'+(py-9).toFixed(1)+'" font-size="13.5" font-weight="700" style="fill:'+col+'">'+(i+1)+'</text>'; });
     return t; };
-   return svgWrap(mini(150,"A 圆：标高度",q.revA,"height","var(--orig)")
-    +mini(510,"B 圆：标水平投影",q.revB,"horiz","var(--curve)"),"A B 同波反向验证"); }
+   return svgWrap(mini(150,q.revJudgeLocked?"A 圆：标高度":"A 圆",q.revA,"height","var(--orig)")
+    +mini(510,q.revJudgeLocked?"B 圆：标水平投影":"B 圆",q.revB,"horiz","var(--curve)"),"双圆验证"); }
   if(q.stage===0){ let s=circleBase("非轴点回指圆");
    s+=circlePts(q.circlePt,"var(--target)","对应点")+graphAxes("θ");
    s+=ptsPath(q.curve,"var(--curve)",3.2);
@@ -684,10 +696,18 @@ function panelQ3(){ const q=S.q3;
  }
  const th=q.thetaDeg*Math.PI/180;
  h+='<h3>转得更快，什么会改变？</h3>';
- h+='<div class="known">两只圆通过同一个角：拖滑杆改变这个角，分别看 θ 与 t。快圆角速度是慢圆的 2 倍。</div>';
+ h+='<div class="known">两只圆通过同一个角：拖滑杆自选一个角，保存对照；再换一个不同的角保存。比较两次同角对照中慢圆与快圆的用时。快圆角速度是慢圆的 2 倍。</div>';
  h+='<input type="range" min="15" max="345" step="15" value="'+q.thetaDeg+'" data-range="q3.thetaDeg" aria-label="共同的角">';
  h+='<div class="progress">同一个角 θ='+fmt(q.thetaDeg)+'°（约 '+fmt(th)+' rad）　慢圆用时 t 约 '+fmt(th)
   +'　快圆用时 t 约 '+fmt(th/2)+'　图上横坐标 θ 约 '+fmt(th)+' rad</div>';
+ h+='<div class="progress">已保存对照：'+(q.compareAngles.length?q.compareAngles.map(v=>fmt(v)+"°").join("、"):"还没有")
+  +(q.compareAngles.length<2?'　<b>还差 '+(2-q.compareAngles.length)+' 个不同角的对照</b>':'')+'</div>';
+ h+='<div class="inrow"><button class="btn" data-act="q3-saveCompare">保存这个角的对照</button>'
+  +'<button class="btn small" data-act="q3-clearCompare">清空对照</button></div>';
+ h+='<div class="inrow"><span>两次对照中，快圆用时是慢圆用时的：</span>'
+  +chip("q3.timeRatio","same","相同",q.timeRatio==="same")
+  +chip("q3.timeRatio","half","一半",q.timeRatio==="half")
+  +chip("q3.timeRatio","double","2 倍",q.timeRatio==="double")+'</div>';
  h+='<div class="inrow"><span>把 P 转得更快，图上同高点的横坐标：</span>'
   +chip("q3.speed","change","变小，因为到得早",q.speed==="change")
   +chip("q3.speed","bigger","变大，因为转得快",q.speed==="bigger")
@@ -728,7 +748,7 @@ function panelQ4(){ const q=S.q4;
  return h+fbHTML()+hintHTML(["q4a","q4b","q4c"][q.stage]); }
 function panelQ5(){ const q=S.q5, a=q5A(q), u=q.u16/16, th=q5Theta(u,a);
  let h='<h2>实验五 深挖 · 等角与等时间采样</h2>'+progressHTML("q5");
- h+='<div class="known">同一次转动，角速度一路减小，转一圈的总时间记为 T。蓝点等角采样，橙点等时间采样；黑线是当前转法的真实曲线。固定运动时切横轴，蓝橙两组点都留在同一条真实曲线上，只是选中的时刻不同。</div>';
+ h+='<div class="known">同一次转动，角速度一路减小，转一圈的总时间记为 T。蓝点等角采样，橙点等时间采样；黑线是当前转法的真实曲线。切换横轴时先观察两组点的位置，再下判断。</div>';
  h+='<div class="task"><p>切换横轴对照两组点；点一个蓝点，在左圆与右图同步高亮同一事件。灰虚线是另一种运动（匀速），用开关单独控制。</p></div>';
  h+=modeBar("q5.axis",q.axis,[["theta","横轴是角 θ"],["time","横轴是时间 t"]]);
  h+='<div class="inrow"><span>对比匀速运动（另一种运动）：</span>'
@@ -825,16 +845,27 @@ function panelQ6(){ const q=S.q6;
   h+='<div class="inrow"><button class="btn primary" data-act="q6-checkB">提交 B 的关系</button></div>';
   return h+fbHTML()+hintHTML("q6bRel",true);
  }
- h+='<div class="known">同波反向验证：A、B 两条图象相同。任选一个第一象限的非轴角 t，在 A 圆上点出转过 t 的位置并标高度；在 B 圆上点出从最上方顺时针转过 t 的位置并标水平投影。</div>';
- h+='<div class="task"><p>先点 A 圆选角（不要选坐标轴上的点），再点 B 圆对应位置；然后解释两段为什么相等。</p></div>';
- h+='<div class="progress">A 圆 '+(q.revA.length?"已标高度":"未标")+'　B 圆 '+(q.revB.length?"已标水平投影":"未标")+'</div>';
+ if(!q.revJudgeLocked){
+  h+='<div class="known">双圆验证：先判断你刚画的 A、B 两条图象是什么关系。判断锁定后，再用两只圆验证。</div>';
+  h+='<div class="task"><p>对照两条图的起点值、峰出现的位置和逐段符号，先选一个判断。</p></div>';
+  h+='<div class="inrow"><span>A、B 两条图象：</span>'
+   +chip("q6.revJudge","mirror","关于横轴对称",q.revJudge==="mirror")
+   +chip("q6.revJudge","same","完全相同",q.revJudge==="same")
+   +chip("q6.revJudge","half","相差半个周期",q.revJudge==="half")+'</div>';
+  h+='<div class="inrow"><button class="btn primary" data-act="q6-checkJudge">锁定我的判断</button></div>';
+  return h+fbHTML()+'<div class="sub">判断阶段不给提示：先写下你自己的判断。</div>'; }
+ h+='<div class="known">双圆验证：你已判断 A、B 两条图象相同。现在任选一个第一象限的非轴角 t，在 A 圆上点出转过 t 的位置并标高度；在 B 圆上点出从最上方顺时针转过 t 的位置并标水平投影。</div>';
+ h+='<div class="task"><p>点 A 圆选角（不要选坐标轴上的点），再点 B 圆对应位置；落错的点再点一次删掉。然后解释两段为什么相等。</p></div>';
+ const only45=q.revA.length&&q.revA.every(pt=>Math.abs(Math.atan2(pt[1],pt[0])-Math.PI/4)<=0.12);
+ h+='<div class="progress">A 圆已标 '+q.revA.length+' 处高度　B 圆已标 '+q.revB.length+' 处水平投影'
+  +(only45?'　<b>还差一个能分开两种画法的位置</b>':'')+'</div>';
  h+='<div class="inrow"><span>两段为什么相等？</span></div>';
  h+='<div class="inrow">'
   +chip("q6.revWhy","shape","因为两条曲线长得一样",q.revWhy==="shape")
   +chip("q6.revWhy","sameSide","A 的竖直边与 B 的水平边是同一个直角三角形的同一条边（两点关于 45° 线对称）",q.revWhy==="sameSide")
   +chip("q6.revWhy","sameAngle","只要角度相同，任何投影都相等",q.revWhy==="sameAngle")+'</div>';
- h+='<div class="inrow"><button class="btn small" data-act="q6-clearRev">清空反向验证</button>'
-  +'<button class="btn primary" data-act="q6-checkRev">'+(S.done.q6?"重新提交反向验证":"提交反向验证")+'</button></div>';
+ h+='<div class="inrow"><button class="btn small" data-act="q6-clearRev">清空双圆验证</button>'
+  +'<button class="btn primary" data-act="q6-checkRev">'+(S.done.q6?"重新提交双圆验证":"提交双圆验证")+'</button></div>';
  return h+fbHTML()+hintHTML("q6c",true); }
 function panelRT(){ const q=S.rt;
  if(!S.done.q6||(!S.done.rt&&!rtDueNow())) return rtGateHTML()+fbHTML();
@@ -989,7 +1020,7 @@ const ACTS={
    else if(q.afterPi!=="down"||q.valley!=="threeHalf")
     fb("bad","判断不对：对照紫色虚线，转过 π 后高度往哪边走、最低在哪里？");
    else { markDone("q2",1); markDone("q2",2); q.stage=3;
-    fb("good","对：π 后向下、谷在 3π/2、2π 回中线，中间弯曲。现在收起图，凭记忆写五点坐标。"); } } },
+    fb("good","补图通过，接下来凭记忆写五点。"); } } },
  "q2-checkFive":()=>{ const q=S.q2;
   const wantX=[0,Math.PI/2,Math.PI,3*Math.PI/2,2*Math.PI], wantY=[0,1,0,-1,0];
   for(let i=0;i<5;i++){
@@ -1023,7 +1054,15 @@ const ACTS={
   if(!q.speedGuess){ fb("bad","先选完：锁定猜想前先选一个判断。"); return; }
   q.guessLocked=true; q.stage=3;
   fb("info","猜想已锁定。用两只异速圆通过同一个角验证，再下结论。"); },
+ "q3-saveCompare":()=>{ const q=S.q3;
+  if(q.compareAngles.includes(q.thetaDeg)){ fb("bad","这个角的对照已经保存，换一个不同的角再保存。"); return; }
+  q.compareAngles.push(q.thetaDeg); onEdit("q3.compareAngles");
+  fb("info","已保存 θ="+fmt(q.thetaDeg)+"° 的对照：慢圆与快圆通过同一个角，用时不同。"); },
+ "q3-clearCompare":()=>{ S.q3.compareAngles=[]; onEdit("q3.compareAngles"); },
  "q3-checkFinal":()=>{ const q=S.q3;
+  if(q.compareAngles.length<2){ fb("bad","证据不够：自选两个不同的角，分别保存同角对照，再下结论。"); return; }
+  if(!q.timeRatio){ fb("bad","先选完：快圆与慢圆的用时关系也要判断。"); return; }
+  if(q.timeRatio!=="half"){ fb("bad","用时关系不对：对照两次保存的同角记录，快圆角速度是慢圆的 2 倍，通过同一个角用时怎样？"); return; }
   if(!q.speed||!q.reverse){ fb("bad","先选完：两个判断都要选。"); return; }
   if(q.speed!=="same")
    fb("bad","横轴判断不对：两只圆通过同一个角时，θ 读数相同还是 t 读数相同？图上横坐标记录哪一个？");
@@ -1112,22 +1151,35 @@ const ACTS={
   else { q.bDrawn=true; fb("good","B 的图通过。写出水平坐标与路程角的关系。"); } },
  "q6-checkB":()=>{ const q=S.q6;
   if(!q.formulaB){ fb("bad","先选完：选一个关系再提交。"); return; }
-  if(q.formulaB!=="sin")
+  if(q.formulaB==="cos")
+   fb("bad","关系不对：比较起点值。t=0 时你画的图为 0，而 cos 0=1。");
+  else if(q.formulaB!=="sin")
    fb("bad","关系不对：顺时针不等于负号，对照你画的图逐段看符号。");
   else { markDone("q6",1); q.stage=2;
-   fb("good","B 的关系对了。最后做 A/B 同波反向验证。"); } },
+   fb("good","B 的关系对了。最后做双圆验证。"); } },
+ "q6-checkJudge":()=>{ const q=S.q6;
+  if(!q.revJudge){ fb("bad","先选完：先判断 A、B 两条图象的关系。"); return; }
+  if(!q.revJudgeFirst) q.revJudgeFirst=q.revJudge;
+  if(q.revJudge!=="same")
+   fb("bad","判断还不对：对照两条图的起点值、峰出现的位置和逐段符号，再判断。");
+  else { q.revJudgeLocked=true;
+   fb("good","判断已锁定。接下来用双圆验证你的判断。"); } },
  "q6-clearRev":()=>{ S.q6.revA=[]; S.q6.revB=[]; onEdit("q6.revA"); },
  "q6-checkRev":()=>{ const q=S.q6;
+  if(!q.revJudgeLocked){ fb("bad","先判断 A、B 两条图象的关系，再用双圆验证。"); return; }
   if(!q.revA.length||!q.revB.length){ fb("bad","先标全：A 圆标高度、B 圆标水平投影都要落点。"); return; }
   if(!q.revWhy){ fb("bad","先选完：解释两段为什么相等。"); return; }
-  const a=q.revA[0],b=q.revB[0];
-  const angA=Math.atan2(a[1],a[0]),angB=Math.atan2(b[1],b[0]);
-  if(angA<=0.12||angA>=Math.PI/2-0.12)
-   fb("bad","A 圆选的角要在第一象限且不是轴上的点，换一个非轴角。");
-  else if(Math.abs(angB-(Math.PI/2-angA))>0.19)
-   fb("bad","B 圆位置不对：从最上方顺时针转过同一个 t，落点应与 A 的角互余。");
-  else if(Math.abs(a[1]-b[0])>0.16)
-   fb("bad","两段长度还对不上：比较 A 的竖直边与 B 的水平边。");
+  const angsA=q.revA.map(pt=>Math.atan2(pt[1],pt[0]));
+  const angsB=q.revB.map(pt=>Math.atan2(pt[1],pt[0]));
+  if(angsA.some(a=>a<=0.12||a>=Math.PI/2-0.12)){
+   fb("bad","A 圆选的角要在第一象限且不是轴上的点，换一个非轴角。"); return; }
+  const matched=angsA.map(a=>angsB.findIndex(b=>Math.abs(b-(Math.PI/2-a))<=0.19));
+  if(q.revA.length!==q.revB.length||matched.some(i=>i<0)){
+   fb("bad","B 圆位置不对：从最上方顺时针转过同一个 t，落点应与 A 的角互余。"); return; }
+  if(!angsA.some(a=>Math.abs(a-Math.PI/4)>0.12)){
+   fb("bad","这个位置，两种画法看起来一样。再找一个能分开的位置：补一个非轴、横纵投影明显不同的角。"); return; }
+  const lengthsOk=q.revA.every((a,i)=>Math.abs(a[1]-q.revB[matched[i]][0])<=0.16);
+  if(!lengthsOk) fb("bad","两段长度还对不上：比较 A 的竖直边与 B 的水平边。");
   else if(q.revWhy!=="sameSide")
    fb("bad","解释不对：两段是同一个直角三角形的哪条边？");
   else { markDone("q6",2); fb("good","对：A 的高度与 B 的水平投影是同一条边，所以两条图象相同。出口完成。"); } },
@@ -1230,11 +1282,18 @@ document.addEventListener("click",ev=>{
    fb("info","已选蓝点 "+best+"：左圆与右图高亮的是同一事件。"); } }
  else if(id==="q6"){ const q=S.q6;
   if(q.stage>=2){
-   if(vx<300){ const a=Math.round(circAng/(Math.PI/12))*(Math.PI/12);
-    q.revA=[[Math.cos(a),Math.sin(a)]]; onEdit("q6.revA"); }
+   if(!q.revJudgeLocked) fb("bad","先判断 A、B 两条图象的关系，锁定后再落点验证。");
+   else if(vx<300){ const a=Math.round(circAng/(Math.PI/12))*(Math.PI/12);
+    const pt=[Math.cos(a),Math.sin(a)];
+    const i=q.revA.findIndex(x=>near(x[0],pt[0],1e-9)&&near(x[1],pt[1],1e-9));
+    if(i>=0) q.revA.splice(i,1); else q.revA.push(pt);
+    onEdit("q6.revA"); }
    else if(vx>360){ const angB=Math.atan2(CY-vy,vx-510);
     const a=Math.round(angB/(Math.PI/12))*(Math.PI/12);
-    q.revB=[[Math.cos(a),Math.sin(a)]]; onEdit("q6.revB"); } }
+    const pt=[Math.cos(a),Math.sin(a)];
+    const i=q.revB.findIndex(x=>near(x[0],pt[0],1e-9)&&near(x[1],pt[1],1e-9));
+    if(i>=0) q.revB.splice(i,1); else q.revB.push(pt);
+    onEdit("q6.revB"); } }
   else if(q.stage===0){
    if(inCircle&&q.pick){ q.circlePt=[snapCirc()]; onEdit("q6.circlePt"); }
    else if(p){ if(q.mode==="curve"){ toggleCurvePt(q.curve,p); onEdit("q6.curve"); }

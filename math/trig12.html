@@ -1,0 +1,1503 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+<meta name="color-scheme" content="light dark" />
+<link rel="icon" href="data:,">
+<title>三角函数 · 第十二节 动窗口与交点</title>
+<style>
+  :root{ --bg:#e8eef2; --card:#ffffff; --card2:#f3f7fa; --ink:#1c2b33; --muted:#5b6f7a;
+    --line:#c3d4de; --line2:#dce7ee; --accent:#0e6e8c; --accent-ink:#ffffff; --accent-soft:#e0f0f5;
+    --orig:#1d4ed8; --curve:#ea580c; --target:#7c3aed; --predict:#64748b;
+    --good:#1c7c3f; --good-soft:#e4f4e9; --bad:#c0392b; --bad-soft:#fbeae7;
+    --warn:#9a6a00; --warn-soft:#fdf3d7; --shadow:0 2px 10px rgba(20,50,66,.08); --radius:14px; }
+  @media (prefers-color-scheme: dark){ :root{ --bg:#121a1f; --card:#1d282f; --card2:#24323b;
+    --ink:#e6eef2; --muted:#a3b6c0; --line:#3a4d59; --line2:#2d3e49; --accent:#2ba3c7;
+    --accent-soft:#15303d; --orig:#60a5fa; --curve:#f07a3f; --target:#a78bfa; --predict:#94a3b8;
+    --good:#5cc97e; --good-soft:#173325; --bad:#ef8a7d; --bad-soft:#3d201b;
+    --warn:#e3b94e; --warn-soft:#3a3013; --shadow:0 2px 10px rgba(0,0,0,.35); } }
+  *{ box-sizing:border-box; }
+  html{ -webkit-text-size-adjust:100%; touch-action:manipulation; }
+  body{ margin:0; background:var(--bg); color:var(--ink);
+    font-family:"PingFang SC","Hiragino Sans GB","Microsoft YaHei",system-ui,-apple-system,sans-serif;
+    font-size:16px; line-height:1.55; }
+  button{ font:inherit; cursor:pointer; }
+  .topbar{ position:sticky; top:0; z-index:40; background:var(--card); border-bottom:1px solid var(--line);
+    display:flex; align-items:center; gap:8px; padding:8px 14px; flex-wrap:wrap; }
+  .topbar .crumb{ font-size:13px; color:var(--muted); }
+  .topbar .crumb b{ color:var(--ink); font-size:15px; }
+  .topbar .spacer{ flex:1; }
+  .btn{ border:1.5px solid var(--line); background:var(--card); color:var(--ink); border-radius:10px;
+    padding:8px 14px; font-size:15px; min-height:44px; }
+  .btn.primary{ background:var(--accent); border-color:var(--accent); color:var(--accent-ink); font-weight:600; }
+  .btn.small{ padding:6px 12px; font-size:14px; }
+  .btn:disabled{ opacity:.45; cursor:not-allowed; }
+  .btn.sel{ border-color:var(--accent); background:var(--accent-soft); font-weight:700; }
+  .wrap{ max-width:1240px; margin:0 auto; padding:12px 14px 44px; }
+  .nav{ display:flex; gap:6px; flex-wrap:wrap; margin-bottom:12px; }
+  .nav button{ min-height:44px; padding:6px 12px; border-radius:999px; border:1.5px solid var(--line);
+    background:var(--card); color:var(--ink); font-size:14px; }
+  .nav button.cur{ border-color:var(--accent); background:var(--accent-soft); font-weight:700; }
+  .nav button .st{ color:var(--good); font-weight:700; }
+  .stage-grid{ display:grid; grid-template-columns:1fr; gap:14px; align-items:start; }
+  @media (orientation:landscape) and (min-width:760px){
+    .stage-grid{ grid-template-columns:minmax(0,1.55fr) minmax(330px,1fr); }
+    .graphcol{ position:sticky; top:62px; max-height:calc(100vh - 74px); overflow-y:auto; overscroll-behavior:contain; } }
+  .graphbox{ background:var(--card); border:1px solid var(--line2); border-radius:var(--radius);
+    box-shadow:var(--shadow); padding:8px; margin-bottom:12px; }
+  .graphbox svg{ display:block; width:100%; height:auto; touch-action:none; }
+  @media (orientation:portrait){ .graphcol{ position:sticky; top:58px; z-index:20; }
+    .graphbox{ max-height:54vh; overflow-y:auto; overscroll-behavior:contain; }
+    .graphbox svg{ max-height:44vh; } }
+  .caption{ font-size:13.5px; color:var(--muted); margin-top:6px; line-height:1.6; }
+  .card{ background:var(--card); border:1px solid var(--line2); border-radius:var(--radius);
+    box-shadow:var(--shadow); padding:18px; margin-bottom:14px; }
+  h1{ font-size:23px; margin:4px 0 6px; } h2{ font-size:19px; margin:2px 0 10px; }
+  h3{ font-size:16px; margin:16px 0 6px; } .sub{ color:var(--muted); font-size:14px; }
+  .task{ background:var(--accent-soft); border-radius:10px; padding:12px 14px; margin:10px 0; line-height:1.7; font-size:16.5px; }
+  .task p{ margin:0; } .task p+p{ margin-top:8px; }
+  .known{ background:#fdf6dd; border:1.5px solid #dfc26a; border-radius:10px; padding:9px 14px; margin:10px 0;
+    line-height:1.65; font-size:14.5px; color:#4d3f10; }
+  @media (prefers-color-scheme: dark){ .known{ background:#33300f; color:#ecdfae; border-color:#6b5d1e; } }
+  .progress{ background:var(--card2); border:1px solid var(--line2); border-radius:10px;
+    padding:9px 14px; margin:10px 0; font-size:14.5px; line-height:1.7; }
+  .inrow{ display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin:8px 0; }
+  .slot-num{ width:104px; height:48px; font-size:18px; text-align:center; border:2px solid var(--line);
+    border-radius:8px; background:var(--card); color:var(--ink); font-variant-numeric:tabular-nums; }
+  .slot-num:focus{ border-color:var(--accent); outline:none; }
+  .sign-toggle{ min-width:48px; height:48px; font-size:18px; font-weight:700; border:2px solid var(--line);
+    border-radius:8px; background:var(--card2); color:var(--ink); }
+  .pi-key{ min-width:48px; height:48px; font-size:20px; font-weight:700; border:2px solid var(--accent);
+    border-radius:8px; background:var(--accent-soft); color:var(--ink); }
+  .slot-num.wide{ width:132px; }
+  .chip{ min-width:44px; min-height:44px; padding:8px 14px; border:1.5px solid var(--line);
+    border-radius:999px; background:var(--card); color:var(--ink); font-size:15px; }
+  .chip.sel{ border-color:var(--accent); background:var(--accent-soft); font-weight:700; }
+  .feedback{ border-radius:10px; padding:11px 14px; margin:10px 0; line-height:1.65; display:none; }
+  .feedback.show{ display:block; }
+  .feedback.good{ background:var(--good-soft); color:var(--good); }
+  .feedback.bad{ background:var(--bad-soft); color:var(--bad); }
+  .feedback.info{ background:var(--warn-soft); color:var(--warn); }
+  .feedback.next{ background:var(--accent-soft); color:var(--ink); }
+  a.btn{ text-decoration:none; display:inline-flex; align-items:center; }
+  input[type=range]{ width:100%; height:44px; accent-color:var(--accent); }
+  .paintbar{ display:flex; gap:6px; margin:8px 0; }
+  .paintbar button{ flex:1; min-height:52px; border:2px solid var(--line); border-radius:10px;
+    background:var(--card); color:var(--ink); font-size:14px; padding:6px 4px; }
+  .paintbar button.sel{ background:var(--good-soft); border-color:var(--good); font-weight:700; }
+  .notebook{ line-height:1.8; font-size:15px; }
+  .symbar{ display:flex; gap:6px; flex-wrap:wrap; margin:8px 0; }
+  .symbar button{ min-width:48px; min-height:48px; font-size:18px; font-weight:700;
+    border:2px solid var(--accent); border-radius:8px; background:var(--accent-soft); color:var(--ink); }
+  .txt-input{ height:48px; font-size:17px; padding:0 10px; border:2px solid var(--line);
+    border-radius:8px; background:var(--card); color:var(--ink); min-width:0; }
+  .txt-input:focus{ border-color:var(--accent); outline:none; }
+  .prop-table{ display:grid; grid-template-columns:auto 1fr; gap:8px 10px; align-items:center; margin:10px 0; }
+  .prop-table .cell-lab{ font-size:14.5px; color:var(--muted); white-space:nowrap; }
+  .prop-table input{ width:100%; }
+  .hidden{ display:none !important; }
+</style>
+<style>/* 滚动保持：反馈粘性，不自动滚动 */
+html,body{overflow-anchor:none}
+.feedback.show{position:sticky;bottom:10px;z-index:35;box-shadow:0 4px 18px rgba(20,50,66,.22)}
+</style>
+</head>
+<body>
+<div class="topbar">
+  <span class="crumb" id="crumb" title="长按标题可打开家长入口">三角函数 · <b>第十二节 动窗口与交点</b></span><span class="crumb" id="buildId" title="构建号，可复制">trig12-20261221-r1</span>
+  <span class="spacer"></span>
+  <a class="btn small" id="dirLink" href="trig.html">← 目录</a>
+  <button class="btn small hidden" data-act="toggle-test" id="testBtn">测试模式</button>
+  <button class="btn small" data-act="toggle-notes" id="notesBtn">实验手记</button>
+  <button class="btn small" data-act="export" id="exportBtn">导出记录</button>
+</div>
+<div class="wrap">
+  <div class="nav" id="nav"></div>
+  <div class="stage-grid">
+    <div class="graphcol">
+      <div class="graphbox"><div id="main"></div><div class="caption" id="caption"></div></div>
+      <div class="card hidden" id="notesCard"><h2>实验手记</h2><div class="notebook" id="notes"></div></div>
+    </div>
+    <div><div class="card" id="panel"></div></div>
+  </div>
+</div>
+<script>
+"use strict";
+const $=s=>document.querySelector(s);
+/* 开工前三行：①蒙混——只扫一侧就补全分类、漏端点同高那一档、开一端仍数闭窗
+   交点、把高度 1/2 当输入区间、窗最大值贡献者漏两端并列、量词三问混成一个
+   范围、把 z 根数当 x 解数、出口照抄正弦闭窗三解、D7 以为 p=0 不成立；
+   ②非想不可——亲手拖水平线逐类保存帧后才出现分类表，先删自己认为消失的
+   交点再验证，先画最大值轨迹锁定再拖窗逐类保存贡献者帧，亲手构造三类 p
+   并选反例点，先在 z 截抛物线再回波形数 x；③换图证明——出口 A 空图复画
+   正弦并分类，B 换余弦开左端独立分类，D1 半开区间单交点集，D7 开端值域
+   与恒成立。数学验算：sin x 在 [0,2π] 与 y=m 交点数：|m|&gt;1 为 0，m=±1
+   各 1，m=0 为 3，其余 2；[0,2π) 时 m=0 为 2，(0,2π) 时为 1，其余不变；
+   sin x≥1/2 解集 [π/6,5π/6]，&gt;1/2 为 (π/6,5π/6)；窗 [t,t+π/2] 最大值：
+   t∈[0,π/2] 为 1，[π/2,5π/4] 为 sin t，[5π/4,2π] 为 cos t，t=5π/4 两端
+   并列 −√2/2，分界处相邻公式相同；x∈[0,π] 时 2sin x−p≥0 处处 p≤0、
+   至少一处 p≤2、只有一处 p=2，改 &gt;0 后前两项 p&lt;0、p&lt;2；
+   z=sin x、x∈[0,2π)、z²−z=m 的 x 解数：m&lt;−1/4 或 m&gt;2 为 0，
+   m=−1/4 为 2，−1/4&lt;m&lt;0 为 4，m=0 为 3，0&lt;m&lt;2 为 2，m=2 为 1；
+   cos x 在 (0,2π]：|m|&lt;1 两个，m=±1 各一个，其余零个，m=0 为 2；
+   sin x 在 [0,π) 单交点 m∈{0,1}；cos x 在 [0,π/2) 值域 (0,1]，
+   任意 x 使 cos x&gt;p 等价 p≤0，p=0 时 cos x&gt;0 恒成立但取不到 0。 */
+const EXPS=[
+ {id:"q1",name:"实验一 自由插旗",steps:["保存各情形的帧","写交点数分类"]},
+ {id:"q2",name:"实验二 只开一端",steps:["开一端删交点","投影写解集区间"]},
+ {id:"q3",name:"实验三 窗长固定",steps:["锁定最大值轨迹预测","保存贡献者帧","写分段最大值"]},
+ {id:"q4",name:"实验四 反向求条件",steps:["构造三类并填 p 范围","严格不等式与反例"]},
+ {id:"q5",name:"实验五 深挖复合",steps:["保存各情形的帧","写 x 解数分类"]},
+ {id:"q6",name:"实验六 出口",steps:["A 复画并分类","B 换余弦独立分类"]},
+ {id:"rt",name:"延迟复测",steps:["隔日单交点参数集","隔周值域与恒成立"]}];
+function fresh(){return{cur:"q1",test:false,notesOpen:false,hints:{},attempts:{},attemptSigs:{},
+ rtDue1:null,rtDue7:null,done:{},stepsDone:{},legacyPending:false,
+ q1:{m:0.37,frames:[],cOut:"",cPeak:"",cGen:"",cZero:"",cValley:"",zeroMissed:false},
+ q2:{phase:0,delA:[],delB:[],m:0,frames:[],geBr:"",geL:"",geR:"",gtBr:"",gtL:"",gtR:""},
+ q3:{pts:[],predLocked:false,t:200,contrib:"",frames:[],b1:"",v1:"",b2:"",f2:"",f3:"",tieV:"",boundPick:""},
+ q4:{p:0.73,claim:"",frames:[],rAll:"",rSome:"",rOne:"",sAll:"",sSome:"",counterX:90,counterOk:false},
+ q5:{m:0.37,frames:[],cA:"",cB:"",cC:"",cD:"",cE:"",cF:"",cG:""},
+ q6:{stage:0,pts:[],aOut:"",aPeak:"",aGen:"",aZero:"",aValley:"",
+     ptsB:[],bOut:"",bPeak:"",bGen:"",bZero:"",bValley:""},
+ rt:{stage:0,m:0.37,frames:[],setV:"",reason0:"",reason1:"",
+     p:0.37,frames7:[],rangeV:"",condV:"",expl:""}}; }
+let S=fresh(); let snapshot=null;
+function isNum(v){return typeof v==="number"&&isFinite(v);}
+function cleanStr(v){return typeof v==="string"?v:"";}
+function clamp(v,a,b,d){return isNum(v)?Math.max(a,Math.min(b,v)):d;}
+function cleanPts(a){return Array.isArray(a)?a.filter(p=>Array.isArray(p)&&isNum(p[0])&&isNum(p[1]))
+ .map(p=>[Math.max(0,Math.min(6.3,p[0])),Math.max(-1.3,Math.min(1.3,p[1]))]):[];}
+function cleanFrames(a,kinds,lo,hi){return Array.isArray(a)?a.filter(fr=>fr&&isNum(fr.v)
+ &&(!kinds||kinds.includes(fr.kind)))
+ .map(fr=>({v:clamp(fr.v,lo,hi,0),kind:cleanStr(fr.kind)})):[];}
+function cleanDel(a){ if(!Array.isArray(a)) return [];
+ const allowed=[0,Math.PI,2*Math.PI], out=[];
+ a.forEach(v=>{ if(isNum(v)){ const m=allowed.find(x=>Math.abs(x-v)<0.01);
+   if(m!=null&&!out.includes(m)) out.push(m); } }); return out; }
+function q1Kind(m){ if(m>1)return"outPos"; if(m<-1)return"outNeg";
+ if(m===1)return"peak"; if(m===-1)return"valley"; if(m===0)return"zero";
+ return m>0?"genPos":"genNeg"; }
+function q5Kind(m){ if(m<-0.25)return"below"; if(m===-0.25)return"critLow";
+ if(m<0)return"neg"; if(m===0)return"zero"; if(m<2)return"pos";
+ if(m===2)return"critHigh"; return"above"; }
+function kindsOf(frames){ return new Set(frames.map(f=>f.kind)); }
+function q1CatsDone(frames){ const k=kindsOf(frames);
+ return ["outPos","outNeg","peak","valley","zero","genPos","genNeg"].every(x=>k.has(x)); }
+function q5CatsDone(frames){ const k=kindsOf(frames);
+ return ["below","critLow","neg","zero","pos","critHigh","above"].every(x=>k.has(x)); }
+function normalizeState(p){
+ const f=fresh(); if(!p||typeof p!=="object") return f;
+ const s=Object.assign(f,p);
+ s.cur=EXPS.some(e=>e.id===p.cur)?p.cur:"q1"; s.test=false;
+ s.notesOpen=!!p.notesOpen; s.legacyPending=!!p.legacyPending;
+ ["hints","attempts","attemptSigs","done","stepsDone"].forEach(k=>{
+   s[k]=(p[k]&&typeof p[k]==="object"&&!Array.isArray(p[k]))?p[k]:{};});
+ s.rtDue1=isNum(p.rtDue1)?p.rtDue1:null; s.rtDue7=isNum(p.rtDue7)?p.rtDue7:null;
+ EXPS.forEach(e=>{ const src=(p[e.id]&&typeof p[e.id]==="object")?p[e.id]:{};
+   s[e.id]=Object.assign(fresh()[e.id],src); });
+ const q1=s.q1; q1.m=clamp(q1.m,-1.5,1.5,0.37);
+ q1.frames=cleanFrames(q1.frames,["outPos","outNeg","peak","valley","zero","genPos","genNeg"],-1.5,1.5);
+ q1.zeroMissed=!!q1.zeroMissed;
+ ["cOut","cPeak","cGen","cZero","cValley"].forEach(k=>q1[k]=cleanStr(q1[k]));
+ const q2=s.q2; q2.phase=[0,1,2,3].includes(q2.phase)?q2.phase:0;
+ q2.delA=cleanDel(q2.delA); q2.delB=cleanDel(q2.delB);
+ q2.m=clamp(q2.m,-1.5,1.5,0);
+ q2.frames=cleanFrames(q2.frames,["other"],-1.5,1.5);
+ ["geBr","geL","geR","gtBr","gtL","gtR"].forEach(k=>q2[k]=cleanStr(q2[k]));
+ const q3=s.q3; q3.pts=cleanPts(q3.pts);
+ q3.predLocked=!!q3.predLocked&&q3.pts.length>=5;
+ q3.t=clamp(q3.t,0,360,200);
+ q3.frames=cleanFrames(q3.frames,["peak","left","right","tie"],0,360);
+ ["contrib","b1","v1","b2","f2","f3","tieV","boundPick"].forEach(k=>q3[k]=cleanStr(q3[k]));
+ const q4=s.q4; q4.p=clamp(q4.p,-1,3,0.73);
+ q4.frames=cleanFrames(q4.frames,["all","some","one"],-1,3);
+ q4.counterX=clamp(q4.counterX,0,180,90); q4.counterOk=!!q4.counterOk;
+ ["claim","rAll","rSome","rOne","sAll","sSome"].forEach(k=>q4[k]=cleanStr(q4[k]));
+ const q5=s.q5; q5.m=clamp(q5.m,-0.6,2.6,0.37);
+ q5.frames=cleanFrames(q5.frames,["below","critLow","neg","zero","pos","critHigh","above"],-0.6,2.6);
+ ["cA","cB","cC","cD","cE","cF","cG"].forEach(k=>q5[k]=cleanStr(q5[k]));
+ const q6=s.q6; q6.stage=[0,1,2].includes(q6.stage)?q6.stage:0;
+ q6.pts=cleanPts(q6.pts); q6.ptsB=cleanPts(q6.ptsB);
+ ["aOut","aPeak","aGen","aZero","aValley","bOut","bPeak","bGen","bZero","bValley"]
+  .forEach(k=>q6[k]=cleanStr(q6[k]));
+ const rt=s.rt; rt.stage=[0,1,2].includes(rt.stage)?rt.stage:0;
+ rt.m=clamp(rt.m,-1.5,1.5,0.37); rt.p=clamp(rt.p,-0.5,1.5,0.37);
+ rt.frames=cleanFrames(rt.frames,["d1"],-1.5,1.5);
+ rt.frames7=cleanFrames(rt.frames7,["p0"],-0.5,1.5);
+ ["setV","reason0","reason1","rangeV","condV","expl"].forEach(k=>rt[k]=cleanStr(rt[k]));
+ EXPS.forEach(e=>{ if(s.done[e.id]&&!e.steps.every((_,i)=>s.stepsDone[e.id+":"+i])){
+   delete s.done[e.id]; s.legacyPending=true; } });
+ if(s.done.q1&&!(q1CatsDone(q1.frames)&&q1.cOut&&q1.cZero)){delete s.done.q1;s.legacyPending=true;}
+ if(s.done.q2&&!(q2.frames.length&&q2.geL&&q2.gtL)){delete s.done.q2;s.legacyPending=true;}
+ if(s.done.q3&&!(q3.predLocked&&q3.frames.length>=4&&q3.b1&&q3.f2)){delete s.done.q3;s.legacyPending=true;}
+ if(s.done.q4&&!(q4.frames.length>=3&&q4.rAll&&q4.sAll&&q4.counterOk)){delete s.done.q4;s.legacyPending=true;}
+ if(s.done.q5&&!(q5CatsDone(q5.frames)&&q5.cA&&q5.cD)){delete s.done.q5;s.legacyPending=true;}
+ if(s.done.q6&&!(q6.pts.length&&q6.ptsB.length&&q6.aZero&&q6.bZero)){delete s.done.q6;s.legacyPending=true;}
+ if(s.done.rt&&!(rt.frames.length&&rt.setV&&rt.frames7.length&&rt.rangeV)){delete s.done.rt;s.legacyPending=true;}
+ return s; }
+try{const raw=localStorage.getItem("trig12-v1"); if(raw) S=normalizeState(JSON.parse(raw));}catch(e){}
+function save(){ if(!S.test){try{localStorage.setItem("trig12-v1",JSON.stringify(S));}catch(e){}} }
+function esc(s){return String(s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;");}
+function fmt(n,d){ const p=Math.pow(10,d==null?2:d);
+ const r=Math.round(n*p)/p;
+ return (d==null?r.toFixed(2):String(r)).replace("-","−"); }
+function near(v,t,tol){ return isFinite(v)&&Math.abs(v-t)<=(tol||1e-6); }
+let FB={cls:"",txt:""};
+function fb(cls,txt){FB={cls,txt};}
+function markDone(id,step){ S.stepsDone[id+":"+step]=true;
+ const e=EXPS.find(x=>x.id===id);
+ if(e.steps.every((_,i)=>S.stepsDone[id+":"+i])){ S.done[id]=true; if(id==="q6") ensureRtDue(); } }
+function revoke(id,step){ delete S.stepsDone[id+":"+step]; delete S.done[id]; }
+function unlocked(i){ if(S.test) return true; if(i===0) return true;
+ return !!S.done[EXPS[i-1].id]||!!S.done[EXPS[i].id]; }
+const parentEntry=/[?&]parent=1(?:&|$)/.test(location.search);
+let parentRevealed=false;
+function hintCap(key){ return (/^q6/.test(key)||/^rt/.test(key))?1:3; }
+function rtStageGate(){ return S.rt.stage>=1?1:0; }
+function rtDueAt(stage){ return stage===0?S.rtDue1:S.rtDue7; }
+function rtDueNow(){ if(S.test) return true;
+ const due=rtDueAt(rtStageGate()); return due!=null&&Date.now()>=due; }
+function exitLocked(){
+ if(S.cur==="q6") return !S.done.q6;
+ if(S.cur==="rt") return !S.done.rt&&rtDueNow();
+ return false; }
+function rtGateHTML(){ const stage=rtStageGate(), due=rtDueAt(stage);
+ const name=stage===0?"隔日复测":"隔周复测";
+ if(!S.done.q6) return '<h2>延迟复测</h2><div class="task"><p>先完成出口，复测的到期时间从出口完成时起算：隔日一次、隔周一次。</p></div>';
+ return '<h2>延迟复测</h2><div class="task"><p>'+name+'还没到期。到期时间：'
+  +(due?new Date(due).toLocaleString():"未定")
+  +'。到期前题目不显示，可以先离开这一页；到期后回来独立完成，届时导航、手记与导出将锁定。</p></div>'; }
+function ensureRtDue(){ if(S.done.q6&&!S.rtDue1){ const now=Date.now();
+ S.rtDue1=now+86400000; S.rtDue7=now+7*86400000; } }
+function migrateRtDue(){ if(!S.attempts) S.attempts={}; if(!S.attemptSigs) S.attemptSigs={};
+ if(S.done.q6&&!S.rtDue1&&!S.done.rt){ const now=Date.now();
+  S.rtDue1=now; S.rtDue7=now+6*86400000; } }
+function attemptKeysFor(act){
+ const m={"q1-check":["q1"],"q2-checkA":["q2a"],"q2-checkB":["q2a"],
+  "q2-checkIneq":["q2b"],"q3-checkFrames":["q3a"],"q3-check":["q3b"],
+  "q4-check1":["q4a"],"q4-check2":["q4b"],"q4-checkCounter":["q4b"],
+  "q5-check":["q5"],"q6-checkA":["q6a"],"q6-checkB":["q6b"],
+  "rt-check0":["rt0"],"rt-check1":["rt1"]};
+ return m[act]||[]; }
+function stateSig(){ const raw=JSON.stringify(S,(k,v)=>
+  ["attempts","attemptSigs","hints","notesOpen"].includes(k)?undefined:v);
+ let h=5381; for(let i=0;i<raw.length;i++) h=((h<<5)+h+raw.charCodeAt(i))>>>0;
+ return h.toString(36)+":"+raw.length; }
+function panelEmpty(){
+ const hasWork=/"pts":\[\[|"frames":\[\{|"delA":\[[0-9]|"delB":\[[0-9]/.test(JSON.stringify(S[S.cur]||{}));
+ return !hasWork&&!document.querySelector("#panel .chip.sel")
+  &&![...document.querySelectorAll("#panel [data-input]")].some(el=>el.value.trim()); }
+function recordAttempt(act,keys,preSig,fbTxt,empty){ if(empty) return;
+ if(!/check/.test(act)) return;
+ if(/还没有|先落|先画|先选|先放|先标|先插|先保存|先填|先转|先预测|先拖|先确认|先锁定|先删|先构造|证据不够|覆盖不够|还差|都要|选完|格式不对/.test(fbTxt||"")) return;
+ keys.forEach(key=>{ const arr=S.attemptSigs[key]||(S.attemptSigs[key]=[]);
+  const sig=act+"|"+preSig; if(arr.includes(sig)) return; arr.push(sig);
+  S.attempts[key]=(S.attempts[key]||0)+1; }); }
+function hintGate(key){ const n=S.hints[key]||0, cap=hintCap(key);
+ if(n>=cap) return cap===1?"出口与复测最多一级提示。":"提示已用满三级。";
+ if((S.attempts[key]||0)<=n)
+  return "提示还没解锁：先自己提交一次可判的答案（空交、同一内容重复交不算），再来要提示。每多一级提示，要再提交一次。";
+ return ""; }
+function rtActionBlocked(act){ return !S.test&&!S.done.rt&&!rtDueNow()
+ &&/^rt-/.test(act)&&!/clear|abandon/.test(act); }
+const HINTS={
+ q1:["把水平线从最下方慢慢扫到最上方，交点数每次变化时停下来保存一帧。",
+     "保存的帧投影在参数轴上，看投影之间还有哪一段没有帧。",
+     "两侧都要扫到：只保存一侧，另一侧的情形不会自动补全。"],
+ q2a:["开区间的那一端，端点本身不在定义域里，它上面的交点随之消失。",
+      "其余交点的横坐标都在定义域内部，不受端点开闭影响。"],
+ q2b:["先在图上找曲线在水平线之上的一段，再把这一段投影到横轴读端点。",
+      "端点取不取，看不等号带不带等号；高度是纵坐标，区间写的是横坐标。"],
+ q3a:["拖窗时比较三个候选高度：左端、右端、窗内最高点，谁最大谁贡献。",
+      "窗滑过峰之后，最大值改由端点贡献；两端一样高时不要漏掉并列。"],
+ q3b:["分界点是贡献者换人的 t 值，回到你保存的帧上找换人的位置。",
+      "右端高度 sin(t+π/2) 可以化成 cos t；分界处相邻两个公式的值相同。"],
+ q4a:["处处成立看最低处，至少一处看最高处，只有一处看最高点是否唯一。",
+      "把 2sin x−p≥0 改写成 sin x≥p/2，水平线与峰、谷比较。"],
+ q4b:["严格大于时，等号成立的那一档 p 要重新检查端点取不取。",
+      "推翻“对一切 x”只需一个 x：选让左边为负的 x。"],
+ q5:["先在 z 的范围里截抛物线数 z，再逐个 z 回波形数 x，两步不能合并。",
+     "一个 z 值在波形上可能对应两个 x，也可能只对应一个，逐个核对。",
+     "临界情形单独保存：z 根重合时、z 落在范围端点时都要单独数。"],
+ q6a:["先定峰、谷与端点高度逐点复画，再按高度分档数交点，特殊高度单列。"],
+ q6b:["余弦的端点开闭与正弦闭窗不同，照抄旧分类会在特殊高度处出错。"],
+ rt0:["右端开区间会删掉一个端点交点；峰处相切是另一种单交点情形。"],
+ rt1:["值域的下端取不到但可以任意接近；恒成立要对开区间内每一个 x 检查。"]};
+function hintHTML(id){ const n=S.hints[id]||0, cap=hintCap(id); let h="";
+ for(let i=0;i<n;i++) h+='<div class="feedback info show">提示'+(i+1)+'：'+HINTS[id][i]+'</div>';
+ if(n>0) h+='<div class="sub">用过提示后，本实验不记独立完成。</div>';
+ if(n<cap){ const ready=(S.attempts[id]||0)>n;
+  h+='<div class="inrow"><button class="btn small" data-act="hint" data-arg="'+id+'">'
+   +(ready?"我卡住了，给我一个方向":"提示（先提交一次自己的答案后解锁）")+'</button></div>'; }
+ else if(cap===1) h+='<div class="sub">出口与复测最多一级提示。</div>';
+ h+='<div class="sub">提示规则：先自己提交一次可判的答案（空交不算），解锁一级提示；每多一级，要再提交一次。'
+  +(cap===1?"本环节最多一级提示。":"")+'</div>';
+ return h; }
+function progressHTML(id){ const e=EXPS.find(x=>x.id===id);
+ const parts=e.steps.map((s,i)=>S.stepsDone[id+":"+i]?"✓ "+s:"○ "+s);
+ const missing=e.steps.filter((_,i)=>!S.stepsDone[id+":"+i]);
+ return '<div class="progress">进度：'+parts.join("　")+
+  (missing.length?'　<b>还差：'+missing.join("、")+'</b>':'　<b>本实验已完成</b>')+'</div>'; }
+function fbHTML(){ return FB.txt?'<div class="feedback show '+FB.cls+'" id="feedback">'+esc(FB.txt)+'</div>'
+ :'<div class="feedback" id="feedback"></div>'; }
+function chip(path,valv,label,sel,dis){ return '<button class="chip'+(sel?" sel":"")+'" data-chip="'+path+":"+valv+'"'
+ +(dis?" disabled":"")+'>'+label+'</button>'; }
+function chipRow(path,cur,opts,dis){ return '<div class="inrow">'+opts.map(o=>chip(path,o[0],o[1],cur===o[0],dis)).join("")+'</div>'; }
+function symBar(){ return '<div class="symbar" aria-label="数学符号键盘">'
+ +["π","√","−","/","≤","≥","∞","²","(",")","{","}",",","."].map(t=>
+  '<button type="button" data-sym="'+t+'">'+t+'</button>').join("")+'</div>'
+ +'<div class="sub">先点输入框，再点符号键插入；也可以直接打字。</div>'; }
+function txtInput(path,val,width,dis){ return '<input class="txt-input" type="text" data-input="'+path
+ +'" value="'+esc(val)+'" style="width:'+(width||130)+'px" autocomplete="off"'+(dis?" disabled":"")+'>'; }
+function paramSlider(path,val,label,min,max,step,dis){
+ return '<div class="sub">拖 '+label+'（步长 '+step+'，范围 '+fmt(min)+' 到 '+fmt(max)+'）：当前 '
+  +label+' = '+fmt(val)+'</div>'
+  +'<input type="range" min="'+min+'" max="'+max+'" step="'+step+'" value="'+val
+  +'" data-range="'+path+'" aria-label="'+label+'"'+(dis?" disabled":"")+'>'
+  +'<div class="inrow"><button class="btn small" data-act="fine" data-arg="'+path+':'+(-step)+'">'
+  +label+' −'+step+'</button><button class="btn small" data-act="fine" data-arg="'+path+':'+step+'">'
+  +label+' +'+step+'</button></div>'; }
+function frameButtons(frames,labelFn,delAct){
+ if(!frames.length) return '<div class="sub">还没有保存的帧。</div>';
+ return '<div class="sub">已保存的帧（可删，删后重新保存）：</div><div class="inrow">'
+  +frames.map((fr,i)=>'<button class="btn small" data-act="'+delAct+'" data-arg="'+i
+   +'">删 '+labelFn(fr)+'</button>').join("")+'</div>'; }
+function drawGuide(){ return '<div class="sub">画法：逐点点击落点（横坐标按 π/12 吸附，'
+ +'纵坐标按 0.05 吸附），系统只连你落的点。点已落的点可删，也可撤销、清空。'
+ +'覆盖要够密，折线与真实曲线矛盾会被拦。</div>'; }
+function countTable(rows){ return '<div class="prop-table">'+rows.map(r=>
+ '<span class="cell-lab">'+r[0]+' 时交点数 =</span><span>'+txtInput(r[1],r[2],90)+'</span>').join("")+'</div>'; }
+</script>
+<script>
+/* ---------- 数学：交点与判分工具 ---------- */
+function sinRoots(m){ if(Math.abs(m)>1) return [];
+ if(m===1) return [Math.PI/2]; if(m===-1) return [3*Math.PI/2];
+ if(m===0) return [0,Math.PI,2*Math.PI];
+ const a=Math.asin(m);
+ return m>0?[a,Math.PI-a]:[Math.PI-a,2*Math.PI+a]; }
+function filterDomain(roots,lo,hi,loOpen,hiOpen){
+ return roots.filter(x=>(loOpen?x>lo+1e-9:x>=lo-1e-9)&&(hiOpen?x<hi-1e-9:x<=hi+1e-9)); }
+function sinRootsDom(m,lo,hi,loOpen,hiOpen){
+ return filterDomain(sinRoots(m),lo,hi,loOpen,hiOpen); }
+function cosRoots(m){ if(Math.abs(m)>1) return [];
+ if(m===1) return [0,2*Math.PI]; if(m===-1) return [Math.PI];
+ const a=Math.acos(m); return [a,2*Math.PI-a]; }
+function cosRootsDom(m,lo,hi,loOpen,hiOpen){
+ return filterDomain(cosRoots(m),lo,hi,loOpen,hiOpen); }
+function countSinClosed(m){ return sinRoots(m).length; }
+function winMax(t){ const a=Math.sin(t), b=Math.sin(t+Math.PI/2);
+ const peak=(t<=Math.PI/2&&Math.PI/2<=t+Math.PI/2)?1:-Infinity;
+ return Math.max(a,b,peak); }
+function winContributors(t){ const M=winMax(t), out=[];
+ if(Math.abs(Math.sin(t)-M)<1e-9) out.push("left");
+ if(Math.abs(Math.sin(t+Math.PI/2)-M)<1e-9) out.push("right");
+ if(t<=Math.PI/2&&Math.PI/2<=t+Math.PI/2&&Math.abs(1-M)<1e-9) out.push("peak");
+ return out; }
+function trajMax(t){ if(t<=Math.PI/2) return 1;
+ if(t<=5*Math.PI/4) return Math.sin(t); return Math.cos(t); }
+function zRoots(m){ const d=1+4*m; if(d<0) return [];
+ if(d===0) return [0.5];
+ const r=Math.sqrt(d); return [(1-r)/2,(1+r)/2]; }
+function xCountForZ(z){ if(Math.abs(z)>1) return 0;
+ if(z===1||z===-1) return 1; return 2; }
+function q5XCount(m){ return zRoots(m).reduce((s,z)=>s+xCountForZ(z),0); }
+function parseExact(t){ let s=String(t==null?"":t).trim().replace(/\s+/g,"")
+  .replace(/−/g,"-").replace(/（/g,"(").replace(/）/g,")").replace(/²/g,"^2");
+ if(!s) return null;
+ if(!/^[0-9.+\-*/()√π^]+$/.test(s)) return NaN;
+ s=s.replace(/π/g,"Math.PI")
+    .replace(/√(\d+(?:\.\d+)?)/g,"Math.sqrt($1)")
+    .replace(/\^2/g,"**2")
+    .replace(/(\d|\))(?=Math\.|[(])/g,"$1*")
+    .replace(/(Math\.PI)(?=\d|Math\.)/g,"$1*");
+ if(/√|π/.test(s)) return NaN;
+ try{ const v=Function('"use strict";return('+s+')')();
+  return (typeof v==="number"&&isFinite(v))?v:NaN; }catch(e){ return NaN; } }
+function exactErr(vals,targets,labels,tol){
+ for(let i=0;i<vals.length;i++)
+  if(vals[i]==null) return "先填完："+labels.join("、")+"都要写。";
+ for(let i=0;i<vals.length;i++)
+  if(isNaN(vals[i])) return "格式不对："+labels[i]
+   +"用分数、√、π 形式或高精度小数写，符号键盘里有 π、√、−、/。";
+ for(let i=0;i<vals.length;i++)
+  if(Math.abs(vals[i]-targets[i])>(tol||0.0005))
+   return labels[i]+"这一格数值不对：对照图与读数重新算，"
+    +"其余格保留，只改这一格。";
+ return ""; }
+function countErr(inputs,targets,labels){
+ for(let i=0;i<inputs.length;i++)
+  if(String(inputs[i]).trim()==="") return "先填完："+labels.join("、")+"都要写。";
+ for(let i=0;i<inputs.length;i++)
+  if(!/^-?\d+$/.test(String(inputs[i]).trim()))
+   return "格式不对："+labels[i]+"填整数个数。";
+ for(let i=0;i<inputs.length;i++)
+  if(parseInt(inputs[i],10)!==targets[i])
+   return labels[i]+"这一格个数不对：回到你保存的帧上重新数，"
+    +"其余格保留，只改这一格。";
+ return ""; }
+function parsePRange(t){ let s=String(t==null?"":t).trim().replace(/\s+/g,"")
+  .replace(/−/g,"-").replace(/≤/g,"<=").replace(/≥/g,">=")
+  .replace(/∞/g,"inf").replace(/∈/g,"");
+ if(!s) return null;
+ let m=s.match(/^p(<=|<|=)(-?\d+(?:\.\d+)?(?:\/\d+)?)$/);
+ if(m) return {type:m[1]==="<="?"le":m[1]==="<"?"lt":"eq",val:parseExact(m[2])};
+ m=s.match(/^\{(-?\d+(?:\.\d+)?)\}$/);
+ if(m) return {type:"eq",val:parseFloat(m[1])};
+ m=s.match(/^\(-inf,(-?\d+(?:\.\d+)?)([\]\)])$/);
+ if(m) return {type:m[2]==="]"?"le":"lt",val:parseFloat(m[1])};
+ m=s.match(/^p=(-?\d+(?:\.\d+)?)或p=(-?\d+(?:\.\d+)?)$/);
+ if(m) return {type:"two",val:parseFloat(m[1]),val2:parseFloat(m[2])};
+ return NaN; }
+function pRangeErr(inputs,targets,labels){
+ for(let i=0;i<inputs.length;i++)
+  if(parsePRange(inputs[i])==null) return "先填完："+labels.join("、")+"都要写。";
+ for(let i=0;i<inputs.length;i++)
+  if(Number.isNaN(parsePRange(inputs[i]))) return "格式不对："+labels[i]
+   +"用 p 与不等号写，或用区间写法，符号键盘里有 ≤、∞。";
+ for(let i=0;i<inputs.length;i++){ const r=parsePRange(inputs[i]);
+  if(r.type!==targets[i][0]||Math.abs(r.val-targets[i][1])>1e-9)
+   return labels[i]+"这一格范围不对：回到你构造的帧与图上重新判断端点取不取，"
+    +"其余格保留，只改这一格。"; }
+ return ""; }
+function parseSet01(t){ const s=String(t==null?"":t).trim().replace(/\s+/g,"");
+ if(!s) return null;
+ if(/≤|≥|<|>|≤|\[|\]/.test(s.replace(/−/g,"-"))) return NaN;
+ const nums=s.match(/-?\d+(?:\.\d+)?/g);
+ if(!nums) return NaN;
+ const vals=[...new Set(nums.map(Number))].sort((a,b)=>a-b);
+ return vals; }
+function formulaKind(t){ const s=String(t==null?"":t).trim().replace(/\s+/g,"")
+  .replace(/−/g,"-");
+ if(!s) return null;
+ if(/^(sin\(t\)|sint)$/.test(s)) return "sin";
+ if(/^(cos\(t\)|cost)$/.test(s)) return "cos";
+ if(/^sin\(t\+π\/2\)$/.test(s)) return "cos";
+ if(/^1$/.test(s)) return "one";
+ return NaN; }
+function waveErr(pts,fn,opt){
+ if(pts.length<opt.minPts) return "证据不够：逐点落下至少 "+opt.minPts
+  +" 个点，已落 "+pts.length+" 点。";
+ const sorted=[...pts].sort((a,b)=>a[0]-b[0]);
+ for(let i=1;i<sorted.length;i++)
+  if(Math.abs(sorted[i][0]-sorted[i-1][0])<1e-9
+   &&Math.abs(sorted[i][1]-sorted[i-1][1])>opt.tolY)
+   return "同横坐标落了两个不同高度，折线自相矛盾：点多余的点删掉。";
+ for(const p of sorted)
+  if(Math.abs(p[1]-fn(p[0]))>opt.tolY)
+   return "有点与曲线对不上：("+piLabel(p[0])+", "+fmt(p[1])
+    +") 不在这条波上。逐点核对峰、谷与过零位置，改掉错点。";
+ if(sorted[0][0]>(opt.loMax==null?0.27:opt.loMax)
+   ||sorted[sorted.length-1][0]<2*Math.PI-0.27)
+  return "覆盖不够：从左端到 2π 两端都要落点，已落范围 "+piLabel(sorted[0][0])
+   +" 到 "+piLabel(sorted[sorted.length-1][0])+"。";
+ for(let i=1;i<sorted.length;i++){
+  const a=sorted[i-1], b=sorted[i];
+  if(b[0]-a[0]>opt.maxGap)
+   return "覆盖不够："+piLabel(a[0])+" 到 "+piLabel(b[0])
+    +" 之间没有落点，折线替不了曲线。在中间补点。";
+  const mid=(a[0]+b[0])/2, lineY=(a[1]+b[1])/2;
+  if(Math.abs(lineY-fn(mid))>opt.segTol)
+   return "折线与曲线矛盾："+piLabel(a[0])+" 到 "+piLabel(b[0])
+    +" 的直线段偏离波形太多，在中间补点贴合曲线。"; }
+ return ""; }
+</script>
+<script>
+/* ---------- graph ---------- */
+const W=720,H=500;
+const rad=d=>d*Math.PI/180, deg=r=>r*180/Math.PI;
+function piLabel(x){ const n=Math.round(x/(Math.PI/12));
+ if(n===0) return "0";
+ const g=(a,b)=>b?g(b,a%b):a, dd=g(Math.abs(n),12), num=n/dd, den=12/dd;
+ if(den===1) return (num===1?"π":num+"π");
+ return (num===1?"π":num+"π")+"/"+den; }
+function piFracDeg(d){ const n=Math.round(d/15);
+ if(n===0) return "0";
+ const g=(a,b)=>b?g(b,a%b):a, dd=g(Math.abs(n),12), num=n/dd, den=12/dd;
+ if(den===1) return (num===-1?"−π":num===1?"π":num+"π");
+ return (num===-1?"−":num===1?"":num)+"π/"+den; }
+const TICKS2PI=[[0,"0"],[Math.PI/2,"π/2"],[Math.PI,"π"],[3*Math.PI/2,"3π/2"],[2*Math.PI,"2π"]];
+function geomFor(id){
+ if(id==="q1") return {x0:90,x1:660,y0:48,y1:392,ymin:-1.25,ymax:1.25,xmax:2*Math.PI,xticks:TICKS2PI};
+ if(id==="q4") return {x0:90,x1:660,y0:58,y1:438,ymin:-0.65,ymax:1.65,xmax:Math.PI,
+  xticks:[[0,"0"],[Math.PI/2,"π/2"],[Math.PI,"π"]]};
+ if(id==="rt"&&S.rt.stage===0) return {x0:90,x1:660,y0:58,y1:438,ymin:-1.25,ymax:1.25,xmax:Math.PI,
+  xticks:[[0,"0"],[Math.PI/2,"π/2"],[Math.PI,"π"]]};
+ if(id==="rt") return {x0:90,x1:660,y0:58,y1:438,ymin:-0.35,ymax:1.35,xmax:Math.PI/2,
+  xticks:[[0,"0"],[Math.PI/4,"π/4"],[Math.PI/2,"π/2"]]};
+ return {x0:90,x1:660,y0:58,y1:438,ymin:-1.25,ymax:1.25,xmax:2*Math.PI,xticks:TICKS2PI}; }
+function WX(g,x){ return g.x0+(x/g.xmax)*(g.x1-g.x0); }
+function WY(g,y){ return g.y1-((y-g.ymin)/(g.ymax-g.ymin))*(g.y1-g.y0); }
+function waveAxes(g,title,yticks){ let s="";
+ s+='<text x="24" y="25" font-size="15.5" font-weight="600" style="fill:var(--orig);stroke:var(--card);stroke-width:4;paint-order:stroke">'+title+'</text>';
+ g.xticks.forEach(tk=>{
+  s+='<line x1="'+WX(g,tk[0]).toFixed(1)+'" y1="'+g.y0+'" x2="'+WX(g,tk[0]).toFixed(1)+'" y2="'+g.y1+'" style="stroke:var(--line2)" stroke-width="1"/>';
+  s+='<text x="'+WX(g,tk[0]).toFixed(1)+'" y="'+(g.y1+22)+'" font-size="13" text-anchor="middle" style="fill:var(--muted)">'+tk[1]+'</text>'; });
+ yticks.forEach(y=>{
+  s+='<line x1="'+g.x0+'" y1="'+WY(g,y).toFixed(1)+'" x2="'+g.x1+'" y2="'+WY(g,y).toFixed(1)+'" style="stroke:var(--line2)" stroke-width="1"/>';
+  s+='<text x="'+(g.x0-8)+'" y="'+(WY(g,y)+4).toFixed(1)+'" font-size="12.5" text-anchor="end" style="fill:var(--muted)">'+fmt(y,1)+'</text>'; });
+ if(g.ymin<0&&g.ymax>0) s+='<line x1="'+g.x0+'" y1="'+WY(g,0).toFixed(1)+'" x2="'+g.x1+'" y2="'+WY(g,0).toFixed(1)+'" style="stroke:var(--ink)" stroke-width="1.6"/>';
+ s+='<line x1="'+g.x0+'" y1="'+g.y0+'" x2="'+g.x0+'" y2="'+g.y1+'" style="stroke:var(--ink)" stroke-width="1.6"/>';
+ return s; }
+function curvePath(g,fn,col,width,dash,xa,xb){ let d="";
+ const a=xa==null?0:xa, b=xb==null?g.xmax:xb;
+ for(let i=0;i<=180;i++){ const x=a+(b-a)*i/180;
+  d+=(i===0?"M":"L")+WX(g,x).toFixed(1)+" "+WY(g,fn(x)).toFixed(1); }
+ return '<path d="'+d+'" fill="none" style="stroke:'+col+'" stroke-width="'+(width||3)+'"'
+  +(dash?' stroke-dasharray="'+dash+'"':"")+'/>'; }
+function dot(g,x,y,col,r){ return '<circle cx="'+WX(g,x).toFixed(1)+'" cy="'+WY(g,y).toFixed(1)
+ +'" r="'+(r||6)+'" style="fill:'+col+'"/>'; }
+function openDot(g,x,y,col){ return '<circle cx="'+WX(g,x).toFixed(1)+'" cy="'+WY(g,y).toFixed(1)
+ +'" r="7" style="fill:var(--card);stroke:'+col+'" stroke-width="2.6"/>'; }
+function hLine(g,y,col,dash){ if(y<g.ymin||y>g.ymax) return "";
+ return '<line x1="'+g.x0+'" y1="'+WY(g,y).toFixed(1)+'" x2="'+g.x1+'" y2="'+WY(g,y).toFixed(1)
+ +'" style="stroke:'+col+'" stroke-width="2.4"'+(dash?' stroke-dasharray="'+dash+'"':"")+'/>'; }
+function placedWave(g,pts){ if(!pts.length) return "";
+ const sorted=[...pts].sort((a,b)=>a[0]-b[0]);
+ let s='<polyline points="'+sorted.map(p=>WX(g,p[0]).toFixed(1)+","+WY(g,p[1]).toFixed(1)).join(" ")
+  +'" fill="none" style="stroke:var(--curve)" stroke-width="3"/>';
+ s+=pts.map(p=>dot(g,p[0],p[1],"var(--curve)",5)).join("");
+ const last=pts[pts.length-1];
+ s+='<text x="'+(WX(g,last[0])+9).toFixed(1)+'" y="'+(WY(g,last[1])-9).toFixed(1)
+  +'" font-size="13" font-weight="700" style="fill:var(--curve);stroke:var(--card);stroke-width:3.5;paint-order:stroke">('
+  +piLabel(last[0])+", "+fmt(last[1])+")</text>";
+ return s; }
+function svgWrap(inner,label){ return '<svg id="gridSvg" viewBox="0 0 '+W+' '+H+'" role="img" aria-label="'+label+'">'+inner+"</svg>"; }
+function paramAxis(frames){ const x0=90,x1=660,y=458, lo=-1.6,hi=1.6;
+ const PX=v=>x0+((v-lo)/(hi-lo))*(x1-x0);
+ let s='<text x="24" y="'+(y-14)+'" font-size="13.5" font-weight="600" style="fill:var(--muted)">参数轴 m（只投影已保存的帧）</text>';
+ s+='<line x1="'+x0+'" y1="'+y+'" x2="'+x1+'" y2="'+y+'" style="stroke:var(--ink)" stroke-width="1.8"/>';
+ [-1.5,0,1.5].forEach(v=>{ s+='<line x1="'+PX(v).toFixed(1)+'" y1="'+(y-6)+'" x2="'+PX(v).toFixed(1)
+  +'" y2="'+(y+6)+'" style="stroke:var(--ink)" stroke-width="1.6"/>'
+  +'<text x="'+PX(v).toFixed(1)+'" y="'+(y+24)+'" font-size="12.5" text-anchor="middle" style="fill:var(--muted)">'+fmt(v,1)+'</text>'; });
+ frames.forEach(fr=>{ const c=countSinClosed(fr.v);
+  s+='<line x1="'+PX(fr.v).toFixed(1)+'" y1="'+(y-16)+'" x2="'+PX(fr.v).toFixed(1)+'" y2="'+y
+   +'" style="stroke:var(--target)" stroke-width="2.6"/>'
+   +'<circle cx="'+PX(fr.v).toFixed(1)+'" cy="'+y+'" r="5" style="fill:var(--target)"/>'
+   +'<text x="'+PX(fr.v).toFixed(1)+'" y="'+(y-22)+'" font-size="12" text-anchor="middle" font-weight="700" style="fill:var(--target)">'
+   +fmt(fr.v)+"·"+c+"个</text>"; });
+ return s; }
+function graphQ3(){ const q=S.q3;
+ if(!q.predLocked){ const g=geomFor("q3");
+  let s=waveAxes(g,"预测：横轴 t，纵轴是窗内最大值（逐点画出你的预测轨迹）",[-1,-0.5,0.5,1]);
+  s+=placedWave(g,q.pts);
+  return svgWrap(s,"最大值轨迹预测"); }
+ const g={x0:90,x1:660,y0:44,y1:292,ymin:-1.25,ymax:1.25,xmax:5*Math.PI/2,
+  xticks:[[0,"0"],[Math.PI/2,"π/2"],[Math.PI,"π"],[3*Math.PI/2,"3π/2"],[2*Math.PI,"2π"],[5*Math.PI/2,"5π/2"]]};
+ const t=rad(q.t), M=winMax(t);
+ let s=waveAxes(g,"蓝：y = sin x　紫框：窗 [t, t+π/2]　橙点：窗内最高点",[-1,0,1]);
+ s+=curvePath(g,x=>Math.sin(x),"var(--orig)",3);
+ s+='<rect x="'+WX(g,t).toFixed(1)+'" y="'+g.y0+'" width="'+(WX(g,t+Math.PI/2)-WX(g,t)).toFixed(1)
+  +'" height="'+(g.y1-g.y0)+'" style="fill:var(--target)" opacity="0.10"/>';
+ s+='<line x1="'+WX(g,t).toFixed(1)+'" y1="'+g.y0+'" x2="'+WX(g,t).toFixed(1)+'" y2="'+g.y1+'" style="stroke:var(--target)" stroke-width="2.6"/>';
+ s+='<line x1="'+WX(g,t+Math.PI/2).toFixed(1)+'" y1="'+g.y0+'" x2="'+WX(g,t+Math.PI/2).toFixed(1)+'" y2="'+g.y1+'" style="stroke:var(--target)" stroke-width="2.6"/>';
+ s+=dot(g,t,Math.sin(t),"var(--target)",6)+dot(g,t+Math.PI/2,Math.sin(t+Math.PI/2),"var(--target)",6);
+ const cand=[[t,Math.sin(t)],[t+Math.PI/2,Math.sin(t+Math.PI/2)]];
+ if(t<=Math.PI/2&&Math.PI/2<=t+Math.PI/2) cand.push([Math.PI/2,1]);
+ cand.filter(c=>Math.abs(c[1]-M)<1e-9).forEach(c=>{ s+=dot(g,c[0],c[1],"var(--curve)",7.5); });
+ const g2={x0:90,x1:660,y0:344,y1:462,ymin:-1.25,ymax:1.25,xmax:2*Math.PI,xticks:TICKS2PI};
+ s+='<text x="24" y="330" font-size="14" font-weight="600" style="fill:var(--orig)">轨迹对照：灰虚线你的预测　紫线实际最大值随 t</text>';
+ s+=waveAxes(g2,"",[-1,0,1]);
+ if(q.pts.length>1){ const sorted=[...q.pts].sort((a,b)=>a[0]-b[0]);
+  s+='<polyline points="'+sorted.map(p=>WX(g2,p[0]).toFixed(1)+","+WY(g2,p[1]).toFixed(1)).join(" ")
+   +'" fill="none" style="stroke:var(--predict)" stroke-width="2.6" stroke-dasharray="7 6"/>'; }
+ s+=curvePath(g2,x=>trajMax(x),"var(--target)",3);
+ s+=dot(g2,t,M,"var(--curve)",6.5);
+ return svgWrap(s,"窗长固定"); }
+function graphQ5(){ const q=S.q5, m=q.m;
+ const gl={x0:70,x1:330,y0:58,y1:438,ymin:-0.7,ymax:2.7,xmin:-1.35,xmax:1.35};
+ const LX=z=>gl.x0+((z-gl.xmin)/(gl.xmax-gl.xmin))*(gl.x1-gl.x0);
+ const LY=y=>gl.y1-((y-gl.ymin)/(gl.ymax-gl.ymin))*(gl.y1-gl.y0);
+ let s='<text x="24" y="25" font-size="15" font-weight="600" style="fill:var(--orig)">左：y = z²−z，粗段 z 在 [−1, 1]</text>';
+ [-1,0,1].forEach(z=>{ s+='<line x1="'+LX(z).toFixed(1)+'" y1="'+gl.y0+'" x2="'+LX(z).toFixed(1)
+  +'" y2="'+gl.y1+'" style="stroke:var(--line2)" stroke-width="1"/>'
+  +'<text x="'+LX(z).toFixed(1)+'" y="'+(gl.y1+22)+'" font-size="13" text-anchor="middle" style="fill:var(--muted)">'+z+'</text>'; });
+ [0,1,2].forEach(y=>{ s+='<line x1="'+gl.x0+'" y1="'+LY(y).toFixed(1)+'" x2="'+gl.x1+'" y2="'+LY(y).toFixed(1)
+  +'" style="stroke:var(--line2)" stroke-width="1"/>'
+  +'<text x="'+(gl.x0-8)+'" y="'+(LY(y)+4).toFixed(1)+'" font-size="12.5" text-anchor="end" style="fill:var(--muted)">'+y+'</text>'; });
+ let d=""; for(let i=0;i<=120;i++){ const z=gl.xmin+(gl.xmax-gl.xmin)*i/120;
+  d+=(i===0?"M":"L")+LX(z).toFixed(1)+" "+LY(z*z-z).toFixed(1); }
+ s+='<path d="'+d+'" fill="none" style="stroke:var(--predict)" stroke-width="2.2" stroke-dasharray="7 6"/>';
+ d=""; for(let i=0;i<=120;i++){ const z=-1+2*i/120;
+  d+=(i===0?"M":"L")+LX(z).toFixed(1)+" "+LY(z*z-z).toFixed(1); }
+ s+='<path d="'+d+'" fill="none" style="stroke:var(--orig)" stroke-width="3.6"/>';
+ if(m>=gl.ymin&&m<=gl.ymax)
+  s+='<line x1="'+gl.x0+'" y1="'+LY(m).toFixed(1)+'" x2="'+gl.x1+'" y2="'+LY(m).toFixed(1)
+   +'" style="stroke:var(--curve)" stroke-width="2.4"/>';
+ zRoots(m).forEach(z=>{ if(z>=-1&&z<=1)
+  s+='<circle cx="'+LX(z).toFixed(1)+'" cy="'+LY(m).toFixed(1)+'" r="6.5" style="fill:var(--curve)"/>';
+  else if(z>=gl.xmin&&z<=gl.xmax)
+  s+='<circle cx="'+LX(z).toFixed(1)+'" cy="'+LY(m).toFixed(1)+'" r="6.5" style="fill:var(--card);stroke:var(--curve)" stroke-width="2.4"/>'; });
+ const g={x0:400,x1:688,y0:58,y1:438,ymin:-1.25,ymax:1.25,xmax:2*Math.PI,xticks:TICKS2PI};
+ s+='<text x="392" y="25" font-size="15" font-weight="600" style="fill:var(--orig)">右：z = sin x，x 在 [0, 2π)</text>';
+ s+=waveAxes(g,"",[-1,0,1]);
+ s+=curvePath(g,x=>Math.sin(x),"var(--orig)",3);
+ s+=openDot(g,2*Math.PI,0,"var(--orig)");
+ zRoots(m).filter(z=>z>=-1&&z<=1).forEach(z=>{
+  s+=hLine(g,z,"var(--target)","6 5");
+  sinRootsDom(z,0,2*Math.PI,false,true).forEach(x=>{ s+=dot(g,x,z,"var(--curve)",6); }); });
+ return svgWrap(s,"深挖复合"); }
+function graphSVG(){ const id=S.cur;
+ if(id==="rt"&&!S.test&&!S.done.rt&&!rtDueNow())
+  return '<svg viewBox="0 0 '+W+' '+H+'" role="img" aria-label="复测未到期"><text x="60" y="120" font-size="20" font-weight="700" style="fill:var(--muted)">延迟复测还没到期，到期后题目才显示。</text></svg>';
+ if(id==="q1"){ const q=S.q1,g=geomFor("q1");
+  let s=waveAxes(g,"蓝：y = sin x，x 在 [0, 2π]　橙线：y = m（可拖）",[-1,-0.5,0.5,1]);
+  s+=curvePath(g,x=>Math.sin(x),"var(--orig)",3.2);
+  s+=hLine(g,q.m,"var(--curve)");
+  sinRoots(q.m).forEach(x=>{ s+=dot(g,x,q.m,"var(--target)",6.5); });
+  s+=paramAxis(q.frames);
+  return svgWrap(s,"自由插旗"); }
+ if(id==="q2"){ const q=S.q2,g=geomFor("q2");
+  if(q.phase<2){ const dom=q.phase===0?"[0, 2π)":"(0, 2π)";
+   const del=q.phase===0?q.delA:q.delB;
+   let s=waveAxes(g,"蓝：y = sin x，定义域改为 "+dom+"　点交点圆点删掉你认为消失的",[-1,-0.5,0.5,1]);
+   s+=curvePath(g,x=>Math.sin(x),"var(--orig)",3.2);
+   s+=hLine(g,0,"var(--curve)");
+   s+=dot(g,0,0,"var(--orig)",6);
+   if(q.phase===0) s+=openDot(g,2*Math.PI,0,"var(--orig)");
+   else { s+=openDot(g,0,0,"var(--orig)"); s+=openDot(g,2*Math.PI,0,"var(--orig)"); }
+   [0,Math.PI,2*Math.PI].forEach(x=>{
+    if(del.includes(x))
+     s+='<text x="'+WX(g,x).toFixed(1)+'" y="'+(WY(g,0)+7).toFixed(1)
+      +'" font-size="22" font-weight="700" text-anchor="middle" style="fill:var(--bad)">×</text>';
+    else s+=dot(g,x,0,"var(--target)",8); });
+   return svgWrap(s,"只开一端"); }
+  if(q.phase===2){ let s=waveAxes(g,"蓝：y = sin x，x 在 (0, 2π)　橙线：y = m（拖到非零高度）",[-1,-0.5,0.5,1]);
+   s+=curvePath(g,x=>Math.sin(x),"var(--orig)",3.2);
+   s+=openDot(g,0,0,"var(--orig)"); s+=openDot(g,2*Math.PI,0,"var(--orig)");
+   s+=hLine(g,q.m,"var(--curve)");
+   sinRootsDom(q.m,0,2*Math.PI,true,true).forEach(x=>{ s+=dot(g,x,q.m,"var(--target)",6.5); });
+   return svgWrap(s,"只开一端其他高度"); }
+  let s=waveAxes(g,"蓝：y = sin x　橙线：y = 1/2　紫段：曲线在橙线之上部分向横轴的投影",[-1,-0.5,0.5,1]);
+  s+=curvePath(g,x=>Math.sin(x),"var(--orig)",3.2);
+  s+=hLine(g,0.5,"var(--curve)");
+  s+=curvePath(g,x=>Math.sin(x),"var(--target)",5,null,Math.PI/6,5*Math.PI/6);
+  [Math.PI/6,5*Math.PI/6].forEach(x=>{
+   s+='<line x1="'+WX(g,x).toFixed(1)+'" y1="'+WY(g,0.5).toFixed(1)+'" x2="'+WX(g,x).toFixed(1)
+    +'" y2="'+WY(g,0).toFixed(1)+'" style="stroke:var(--target)" stroke-width="2" stroke-dasharray="6 5"/>';
+   s+='<line x1="'+WX(g,x).toFixed(1)+'" y1="'+(WY(g,0)-9).toFixed(1)+'" x2="'+WX(g,x).toFixed(1)
+    +'" y2="'+(WY(g,0)+9).toFixed(1)+'" style="stroke:var(--target)" stroke-width="3"/>'; });
+  s+='<line x1="'+WX(g,Math.PI/6).toFixed(1)+'" y1="'+WY(g,0).toFixed(1)+'" x2="'
+   +WX(g,5*Math.PI/6).toFixed(1)+'" y2="'+WY(g,0).toFixed(1)
+   +'" style="stroke:var(--target)" stroke-width="6"/>';
+  return svgWrap(s,"投影解集"); }
+ if(id==="q3") return graphQ3();
+ if(id==="q4"){ const q=S.q4,g=geomFor("q4"), half=q.p/2;
+  let s=waveAxes(g,"蓝：y = sin x，x 在 [0, π]　橙线：y = p/2（2sin x−p≥0 即 sin x≥p/2）",[0,0.5,1,1.5]);
+  s+=curvePath(g,x=>Math.sin(x),"var(--orig)",3.2);
+  s+=hLine(g,half,"var(--curve)");
+  sinRootsDom(half,0,Math.PI,false,false).forEach(x=>{ s+=dot(g,x,half,"var(--target)",6.5); });
+  if(half<=0) s+='<line x1="'+WX(g,0)+'" y1="'+WY(g,0).toFixed(1)+'" x2="'+WX(g,Math.PI)
+   +'" y2="'+WY(g,0).toFixed(1)+'" style="stroke:var(--target)" stroke-width="6"/>';
+  else if(half<=1){ const a=Math.asin(half);
+   s+='<line x1="'+WX(g,a).toFixed(1)+'" y1="'+WY(g,0).toFixed(1)+'" x2="'+WX(g,Math.PI-a).toFixed(1)
+    +'" y2="'+WY(g,0).toFixed(1)+'" style="stroke:var(--target)" stroke-width="6"/>'; }
+  const cx=rad(q.counterX);
+  s+='<line x1="'+WX(g,cx).toFixed(1)+'" y1="'+g.y0+'" x2="'+WX(g,cx).toFixed(1)+'" y2="'+g.y1
+   +'" style="stroke:var(--predict)" stroke-width="1.8" stroke-dasharray="6 5"/>';
+  s+=dot(g,cx,Math.sin(cx),"var(--predict)",6);
+  return svgWrap(s,"反向求条件"); }
+ if(id==="q5") return graphQ5();
+ if(id==="q6"){ const q=S.q6,g=geomFor("q6");
+  let s=waveAxes(g,q.stage===0?"出口 A：空图，逐点落下 y = sin x（x 在 [0, 2π]）的点"
+   :"出口 B：空图，逐点落下 y = cos x（x 在 (0, 2π]）的点",[-1,-0.5,0.5,1]);
+  s+=placedWave(g,q.stage===0?q.pts:q.ptsB);
+  return svgWrap(s,"出口"); }
+ const q=S.rt,g=geomFor("rt");
+ if(q.stage===0){ let s=waveAxes(g,"隔日：蓝 y = sin x，x 在 [0, π)　橙线 y = m",[-1,-0.5,0.5,1]);
+  s+=curvePath(g,x=>Math.sin(x),"var(--orig)",3.2);
+  s+=openDot(g,Math.PI,0,"var(--orig)");
+  s+=hLine(g,q.m,"var(--curve)");
+  sinRootsDom(q.m,0,Math.PI,false,true).forEach(x=>{ s+=dot(g,x,q.m,"var(--target)",6.5); });
+  return svgWrap(s,"隔日复测"); }
+ let s=waveAxes(g,"隔周：蓝 y = cos x，x 在 [0, π/2)　橙线 y = p",[0,0.5,1]);
+ s+=curvePath(g,x=>Math.cos(x),"var(--orig)",3.2);
+ s+=openDot(g,Math.PI/2,0,"var(--orig)");
+ s+=hLine(g,q.p,"var(--curve)");
+ if(q.p>0&&q.p<=1) s+=dot(g,Math.acos(q.p),q.p,"var(--target)",6.5);
+ return svgWrap(s,"隔周复测"); }
+const CAPTIONS={q1:"水平线扫过波形，交点数在特殊高度突然变化；保存后才投影到参数轴。",
+ q2:"开一端只删端点上的交点；不等式解集是投影到横轴的区间。",
+ q3:"窗长固定滑动，最大值由左端、右端或窗内峰贡献，换人处是分界。",
+ q4:"量词不同，p 的范围不同；一个失败点就能推翻全称。",
+ q5:"先截抛物线数 z，再回波形数 x，z 根数不等于 x 解数。",
+ q6:"出口：空图复画并分类，换余弦开左端后独立重判。",
+ rt:"复测：半开区间单交点集，开端值域与恒成立。"};
+</script>
+<script>
+/* ---------- panels ---------- */
+function panelQ1(){ const q=S.q1, n=countSinClosed(q.m);
+ let h='<h2>实验一 自由插旗</h2>'+progressHTML("q1");
+ h+='<div class="known">首问：水平线从下面向上扫，什么时候交点会突然变少？'
+  +'承接二次函数的动窗、根数分段与开闭端点。</div>';
+ h+='<div class="task"><p>条件：y = sin x，x 在 [0, 2π]，水平线 y = m 可拖，'
+  +'曲线与定义域锁住。自己找峰、谷、端点同高这些事件：拖 m 扫过整个范围，'
+  +'在交点数不同的情形各保存一帧（两侧都要扫到），保存后才投影到下方参数轴。'
+  +'帧保存齐后会出现分类表，再写交点数随 m 的分类。</p></div>';
+ h+='<div class="sub">当前 m = '+fmt(q.m)+'，水平线与曲线交点 '+n+' 个。已保存 '
+  +q.frames.length+' 帧。</div>';
+ h+=paramSlider("q1.m",q.m,"m",-1.5,1.5,0.01,false);
+ h+='<div class="inrow"><button class="btn" data-act="q1-save">保存当前帧</button></div>';
+ h+=frameButtons(q.frames,fr=>"m="+fmt(fr.v),"q1-delFrame");
+ if(q1CatsDone(q.frames)){
+  h+='<h3>写分类：各情形交点数</h3>';
+  h+=countTable([["m&gt;1 或 m&lt;−1","q1.cOut",q.cOut],
+   ["m=1","q1.cPeak",q.cPeak],["0&lt;|m|&lt;1","q1.cGen",q.cGen],
+   ["m=0","q1.cZero",q.cZero],["m=−1","q1.cValley",q.cValley]]);
+  h+=symBar(); }
+ if(S.done.q1) h+='<div class="feedback info show">结论：|m|&gt;1 时 0 个，'
+  +'m=±1 各 1 个，m=0 为 3 个，其余 2 个；特殊高度单列。</div>';
+ h+='<div class="inrow"><button class="btn primary" data-act="q1-check">提交检验（还差见上方进度）</button></div>';
+ h+=fbHTML()+hintHTML("q1");
+ return h; }
+function panelQ2(){ const q=S.q2;
+ let h='<h2>实验二 只开一端</h2>'+progressHTML("q2");
+ h+='<div class="known">首问：定义域只开一端，哪些交点会消失，哪些不会？</div>';
+ if(q.phase===0){
+  h+='<div class="task"><p>条件：y = sin x 与 y = 0 在闭区间 [0, 2π] 有三个交点。'
+   +'现在定义域改成 [0, 2π)，右端点空心表示不取。先点交点圆点，'
+   +'删掉你认为会消失的交点（点已删的 × 可恢复），再提交验证。</p></div>';
+  h+='<div class="sub">已删 '+(q.delA.length?q.delA.map(x=>"x="+piLabel(x)).join("、"):"无")+'。</div>';
+  h+='<div class="inrow"><button class="btn primary" data-act="q2-checkA">提交删除结果</button></div>';
+ } else if(q.phase===1){
+  h+='<div class="task"><p>再改：定义域改成 (0, 2π)，两端空心都不取。'
+   +'在上一步剩下的交点里，再删掉你认为会消失的，提交验证。</p></div>';
+  h+='<div class="sub">已删 '+(q.delB.length?q.delB.map(x=>"x="+piLabel(x)).join("、"):"无")+'。</div>';
+  h+='<div class="inrow"><button class="btn primary" data-act="q2-checkB">提交删除结果</button></div>';
+ } else if(q.phase===2){
+  const n=sinRootsDom(q.m,0,2*Math.PI,true,true).length;
+  h+='<div class="task"><p>其他高度呢？定义域 (0, 2π) 锁住，拖水平线 y = m '
+   +'到一个非零高度，保存一帧，验证交点数与闭区间时是否相同。</p></div>';
+  h+='<div class="sub">当前 m = '+fmt(q.m)+'，交点 '+n+' 个。</div>';
+  h+=paramSlider("q2.m",q.m,"m",-1.5,1.5,0.01,false);
+  h+='<div class="inrow"><button class="btn" data-act="q2-saveOther">保存当前帧</button></div>';
+  h+=frameButtons(q.frames,fr=>"m="+fmt(fr.v),"q2-delFrame");
+ } else {
+  h+='<div class="task"><p>改问不等式：x 在 [0, 2π]，分别写 sin x≥1/2 与 '
+   +'sin x&gt;1/2 的解集区间。图上紫段是曲线在 y = 1/2 之上部分向横轴的投影，'
+   +'区间写的是横坐标 x，不是高度。选括号、填端点（可用 π 形式）。</p></div>';
+  const brOpts=[["open","( )"],["closed","[ ]"],["halfL","[ )"],["halfR","( ]"]];
+  h+='<h3>sin x≥1/2 的解集</h3><div class="sub">括号：</div>'+chipRow("q2.geBr",q.geBr,brOpts);
+  h+='<div class="prop-table"><span class="cell-lab">左端点 =</span><span>'+txtInput("q2.geL",q.geL,120)
+   +'</span><span class="cell-lab">右端点 =</span><span>'+txtInput("q2.geR",q.geR,120)+'</span></div>';
+  h+='<h3>sin x&gt;1/2 的解集</h3><div class="sub">括号：</div>'+chipRow("q2.gtBr",q.gtBr,brOpts);
+  h+='<div class="prop-table"><span class="cell-lab">左端点 =</span><span>'+txtInput("q2.gtL",q.gtL,120)
+   +'</span><span class="cell-lab">右端点 =</span><span>'+txtInput("q2.gtR",q.gtR,120)+'</span></div>';
+  h+=symBar();
+  h+='<div class="inrow"><button class="btn primary" data-act="q2-checkIneq">提交解集区间（还差见上方进度）</button></div>';
+ }
+ if(S.done.q2) h+='<div class="feedback info show">结论：开一端只删端点交点，'
+  +'m=0 时 [0, 2π) 为 2 个、(0, 2π) 为 1 个，其他高度不变；'
+  +'sin x≥1/2 解集 [π/6, 5π/6]，sin x&gt;1/2 解集 (π/6, 5π/6)。</div>';
+ h+=fbHTML()+hintHTML(q.phase<3?"q2a":"q2b");
+ return h; }
+function panelQ3(){ const q=S.q3;
+ let h='<h2>实验三 窗长固定</h2>'+progressHTML("q3");
+ h+='<div class="known">首问：窗长固定滑动时，窗内最大值随 t 怎样变，'
+  +'又由哪个点贡献？</div>';
+ if(!q.predLocked){
+  h+='<div class="task"><p>条件：窗 [t, t+π/2] 在 y = sin x 上滑动，t 在 [0, 2π]，'
+   +'底图绘至 5π/2。先在图上逐点画出你预测的“窗内最大值随 t 变化”的轨迹'
+   +'（横轴 t，纵轴最大值），覆盖 t 的全程后锁定预测；锁定后才显示窗与轨迹对照，'
+   +'预测保留不能改。</p></div>';
+  h+='<div class="sub">已落 '+q.pts.length+' 点。</div>'+drawGuide();
+  h+='<div class="inrow"><button class="btn small" data-act="q3-clearPred">清空预测</button>'
+   +'<button class="btn small" data-act="q3-undoPred">撤销一点</button>'
+   +'<button class="btn primary" data-act="q3-lockPred">锁定预测</button></div>';
+ } else {
+  const t=rad(q.t);
+  h+='<div class="task"><p>预测已锁定，轨迹对照在图下方。现在拖窗：t 可拖，'
+   +'窗长 π/2 锁住。每个 t 先判断窗内最大值由谁贡献（左端、右端、窗内峰、'
+   +'两端并列），选好再保存帧；四种贡献者各保存至少一帧，并列帧不能漏。'
+   +'帧保存齐后写分段最大值。</p></div>';
+  h+='<div class="sub">当前 t = '+fmt(q.t,0)+'°（'+piFracDeg(q.t)+'）：左端 sin t = '
+   +fmt(Math.sin(t))+'，右端 sin(t+π/2) = '+fmt(Math.sin(t+Math.PI/2))
+   +'，窗内最大值 = '+fmt(winMax(t))+'。已保存 '+q.frames.length+' 帧。</div>';
+  h+='<div class="sub">拖 t（步长 5°，范围 0° 到 360°）</div>'
+   +'<input type="range" min="0" max="360" step="5" value="'+q.t
+   +'" data-range="q3.t" aria-label="t">'
+   +'<div class="inrow"><button class="btn small" data-act="fine" data-arg="q3.t:-5">t −5°</button>'
+   +'<button class="btn small" data-act="fine" data-arg="q3.t:5">t +5°</button></div>';
+  h+='<h3>这个 t 的最大值由谁贡献？</h3>';
+  h+=chipRow("q3.contrib",q.contrib,[["right","右端"],["peak","窗内峰"],
+   ["tie","两端并列"],["left","左端"]]);
+  h+='<div class="inrow"><button class="btn" data-act="q3-save">保存当前帧</button>'
+   +'<button class="btn" data-act="q3-checkFrames">提交贡献者帧</button></div>';
+  h+=frameButtons(q.frames,fr=>"t="+fmt(fr.v,0)+"°","q3-delFrame");
+  if(["peak","left","right","tie"].every(k=>kindsOf(q.frames).has(k))){
+   h+='<h3>写分段最大值（端点可用 π 形式，公式写 sin t 或 cos t）</h3>';
+   h+='<div class="prop-table">'
+    +'<span class="cell-lab">t 在 [0, 第一个分界] 时最大值 =</span><span>'+txtInput("q3.v1",q.v1,110)+'</span>'
+    +'<span class="cell-lab">第一个分界 t =</span><span>'+txtInput("q3.b1",q.b1,110)+'</span>'
+    +'<span class="cell-lab">中间段最大值 =</span><span>'+txtInput("q3.f2",q.f2,110)+'</span>'
+    +'<span class="cell-lab">第二个分界 t =</span><span>'+txtInput("q3.b2",q.b2,110)+'</span>'
+    +'<span class="cell-lab">最后段最大值 =</span><span>'+txtInput("q3.f3",q.f3,110)+'</span>'
+    +'<span class="cell-lab">两端并列时最大值 =</span><span>'+txtInput("q3.tieV",q.tieV,110)+'</span></div>';
+   h+=symBar();
+   h+='<div class="sub">相邻公式在分界处的值：</div>';
+   h+=chipRow("q3.boundPick",q.boundPick,[["diff","不同"],["same","相同"]]);
+   h+='<div class="inrow"><button class="btn primary" data-act="q3-check">提交分段最大值（还差见上方进度）</button></div>';
+  }
+ }
+ if(S.done.q3) h+='<div class="feedback info show">结论：t 在 [0, π/2] 最大值 1，'
+  +'[π/2, 5π/4] 为 sin t，[5π/4, 2π] 为 cos t；t=5π/4 两端并列 −√2/2，'
+  +'分界处相邻公式相同。</div>';
+ h+=fbHTML()+hintHTML(S.stepsDone["q3:1"]?"q3b":"q3a");
+ return h; }
+function panelQ4(){ const q=S.q4;
+ let h='<h2>实验四 反向求条件</h2>'+progressHTML("q4");
+ h+='<div class="known">首问：同一个不等式，量词不同，p 的范围差多少？</div>';
+ h+='<div class="task"><p>条件：x 在 [0, π]，研究 2sin x−p≥0，即 sin x≥p/2。'
+  +'拖 p 移动水平线，先分别构造“处处成立”“至少一处成立”“只有一处成立”'
+  +'三种情形：选好断言再保存当前 p 的帧，三种各一帧；帧齐后填 p 的范围。'
+  +'然后改成严格大于 2sin x−p&gt;0 重判前两项，并选一个 x 推翻全称断言。</p></div>';
+ h+='<div class="sub">当前 p = '+fmt(q.p)+'，水平线 y = p/2 = '+fmt(q.p/2)
+  +'，紫段是成立的 x 范围向横轴的投影。已保存 '+q.frames.length+' 帧。</div>';
+ h+=paramSlider("q4.p",q.p,"p",-1,3,0.01,false);
+ h+='<h3>当前 p 属于哪种情形？</h3>';
+ h+=chipRow("q4.claim",q.claim,[["some","至少一处成立"],["one","只有一处成立"],
+  ["all","处处成立"]]);
+ h+='<div class="inrow"><button class="btn" data-act="q4-save">保存当前帧</button></div>';
+ h+=frameButtons(q.frames,fr=>"p="+fmt(fr.v),"q4-delFrame");
+ if(["all","some","one"].every(k=>kindsOf(q.frames).has(k))){
+  h+='<h3>填 p 的范围（可用 p 与不等号，或区间写法）</h3>';
+  h+='<div class="prop-table">'
+   +'<span class="cell-lab">2sin x−p≥0 处处成立：</span><span>'+txtInput("q4.rAll",q.rAll,150)+'</span>'
+   +'<span class="cell-lab">至少一处成立：</span><span>'+txtInput("q4.rSome",q.rSome,150)+'</span>'
+   +'<span class="cell-lab">只有一处成立：</span><span>'+txtInput("q4.rOne",q.rOne,150)+'</span></div>';
+  h+=symBar();
+  h+='<div class="inrow"><button class="btn primary" data-act="q4-check1">提交三类范围</button></div>';
+ }
+ if(S.stepsDone["q4:0"]){
+  h+='<h3>改成严格大于：2sin x−p&gt;0</h3>';
+  h+='<div class="prop-table">'
+   +'<span class="cell-lab">处处成立：</span><span>'+txtInput("q4.sAll",q.sAll,150)+'</span>'
+   +'<span class="cell-lab">至少一处成立：</span><span>'+txtInput("q4.sSome",q.sSome,150)+'</span></div>';
+  h+=symBar();
+  const cx=rad(q.counterX);
+  h+='<h3>反例：有人断言 p=1 时对一切 x 在 [0, π] 都有 2sin x−p≥0</h3>';
+  h+='<div class="sub">拖 x 选一个失败点推翻它。当前 x = '+fmt(q.counterX,0)
+   +'°（'+piFracDeg(q.counterX)+'），2sin x−1 = '+fmt(2*Math.sin(cx)-1)+'。</div>';
+  h+='<input type="range" min="0" max="180" step="15" value="'+q.counterX
+   +'" data-range="q4.counterX" aria-label="反例 x">';
+  h+='<div class="inrow"><button class="btn" data-act="q4-checkCounter">提交这个 x 为反例</button></div>';
+  if(q.counterOk) h+='<div class="sub">反例已成立：x = '+piFracDeg(q.counterX)
+   +' 处左边为负，全称断言被推翻。</div>';
+  h+='<div class="inrow"><button class="btn primary" data-act="q4-check2">提交严格不等式（还差见上方进度）</button></div>';
+ }
+ if(S.done.q4) h+='<div class="feedback info show">结论：≥0 时处处 p≤0、'
+  +'至少一处 p≤2、只有一处 p=2；改 &gt;0 后前两项 p&lt;0、p&lt;2。'
+  +'量词三问不能混。</div>';
+ h+=fbHTML()+hintHTML(S.stepsDone["q4:0"]?"q4b":"q4a");
+ return h; }
+function panelQ5(){ const q=S.q5, zr=zRoots(q.m).filter(z=>z>=-1&&z<=1);
+ let h='<h2>实验五 深挖：复合方程</h2>'+progressHTML("q5");
+ h+='<div class="known">首问：z 的根数，能直接当 x 的解数吗？</div>';
+ h+='<div class="task"><p>条件：z = sin x，x 在 [0, 2π)，研究 z²−z = m。'
+  +'先在 z 在 [−1, 1] 的粗段上截抛物线 y = z²−z 数 z，再回右侧波形逐个 z 数 x。'
+  +'拖 m 扫过整个范围，在 x 解数不同的情形各保存一帧，临界情形单独保存；'
+  +'帧保存齐后写 x 解数随 m 的分类。</p></div>';
+ h+='<div class="sub">当前 m = '+fmt(q.m)+'，落在 z 范围内的 z 根：'
+  +(zr.length?zr.map(z=>fmt(z)).join("、"):"无")
+  +'。右侧橙点是对应的 x。已保存 '+q.frames.length+' 帧。</div>';
+ h+=paramSlider("q5.m",q.m,"m",-0.6,2.6,0.01,false);
+ h+='<div class="inrow"><button class="btn" data-act="q5-save">保存当前帧</button></div>';
+ h+=frameButtons(q.frames,fr=>"m="+fmt(fr.v),"q5-delFrame");
+ if(q5CatsDone(q.frames)){
+  h+='<h3>写分类：各情形 x 的解数</h3>';
+  h+=countTable([["m&lt;−1/4","q5.cA",q.cA],["m=−1/4","q5.cB",q.cB],
+   ["−1/4&lt;m&lt;0","q5.cC",q.cC],["m=0","q5.cD",q.cD],
+   ["0&lt;m&lt;2","q5.cE",q.cE],["m=2","q5.cF",q.cF],["m&gt;2","q5.cG",q.cG]]);
+  h+=symBar(); }
+ if(S.done.q5) h+='<div class="feedback info show">结论：m&lt;−1/4 或 m&gt;2 为 0 解，'
+  +'m=−1/4 为 2，−1/4&lt;m&lt;0 为 4，m=0 为 3，0&lt;m&lt;2 为 2，m=2 为 1。'
+  +'z 根数不等于 x 解数。</div>';
+ h+='<div class="inrow"><button class="btn primary" data-act="q5-check">提交检验（还差见上方进度）</button></div>';
+ h+=fbHTML()+hintHTML("q5");
+ return h; }
+function panelQ6(){ const q=S.q6;
+ let h='<h2>实验六 出口</h2>'+progressHTML("q6");
+ if(q.stage===0){
+  h+='<div class="task"><p>A：空图逐点复画 y = sin x（x 在 [0, 2π]），'
+   +'再写水平线 y = m 与它交点数随 m 的分类，特殊高度单列。'
+   +'导航、手记与导出已锁定，独立完成，不预绘答案曲线。</p></div>';
+  h+='<div class="sub">已落 '+q.pts.length+' 点。</div>'+drawGuide();
+  h+='<div class="inrow"><button class="btn small" data-act="q6-clearA">清空 A</button>'
+   +'<button class="btn small" data-act="q6-undoA">撤销一点</button></div>';
+  h+='<h3>分类：各情形交点数</h3>';
+  h+=countTable([["|m|&gt;1","q6.aOut",q.aOut],["m=1","q6.aPeak",q.aPeak],
+   ["0&lt;|m|&lt;1","q6.aGen",q.aGen],["m=0","q6.aZero",q.aZero],
+   ["m=−1","q6.aValley",q.aValley]]);
+  h+=symBar();
+  h+='<div class="inrow"><button class="btn primary" data-act="q6-checkA">提交 A（还差见上方进度）</button></div>';
+ } else if(q.stage===1){
+  h+='<div class="task"><p>B：换 y = cos x，x 在 (0, 2π]，空图逐点复画，'
+   +'独立写交点数随 m 的分类。左端点不取，分类要按新定义域重判。'
+   +'导航、手记与导出已锁定。</p></div>';
+  h+='<div class="sub">已落 '+q.ptsB.length+' 点。</div>'+drawGuide();
+  h+='<div class="inrow"><button class="btn small" data-act="q6-clearB">清空 B</button>'
+   +'<button class="btn small" data-act="q6-undoB">撤销一点</button></div>';
+  h+='<h3>分类：各情形交点数</h3>';
+  h+=countTable([["|m|&gt;1","q6.bOut",q.bOut],["m=1","q6.bPeak",q.bPeak],
+   ["0&lt;|m|&lt;1","q6.bGen",q.bGen],["m=0","q6.bZero",q.bZero],
+   ["m=−1","q6.bValley",q.bValley]]);
+  h+=symBar();
+  h+='<div class="inrow"><button class="btn primary" data-act="q6-checkB">提交 B（还差见上方进度）</button></div>';
+ } else {
+  h+='<div class="task"><p>出口完成：A 复画分类与 B 换余弦分类都已提交。</p></div>';
+ }
+ if(!S.done.q6)
+  h+='<div class="inrow"><button class="btn small" data-act="q6-abandon">放弃本次出口（清空出口作品，回到实验五）</button></div>';
+ h+=fbHTML();
+ if(q.stage===0) h+=hintHTML("q6a"); else if(q.stage===1) h+=hintHTML("q6b");
+ return h; }
+function panelRT(){ const q=S.rt;
+ if(!S.test&&!S.done.rt&&!rtDueNow()) return rtGateHTML()+fbHTML();
+ let h='<h2>延迟复测</h2>'+progressHTML("rt");
+ if(q.stage===0){
+  const n=sinRootsDom(q.m,0,Math.PI,false,true).length;
+  h+='<div class="task"><p>隔日：y = sin x，x 在 [0, π)，水平线 y = m。'
+   +'拖 m 找使交点恰好一个的高度，逐个保存帧；再写单交点的参数集，'
+   +'并说明端点开闭怎样影响。导航、手记与导出已锁定。</p></div>';
+  h+='<div class="sub">当前 m = '+fmt(q.m)+'，交点 '+n+' 个。已保存 '+q.frames.length+' 帧。</div>';
+  h+=paramSlider("rt.m",q.m,"m",-1.5,1.5,0.01,false);
+  h+='<div class="inrow"><button class="btn" data-act="rt-save0">保存当前帧</button></div>';
+  h+=frameButtons(q.frames,fr=>"m="+fmt(fr.v),"rt-delFrame0");
+  h+='<h3>单交点参数集（写集合）</h3>';
+  h+='<div class="prop-table"><span class="cell-lab">m 的集合 =</span><span>'
+   +txtInput("rt.setV",q.setV,150)+'</span></div>';
+  h+=symBar();
+  h+='<div class="sub">m=0 时为什么只有一个交点？</div>';
+  h+=chipRow("rt.reason0",q.reason0,[["a","m=0 时曲线与横轴没有交点"],
+   ["b","x=π 的交点因右端开区间不取，只剩 x=0"],
+   ["c","x=0 也不取，只剩 x=π"]]);
+  h+='<div class="sub">另一个单交点高度为什么只有一个？</div>';
+  h+=chipRow("rt.reason1",q.reason1,[["a","水平线在峰处相切，只碰到 x=π/2 一点"],
+   ["b","峰处有两个交点重合，按两个数"],
+   ["c","端点同高，两个端点各一个"]]);
+  h+='<div class="inrow"><button class="btn primary" data-act="rt-check0">提交隔日复测（还差见上方进度）</button></div>';
+  h+=fbHTML()+hintHTML("rt0");
+ } else if(q.stage===1){
+  h+='<div class="task"><p>隔周：y = cos x，x 在 [0, π/2)。先拖 p 到 0 保存一帧，'
+   +'再写 cos x 的值域、使“对任意 x 都有 cos x&gt;p”的 p 范围，'
+   +'并解释 p=0 为什么算。导航、手记与导出已锁定。</p></div>';
+  h+='<div class="sub">当前 p = '+fmt(q.p)+'。已保存 '+q.frames7.length+' 帧。</div>';
+  h+=paramSlider("rt.p",q.p,"p",-0.5,1.5,0.01,false);
+  h+='<div class="inrow"><button class="btn" data-act="rt-save7">保存当前帧</button></div>';
+  h+=frameButtons(q.frames7,fr=>"p="+fmt(fr.v),"rt-delFrame7");
+  h+='<h3>填值域与 p 范围</h3>';
+  h+='<div class="prop-table">'
+   +'<span class="cell-lab">cos x 的值域 =</span><span>'+txtInput("rt.rangeV",q.rangeV,150)+'</span>'
+   +'<span class="cell-lab">任意 x 使 cos x&gt;p：</span><span>'+txtInput("rt.condV",q.condV,150)+'</span></div>';
+  h+=symBar();
+  h+='<div class="sub">p=0 时 cos x&gt;p 对任意 x 成立吗，为什么？</div>';
+  h+=chipRow("rt.expl",q.expl,[["a","不成立，因为 cos x 能取到 0"],
+   ["b","不成立，因为值域不含 0 所以无从比较"],
+   ["c","成立：cos x&gt;0 恒成立，虽然取不到 0"]]);
+  h+='<div class="inrow"><button class="btn primary" data-act="rt-check1">提交隔周复测（还差见上方进度）</button></div>';
+  h+=fbHTML()+hintHTML("rt1");
+ } else {
+  h+='<div class="task"><p>复测完成。</p></div>'+fbHTML();
+ }
+ if(!S.done.rt)
+  h+='<div class="inrow"><button class="btn small" data-act="rt-abandon">放弃本次复测（清空本次作品，回到出口页）</button></div>';
+ return h; }
+const PANELS={q1:panelQ1,q2:panelQ2,q3:panelQ3,q4:panelQ4,q5:panelQ5,q6:panelQ6,rt:panelRT};
+function notesHTML(){
+ const lines={
+  q1:S.done.q1?"实验一：交点数随 m 分段，特殊高度单列。":"实验一：待完成",
+  q2:S.done.q2?"实验二：开一端删端点交点，不等式解集看投影。":"实验二：待完成",
+  q3:S.done.q3?"实验三：窗最大值分段，贡献者换人处是分界。":"实验三：待完成",
+  q4:S.done.q4?"实验四：量词三问范围不同，严格大于重判端点。":"实验四：待完成",
+  q5:S.done.q5?"实验五：先数 z 再数 x，临界单独数。":"实验五：待完成",
+  q6:S.done.q6?"实验六：空图复画分类，换余弦开左端重判。":"实验六：待完成",
+  rt:S.done.rt?"复测：半开单交点集，开端值域与恒成立。":"复测：待完成"};
+ return EXPS.map(e=>"<p>"+esc(lines[e.id])+"</p>").join("")
+  +(S.legacyPending?"<p>旧记录缺少逐步证据，待补验。</p>":""); }
+function render(){
+ $("#nav").innerHTML=EXPS.map((e,i)=>'<button data-nav="'+e.id+'"'+((unlocked(i)&&!(exitLocked()&&e.id!==S.cur))?"":" disabled")+
+  ' class="'+(S.cur===e.id?"cur":"")+'">'+e.name+(S.done[e.id]?' <span class="st">✓</span>':"")+"</button>").join("");
+ $("#main").innerHTML=graphSVG();
+ $("#caption").textContent=CAPTIONS[S.cur];
+ $("#panel").innerHTML=PANELS[S.cur]();
+ $("#notesCard").classList.toggle("hidden",!S.notesOpen||exitLocked());
+ $("#notes").innerHTML=notesHTML();
+ const tb=$("#testBtn"); tb.textContent=S.test?"退出测试模式（家长）":"测试模式（家长）";
+ tb.classList.toggle("hidden",!(parentEntry||parentRevealed||S.test));
+ $("#exportBtn").disabled=exitLocked(); $("#notesBtn").disabled=exitLocked();
+ $("#dirLink").classList.toggle("hidden",exitLocked());
+ const foot=$("#dirLinkFoot"); if(foot) foot.classList.toggle("hidden",exitLocked());
+ save(); }
+function getPath(path){ return path.split(".").reduce((o,k)=>o[k],S); }
+function setPath(path,v){ const ks=path.split("."); let o=S;
+ for(let i=0;i<ks.length-1;i++) o=o[ks[i]]; o[ks[ks.length-1]]=v; }
+function onEdit(path){
+ if(FB.cls==="good"||FB.cls==="next") FB={cls:"",txt:""};
+ if(["q1.m","q2.m","q3.t","q3.contrib","q4.p","q4.claim","q5.m","rt.m","rt.p"].includes(path)) return;
+ const map={"q1.cOut":["q1",1],"q1.cPeak":["q1",1],"q1.cGen":["q1",1],
+  "q1.cZero":["q1",1],"q1.cValley":["q1",1],
+  "q2.geBr":["q2",1],"q2.geL":["q2",1],"q2.geR":["q2",1],
+  "q2.gtBr":["q2",1],"q2.gtL":["q2",1],"q2.gtR":["q2",1],
+  "q3.pts":["q3",0],"q3.b1":["q3",2],"q3.v1":["q3",2],"q3.b2":["q3",2],
+  "q3.f2":["q3",2],"q3.f3":["q3",2],"q3.tieV":["q3",2],"q3.boundPick":["q3",2],
+  "q4.rAll":["q4",0],"q4.rSome":["q4",0],"q4.rOne":["q4",0],
+  "q4.sAll":["q4",1],"q4.sSome":["q4",1],
+  "q5.cA":["q5",1],"q5.cB":["q5",1],"q5.cC":["q5",1],"q5.cD":["q5",1],
+  "q5.cE":["q5",1],"q5.cF":["q5",1],"q5.cG":["q5",1],
+  "q6.pts":["q6",0],"q6.aOut":["q6",0],"q6.aPeak":["q6",0],"q6.aGen":["q6",0],
+  "q6.aZero":["q6",0],"q6.aValley":["q6",0],
+  "q6.ptsB":["q6",1],"q6.bOut":["q6",1],"q6.bPeak":["q6",1],"q6.bGen":["q6",1],
+  "q6.bZero":["q6",1],"q6.bValley":["q6",1],
+  "rt.setV":["rt",0],"rt.reason0":["rt",0],"rt.reason1":["rt",0],
+  "rt.rangeV":["rt",1],"rt.condV":["rt",1],"rt.expl":["rt",1]};
+ if(path==="q4.counterX"){ revoke("q4",1); S.q4.counterOk=false; return; }
+ if(map[path]){ revoke(map[path][0],map[path][1]); return; }
+ const top=path.split(".")[0];
+ if(EXPS.some(e=>e.id===top)) revoke(top,0); }
+</script>
+<script>
+/* ---------- actions ---------- */
+function delFrame(list,arg){ const i=parseInt(arg,10);
+ if(i>=0&&i<list.length) list.splice(i,1); }
+function saveFrame(list,v,kind){ const rv=Math.round(v*100)/100;
+ if(list.some(fr=>Math.abs(fr.v-rv)<1e-9)) return false;
+ list.push({v:rv,kind}); return true; }
+const RANGES={"q1.m":[-1.5,1.5],"q2.m":[-1.5,1.5],"q3.t":[0,360],
+ "q4.p":[-1,3],"q4.counterX":[0,180],"q5.m":[-0.6,2.6],
+ "rt.m":[-1.5,1.5],"rt.p":[-0.5,1.5]};
+const ACTS={
+ "toggle-test":()=>{ if(!S.test){ if(!(parentEntry||parentRevealed)) return;
+    snapshot=JSON.stringify(S); S.test=true;
+    fb("info","测试模式（家长）：进度不保存，退出后恢复进入前的页面与进度，按钮重新隐藏。"); }
+   else { if(snapshot) S=normalizeState(JSON.parse(snapshot)); snapshot=null; S.test=false; parentRevealed=false;
+    fb("info","已退出测试模式，恢复正式进度与进入前页面。"); } },
+ "toggle-notes":()=>{ if(exitLocked()){ S.notesOpen=false;
+   fb("info","出口与复测期间手记锁定，独立完成。"); }
+  else S.notesOpen=!S.notesOpen; },
+ "export":()=>{ if(exitLocked()){ fb("bad","出口/复测进行中，导出已锁定；完成后再导出。"); return; }
+  const blob=new Blob([JSON.stringify(S,null,2)],{type:"application/json"});
+  const a=document.createElement("a"); a.href=URL.createObjectURL(blob);
+  a.download="trig12-record.json"; a.click(); },
+ "hint":id=>{ const g=hintGate(id); if(g){ fb("bad",g); return; }
+  S.hints[id]=Math.min(hintCap(id),(S.hints[id]||0)+1); },
+ "fine":arg=>{ const i=arg.lastIndexOf(":"), path=arg.slice(0,i),
+   d=parseFloat(arg.slice(i+1)), rg=RANGES[path]; if(!rg) return;
+  const step=Math.abs(d), cur=getPath(path);
+  let v=Math.round((cur+d)/step)*step;
+  v=Math.max(rg[0],Math.min(rg[1],Math.round(v*100)/100));
+  setPath(path,v); onEdit(path); },
+ "q1-save":()=>{ const q=S.q1;
+  if(!saveFrame(q.frames,q.m,q1Kind(q.m))){
+   fb("bad","这一帧已经保存过，同帧不算新证据。拖到别的高度再保存。"); return; }
+  fb("info","已保存帧：m = "+fmt(q.m)+"，交点 "+countSinClosed(q.m)
+   +" 个，已投影到下方参数轴。继续扫，找交点数不同的情形。"); },
+ "q1-delFrame":arg=>{ delFrame(S.q1.frames,arg); revoke("q1",0); revoke("q1",1); },
+ "q1-check":()=>{ const q=S.q1;
+  if(!q.frames.length){ fb("bad","先保存帧：拖水平线扫过波形，在交点数不同的情形各保存一帧。"); return; }
+  if(!q1CatsDone(q.frames)){
+   if(!kindsOf(q.frames).has("zero")&&!q.zeroMissed){
+    q.zeroMissed=true; fb("bad","还有一种情况。"); return; }
+   fb("bad","保存的帧不够齐：继续拖水平线扫过整个范围，两侧都要试，"
+    +"把交点数不同的情形各保存一帧。"); return; }
+  const err=countErr([q.cOut,q.cPeak,q.cGen,q.cZero,q.cValley],[0,1,2,3,1],
+   ["|m|>1 ","m=1 ","0<|m|<1 ","m=0 ","m=−1 "]);
+  if(err) fb("bad",err);
+  else { markDone("q1",0); markDone("q1",1);
+   fb("good","对：各情形帧齐，分类与帧对上了，特殊高度单列。"); } },
+ "q2-checkA":()=>{ const q=S.q2, del=q.delA;
+  if(del.length===1&&del[0]===2*Math.PI){ q.phase=1; q.delB=[2*Math.PI];
+   fb("good","对：右端开区间删掉 x=2π 的交点，只剩 2 个。再改成两端都开。"); }
+  else if(del.includes(0)||del.includes(Math.PI))
+   fb("bad","删错了：x="+(del.includes(0)?"0":"π")
+    +" 仍在定义域 [0, 2π) 内，它的交点不会消失。恢复它，再判断哪一端被开掉。");
+  else fb("bad","删除结果与定义域对不上：[0, 2π) 只开右端，"
+   +"想一想哪个交点的横坐标恰是被开掉的端点。"); },
+ "q2-checkB":()=>{ const q=S.q2, del=q.delB;
+  if(del.length===2&&del.includes(0)&&del.includes(2*Math.PI)){ q.phase=2; q.m=0;
+   fb("good","对：两端都开，m=0 只剩 x=π 一个交点。再拖到非零高度验证其他情形。"); }
+  else if(del.includes(Math.PI))
+   fb("bad","删错了：x=π 在定义域 (0, 2π) 内部，它的交点不会消失。恢复它。");
+  else fb("bad","删除结果与定义域对不上：(0, 2π) 两端都开，"
+   +"两个端点上的交点都要删。"); },
+ "q2-saveOther":()=>{ const q=S.q2;
+  if(q.m===0){ fb("bad","当前 m = 0.00 是刚验过的高度。拖到非零高度再保存。"); return; }
+  if(Math.abs(q.m)>=1){ fb("bad","当前 m = "+fmt(q.m)
+   +" 在峰谷高度或之外。拖到峰谷之间的非零高度，看交点数变不变。"); return; }
+  if(!saveFrame(q.frames,q.m,"other")){
+   fb("bad","这一帧已经保存过，换一个高度。"); return; }
+  markDone("q2",0); q.phase=3;
+  fb("good","对：m = "+fmt(q.m)+" 时 (0, 2π) 内仍是 2 个交点，"
+   +"与闭区间相同。开一端只影响端点同高那一档。再写不等式解集。"); },
+ "q2-delFrame":arg=>{ delFrame(S.q2.frames,arg); revoke("q2",0); revoke("q2",1); },
+ "q2-checkIneq":()=>{ const q=S.q2;
+  if(!q.geBr||!q.gtBr){ fb("bad","先选完：两个解集的括号都要选。"); return; }
+  const err=exactErr([parseExact(q.geL),parseExact(q.geR),parseExact(q.gtL),parseExact(q.gtR)],
+   [Math.PI/6,5*Math.PI/6,Math.PI/6,5*Math.PI/6],
+   ["≥ 的左端点 ","≥ 的右端点 ","> 的左端点 ","> 的右端点 "],0.001);
+  if(err) fb("bad",err);
+  else if(q.geBr!=="closed")
+   fb("bad","≥ 的括号不对：端点处 sin x 恰等于 1/2，带等号时端点取不取，重新判断。");
+  else if(q.gtBr!=="open")
+   fb("bad","> 的括号不对：端点处 sin x 恰等于 1/2，严格大于时端点取不取，重新判断。");
+  else { markDone("q2",1);
+   fb("good","对：投影区间端点与开闭都对，高度没有当成输入。"); } },
+ "q3-clearPred":()=>{ S.q3.pts=[]; onEdit("q3.pts"); },
+ "q3-undoPred":()=>{ S.q3.pts.pop(); onEdit("q3.pts"); },
+ "q3-lockPred":()=>{ const q=S.q3;
+  if(q.pts.length<7){ fb("bad","证据不够：逐点画出预测轨迹，至少落 7 点，已落 "
+   +q.pts.length+" 点。"); return; }
+  const sorted=[...q.pts].sort((a,b)=>a[0]-b[0]);
+  if(sorted[0][0]>0.53||sorted[sorted.length-1][0]<2*Math.PI-0.53)
+   { fb("bad","覆盖不够：预测要画满 t 从 0 到 2π，已落范围 "
+     +piLabel(sorted[0][0])+" 到 "+piLabel(sorted[sorted.length-1][0])+"。"); return; }
+  for(let i=1;i<sorted.length;i++)
+   if(sorted[i][0]-sorted[i-1][0]>1.1)
+    { fb("bad","覆盖不够："+piLabel(sorted[i-1][0])+" 到 "+piLabel(sorted[i][0])
+      +" 之间没有预测点，在中间补点。"); return; }
+  q.predLocked=true; markDone("q3",0);
+  fb("info","预测已锁定，轨迹对照已显示。现在拖窗逐类保存贡献者帧。"); },
+ "q3-save":()=>{ const q=S.q3, t=rad(q.t);
+  if(!q.contrib){ fb("bad","先选完：这个 t 的最大值由谁贡献？"); return; }
+  const actual=winContributors(t);
+  const tie=actual.includes("left")&&actual.includes("right")&&!actual.includes("peak");
+  if(q.contrib==="tie"&&!tie)
+   { fb("bad","贡献者判断不对：当前 t = "+piFracDeg(q.t)+" 左端 "+fmt(Math.sin(t))
+     +"、右端 "+fmt(Math.sin(t+Math.PI/2))+"，两端并不并列。比较读数再选。"); return; }
+  if(q.contrib!=="tie"&&tie)
+   { fb("bad","这一帧漏了并列：当前两端高度都是 "+fmt(Math.sin(t))
+     +"，最大值由两端共同贡献，只选一端不算。"); return; }
+  if(q.contrib!=="tie"&&!actual.includes(q.contrib))
+   { fb("bad","贡献者判断不对：当前窗内最大值 "+fmt(winMax(t))+"，左端 "
+     +fmt(Math.sin(t))+"、右端 "+fmt(Math.sin(t+Math.PI/2))
+     +(t<=Math.PI/2?"、窗内峰 1.00":"")+"。比较三者再选。"); return; }
+  if(q.frames.some(fr=>fr.v===q.t))
+   { fb("bad","这一帧已经保存过，同帧不算新证据。拖到别的 t。"); return; }
+  q.frames.push({v:q.t,kind:q.contrib});
+  fb("info","已保存帧：t = "+piFracDeg(q.t)+"，最大值 "+fmt(winMax(t))
+   +"，贡献者判断正确。继续拖窗找其他贡献者。"); },
+ "q3-delFrame":arg=>{ delFrame(S.q3.frames,arg); revoke("q3",1); revoke("q3",2); },
+ "q3-checkFrames":()=>{ const q=S.q3, k=kindsOf(q.frames);
+  if(!["peak","left","right","tie"].every(x=>k.has(x)))
+   fb("bad","贡献者帧不够齐：继续拖窗，把最大值换人贡献的情形都保存到，"
+    +"两端一样高时单独保存。");
+  else { markDone("q3",1);
+   fb("good","四种贡献者帧齐了。再写分段最大值与分界。"); } },
+ "q3-check":()=>{ const q=S.q3;
+  if(!["peak","left","right","tie"].every(x=>kindsOf(q.frames).has(x)))
+   { fb("bad","先保存齐四种贡献者帧，再写分段最大值。"); return; }
+  if(!q.boundPick){ fb("bad","先选完：相邻公式在分界处的值相同还是不同？"); return; }
+  const err=exactErr([parseExact(q.b1),parseExact(q.v1),parseExact(q.b2),parseExact(q.tieV)],
+   [Math.PI/2,1,5*Math.PI/4,-Math.SQRT1_2],
+   ["第一个分界 ","第一段最大值 ","第二个分界 ","并列时最大值 "],0.001);
+  if(err) fb("bad",err);
+  else if(formulaKind(q.f2)==null||formulaKind(q.f3)==null)
+   fb("bad","先填完：中间段与最后段的公式都要写。");
+  else if(Number.isNaN(formulaKind(q.f2))||Number.isNaN(formulaKind(q.f3)))
+   fb("bad","格式不对：公式写 sin t 或 cos t 的形式。");
+  else if(formulaKind(q.f2)!=="sin")
+   fb("bad","中间段公式不对：这一段最大值由左端贡献，左端高度是 sin t 还是 cos t，回到帧上核对。");
+  else if(formulaKind(q.f3)!=="cos")
+   fb("bad","最后段公式不对：这一段最大值由右端贡献，右端高度 sin(t+π/2) 化成什么，回到帧上核对。");
+  else if(q.boundPick!=="same")
+   fb("bad","分界处判断不对：把分界 t 代入相邻两个公式，算一算是否相同。");
+  else { markDone("q3",1); markDone("q3",2);
+   fb("good","对：分界、公式与并列帧都对上了，预测轨迹与实际对照在图下方。"); } },
+ "q4-save":()=>{ const q=S.q4;
+  if(!q.claim){ fb("bad","先选完：当前 p 属于哪种情形？"); return; }
+  const p=q.p;
+  if(q.claim==="all"&&!(p<=0))
+   { fb("bad","断言不对：p = "+fmt(p)+" 时 x=0 处 2sin x−p = "+fmt(-p)
+     +"，不是处处成立。拖 p 让最低处也成立。"); return; }
+  if(q.claim==="some"&&!(p<=2))
+   { fb("bad","断言不对：p = "+fmt(p)+" 时最高处 2sin x−p = "+fmt(2-p)
+     +"，连一处都不成立。拖 p 让最高处成立。"); return; }
+  if(q.claim==="some"&&p<=0)
+   { fb("bad","这一帧同时处处成立，区分不了量词。换一个只满足“至少一处”、"
+     +"不满足“处处”的 p 保存。"); return; }
+  if(q.claim==="one"&&p!==2)
+   { fb("bad","断言不对：p = "+fmt(p)+" 时成立的 x "
+     +(p<2?"不止一处":"一处也没有")+"。拖 p 让成立处缩到恰好一点。"); return; }
+  if(q.frames.some(fr=>fr.kind===q.claim))
+   q.frames=q.frames.filter(fr=>fr.kind!==q.claim);
+  q.frames.push({v:Math.round(p*100)/100,kind:q.claim});
+  fb("info","已保存帧：p = "+fmt(p)+"，断言成立。继续构造其他情形。"); },
+ "q4-delFrame":arg=>{ delFrame(S.q4.frames,arg); revoke("q4",0); revoke("q4",1); },
+ "q4-check1":()=>{ const q=S.q4;
+  if(!["all","some","one"].every(k=>kindsOf(q.frames).has(k)))
+   { fb("bad","先构造齐三种情形的帧，再填 p 范围。"); return; }
+  const err=pRangeErr([q.rAll,q.rSome,q.rOne],[["le",0],["le",2],["eq",2]],
+   ["处处成立 ","至少一处 ","只有一处 "]);
+  if(err){ const a=parsePRange(q.rAll), b=parsePRange(q.rSome), c=parsePRange(q.rOne);
+   if(a&&a.type==="lt"&&a.val===0)
+    fb("bad","处处成立这一格端点不对：p=0 时 2sin x≥0 处处成立，范围应含这个端点。");
+   else if(b&&b.type==="lt"&&b.val===2)
+    fb("bad","至少一处这一格端点不对：p=2 时峰处恰好成立，范围应含这个端点。");
+   else if(c&&c.type!=="eq")
+    fb("bad","只有一处这一格不对：它是一个单独的 p 值，不是区间。量词三问不能混。");
+   else fb("bad",err); return; }
+  markDone("q4",0);
+  fb("good","对：三类范围与构造的帧对上了。再改严格大于重判，并选反例。"); },
+ "q4-checkCounter":()=>{ const q=S.q4, cx=rad(q.counterX), v=2*Math.sin(cx)-1;
+  if(!(v<0)){ fb("bad","这个 x 推翻不了：x = "+piFracDeg(q.counterX)
+   +" 处 2sin x−1 = "+fmt(v)+"，仍成立。选让左边为负的 x。"); return; }
+  q.counterOk=true;
+  fb("good","反例成立：x = "+piFracDeg(q.counterX)+" 处 2sin x−1 = "+fmt(v)
+   +" 为负，全称断言被推翻。"); },
+ "q4-check2":()=>{ const q=S.q4;
+  if(!S.stepsDone["q4:0"]){ fb("bad","先提交三类范围，再改严格大于。"); return; }
+  if(!q.counterOk){ fb("bad","先选一个失败点推翻全称断言，再提交严格不等式。"); return; }
+  const err=pRangeErr([q.sAll,q.sSome],[["lt",0],["lt",2]],
+   ["严格处处 ","严格至少一处 "]);
+  if(err){ const a=parsePRange(q.sAll), b=parsePRange(q.sSome);
+   if(a&&a.type==="le"&&a.val===0)
+    fb("bad","严格处处这一格端点不对：p=0 时 x=0 处左边等于 0，严格大于不成立。");
+   else if(b&&b.type==="le"&&b.val===2)
+    fb("bad","严格至少一处这一格端点不对：p=2 时最高处左边等于 0，严格大于一处也不成立。");
+   else fb("bad",err); return; }
+  markDone("q4",1);
+  fb("good","对：严格大于后端点都掉出去，反例也成立。"); },
+ "q5-save":()=>{ const q=S.q5;
+  if(!saveFrame(q.frames,q.m,q5Kind(q.m))){
+   fb("bad","这一帧已经保存过，同帧不算新证据。拖到别的 m 再保存。"); return; }
+  fb("info","已保存帧：m = "+fmt(q.m)+"。继续扫，找 x 解数不同的情形，临界单独保存。"); },
+ "q5-delFrame":arg=>{ delFrame(S.q5.frames,arg); revoke("q5",0); revoke("q5",1); },
+ "q5-check":()=>{ const q=S.q5;
+  if(!q5CatsDone(q.frames)){
+   fb("bad","保存的帧不够齐：继续拖 m 扫过整个范围，"
+    +"把 x 解数不同的情形各保存一帧，临界情形不要跳过。"); return; }
+  const targets=[0,2,4,3,2,1,0];
+  const err=countErr([q.cA,q.cB,q.cC,q.cD,q.cE,q.cF,q.cG],targets,
+   ["m<−1/4 ","m=−1/4 ","−1/4<m<0 ","m=0 ","0<m<2 ","m=2 ","m>2 "]);
+  if(err){ const mine=[q.cA,q.cB,q.cC,q.cD,q.cE,q.cF,q.cG].map(v=>parseInt(v,10));
+   const zCounts=[0,1,2,2,2,1,0];
+   if(mine.some((v,i)=>v===zCounts[i]&&v!==targets[i]))
+    fb("bad","你填的是 z 的根数，不是 x 的解数：每个 z 还要回右侧波形数 x，"
+     +"逐档重新数。");
+   else fb("bad",err); return; }
+  markDone("q5",0); markDone("q5",1);
+  fb("good","对：先数 z 再数 x，临界档单独列，分类与帧对上了。"); },
+ "q6-clearA":()=>{ S.q6.pts=[]; onEdit("q6.pts"); },
+ "q6-undoA":()=>{ S.q6.pts.pop(); onEdit("q6.pts"); },
+ "q6-checkA":()=>{ const q=S.q6;
+  const err=waveErr(q.pts,x=>Math.sin(x),{minPts:9,tolY:0.14,maxGap:0.9,segTol:0.3});
+  if(err) fb("bad",err);
+  else { const e2=countErr([q.aOut,q.aPeak,q.aGen,q.aZero,q.aValley],[0,1,2,3,1],
+     ["|m|>1 ","m=1 ","0<|m|<1 ","m=0 ","m=−1 "]);
+   if(e2) fb("bad",e2);
+   else { markDone("q6",0); q.stage=1;
+    fb("good","A 通过：复画贴合，分类特殊高度单列。下一步 B。"); } } },
+ "q6-clearB":()=>{ S.q6.ptsB=[]; onEdit("q6.ptsB"); },
+ "q6-undoB":()=>{ S.q6.ptsB.pop(); onEdit("q6.ptsB"); },
+ "q6-checkB":()=>{ const q=S.q6;
+  if(q.ptsB.some(p=>p[0]===0))
+   { fb("bad","左端点 x=0 不在定义域 (0, 2π] 内，点它删掉，从 x>0 处落点。"); return; }
+  const err=waveErr(q.ptsB,x=>Math.cos(x),
+   {minPts:9,tolY:0.14,maxGap:0.9,segTol:0.3,loMax:0.53});
+  if(err) fb("bad",err);
+  else { const e2=countErr([q.bOut,q.bPeak,q.bGen,q.bZero,q.bValley],[0,1,2,2,1],
+     ["|m|>1 ","m=1 ","0<|m|<1 ","m=0 ","m=−1 "]);
+   if(e2){ if(parseInt(q.bZero,10)===3)
+     fb("bad","m=0 这一格照抄了正弦闭窗的三解：余弦在 (0, 2π] 内"
+      +"与 y=0 的交点重新数，端点开闭不同。");
+    else fb("bad",e2); }
+   else { markDone("q6",1); q.stage=2;
+    fb("good","出口完成：余弦复画贴合，分类按新定义域重判对了。"); } } },
+ "q6-abandon":()=>{ S.q6=fresh().q6; revoke("q6",0); revoke("q6",1); S.cur="q5";
+  fb("info","已放弃本次出口，出口作品已清空。准备好后可重新进入出口。"); },
+ "rt-save0":()=>{ const q=S.rt;
+  const n=sinRootsDom(q.m,0,Math.PI,false,true).length;
+  if(n!==1){ fb("bad","这一帧交点 "+n+" 个，不是恰好一个。拖 m 找单交点高度。"); return; }
+  if(!saveFrame(q.frames,q.m,"d1")){
+   fb("bad","这一帧已经保存过，换一个单交点高度。"); return; }
+  fb("info","已保存帧：m = "+fmt(q.m)+"，恰好一个交点。继续找还有没有别的。"); },
+ "rt-delFrame0":arg=>{ delFrame(S.rt.frames,arg); revoke("rt",0); },
+ "rt-check0":()=>{ const q=S.rt;
+  const vals=[...new Set(q.frames.map(f=>f.v))].sort((a,b)=>a-b);
+  if(!(vals.length===2&&vals[0]===0&&vals[1]===1))
+   { fb("bad","单交点帧不够齐：已保存 m = "
+     +(vals.length?vals.map(v=>fmt(v)).join("、"):"无")
+     +"。继续拖 m，把单交点高度都保存到。"); return; }
+  if(!q.reason0||!q.reason1){ fb("bad","先选完：两个单交点高度的原因都要选。"); return; }
+  const set=parseSet01(q.setV);
+  if(set==null) fb("bad","先填完：单交点参数集要写。");
+  else if(Number.isNaN(set)) fb("bad","格式不对：参数集用集合写法，符号键盘里有 { }。");
+  else if(!(set.length===2&&set[0]===0&&set[1]===1))
+   fb("bad","参数集与你保存的帧对不上：集合里应恰好是帧上的两个 m 值。");
+  else if(q.reason0!=="b")
+   fb("bad","m=0 的原因不对：右端开区间删掉哪个交点，回到图上看空心端点。");
+  else if(q.reason1!=="a")
+   fb("bad","另一个单交点的原因不对：水平线在峰处是相切还是穿过，回到图上看。");
+  else { markDone("rt",0); q.stage=1;
+   fb("next","隔日通过：单交点参数集与端点开闭原因都对。隔周到期后再回来。"); } },
+ "rt-save7":()=>{ const q=S.rt;
+  if(q.p!==0){ fb("bad","当前 p = "+fmt(q.p)+"。拖 p 恰好到 0 再保存这一帧。"); return; }
+  if(!saveFrame(q.frames7,q.p,"p0")){
+   fb("bad","这一帧已经保存过。"); return; }
+  fb("info","已保存帧：p = 0.00，橙线与横轴重合，曲线在它上方。"); },
+ "rt-delFrame7":arg=>{ delFrame(S.rt.frames7,arg); revoke("rt",1); },
+ "rt-check1":()=>{ const q=S.rt;
+  if(!q.frames7.length){ fb("bad","先保存 p=0 的帧，再填值域与范围。"); return; }
+  if(!q.expl){ fb("bad","先选完：p=0 为什么算要选。"); return; }
+  const rv=String(q.rangeV).trim().replace(/\s+/g,"").replace(/−/g,"-");
+  if(!rv) { fb("bad","先填完：值域要写。"); return; }
+  const rangeOk=/^\(0,1\]$/.test(rv)||/^0<[^<]+≤1$/.test(rv)||/^0<[^<]+<=1$/.test(rv);
+  if(!rangeOk){
+   if(/^\[0,1\]$/.test(rv)) fb("bad","值域左端不对：x 在 [0, π/2) 时 cos x 取不到 0，左端开闭重新判断。");
+   else if(/^\(0,1\)$/.test(rv)) fb("bad","值域右端不对：x=0 时 cos x=1 取得到，右端开闭重新判断。");
+   else fb("bad","格式不对：值域用区间写法，或写成 0 与 1 之间的不等式。");
+   return; }
+  const err=pRangeErr([q.condV],[["le",0]],["任意 x 使 cos x>p "]);
+  if(err){ const c=parsePRange(q.condV);
+   if(c&&c.type==="lt"&&c.val===0)
+    fb("bad","p 范围端点不对：p=0 时 cos x>0 对任意 x 成立，范围应含这个端点。");
+   else fb("bad",err); return; }
+  if(q.expl!=="c")
+   { fb("bad","p=0 的解释不对：cos x 取不到 0 与 cos x>0 恒成立是两回事，"
+     +"回到图上看曲线与横轴的关系。"); return; }
+  markDone("rt",1); q.stage=2;
+  fb("good","复测通过：值域开闭、恒成立范围与 p=0 的解释都对。"); },
+ "rt-abandon":()=>{ const st=S.rt.stage;
+  if(st===0) S.rt=fresh().rt;
+  else { const keep={stage:1,frames:S.rt.frames,setV:S.rt.setV,
+    reason0:S.rt.reason0,reason1:S.rt.reason1};
+   S.rt=Object.assign(fresh().rt,keep); revoke("rt",1); }
+  S.cur="q6";
+  fb("info","已放弃本次复测，本次作品已清空。准备好后可重新进入复测。"); }
+};
+</script>
+<script>
+/* ---------- 落点 ---------- */
+function svgPoint(ev,svg){ const r=svg.getBoundingClientRect();
+ if(!r.width||!r.height) return null;
+ const scale=Math.min(r.width/W,r.height/H);
+ const ox=(r.width-W*scale)/2, oy=(r.height-H*scale)/2;
+ const vx=(ev.clientX-r.left-ox)/scale, vy=(ev.clientY-r.top-oy)/scale;
+ if(vx<0||vx>W||vy<0||vy>H) return null;
+ return [vx,vy]; }
+function snapWave(g,vx,vy){
+ const xRaw=((vx-g.x0)/(g.x1-g.x0))*g.xmax;
+ const x=Math.round(xRaw/(Math.PI/12))*(Math.PI/12);
+ const yRaw=g.ymin+((g.y1-vy)/(g.y1-g.y0))*(g.ymax-g.ymin);
+ const y=Math.round(yRaw/0.05)*0.05;
+ return [Math.max(0,Math.min(g.xmax,Math.round(x*10000)/10000)),
+         Math.max(g.ymin,Math.min(g.ymax,Math.round(y*100)/100))]; }
+function curveTarget(){ const id=S.cur;
+ if(id==="q2"&&S.q2.phase<2)
+  return {kind:"dots",del:S.q2.phase===0?S.q2.delA:S.q2.delB,geom:geomFor("q2")};
+ if(id==="q3"&&!S.q3.predLocked)
+  return {kind:"wave",pts:S.q3.pts,path:"q3.pts",geom:geomFor("q3")};
+ if(id==="q6"&&S.q6.stage===0) return {kind:"wave",pts:S.q6.pts,path:"q6.pts",geom:geomFor("q6")};
+ if(id==="q6"&&S.q6.stage===1) return {kind:"wave",pts:S.q6.ptsB,path:"q6.ptsB",geom:geomFor("q6")};
+ return null; }
+function togglePt(pts,p){ const i=pts.findIndex(x=>near(x[0],p[0],1e-9)&&near(x[1],p[1],1e-9));
+ if(i>=0) pts.splice(i,1); else pts.push(p); }
+let lastInputPath=null, suppressClickAt=0;
+document.addEventListener("focusin",ev=>{
+ if(ev.target.dataset&&ev.target.dataset.input) lastInputPath=ev.target.dataset.input; });
+document.addEventListener("click",ev=>{
+ const sym=ev.target.closest("[data-sym]");
+ if(sym){ const cur=lastInputPath
+    &&document.querySelector('[data-input="'+lastInputPath+'"]');
+  if(cur&&!cur.disabled){ const path=lastInputPath, at=cur.selectionStart==null
+    ?cur.value.length:cur.selectionStart;
+   const val=cur.value.slice(0,at)+sym.dataset.sym+cur.value.slice(at);
+   setPath(path,val); onEdit(path); render();
+   const el=document.querySelector('[data-input="'+path+'"]');
+   if(el){ try{el.focus({preventScroll:true});}catch(e){el.focus();} el.setSelectionRange(at+sym.dataset.sym.length,at+sym.dataset.sym.length); } }
+  return; }
+ const nav=ev.target.closest("[data-nav]");
+ if(nav&&!nav.disabled){ if(exitLocked()&&nav.dataset.nav!==S.cur) return;
+  S.cur=nav.dataset.nav; FB={cls:"",txt:""}; render(); return; }
+ const chipEl=ev.target.closest("[data-chip]");
+ if(chipEl){ if(chipEl.disabled) return;
+  const [path,valv]=chipEl.dataset.chip.split(":");
+  setPath(path,valv); onEdit(path);
+  render(); return; }
+ const act=ev.target.closest("[data-act]");
+ if(act){ const fn=ACTS[act.dataset.act];
+  if(fn){ const preSig=stateSig(), preEmpty=panelEmpty(), preKeys=attemptKeysFor(act.dataset.act);
+   if(rtActionBlocked(act.dataset.act)){ fb("bad","延迟复测还没到期，到期后才能提交。"); render(); return; }
+   fn(act.dataset.arg); recordAttempt(act.dataset.act,preKeys,preSig,FB.txt,preEmpty); render(); }
+  return; }
+ const svg=ev.target.closest("#gridSvg");
+ if(!svg) return;
+ if(suppressClickAt&&Date.now()-suppressClickAt<1000){ suppressClickAt=0; return; }
+ const sp=svgPoint(ev,svg); if(!sp) return;
+ const tgt=curveTarget(); if(!tgt) return;
+ const g=tgt.geom, p=snapWave(g,sp[0],sp[1]);
+ if(sp[0]<g.x0-14||sp[0]>g.x1+14||sp[1]<g.y0-14||sp[1]>g.y1+14){
+  fb("bad","落点在坐标区外：实际落点 x≈"+fmt(p[0])+"、y≈"+fmt(p[1])
+   +"。点到坐标区内。"); render(); return; }
+ if(tgt.kind==="dots"){
+  const dots=[0,Math.PI,2*Math.PI];
+  let best=null,bd=1e9;
+  dots.forEach(x=>{ const d=Math.hypot(WX(g,x)-sp[0],WY(g,0)-sp[1]);
+   if(d<bd){bd=d;best=x;} });
+  if(bd>34){ fb("bad","没有点中交点圆点：实际落点 x≈"+piLabel(p[0])
+    +"、y≈"+fmt(p[1])+"。点圆点本身删除或恢复。"); render(); return; }
+  const i=tgt.del.indexOf(best);
+  if(i>=0) tgt.del.splice(i,1); else tgt.del.push(best);
+  if(FB.cls==="good"||FB.cls==="next") FB={cls:"",txt:""};
+  render(); return; }
+ togglePt(tgt.pts,p);
+ onEdit(tgt.path);
+ render(); });
+const SNAP_CRIT={"q1.m":[-1,0,1],"q2.m":[-1,0,1],"q5.m":[-0.25,0,2],
+ "q4.p":[0,2],"rt.m":[-1,0,1],"rt.p":[0],"q3.t":[90,225]};
+document.addEventListener("input",ev=>{
+ const txt=ev.target.closest&&ev.target.closest("[data-input]");
+ if(txt){ if(txt.disabled) return;
+  const path=txt.dataset.input, at=txt.selectionStart;
+  setPath(path,txt.value); onEdit(path); render();
+  const el=document.querySelector('[data-input="'+path+'"]');
+  if(el){ try{el.focus({preventScroll:true});}catch(e){el.focus();} if(at!=null) el.setSelectionRange(at,at); }
+  return; }
+ const rangeEl=ev.target.closest("[data-range]");
+ if(rangeEl){ if(rangeEl.disabled) return;
+  const rp=rangeEl.dataset.range;
+  const step=parseFloat(rangeEl.step)||1;
+  let val=Math.round(Number(rangeEl.value)/step)*step;
+  const crit=SNAP_CRIT[rp]||[];
+  crit.forEach(c=>{ if(Math.abs(val-c)<=step*0.4) val=c; });
+  val=Math.round(val*100)/100;
+  setPath(rp,val);
+  if(FB.cls==="good"||FB.cls==="next") FB={cls:"",txt:""};
+  onEdit(rp); render(); } });
+(function(){ const c=document.getElementById("crumb"); if(!c) return; let timer=null;
+ const clear=()=>{ if(timer){ clearTimeout(timer); timer=null; } };
+ c.addEventListener("pointerdown",()=>{ clear();
+  timer=setTimeout(()=>{ parentRevealed=true;
+   fb("info","家长入口：测试模式按钮已临时显示。"); render(); },2000); });
+ ["pointerup","pointerleave","pointercancel"].forEach(ev=>c.addEventListener(ev,clear)); })();
+migrateRtDue();
+window.__trig12={state:()=>S,render,setCur:id=>{S.cur=id;render();},
+ notesHTML,normalizeState,parseExact,parsePRange,svgPoint,waveErr,
+ countSinClosed,sinRootsDom,cosRootsDom,winMax,winContributors,trajMax,q5XCount};
+render();
+</script>
+<script>
+(function(){
+  function snap(){ var g=document.querySelector(".graphcol");
+    return {x:window.scrollX||0,y:window.scrollY||0,g:g?g.scrollTop:0}; }
+  function restore(s){ if(!s)return;
+    try{ if(Math.abs((window.scrollY||0)-s.y)>1||Math.abs((window.scrollX||0)-s.x)>1)
+      window.scrollTo(s.x,s.y); }catch(e){}
+    var g=document.querySelector(".graphcol");
+    if(g&&Math.abs(g.scrollTop-s.g)>1)g.scrollTop=s.g; }
+  function expKey(){ try{ var q=window.__trig12; if(!q||!q.state)return "";
+      return String(q.state().cur); }catch(e){return "";} }
+  var lastCur=expKey();
+  ["render"].forEach(function(name){
+    var orig=window[name]; if(typeof orig!=="function"||orig.__scrollKeep)return;
+    var wrapped=function(){ var s=snap(),k0=expKey(),nav=(k0!==lastCur),r=orig.apply(this,arguments);
+      lastCur=expKey();
+      if(!nav&&lastCur===k0){ restore(s);
+        if(window.requestAnimationFrame)requestAnimationFrame(function(){restore(s);}); }
+      return r; };
+    wrapped.__scrollKeep=true; window[name]=wrapped; });
+  window.__scrollKeep={snap:snap,restore:restore};
+})();
+</script>
+<div class="wrap" style="padding-top:0"><div class="sub">构建号 <span id="buildIdFoot">trig12-20261221-r1</span> · <a href="trig.html" id="dirLinkFoot">返回目录</a></div></div>
+</body>
+</html>

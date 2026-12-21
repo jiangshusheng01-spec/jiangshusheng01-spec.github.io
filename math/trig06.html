@@ -79,6 +79,8 @@
   .feedback.good{ background:var(--good-soft); color:var(--good); }
   .feedback.bad{ background:var(--bad-soft); color:var(--bad); }
   .feedback.info{ background:var(--warn-soft); color:var(--warn); }
+  .feedback.next{ background:var(--accent-soft); color:var(--ink); }
+  a.btn{ text-decoration:none; display:inline-flex; align-items:center; }
   input[type=range]{ width:100%; height:44px; accent-color:var(--accent); }
   .paintbar{ display:flex; gap:6px; margin:8px 0; }
   .paintbar button{ flex:1; min-height:52px; border:2px solid var(--line); border-radius:10px;
@@ -99,6 +101,7 @@
 <div class="topbar">
   <span class="crumb" id="crumb">三角函数 · <b>第六节 性质</b></span>
   <span class="spacer"></span>
+  <a class="btn small" id="dirLink" href="trig.html">← 目录</a>
   <button class="btn small hidden" data-act="toggle-test" id="testBtn">测试模式</button>
   <button class="btn small" data-act="toggle-notes" id="notesBtn">实验手记</button>
   <button class="btn small" data-act="export" id="exportBtn">导出记录</button>
@@ -152,9 +155,11 @@ function fresh(){return{cur:"q1",test:false,notesOpen:false,hints:{},attempts:{}
  q1:{stage:0,shiftDeg:0,mismatch:null,claim:"",peaks:[],candidates:[],explain:"",sample:"",
      proofShift:"",proofVal:""},
  q2:{fn:"sin",mode:"sinAxis",sinAxis:null,sinCenter:null,cosAxis:null,cosCenter:null,
-     fSinAxis:"",fSinCenter:"",fCosAxis:"",fCosCenter:"",paritySin:"",parityCos:"",cropOrigin:"",cropAxis:""},
+     form:{sinAxisA:"",sinAxisK:"",sinCenterK:"",sinCenterY:"",cosAxisK:"",
+           cosCenterA:"",cosCenterK:"",cosCenterY:"",paritySinCoef:"",parityCosCoef:""},
+     paritySin:"",parityCos:"",cropOrigin:"",cropAxis:""},
  q3:{mode:"arcStart",arcStart:null,arcEnd:null,sinIncL:null,sinIncR:null,sinDecL:null,sinDecR:null,
-     cosDecL:null,cosDecR:null,cosIncL:null,cosIncR:null,fSin:"",fCos:"",union:""},
+     cosDecL:null,cosDecR:null,cosIncL:null,cosIncR:null,incForm:{lA:"",lK:"",rA:"",rK:""},fCos:"",union:""},
  q4:{stage:0,h:50,probedTop:false,probedBottom:false,maxExists:"",minExists:"",range:""},
  q5:{stage:0,curveAbs:[],periodAbs:"",whyAbs:"",curveSinAbs:[],farCand:"",mismatch:null,concl:"",farWhy:""},
  q6:{stage:0,mode:"curve",curve:[],axis1:null,axis2:null,center:null,incL:null,incR:null,
@@ -166,6 +171,9 @@ let S=fresh(); let snapshot=null;
 try{const raw=localStorage.getItem("trig06-v1"); if(raw){const p=JSON.parse(raw);
  if(p&&p.q1){ const f=fresh(); S=Object.assign(f,p);
   ["q1","q2","q3","q4","q5","q6","rt"].forEach(k=>{ S[k]=Object.assign(fresh()[k],p[k]||{}); });
+  S.q2.form=Object.assign(fresh().q2.form,(p.q2&&p.q2.form)||{});
+  S.q3.incForm=Object.assign(fresh().q3.incForm,(p.q3&&p.q3.incForm)||{});
+  S.q6.table=Object.assign(fresh().q6.table,(p.q6&&p.q6.table)||{});
   EXPS.forEach(e=>{ if(S.done[e.id]&&!e.steps.every((_,i)=>S.stepsDone[e.id+":"+i])){
    delete S.done[e.id]; S.legacyPending=true; } }); }}}catch(e){}
 function save(){ if(!S.test){try{localStorage.setItem("trig06-v1",JSON.stringify(S));}catch(e){}} }
@@ -301,6 +309,7 @@ function piLabel(k){ /* k 为 π/2 的倍数 */
 function axes(v,yticks){ let s="";
  const yAxisX=(v.x0<=0&&v.x1>=0)?X(v,0):v.gx;
  const xAxisY=(v.y0<=0&&v.y1>=0)?Y(v,0):v.bottom;
+ const hasOrigin=v.x0<=0&&v.x1>=0&&v.y0<=0&&v.y1>=0;
  for(let k=Math.ceil(v.x0/(Math.PI/2));k<=Math.floor(v.x1/(Math.PI/2));k++){
   const px=X(v,k*Math.PI/2);
   s+='<line x1="'+px.toFixed(1)+'" y1="'+v.top+'" x2="'+px.toFixed(1)+'" y2="'+v.bottom
@@ -313,10 +322,11 @@ function axes(v,yticks){ let s="";
  for(let k=Math.ceil(v.x0/(Math.PI/2));k<=Math.floor(v.x1/(Math.PI/2));k++){
   const x=k*Math.PI/2, px=X(v,x);
   s+='<line x1="'+px.toFixed(1)+'" y1="'+(xAxisY-5)+'" x2="'+px.toFixed(1)+'" y2="'+(xAxisY+5)+'" style="stroke:var(--ink)" stroke-width="1.6"/>'
-   +'<text x="'+px.toFixed(1)+'" y="'+(v.bottom+26)+'" font-size="13.5" text-anchor="middle" style="fill:var(--muted)">'+piLabel(k)+'</text>'; }
+   +((hasOrigin&&k===0)?"":'<text x="'+px.toFixed(1)+'" y="'+(v.bottom+26)+'" font-size="13.5" text-anchor="middle" style="fill:var(--muted)">'+piLabel(k)+'</text>'); }
  (yticks||[-1,0,1]).forEach(yv=>{ if(yv<v.y0||yv>v.y1) return;
   s+='<line x1="'+(yAxisX-5)+'" y1="'+Y(v,yv).toFixed(1)+'" x2="'+(yAxisX+5)+'" y2="'+Y(v,yv).toFixed(1)+'" style="stroke:var(--ink)" stroke-width="1.6"/>'
-   +'<text x="'+(yAxisX-10)+'" y="'+(Y(v,yv)+5).toFixed(1)+'" font-size="13.5" text-anchor="end" style="fill:var(--muted)">'+fmt(yv)+'</text>'; });
+   +((hasOrigin&&yv===0)?"":'<text x="'+(yAxisX-10)+'" y="'+(Y(v,yv)+5).toFixed(1)+'" font-size="13.5" text-anchor="end" style="fill:var(--muted)">'+fmt(yv)+'</text>'); });
+ if(hasOrigin) s+='<text x="'+(yAxisX-9).toFixed(1)+'" y="'+(xAxisY+19).toFixed(1)+'" font-size="13.5" text-anchor="end" style="fill:var(--muted);stroke:var(--card);stroke-width:3;paint-order:stroke">0</text>';
  s+='<text x="'+(v.gx+v.gw-2)+'" y="'+(xAxisY-12)+'" font-size="15" style="fill:var(--muted)">x</text>';
  s+='<text x="'+(yAxisX+9)+'" y="'+(v.top+4)+'" font-size="15" style="fill:var(--muted)">y</text>';
  return s; }
@@ -335,11 +345,16 @@ function marker(v,p,col,label){ if(!p) return "";
  const px=X(v,p[0]), flip=px>W-110;
  return '<circle cx="'+px.toFixed(1)+'" cy="'+Y(v,p[1]).toFixed(1)+'" r="10" fill="none" style="stroke:'+col+'" stroke-width="3"/>'
   +(label?'<text x="'+(flip?px-13:px+13).toFixed(1)+'" y="'+(Y(v,p[1])-10).toFixed(1)+'" font-size="13.5" font-weight="700"'
-    +(flip?' text-anchor="end"':"")+' style="fill:'+col+'">'+label+'</text>':""); }
-function vline(v,x,col,label,dy){ if(x==null) return "";
+    +(flip?' text-anchor="end"':"")+' style="fill:'+col+';stroke:var(--card);stroke-width:3.5;paint-order:stroke">'+label+'</text>':""); }
+function vline(v,x,col,label,dy,side){ if(x==null) return "";
+ const lx=side==="left"?X(v,x)-7:X(v,x)+7;
  return '<line x1="'+X(v,x).toFixed(1)+'" y1="'+v.top+'" x2="'+X(v,x).toFixed(1)+'" y2="'+v.bottom
   +'" style="stroke:'+col+'" stroke-width="2.6" stroke-dasharray="8 5"/>'
-  +(label?'<text x="'+(X(v,x)+7).toFixed(1)+'" y="'+(v.top+18+(dy||0))+'" font-size="13.5" font-weight="700" style="fill:'+col+'">'+label+'</text>':""); }
+  +(label?'<text x="'+lx.toFixed(1)+'" y="'+(v.top+18+(dy||0))+'" font-size="13.5" font-weight="700"'
+    +(side==="left"?' text-anchor="end"':"")
+    +' style="fill:'+col+';stroke:var(--card);stroke-width:3.5;paint-order:stroke">'+label+'</text>':""); }
+function graphTitle(txt){ return '<text x="24" y="25" font-size="16" font-weight="600"'
+ +' style="fill:var(--orig);stroke:var(--card);stroke-width:4;paint-order:stroke">'+txt+'</text>'; }
 function endDot(v,x,y,open){ return '<circle cx="'+X(v,x).toFixed(1)+'" cy="'+Y(v,y).toFixed(1)+'" r="7" '
  +(open?'style="fill:var(--card);stroke:var(--orig)"':'style="fill:var(--orig)"')+' stroke-width="3"/>'; }
 function svgWrap(inner,label){ return '<svg id="gridSvg" viewBox="0 0 '+W+' '+H+'" role="img" aria-label="'+label+'">'+inner+"</svg>"; }
@@ -350,20 +365,21 @@ function graphSVG(){ const id=S.cur, v=view();
  if(id==="rt"&&!S.test&&!S.done.rt&&!rtDueNow())
   return '<svg viewBox="0 0 '+W+' '+H+'" role="img" aria-label="复测未到期"><text x="60" y="120" font-size="20" font-weight="700" style="fill:var(--muted)">延迟复测还没到期，到期后题目才显示。</text></svg>';
  if(id==="q1"){ const q=S.q1, sh=q.shiftDeg*Math.PI/180;
-  let s='<text x="24" y="30" font-size="16" font-weight="600" style="fill:var(--orig)">蓝：原图　橙虚线：往右推的透明副本</text>';
+  let s=graphTitle('蓝：原图　橙虚线：往右推的透明副本');
   s+=axes(v)+fnPath(v,Math.sin,v.x0,v.x1,"var(--orig)",3.2);
   s+=fnPath(v,x=>Math.sin(x-sh),v.x0,v.x1,"var(--curve)",3,"9 6",0.9);
-  s+=marker(v,q.mismatch,"var(--target)","不重合处");
-  q.peaks.forEach(p=>{ s+=marker(v,p,"var(--target)","峰"); });
+  if(q.stage===0) s+=marker(v,q.mismatch,"var(--target)","不重合处");
+  if(q.stage===1) q.peaks.forEach(p=>{ s+=marker(v,p,"var(--target)","峰"); });
   return svgWrap(s,"平移副本对照"); }
  if(id==="q2"){ const q=S.q2, fn=q.fn==="sin"?Math.sin:Math.cos;
-  let s='<text x="24" y="30" font-size="16" font-weight="600" style="fill:var(--orig)">当前图象：y='+(q.fn==="sin"?"sin x":"cos x")+'</text>';
+  let s=graphTitle('当前图象：y='+(q.fn==="sin"?"sin x":"cos x"));
   s+=axes(v)+fnPath(v,fn,v.x0,v.x1,"var(--orig)",3.2);
   if(q.fn==="sin"){ s+=vline(v,q.sinAxis,"var(--target)","轴"); s+=marker(v,q.sinCenter,"var(--curve)","中心"); }
   else { s+=vline(v,q.cosAxis,"var(--target)","轴"); s+=marker(v,q.cosCenter,"var(--curve)","中心"); }
   return svgWrap(s,"对称轴与对称中心"); }
  if(id==="q3"){ const q=S.q3, CX=128,CY=252,R=104;
-  let s='<text x="24" y="30" font-size="16" font-weight="600" style="fill:var(--orig)">左：单位圆　右：图象</text>';
+  const showCos=/^cos/.test(q.mode);
+  let s=graphTitle('左：单位圆　右：y='+(showCos?'cos x':'sin x'));
   s+='<line x1="'+(CX-R-20)+'" y1="'+CY+'" x2="'+(CX+R+20)+'" y2="'+CY+'" style="stroke:var(--ink)" stroke-width="1.4"/>';
   s+='<line x1="'+CX+'" y1="'+(CY-R-20)+'" x2="'+CX+'" y2="'+(CY+R+20)+'" style="stroke:var(--ink)" stroke-width="1.4"/>';
   s+='<circle cx="'+CX+'" cy="'+CY+'" r="'+R+'" fill="none" style="stroke:var(--line)" stroke-width="1.8"/>';
@@ -378,17 +394,15 @@ function graphSVG(){ const id=S.cur, v=view();
    const px=CX+p[0]*R, py=CY-p[1]*R;
    const lx=CX+p[0]*(R+16), ly=CY-p[1]*(R+16)+5;
    const anchor=p[0]>0.35?"start":(p[0]<-0.35?"end":"middle");
-   s+='<line x1="'+CX+'" y1="'+CY+'" x2="'+px.toFixed(1)+'" y2="'+py.toFixed(1)+'" style="stroke:var(--target)" stroke-width="2" stroke-dasharray="5 4"/>'
-    +'<circle cx="'+px.toFixed(1)+'" cy="'+py.toFixed(1)+'" r="8" style="fill:var(--target)"/>'
-    +'<text x="'+lx.toFixed(1)+'" y="'+ly.toFixed(1)+'" font-size="13" font-weight="700" text-anchor="'+anchor+'" style="fill:var(--target)">'+lab+'</text>'; });
-  const showCos=/^cos/.test(q.mode);
+   s+='<circle cx="'+px.toFixed(1)+'" cy="'+py.toFixed(1)+'" r="8" style="fill:var(--target)"/>'
+    +'<text x="'+lx.toFixed(1)+'" y="'+ly.toFixed(1)+'" font-size="13" font-weight="700" text-anchor="'+anchor+'" style="fill:var(--target);stroke:var(--card);stroke-width:3.5;paint-order:stroke">'+lab+'</text>'; });
   s+=axes(v)+fnPath(v,showCos?Math.cos:Math.sin,v.x0,v.x1,"var(--orig)",3.2);
-  [["sinIncL","增左",0],["sinIncR","增右",0],["sinDecL","减左",22],["sinDecR","减右",22],
-   ["cosDecL","减左",0],["cosDecR","减右",0],["cosIncL","增左",22],["cosIncR","增右",22]].forEach(([key,lab,dy])=>{
-   if(q[key]!=null&&((/^cos/.test(key))===showCos)) s+=vline(v,q[key],"var(--curve)",lab,dy); });
+  [["sinIncL","增左","left"],["sinIncR","增右","right"],["sinDecL","减左","left"],["sinDecR","减右","right"],
+   ["cosDecL","减左","left"],["cosDecR","减右","right"],["cosIncL","增左","left"],["cosIncR","增右","right"]].forEach(([key,lab,side])=>{
+   if(q[key]!=null&&((/^cos/.test(key))===showCos)) s+=vline(v,q[key],"var(--curve)",lab,0,side); });
   return svgWrap(s,"沿圆标单调"); }
  if(id==="q4"){ const q=S.q4, win=Q4WIN[Math.min(2,q.stage)];
-  let s='<text x="24" y="30" font-size="16" font-weight="600" style="fill:var(--orig)">窗口：x 在 '+win.label+' 内的 y=sin x（空心端点不在图象上）</text>';
+  let s=graphTitle('窗口：x 在 '+win.label+' 内的 y=sin x（空心端点不在图象上）');
   s+=axes(v,[0,1])+fnPath(v,Math.sin,win.a,win.b,"var(--orig)",3.6);
   s+=endDot(v,win.a,Math.sin(win.a),win.aOpen)+endDot(v,win.b,Math.sin(win.b),win.bOpen);
   const hy=q.h/100;
@@ -397,35 +411,35 @@ function graphSVG(){ const id=S.cur, v=view();
    +'<text x="'+(v.gx+v.gw-118)+'" y="'+(Y(v,hy)-10).toFixed(1)+'" font-size="14" font-weight="700" style="fill:var(--curve)">高度线 y='+fmt(hy)+'</text>';
   return svgWrap(s,"开窗找最值"); }
  if(id==="q5"){ const q=S.q5; let s="";
-  if(q.stage===0){ s+='<text x="24" y="30" font-size="16" font-weight="600" style="fill:var(--orig)">灰蓝虚线：y=sin x　橙：你构造的图</text>';
+  if(q.stage===0){ s+=graphTitle('灰蓝虚线：y=sin x　橙：你构造的图');
    s+=axes(v)+fnPath(v,Math.sin,v.x0,v.x1,"var(--predict)",2.2,"7 5",0.75)+ptsPath(v,q.curveAbs,"var(--curve)"); }
-  else { s+='<text x="24" y="30" font-size="16" font-weight="600" style="fill:var(--orig)">灰蓝虚线：右半的正弦形状　橙：你构造的图</text>';
+  else { s+=graphTitle('灰蓝虚线：右半的正弦形状　橙：你构造的图');
    s+=axes(v)+fnPath(v,Math.sin,0,2*Math.PI,"var(--predict)",2.2,"7 5",0.75)+ptsPath(v,q.curveSinAbs,"var(--curve)");
    if(q.stage===2&&q.mismatch){ const x0=q.mismatch[0];
     s+=marker(v,[x0,Math.sin(Math.abs(x0))],"var(--target)","原点附近")
      +marker(v,[x0+2*Math.PI,Math.sin(Math.abs(x0+2*Math.PI))],"var(--target)","平移后"); } }
   return svgWrap(s,"构造新函数"); }
  if(id==="q6"){ const q=S.q6; let s="";
-  if(q.stage===0){ s+='<text x="24" y="30" font-size="16" font-weight="600" style="fill:var(--orig)">蓝粗线：给出的正弦一段　橙：你补的图</text>';
+  if(q.stage===0){ s+=graphTitle('蓝粗线：给出的正弦一段　橙：你补的图');
    s+=axes(v)+fnPath(v,Math.sin,0,Math.PI,"var(--orig)",5,null,0.85)
     +ptsPath(v,q.curve,"var(--curve)");
    s+=vline(v,q.axis1,"var(--target)","轴一")+vline(v,q.axis2,"var(--target)","轴二")
     +marker(v,q.center,"var(--curve)","中心")
-    +vline(v,q.incL,"#0e7490","增左",22)+vline(v,q.incR,"#0e7490","增右",22); }
-  else if(q.stage===1){ s+='<text x="24" y="30" font-size="16" font-weight="600" style="fill:var(--orig)">空白坐标：画开区间上的图象，两端空心</text>';
+    +vline(v,q.incL,"#0e7490","增左",22,"left")+vline(v,q.incR,"#0e7490","增右",22,"right"); }
+  else if(q.stage===1){ s+=graphTitle('空白坐标：画开区间上的图象，两端空心');
    s+=axes(v)+ptsPath(v,q.curveB,"var(--curve)")+marker(v,q.minPt,"var(--target)","最小值点"); }
   else return '<svg viewBox="0 0 '+W+' '+H+'" role="img" aria-label="默写性质表">'
    +'<text x="60" y="120" font-size="20" font-weight="700" style="fill:var(--muted)">出口 C：不看图，默写性质表。</text></svg>';
   return svgWrap(s,"出口"); }
  const q=S.rt; let s="";
  if(q.stage===0){ const sh=2*Math.PI/3;
-  s+='<text x="24" y="30" font-size="16" font-weight="600" style="fill:var(--orig)">蓝：y=sin x　两标记点同高</text>';
+  s+=graphTitle('蓝：y=sin x　两标记点同高');
   s+=axes(v)+fnPath(v,Math.sin,v.x0,v.x1,"var(--orig)",3.2);
   s+=marker(v,[Math.PI/6,0.5],"var(--curve)","甲")+marker(v,[5*Math.PI/6,0.5],"var(--curve)","乙");
   if(q.mismatch){ const x0=q.mismatch[0];
    s+=marker(v,[x0,Math.sin(x0)],"var(--target)","平移前")
     +marker(v,[x0+sh,Math.sin(x0+sh)],"var(--target)","平移后"); } }
- else { s+='<text x="24" y="30" font-size="16" font-weight="600" style="fill:var(--orig)">空白坐标：画上移后的图象</text>';
+ else { s+=graphTitle('空白坐标：画上移后的图象');
   s+=axes(v,[1,2,3])+ptsPath(v,q.curve7,"var(--curve)")+marker(v,q.center7,"var(--target)","中心"); }
  return svgWrap(s,"延迟复测"); }
 const CAPTIONS={q1:"把透明副本往右推，逐处核对两图是否重合。",
@@ -441,6 +455,7 @@ const CAPTIONS={q1:"把透明副本往右推，逐处核对两图是否重合。
    最低证据透明：至少 curveMinPts 点且相邻落点横坐标间隔不超过 π/3，
    面板与反馈都明示，关键点之间必须有中间点才看得出弯曲。 */
 const POS_TOL=0.26;
+const CENTER_Y_TOL=0.12; /* 对称中心纵坐标：偏离横轴超过此值不通过，近轴吸附到轴上 */
 function curveMinPts(x0,x1){ return Math.ceil((x1-x0)/(Math.PI/3))+1; }
 function piFrac(x){ const n=Math.round(x/Math.PI*24);
  if(n===0) return "0";
@@ -487,9 +502,9 @@ function isBase(x,base,step,tol){ const r=((x-base)%step+step)%step;
  return Math.min(r,step-r)<=(tol||POS_TOL); }
 function intervalOk(l,r,base){ if(l==null||r==null) return false;
  return Math.abs((r-l)-Math.PI)<=POS_TOL&&isBase(l,base,2*Math.PI); }
-function shiftLabel(deg){ const m={30:"π/6",60:"π/3",90:"π/2",120:"2π/3",150:"5π/6",180:"π",
- 210:"7π/6",240:"4π/3",270:"3π/2",300:"5π/3",330:"11π/6",360:"2π",540:"3π",720:"4π"};
- return m[String(deg)]?deg+"°（"+m[String(deg)]+"）":deg+"°"; }
+function shiftLabel(deg){ if(!deg) return "0";
+ const n=Math.round(deg/30), g=(a,b)=>b?g(b,a%b):a, d=g(n,6), num=n/d, den=6/d;
+ return den===1?(num===1?"π":num+"π"):(num===1?"π/"+den:num+"π/"+den); }
 /* ---------- panels ---------- */
 function drawGuide(x0,x1,extra){ return '<div class="sub">画法：逐点点击落点，或按住拖画连续落点；'
  +'至少落 '+curveMinPts(x0,x1)+' 点，相邻落点横坐标间隔不超过 π/3（关键点之间要有中间点），'
@@ -500,6 +515,7 @@ function symBar(){ return '<div class="symbar" aria-label="数学符号键盘">'
  +'<div class="sub">先点输入框，再点符号键插入；也可以直接打字或用笔写。</div>'; }
 function txtInput(path,val,width){ return '<input class="txt-input" type="text" data-input="'+path
  +'" value="'+esc(val)+'" style="width:'+(width||150)+'px" autocomplete="off">'; }
+function coefInput(path,val){ return txtInput(path,val,76); }
 function panelQ1(){ const q=S.q1;
  let h='<h2>实验一 假周期</h2>'+progressHTML("q1");
  h+='<div class="known">首问：把透明副本往右推。碰巧有两个点对上，就能说整张图重合吗？</div>';
@@ -552,21 +568,28 @@ function panelQ2(){ const q=S.q2;
   h+='<div class="sub">先把四处摆全，再写一般形式。</div>';
   h+='<div class="inrow"><button class="btn primary" data-act="q2-check">提交摆放与判断</button></div>';
   return h+fbHTML()+hintHTML("q2"); }
- h+='<h3>写出一般形式（k 为整数）</h3>';
- h+='<div class="inrow"><span>正弦的对称轴：</span></div>';
- h+=chipRow("q2.fSinAxis",q.fSinAxis,[["a","x=kπ"],["b","x=π/2+kπ"],["c","x=π/4+kπ"]]);
- h+='<div class="inrow"><span>正弦的对称中心：</span></div>';
- h+=chipRow("q2.fSinCenter",q.fSinCenter,[["a","(π/2+kπ, 0)"],["b","(kπ, 1)"],["c","(kπ, 0)"]]);
- h+='<div class="inrow"><span>余弦的对称轴：</span></div>';
- h+=chipRow("q2.fCosAxis",q.fCosAxis,[["a","x=kπ"],["b","x=π/2+kπ"],["c","x=π/4+kπ/2"]]);
- h+='<div class="inrow"><span>余弦的对称中心：</span></div>';
- h+=chipRow("q2.fCosCenter",q.fCosCenter,[["a","(kπ, 0)"],["b","(π/2+kπ, 0)"],["c","(π/2+kπ, 1)"]]);
- if(!q.fSinAxis||!q.fSinCenter||!q.fCosAxis||!q.fCosCenter){
-  h+='<div class="sub">先选完四条一般形式，再判断奇偶与裁剪。</div>';
+ const f=q.form;
+ h+='<h3>亲手写一般形式（k 为整数）</h3>'
+  +'<div class="sub">系数格只填数，可以写分数；π 与 k 已印在式子里。把你摆的位置按同样的间隔向两边排，系数由你定。</div>';
+ h+='<div class="inrow"><span>正弦的对称轴：x =</span>'+coefInput("q2.form.sinAxisA",f.sinAxisA)
+  +'<span>π +</span>'+coefInput("q2.form.sinAxisK",f.sinAxisK)+'<span>kπ</span></div>';
+ h+='<div class="inrow"><span>正弦的对称中心：(</span>'+coefInput("q2.form.sinCenterK",f.sinCenterK)
+  +'<span>kπ ,</span>'+coefInput("q2.form.sinCenterY",f.sinCenterY)+'<span>)</span></div>';
+ h+='<div class="inrow"><span>余弦的对称轴：x =</span>'+coefInput("q2.form.cosAxisK",f.cosAxisK)+'<span>kπ</span></div>';
+ h+='<div class="inrow"><span>余弦的对称中心：(</span>'+coefInput("q2.form.cosCenterA",f.cosCenterA)
+  +'<span>π +</span>'+coefInput("q2.form.cosCenterK",f.cosCenterK)+'<span>kπ ,</span>'
+  +coefInput("q2.form.cosCenterY",f.cosCenterY)+'<span>)</span></div>';
+ h+=symBar();
+ const formKeys=["sinAxisA","sinAxisK","sinCenterK","sinCenterY","cosAxisK","cosCenterA","cosCenterK","cosCenterY"];
+ if(formKeys.some(k=>!String(f[k]).trim())){
+  h+='<div class="sub">先把四条一般形式的系数格填完，再写奇偶的代数式。</div>';
   h+='<div class="inrow"><button class="btn primary" data-act="q2-check">提交摆放与判断</button></div>';
   return h+fbHTML()+hintHTML("q2"); }
- h+='<h3>奇偶与裁剪</h3>';
- h+='<div class="inrow"><span>关于原点的操作看正弦、关于纵轴的操作看余弦：y=sin x 是</span></div>';
+ h+='<h3>奇偶：先写代数式，再下结论</h3>';
+ h+='<div class="inrow"><span>sin(−x) =</span>'+coefInput("q2.form.paritySinCoef",f.paritySinCoef)
+  +'<span>sin x　　cos(−x) =</span>'+coefInput("q2.form.parityCosCoef",f.parityCosCoef)
+  +'<span>cos x</span></div>';
+ h+='<div class="inrow"><span>对照图象：关于原点对称的是正弦、关于纵轴对称的是余弦。y=sin x 是</span></div>';
  h+=chipRow("q2.paritySin",q.paritySin,[["even","偶函数"],["odd","奇函数"],["neither","非奇非偶"]]);
  h+='<div class="inrow"><span>y=cos x 是</span></div>';
  h+=chipRow("q2.parityCos",q.parityCos,[["odd","奇函数"],["neither","非奇非偶"],["even","偶函数"]]);
@@ -592,9 +615,12 @@ function panelQ3(){ const q=S.q3;
  if(placed<10){ h+='<div class="sub">先把弧与四段区间的端点标全，再写一般形式。</div>';
   h+='<div class="inrow"><button class="btn primary" data-act="q3-check">提交弧、区间与判断</button></div>';
   return h+fbHTML()+hintHTML("q3"); }
- h+='<div class="inrow"><span>正弦增区间的一般形式（k 为整数）：</span></div>';
- h+=chipRow("q3.fSin",q.fSin,
-  [["a","[2kπ, π+2kπ]"],["b","[−π/2+2kπ, π/2+2kπ]"],["c","[π/2+2kπ, 3π/2+2kπ]"]]);
+ const g=q.incForm;
+ h+='<div class="inrow"><span>亲手写正弦增区间的一般形式（k 为整数，系数格只填数，可以写分数）：</span></div>';
+ h+='<div class="inrow"><span>[</span>'+coefInput("q3.incForm.lA",g.lA)+'<span>π +</span>'
+  +coefInput("q3.incForm.lK",g.lK)+'<span>kπ ,</span>'+coefInput("q3.incForm.rA",g.rA)
+  +'<span>π +</span>'+coefInput("q3.incForm.rK",g.rK)+'<span>kπ ]</span></div>';
+ h+=symBar();
  h+='<div class="inrow"><span>余弦从 x=2kπ 起，接下来一整圈内：</span></div>';
  h+=chipRow("q3.fCos",q.fCos,
   [["a","先增后减"],["b","一直递减"],["c","先减后增"]]);
@@ -747,7 +773,7 @@ const PANELS={q1:panelQ1,q2:panelQ2,q3:panelQ3,q4:panelQ4,q5:panelQ5,q6:panelQ6,
 function notesHTML(){
  const lines={
   q1:S.done.q1?"实验一：零点对齐不算周期；峰到相邻峰定最小正周期，整图逐点重合才算；证明已写。":"实验一：待完成",
-  q2:S.done.q2?"实验二：正弦轴与中心、余弦轴与中心各成一族；裁剪定义域后重新检查。":"实验二：待完成",
+  q2:S.done.q2?"实验二：轴与中心一般形式已亲手写出，奇偶代数式已互证；裁剪定义域后重新检查。":"实验二：待完成",
   q3:S.done.q3?"实验三：上升弧投影成增区间；分开的增区间并集不整体递增。":"实验三：待完成",
   q4:S.done.q4?"实验四：开窗后最值可能取不到，值域端点开闭随窗口变。":"实验四：待完成",
   q5:S.done.q5?"实验五：翻半波缩短周期；复制右半在全轴无正周期。":"实验五：待完成",
@@ -766,12 +792,13 @@ function render(){
  const tb=$("#testBtn"); tb.textContent=S.test?"退出测试模式（家长）":"测试模式（家长）";
  tb.classList.toggle("hidden",!(parentEntry||parentRevealed||S.test));
  $("#exportBtn").disabled=exitLocked(); $("#notesBtn").disabled=exitLocked();
+ $("#dirLink").classList.toggle("hidden",exitLocked());
  save(); }
 function getPath(path){ return path.split(".").reduce((o,k)=>o[k],S); }
 function setPath(path,v){ const ks=path.split("."); let o=S;
  for(let i=0;i<ks.length-1;i++) o=o[ks[i]]; o[ks[ks.length-1]]=v; }
 function onEdit(path){
- if(FB.cls==="good") FB={cls:"",txt:""};
+ if(FB.cls==="good"||FB.cls==="next") FB={cls:"",txt:""};
  if(path.endsWith(".mode")||path.endsWith(".fn")) return;
  const top=path.split(".")[0];
  if(top==="q6") revoke("q6",Math.min(2,S.q6.stage));
@@ -792,6 +819,31 @@ const TABLE_ANS={
  cosPeriod:["2π"], cosAxis:["kπ"], cosCenter:["(π/2+kπ,0)","(kπ+π/2,0)","π/2+kπ,0","kπ+π/2,0"],
  cosParity:["偶函数","偶"],
  cosDec:["[2kπ,π+2kπ]","[2kπ,2kπ+π]"]};
+/* 结构化系数格判分：只填数（整数/小数/分数），认等价写法与等价代表元，
+   如轴的常数项取相差整数倍 π 的代表、k 的系数取正负同族。 */
+function parseCoef(t){ const v=String(t==null?"":t).trim().replace(/−/g,"-").replace(/\s+/g,"");
+ if(!v) return null;
+ const m=v.match(/^(-?\d+(?:\.\d+)?|-?\.\d+)(?:\/(\d+(?:\.\d+)?))?$/);
+ if(!m) return NaN; const d=m[2]?parseFloat(m[2]):1;
+ return d?parseFloat(m[1])/d:NaN; }
+function coefMod(v,target,mod){ if(v==null||isNaN(v)) return false;
+ const r=((v-target)%mod+mod)%mod; return r<1e-9||mod-r<1e-9; }
+function slotState(vals){ if(vals.some(v=>!String(v==null?"":v).trim())) return "empty";
+ if(vals.some(v=>isNaN(parseCoef(v)))) return "fmt"; return ""; }
+function q2FormOk(q){ const f=q.form;
+ return coefMod(parseCoef(f.sinAxisA),0.5,1)&&Math.abs(Math.abs(parseCoef(f.sinAxisK))-1)<1e-9
+  &&Math.abs(Math.abs(parseCoef(f.sinCenterK))-1)<1e-9&&parseCoef(f.sinCenterY)===0
+  &&Math.abs(Math.abs(parseCoef(f.cosAxisK))-1)<1e-9
+  &&coefMod(parseCoef(f.cosCenterA),0.5,1)&&Math.abs(Math.abs(parseCoef(f.cosCenterK))-1)<1e-9
+  &&parseCoef(f.cosCenterY)===0; }
+function q2ParityOk(q){ return parseCoef(q.form.paritySinCoef)===-1
+ &&parseCoef(q.form.parityCosCoef)===1; }
+function q3IncOk(q){ const g=q.incForm, lA=parseCoef(g.lA), rA=parseCoef(g.rA),
+  lK=parseCoef(g.lK), rK=parseCoef(g.rK);
+ return coefMod(lA,-0.5,2)&&Math.abs(rA-lA-1)<1e-9&&lK===rK&&Math.abs(Math.abs(lK)-2)<1e-9; }
+function legacyEvidenceCheck(){ /* 旧档缺手写一般形式/代数式证据，待补验 */
+ if(S.done.q2&&!(q2FormOk(S.q2)&&q2ParityOk(S.q2))){ revokeFrom("q2",0); S.legacyPending=true; }
+ if(S.done.q3&&!q3IncOk(S.q3)){ revokeFrom("q3",0); S.legacyPending=true; } }
 const ACTS={
  "toggle-test":()=>{ if(!S.test){ if(!(parentEntry||parentRevealed)) return;
     snapshot=JSON.stringify(S); S.test=true;
@@ -817,7 +869,7 @@ const ACTS={
   else if(q.claim!=="no")
    fb("bad","判断不对：零点对齐了，但你标的那处两图分开，整图重合了吗？");
   else { markDone("q1",0); q.stage=1; q.shiftDeg=0;
-   fb("good","对：零点对齐、峰谷相反，这个位移不是周期。接下来追踪峰。"); } },
+   fb("next","这一步对了：零点对齐、峰谷相反，这个位移不是周期。下一步：追踪峰。"); } },
  "q1-saveCand":()=>{ const q=S.q1;
   if(q.shiftDeg===0){ fb("bad","先推副本：位移为零不算候选。"); return; }
   if(q.candidates.includes(q.shiftDeg)){ fb("bad","这个位移已经保存过，换一个再保存。"); return; }
@@ -836,11 +888,11 @@ const ACTS={
   else if(q.explain!=="peak")
    fb("bad","理由不对：周期平移必须把峰送到哪里？");
   else { markDone("q1",1); q.stage=2;
-   fb("good","对：峰到相邻峰定最小正周期，更大的整圈位移也是周期。"); } },
+   fb("next","这一步对了：峰到相邻峰定最小正周期，更大的整圈位移也是周期。下一步：判断样本证据。"); } },
  "q1-check2":()=>{ if(S.q1.sample!=="guess")
    fb("bad","判断不对：样本点重合与整图逐点重合，哪个才是周期的定义？");
   else { markDone("q1",2); S.q1.stage=3;
-   fb("good","对：样本重合只作猜想，整图重合才承认周期。最后把证明写下来。"); } },
+   fb("next","这一步对了：样本重合只作猜想，整图重合才承认周期。下一步：把证明写下来。"); } },
  "q1-check3":()=>{ const q=S.q1;
   if(!q.proofShift.trim()||!q.proofVal.trim())
    fb("bad","先填完：证明的位移与反例值都要写。");
@@ -857,14 +909,28 @@ const ACTS={
    fb("bad","先摆全：正弦与余弦各一条轴、一个中心。");
   else if(!isBase(q.sinAxis,Math.PI/2,Math.PI))
    fb("bad","正弦的轴摆得不对：轴应经过峰或谷，折叠后两边重合。");
-  else if(!isBase(q.sinCenter[0],0,Math.PI)||Math.abs(q.sinCenter[1])>POS_TOL)
+  else if(!isBase(q.sinCenter[0],0,Math.PI))
    fb("bad","正弦的中心摆得不对：绕中心转半圈，图象应与自身重合。");
+  else if(Math.abs(q.sinCenter[1])>CENTER_Y_TOL)
+   fb("bad","正弦的中心纵坐标偏离横轴太多：对称中心落在横轴上，把它放到横轴上再交。");
   else if(!isBase(q.cosAxis,0,Math.PI))
    fb("bad","余弦的轴摆得不对：轴应经过峰或谷。");
-  else if(!isBase(q.cosCenter[0],Math.PI/2,Math.PI)||Math.abs(q.cosCenter[1])>POS_TOL)
+  else if(!isBase(q.cosCenter[0],Math.PI/2,Math.PI))
    fb("bad","余弦的中心摆得不对：绕中心转半圈逐点核对。");
-  else if(q.fSinAxis!=="b"||q.fSinCenter!=="c"||q.fCosAxis!=="a"||q.fCosCenter!=="b")
-   fb("bad","一般形式不对：把你摆的位置按同样的间隔向两边排，再对照选项。");
+  else if(Math.abs(q.cosCenter[1])>CENTER_Y_TOL)
+   fb("bad","余弦的中心纵坐标偏离横轴太多：对称中心落在横轴上，把它放到横轴上再交。");
+  else if(slotState(["sinAxisA","sinAxisK","sinCenterK","sinCenterY","cosAxisK","cosCenterA","cosCenterK","cosCenterY"].map(k=>q.form[k]))==="empty")
+   fb("bad","先填完：四条一般形式的系数格都要填。");
+  else if(slotState(["sinAxisA","sinAxisK","sinCenterK","sinCenterY","cosAxisK","cosCenterA","cosCenterK","cosCenterY"].map(k=>q.form[k]))==="fmt")
+   fb("bad","格式不对：系数格只填数，可以写分数，π 与 k 不要写进格里。");
+  else if(!q2FormOk(q))
+   fb("bad","一般形式不对：把你摆的位置按同样的间隔向两边排，逐格核对常数项与 k 的系数。");
+  else if(slotState([q.form.paritySinCoef,q.form.parityCosCoef])==="empty")
+   fb("bad","先填完：sin(−x) 与 cos(−x) 的系数格都要填。");
+  else if(slotState([q.form.paritySinCoef,q.form.parityCosCoef])==="fmt")
+   fb("bad","格式不对：系数格只填数。");
+  else if(!q2ParityOk(q))
+   fb("bad","代数式不对：把 −x 代入，与原来的 sin x、cos x 逐个比较符号。");
   else if(q.paritySin!=="odd"||q.parityCos!=="even")
    fb("bad","奇偶判断不对：关于原点对称与关于纵轴对称，分别对应哪种函数？");
   else if(q.cropOrigin!=="nodomain")
@@ -887,8 +953,14 @@ const ACTS={
    fb("bad","余弦减区间不对：从峰出发，水平坐标先怎样变？");
   else if(!intervalOk(q.cosIncL,q.cosIncR,Math.PI))
    fb("bad","余弦增区间不对：减区间之后紧接着的半圈怎样变？");
-  else if(q.fSin!=="b"||q.fCos!=="c")
-   fb("bad","一般形式不对：对照你标的区间端点向两边平移整圈。");
+  else if(slotState([q.incForm.lA,q.incForm.lK,q.incForm.rA,q.incForm.rK])==="empty")
+   fb("bad","先填完：增区间一般形式的系数格都要填。");
+  else if(slotState([q.incForm.lA,q.incForm.lK,q.incForm.rA,q.incForm.rK])==="fmt")
+   fb("bad","格式不对：系数格只填数，可以写分数，π 与 k 不要写进格里。");
+  else if(!q3IncOk(q))
+   fb("bad","一般形式不对：对照你标的增区间端点向两边平移整圈，逐格核对。");
+  else if(q.fCos!=="c")
+   fb("bad","余弦单调判断不对：从峰出发先怎样变，再怎样变？");
   else if(q.union!=="no")
    fb("bad","并集判断不对：取前段末尾与后段开头两点比较高度，还递增吗？");
   else { markDone("q3",0); markDone("q3",1); markDone("q3",2);
@@ -906,8 +978,8 @@ const ACTS={
   else { markDone("q4",q.stage); q.stage++;
    q.h=50; q.probedTop=false; q.probedBottom=false;
    q.maxExists=""; q.minExists=""; q.range="";
-   fb("good",q.stage>=3?"对：三个窗口查完，无最大值与无最小值都来自端点取不到。"
-    :"对：这个窗口查完了，换下一个窗口重新反查。"); } },
+   if(q.stage>=3) fb("good","对：三个窗口查完，无最大值与无最小值都来自端点取不到。");
+   else fb("next","窗口 "+q.stage+" 查完了。下一步：窗口 "+(q.stage+1)+" 重新用高度线反查。"); } },
  "q5-clearAbs":()=>{ S.q5.curveAbs=[]; onEdit("q5.curveAbs"); },
  "q5-check0":()=>{ const q=S.q5;
   const err=curveErr(q.curveAbs,x=>Math.abs(Math.sin(x)),0,2*Math.PI);
@@ -915,7 +987,7 @@ const ACTS={
   else if(q.periodAbs!=="c"||q.whyAbs!=="peak")
    fb("bad","周期判断不对：翻上去以后，峰每隔多远重复一次？");
   else { markDone("q5",0); q.stage=1;
-   fb("good","对：负半波翻上，峰的间隔减半，周期随之减半。"); } },
+   fb("next","这一步对了：负半波翻上，峰的间隔减半，周期随之减半。下一步：右半复制到左。"); } },
  "q5-clearSinAbs":()=>{ S.q5.curveSinAbs=[]; onEdit("q5.curveSinAbs"); },
  "q5-check1":()=>{ const q=S.q5;
   const err=curveErr(q.curveSinAbs,x=>Math.sin(Math.abs(x)),-2*Math.PI,2*Math.PI);
@@ -923,7 +995,7 @@ const ACTS={
   else if(q.farCand!=="b")
    fb("bad","候选不对：远右段就是正弦形状，整圈位移才与自己重合。");
   else { markDone("q5",1); q.stage=2;
-   fb("good","构造对了。拿这个候选位移回查原点附近。"); } },
+   fb("next","构造对了。下一步：拿这个候选位移回查原点附近。"); } },
  "q5-check2":()=>{ const q=S.q5;
   if(!q.mismatch) fb("bad","先标回查点：在原点左侧点一个位置。");
   else { const x0=q.mismatch[0];
@@ -946,12 +1018,12 @@ const ACTS={
   else if(!isBase(q.axis1,Math.PI/2,Math.PI)||!isBase(q.axis2,Math.PI/2,Math.PI)
     ||Math.abs(Math.abs(q.axis2-q.axis1)-Math.PI)>POS_TOL)
    fb("bad","两条轴不对：都要经过峰或谷，且相邻、中间不隔另一条轴。");
-  else if(!isBase(q.center[0],0,Math.PI)||Math.abs(q.center[1])>POS_TOL)
+  else if(!isBase(q.center[0],0,Math.PI)||Math.abs(q.center[1])>CENTER_Y_TOL)
    fb("bad","中心不对：绕它转半圈，图象应与自身重合。");
   else if(!intervalOk(q.incL,q.incR,-Math.PI/2))
    fb("bad","增区间不对：要一整段从谷走到相邻的峰。");
   else { markDone("q6",0); q.stage=1; q.mode="curve";
-   fb("good","A 通过。B 改画余弦并注意开区间。"); } },
+   fb("next","A 通过。下一步：B 改画余弦并注意开区间。"); } },
  "q6-clearB":()=>{ S.q6.curveB=[]; S.q6.minPt=null; S.q6.mode="curve"; onEdit("q6.curveB"); },
  "q6-checkB":()=>{ const q=S.q6;
   if(q.curveB.some(p=>p[0]<=1e-9||p[0]>=2*Math.PI-1e-9))
@@ -966,7 +1038,7 @@ const ACTS={
    else if(q.rangeB!=="c")
     fb("bad","值域不对：下端取到、上端只是逼近，区间开闭怎样写？");
    else { markDone("q6",1); q.stage=2; q.mode="curve";
-    fb("good","B 通过：最小值在区间内部取到，最大值取不到。C 默写性质表。"); } } },
+    fb("next","B 通过：最小值在区间内部取到，最大值取不到。下一步：C 默写性质表。"); } } },
  "q6-checkC":()=>{ const q=S.q6, empty=[],fmtBad=[],wrong=[];
   TABLE_ROWS.forEach(([fn,cells])=>cells.forEach(([key,lab])=>{
    const v=q.table[key]||"";
@@ -987,13 +1059,13 @@ const ACTS={
    else if(q.concl!=="counter")
     fb("bad","结论不对：平移后有一处高度不同，这个候选位移还能是周期吗？");
    else { markDone("rt",0); q.stage=1; q.mode="curve";
-    fb("good","隔日通过：一个反例排除假周期。"); } } },
+    fb("next","隔日通过：一个反例排除假周期。隔周到期后再回来。"); } } },
  "rt-clear7":()=>{ S.rt.curve7=[]; S.rt.center7=null; S.rt.mode="curve"; onEdit("rt.curve7"); },
  "rt-check1":()=>{ const q=S.rt;
   const err=curveErr(q.curve7,x=>2+Math.sin(x),0,2*Math.PI);
   if(err) fb("bad",err);
   else if(!q.center7) fb("bad","先标全：一个对称中心要标出来。");
-  else if(!isBase(q.center7[0],0,Math.PI)||Math.abs(q.center7[1]-2)>POS_TOL)
+  else if(!isBase(q.center7[0],0,Math.PI)||Math.abs(q.center7[1]-2)>CENTER_Y_TOL)
    fb("bad","中心位置不对：中心跟着图象一起上移，纵坐标是多少？");
   else if(q.period7!=="same")
    fb("bad","周期判断不对：整图上移改变重复间隔了吗？");
@@ -1066,10 +1138,11 @@ document.addEventListener("click",ev=>{
    else fb("bad","已经点了两个峰，再点一次已标的峰可删掉重选。");
    onEdit("q1.peaks"); } }
  else if(id==="q2"){ const q=S.q2;
+  const pc=Math.abs(p[1])<=CENTER_Y_TOL?[p[0],0]:p;
   if(q.mode==="sinAxis"){ q.sinAxis=p[0]; q.fn="sin"; }
-  else if(q.mode==="sinCenter"){ q.sinCenter=p; q.fn="sin"; }
+  else if(q.mode==="sinCenter"){ q.sinCenter=pc; q.fn="sin"; }
   else if(q.mode==="cosAxis"){ q.cosAxis=p[0]; q.fn="cos"; }
-  else { q.cosCenter=p; q.fn="cos"; }
+  else { q.cosCenter=pc; q.fn="cos"; }
   onEdit("q2."+q.mode); }
  else if(id==="q3"){ const q=S.q3;
   if(q.mode==="arcStart"||q.mode==="arcEnd"){
@@ -1085,14 +1158,14 @@ document.addEventListener("click",ev=>{
   if(q.stage>=2) return;
   if(q.stage===0){
    if(q.mode==="curve"){ toggleCurvePt(q.curve,p); onEdit("q6.curve"); }
-   else if(q.mode==="center"){ q.center=p; onEdit("q6.center"); }
+   else if(q.mode==="center"){ q.center=Math.abs(p[1])<=CENTER_Y_TOL?[p[0],0]:p; onEdit("q6.center"); }
    else { q[q.mode]=p[0]; onEdit("q6."+q.mode); } }
   else { if(q.mode==="minPt"){ q.minPt=p; onEdit("q6.minPt"); }
    else { toggleCurvePt(q.curveB,p); onEdit("q6.curveB"); } } }
  else if(id==="rt"){ const q=S.rt;
   if(!S.done.rt&&!rtDueNow()) return;
   if(q.stage===0){ q.mismatch=p; onEdit("rt.mismatch"); }
-  else if((q.mode||"curve")==="center"){ q.center7=p; onEdit("rt.center7"); }
+  else if((q.mode||"curve")==="center"){ q.center7=Math.abs(p[1]-2)<=CENTER_Y_TOL?[p[0],2]:p; onEdit("rt.center7"); }
   else { toggleCurvePt(q.curve7,p); onEdit("rt.curve7"); } }
  render(); });
 document.addEventListener("pointerdown",ev=>{
@@ -1135,7 +1208,7 @@ document.addEventListener("input",ev=>{
  const rangeEl=ev.target.closest("[data-range]");
  if(rangeEl){ const rp=rangeEl.dataset.range;
   setPath(rp,Number(rangeEl.value));
-  if(FB.cls==="good") FB={cls:"",txt:""};
+  if(FB.cls==="good"||FB.cls==="next") FB={cls:"",txt:""};
   if(rp==="q1.shiftDeg") onEdit("q1.shiftDeg");
   if(rp==="q4.h"){ if(S.q4.h>=95) S.q4.probedTop=true;
    if(S.q4.h<=5) S.q4.probedBottom=true; }
@@ -1149,6 +1222,7 @@ document.addEventListener("input",ev=>{
    fb("info","家长入口：测试模式按钮已临时显示。"); render(); },2000); });
  ["pointerup","pointerleave","pointercancel"].forEach(ev=>c.addEventListener(ev,clear)); })();
 migrateRtDue();
+legacyEvidenceCheck();
 window.__trig06={state:()=>S,render,setCur:id=>{S.cur=id;render();},notesHTML,curveErr,curveMinPts,interpAt};
 render();
 </script>

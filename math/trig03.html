@@ -133,14 +133,14 @@ const EXPS=[
  {id:"q5",name:"实验五 深挖 直线扫圆",steps:["夹逼三类帧","求最大值与理由","换方向迁移"]},
  {id:"q6",name:"实验六 出口",steps:["A 落点画全部点","B 换半径重判"]},
  {id:"rt",name:"延迟复测",steps:["隔日复测","隔周复测"]}];
-function fresh(){return{cur:"q1",test:false,notesOpen:false,hints:{},attempts:{},attemptSigs:{},rtDue1:null,rtDue7:null,done:{},stepsDone:{},
+function fresh(){return{cur:"q1",test:false,notesOpen:false,hints:{},hintAt:{},attempts:{},attemptSigs:{},rtDue1:null,rtDue7:null,done:{},stepsDone:{},
  q1:{s:1,frames:[],ratio:["","",""],deg:40,x2:0,frame2:null,judge:"",upper:"",judge2:""},
- q2:{r:5,dir:1,frames:[],spec:[["",""],["",""],["",""]],concl:"",origin:"",genDeg:20,genFrames:[],conclX:"",conclY:""},
- q3:{pred:["","",""],fix:["","",""],locked:false,firstPred:[],deg:40,traj:[],tanFrames:[],tanConcl:"",a1:"",a2:"",b1:"",b2:"",axis:"",signTable:["","","","","",""]},
- q4:{pts:[],stage:0,pick:"",tan:"",sq:["","",""],deg:40,sqFrames:[],r5sum:"",gen:""},
+ q2:{r:5,dir:-1,frames:[],spec:[["",""],["",""],["",""]],concl:"",origin:"",genDeg:20,genFrames:[],conclX:"",conclY:"",pre:["",""],preOk:false,pre2:["",""],say:""},
+ q3:{pred:["","",""],fix:["","",""],locked:false,firstPred:[],deg:40,traj:[],tanFrames:[],tanConcl:"",a1:"",a2:"",b1:"",b2:"",axis:"",signTable:["","","","","",""],seeOut:"",seeAxis:"",zoom:false},
+ q4:{pts:[],stage:0,pick:"",tan:"",sq:["","",""],deg:40,sqFrames:[],r5sum:"",gen:"",areaObj:null,ptsTries:0},
  q5:{m:0,mIn:"",mExact:"",frames:[],maxIn:"",reason:"",transMax:"",transPt:["",""]},
  q6:{stage:0,pts:[],angA:["",""],ptsB:[],vals:["","",""],b2view:false},
- rt:{stage:0,pts:[],vals:["",""],ang:["",""],undef:["",""],mode:"tan",ptsTan:[],ptsUndef:[]}};}
+ rt:{stage:0,pts:[],vals:["",""],ang:["",""],undef:["",""],mode:"tan",ptsTan:[],ptsUndef:[],drawn1:false}};}
 
 /* 状态归一化：旧存档缺字段、字段类型错、NaN/Infinity 一律回落默认值，
    有效证据保留。每次渲染前执行，杜绝画布已换、任务区因抛错滞留。 */
@@ -158,7 +158,8 @@ function normalizeState(p){
  const o=f;
  o.cur=EXPS.some(e=>e.id===p.cur)?p.cur:"q1";
  o.test=!!p.test; o.notesOpen=!!p.notesOpen;
- o.hints=numMap(p.hints); o.attempts=numMap(p.attempts);
+ o.hints=numMap(p.hints); o.hintAt=numMap(p.hintAt); o.attempts=numMap(p.attempts);
+ for(const k in o.hints) if(o.hints[k]>0&&o.hintAt[k]==null) o.hintAt[k]=o.attempts[k]||0;
  o.attemptSigs={}; if(p.attemptSigs&&typeof p.attemptSigs==="object")
   for(const k in p.attemptSigs) if(Array.isArray(p.attemptSigs[k]))
    o.attemptSigs[k]=p.attemptSigs[k].filter(x=>typeof x==="string");
@@ -177,20 +178,26 @@ function normalizeState(p){
   spec:[0,1,2].map(i=>strArr(Array.isArray(q2.spec)?q2.spec[i]:null,2)),
   concl:typeof q2.concl==="string"?q2.concl:"",origin:typeof q2.origin==="string"?q2.origin:"",
   genDeg:clampN(q2.genDeg,0,90,20),genFrames:numArr(q2.genFrames).filter(v=>v>=0&&v<=90),
-  conclX:q2.conclX==null?"":String(q2.conclX),conclY:q2.conclY==null?"":String(q2.conclY)};
+  conclX:q2.conclX==null?"":String(q2.conclX),conclY:q2.conclY==null?"":String(q2.conclY),
+  pre:strArr(q2.pre,2),preOk:!!q2.preOk,pre2:strArr(q2.pre2,2),
+  say:typeof q2.say==="string"?q2.say:""};
  o.q3={pred:strArr(q3.pred,3),fix:strArr(q3.fix,3),locked:!!q3.locked,
   firstPred:strArr(q3.firstPred,3),deg:clampN(q3.deg,0,360,40),
   traj:numArr(q3.traj),tanFrames:numArr(q3.tanFrames),
   tanConcl:typeof q3.tanConcl==="string"?q3.tanConcl:"",
   a1:q3.a1==null?"":String(q3.a1),a2:q3.a2==null?"":String(q3.a2),
   b1:q3.b1==null?"":String(q3.b1),b2:q3.b2==null?"":String(q3.b2),
-  axis:typeof q3.axis==="string"?q3.axis:"",signTable:strArr(q3.signTable,6)};
+  axis:typeof q3.axis==="string"?q3.axis:"",signTable:strArr(q3.signTable,6),
+  seeOut:typeof q3.seeOut==="string"?q3.seeOut:"",seeAxis:typeof q3.seeAxis==="string"?q3.seeAxis:"",
+  zoom:!!q3.zoom};
  if(o.q3.locked&&o.q3.firstPred.some(v=>!v)) o.q3.firstPred=o.q3.pred.slice();
  if(o.q3.locked&&o.q3.firstPred.some(v=>!v)) o.q3.locked=false;
  o.q4={pts:ptsArr(q4.pts),stage:q4.stage===1?1:0,
   pick:typeof q4.pick==="string"?q4.pick:"",tan:q4.tan==null?"":String(q4.tan),
   sq:strArr(q4.sq,3),deg:clampN(q4.deg,0,180,40),sqFrames:numArr(q4.sqFrames),
-  r5sum:q4.r5sum==null?"":String(q4.r5sum),gen:typeof q4.gen==="string"?q4.gen:""};
+  r5sum:q4.r5sum==null?"":String(q4.r5sum),gen:typeof q4.gen==="string"?q4.gen:"",
+  areaObj:q4.areaObj==="Q"?"Q":(isFin(q4.areaObj)?clampN(q4.areaObj,0,180,40):null),
+  ptsTries:isFin(q4.ptsTries)?Math.max(0,Math.floor(q4.ptsTries)):0};
  o.q5={m:clampN(q5.m,-2,2,0),mIn:q5.mIn==null?"":String(q5.mIn),
   mExact:typeof q5.mExact==="string"?q5.mExact:"",
   frames:(Array.isArray(q5.frames)?q5.frames:[]).map(fr=>{
@@ -205,7 +212,8 @@ function normalizeState(p){
   angA:strArr(q6.angA,2),ptsB:ptsArr(q6.ptsB),vals:strArr(q6.vals,3),b2view:!!q6.b2view};
  o.rt={stage:[0,1,2].includes(rt.stage)?rt.stage:0,pts:ptsArr(rt.pts),
   vals:strArr(rt.vals,2),ang:strArr(rt.ang,2),undef:strArr(rt.undef,2),
-  mode:rt.mode==="undef"?"undef":"tan",ptsTan:ptsArr(rt.ptsTan),ptsUndef:ptsArr(rt.ptsUndef)};
+  mode:rt.mode==="undef"?"undef":"tan",ptsTan:ptsArr(rt.ptsTan),ptsUndef:ptsArr(rt.ptsUndef),
+  drawn1:!!rt.drawn1||rt.stage===2};
  return o; }
 
 let S=fresh(); let snapshot=null;
@@ -215,9 +223,10 @@ try{const raw=localStorage.getItem("trig03-v1"); if(raw){const p=JSON.parse(raw)
   const drop=(id,steps)=>{ steps.forEach(i=>delete S.stepsDone[id+":"+i]); delete S.done[id]; };
   if(S.done.q1&&!(S.q1.frame2===-4&&S.q1.judge2==="pair"&&S.q1.upper==="yes")) drop("q1",[2]);
   if(S.done.q2&&!(S.q2.frames.some(f=>f.r===1&&f.dir===-1)&&S.q2.frames.some(f=>f.r>1&&f.dir===-1)
-    &&S.q2.genFrames.length)) drop("q2",[0,1,2]);
-  if(S.done.q3&&!(S.q3.traj.length&&S.q3.signTable.every(v=>v))) drop("q3",[1,2,3]);
-  if(S.done.q4&&!(S.q4.sqFrames.length)) drop("q4",[2]);
+    &&S.q2.genFrames.length&&S.q2.preOk&&S.q2.say==="ray")) drop("q2",[0,1,2]);
+  if(S.done.q3&&!(S.q3.traj.length&&S.q3.signTable.every(v=>v)
+    &&S.q3.seeOut==="exists"&&S.q3.seeAxis==="parallel")) drop("q3",[1,2,3]);
+  if(S.done.q4&&!(S.q4.sqFrames.length&&S.q4.areaObj!=null)) drop("q4",[2]);
   if(S.done.q5&&!(Array.isArray(p.q5&&p.q5.frames)&&p.q5.frames.some(f=>f&&typeof f==="object"))) drop("q5",[0,1,2]);
   if(S.done.q6&&!S.q6.b2view){ drop("q6",[1]); if(S.q6.stage>1)S.q6.stage=1; }
   if(S.done.rt&&!(S.rt.ptsTan.length)){ drop("rt",[1]); if(S.rt.stage>1)S.rt.stage=1; }
@@ -251,6 +260,8 @@ function angleDeg(v){ if(v===""||v==null) return NaN;
 function fmtBad(v){ return v!==""&&v!=null&&String(v).trim()!==""&&!isFinite(val(v)); }
 function fmtBadA(v){ return v!==""&&v!=null&&String(v).trim()!==""&&!isFinite(angleDeg(v)); }
 function fmt(n){ return isFin(n)?String(Math.round(n*10000)/10000).replace("-","−"):"—"; }
+function projPt(p){ const d=Math.hypot(p[0],p[1]); return d>1e-9?[p[0]/d,p[1]/d]:[p[0],p[1]]; }
+function approxLabel(p){ const q=projPt(p); return "≈("+fmt(Math.round(q[0]*100)/100)+","+fmt(Math.round(q[1]*100)/100)+")"; }
 function near(v,t,tol){ return isFinite(v)&&Math.abs(v-t)<=(tol||1e-6); }
 /* 精确临界判定：有限小数按有理数 p/q 比较 p² 与 2q²（BigInt），
    c√2 形式按 |c| 与 1 比较；画面近似与判定分开。 */
@@ -320,23 +331,26 @@ function attemptKeysFor(act){
  const q=act.match(/^(q[1-57])-/); if(q) return [q[1]];
  return []; }
 function stateSig(){ const raw=JSON.stringify(S,(k,v)=>
-  ["attempts","attemptSigs","hints","fb","notesOpen"].includes(k)?undefined:v);
+  ["attempts","attemptSigs","hints","hintAt","fb","notesOpen",
+   "mIn","mExact","m","deg","genDeg","x2","s","r","mode","zoom"].includes(k)?undefined:v);
  let h=5381; for(let i=0;i<raw.length;i++) h=((h<<5)+h+raw.charCodeAt(i))>>>0;
  return h.toString(36)+":"+raw.length; }
 function panelEmpty(){ const nums=[...document.querySelectorAll("#panel input[data-num],#panel input[data-bind]")]
-  .filter(el=>el.type!=="range");
- return nums.length>0&&nums.every(el=>!String(el.value).trim())
-  &&!document.querySelector("#panel .chip.sel"); }
+  .filter(el=>el.type!=="range"&&el.dataset.num!=="q5.mIn"&&!el.disabled);
+ const chips=[...document.querySelectorAll("#panel .chip.sel")]
+  .filter(el=>!/^(q2\.dir|rt\.mode):/.test(el.dataset.chip||""));
+ const hasPts=["q4","q6","rt"].some(id=>S[id]&&Object.values(S[id]).some(v=>Array.isArray(v)&&v.length&&Array.isArray(v[0])));
+ return !hasPts&&nums.every(el=>!String(el.value).trim())&&!chips.length; }
 function recordAttempt(act,preSig,fbTxt,empty){ if(empty) return; /* 仿真照常记提交，靠快照隔离不写正式进度 */
- if(!/check|lock|guess|flags|sets|bands/.test(act)) return;
- if(/格式不对|还有空格|都要填|都选完|先选|先预测|先填|先定一个|先自己选|还没有|先移动两个动点|先标半圈|先猜哪个|先在空参数尺|先在统一画布|先在同一横线|先完成一次攻防|先完成三条走法|先把 r 收缩|先把两根|先亲手|先夹|先存|先画全|先提交落点/.test(fbTxt||"")) return;
+ if(!/check|lock|guess|flags|sets|bands|draw/.test(act)) return;
+ if(/格式不对|还没有填完|还有遗漏|还有空格|都要填|都选完|先选|先预测|先填|先定一个|先自己选|还没有|先移动两个动点|先标半圈|先猜哪个|先在空参数尺|先在统一画布|先在同一横线|先完成一次攻防|先完成三条走法|先把 r 收缩|先把两根|先亲手|先夹|先存|先画全|先提交落点|先预放|先选回答对象/.test(fbTxt||"")) return;
  attemptKeysFor(act).forEach(key=>{ const arr=S.attemptSigs[key]||(S.attemptSigs[key]=[]);
   const sig=act+"|"+preSig; if(arr.includes(sig)) return; arr.push(sig);
   S.attempts[key]=(S.attempts[key]||0)+1; }); }
 function hintGate(key){ const n=S.hints[key]||0, cap=hintCap(key);
  if(n>=cap) return cap===1?"出口与复测最多一级提示。":"提示已用满三级。";
- if((S.attempts[key]||0)<=n)
-  return "提示还没解锁：先自己提交一次可判的答案（空交、格式错、同一内容重复交不算），再来要提示。每多一级提示，要再提交一次。";
+ if((S.attempts[key]||0)<=(S.hintAt[key]||0))
+  return "提示还没解锁：先自己提交一次可判的答案（空交、格式错、同一内容重复交不算），再来要提示。每多一级提示，要在上一级展示之后再提交一次，之前的提交不能预存。";
  return ""; }
 function rtActionBlocked(act){ return !S.test&&!S.done.rt&&!rtDueNow()
  &&(/^(rt-|tfD1-)/.test(act)&&!/clear|undo/.test(act)); }
@@ -346,15 +360,15 @@ const HINTS={
  q2:["r=1 时 x/r 和 y/r 还剩什么？","特殊角用等边三角形对半、等腰直角三角形推投影。","P 的横坐标是 cosθ，纵坐标是 sinθ。"],
  q3:["终边转过 y 轴时，横投影先变号还是纵投影？","同高度的两个点关于 y 轴对称；对径点相差半圈。","sin 相同 cos 相反取关于 y 轴对称的两点；tan 相同取对径点。"],
  q4:["sinθ 是纵坐标，纵坐标取这个值的点横坐标能取什么符号？","由 x²=1−y² 想横坐标有几个。","追加条件只留横坐标为负的那一点。"],
- q5:["直线 x+y=m 离圆心越远，交点怎样变？","相切时原点到直线的距离等于半径。","用垂线段与两条投影边构成的直角三角形求相切时的 m。"],
+ q5:["直线 x+y=m 离圆心越远，交点怎样变？","圆心到直线的最短线段与半径有什么关系？","用垂线段与两条投影边构成的直角三角形求相切时的 m。"],
  q6a:["竖线 x=−1/2 与单位圆交于几点？","两点关于 x 轴对称，纵坐标互为相反数。","角为 2π/3 与 4π/3。"],
  q6b:["先求 r，再把坐标除以 r 缩到单位圆。","第三象限横纵坐标都为负，斜率 y/x 为正。","cos=−3/5，sin=−4/5，tan=4/3。"],
  rt0:["sin 为负、cos 为正，点在第几象限？","横坐标由 1−(4/5)² 开方并取正。","点 (3/5,−4/5)。"],
  rt1:["tan=−1 说明 y=−x，终边在哪条直线上？","cosθ=0 时 tan 无定义。","角 3π/4、7π/4；无定义 π/2、3π/2。"]};
 function hintHTML(id){ const n=S.hints[id]||0, cap=hintCap(id); let h="";
  for(let i=0;i<n;i++) h+='<div class="feedback info show">提示'+(i+1)+'：'+HINTS[id][i]+'</div>';
- if(n>0) h+='<div class="sub">用过提示后，本实验不记独立完成。</div>';
- if(n<cap){ const ready=(S.attempts[id]||0)>n;
+ if(n>0) h+='<div class="sub">用过提示后，本实验不记独立完成；提示中点明的数量、方向或坐标也按提示记账。</div>';
+ if(n<cap){ const ready=(S.attempts[id]||0)>(S.hintAt[id]||0);
   h+='<div class="inrow"><button class="btn small" data-act="hint" data-arg="'+id+'">'
    +(ready?"我卡住了，给我一个方向":"提示（先提交一次自己的答案后解锁）")+'</button></div>'; }
  else if(cap===1) h+='<div class="sub">出口与复测最多一级提示。</div>';
@@ -389,12 +403,16 @@ function pt(x,y,u,col,label){ if(!isFin(x)||!isFin(y)||!isFin(u)) return ""; con
  +'<line x1="'+px.toFixed(1)+'" y1="'+py.toFixed(1)+'" x2="'+CX+'" y2="'+py.toFixed(1)+'" style="stroke:'+col+'" stroke-width="1.8" stroke-dasharray="5 4"/>'
  +'<circle cx="'+px.toFixed(1)+'" cy="'+py.toFixed(1)+'" r="7" style="fill:'+col+'"/>'
  +(label?'<text x="'+(px+11).toFixed(1)+'" y="'+(py-9).toFixed(1)+'" font-size="14.5" font-weight="700" style="fill:'+col+'">'+label+'</text>':""); }
-function unitSVG(label,extra,pts){ const R=175;
+function unitSVG(label,extra,pts,exactPts){ const R=175;
  let s='<text x="30" y="40" font-size="16" font-weight="600" style="fill:var(--orig)">'+label+'</text>'+axes(R);
- s+='<circle cx="'+CX+'" cy="'+CY+'" r="'+R+'" fill="none" style="stroke:var(--line)" stroke-width="1.8"/>';
+ s+='<circle cx="'+CX+'" cy="'+CY+'" r="'+R+'" style="fill:none;stroke:var(--line)" stroke-width="1.8"/>';
  if(extra) s+=extra(R);
- (pts||[]).forEach(p=>{ s+='<circle cx="'+(CX+p[0]*R)+'" cy="'+(CY-p[1]*R)+'" r="8" style="fill:var(--target)"/>'
-   +'<text x="'+(CX+p[0]*R+11)+'" y="'+(CY-p[1]*R-9)+'" font-size="13" font-weight="700" style="fill:var(--target)">('+fmt(p[0])+','+fmt(p[1])+')</text>'; });
+ if(exactPts) exactPts.forEach(e=>{ const q=e[0];
+   s+='<circle cx="'+(CX+q[0]*R)+'" cy="'+(CY-q[1]*R)+'" r="8" style="fill:var(--good)"/>'
+   +'<text x="'+(CX+q[0]*R+11)+'" y="'+(CY-q[1]*R-9)+'" font-size="13" font-weight="700" style="fill:var(--good)">'+e[1]+'</text>'; });
+ else (pts||[]).forEach(p=>{ const q=projPt(p);
+   s+='<circle cx="'+(CX+q[0]*R)+'" cy="'+(CY-q[1]*R)+'" r="8" style="fill:var(--target)"/>'
+   +'<text x="'+(CX+q[0]*R+11)+'" y="'+(CY-q[1]*R-9)+'" font-size="13" font-weight="700" style="fill:var(--target)">'+approxLabel(p)+'</text>'; });
  s+='<circle cx="'+CX+'" cy="'+CY+'" r="5" style="fill:var(--ink)"/>';
  return '<svg id="gridSvg" viewBox="0 0 '+W+' '+H+'" role="img" aria-label="单位圆图">'+s+"</svg>"; }
 function graphSVG(){ const id=S.cur;
@@ -404,14 +422,14 @@ function graphSVG(){ const id=S.cur;
   q.frames.forEach((f,i)=>{ s+=pt(4*f,3*f,u,["var(--target)","#0e7490"][i%2],"帧"+(i+1)+" ("+(4*f)+","+(3*f)+")"); });
   s+=pt(4*q.s,3*q.s,u,"var(--curve)",q.s===1?"P₀ (4,3)":"P ("+(4*q.s)+","+(3*q.s)+")");
   { const y2=Math.sqrt(Math.max(0,25-q.x2*q.x2));
-   s+=pt(q.x2,y2,u,"#b45309",q.frame2!=null?"同高帧 ("+fmt(q.x2)+","+fmt(y2)+")":"锁长点"); }
+   s+=pt(q.x2,y2,u,"#b45309",q.frame2!=null?(q.frame2===-4?"同高帧 ("+fmt(q.x2)+","+fmt(y2)+")":"候选帧 ("+fmt(q.x2)+","+fmt(y2)+")"):"锁长点"); }
   s+='<circle cx="'+CX+'" cy="'+CY+'" r="5" style="fill:var(--ink)"/>';
   return '<svg viewBox="0 0 '+W+' '+H+'" role="img" aria-label="伸缩图">'+s+"</svg>"; }
  if(id==="q2"){ const q=S.q2,u=35,R=175;
   const px=q.dir*4*q.r/5, py=3*q.r/5;
   let s='<text x="30" y="40" font-size="16" font-weight="600" style="fill:var(--orig)">同一坐标系：虚线圆半径 5，实线圆半径 1，P 沿射线收缩</text>'+axes(R);
-  s+='<circle cx="'+CX+'" cy="'+CY+'" r="'+R+'" fill="none" style="stroke:var(--line)" stroke-width="1.8" stroke-dasharray="7 6"/>';
-  s+='<circle cx="'+CX+'" cy="'+CY+'" r="'+u+'" fill="none" style="stroke:var(--orig)" stroke-width="2.6"/>';
+  s+='<circle cx="'+CX+'" cy="'+CY+'" r="'+R+'" style="fill:none;stroke:var(--line)" stroke-width="1.8" stroke-dasharray="7 6"/>';
+  s+='<circle cx="'+CX+'" cy="'+CY+'" r="'+u+'" style="fill:none;stroke:var(--orig)" stroke-width="2.6"/>';
   s+='<text x="'+(CX+u+8)+'" y="'+(CY-8)+'" font-size="14" style="fill:var(--orig)">单位圆</text>';
   [30,45,60].forEach((d,i)=>{ const a=d*Math.PI/180;
    s+='<circle cx="'+(CX+Math.cos(a)*u)+'" cy="'+(CY-Math.sin(a)*u)+'" r="5" style="fill:'+["var(--target)","#0e7490","#b45309"][i]+'"/>'; });
@@ -421,24 +439,53 @@ function graphSVG(){ const id=S.cur;
   { const mx=598,my=118,mr=62;
     s+='<rect x="'+(mx-mr-14)+'" y="'+(my-mr-26)+'" width="'+(2*mr+28)+'" height="'+(2*mr+40)+'" rx="10" style="fill:var(--card2);stroke:var(--line)"/>'
      +'<text x="'+(mx-mr)+'" y="'+(my-mr-8)+'" font-size="13" style="fill:var(--muted)">放大：单位圆</text>'
-     +'<circle cx="'+mx+'" cy="'+my+'" r="'+mr+'" fill="none" style="stroke:var(--orig)" stroke-width="2"/>'
+     +'<circle cx="'+mx+'" cy="'+my+'" r="'+mr+'" style="fill:none;stroke:var(--orig)" stroke-width="2"/>'
      +'<line x1="'+(mx-mr-8)+'" y1="'+my+'" x2="'+(mx+mr+8)+'" y2="'+my+'" style="stroke:var(--ink)"/>'
      +'<line x1="'+mx+'" y1="'+(my-mr-8)+'" x2="'+mx+'" y2="'+(my+mr+8)+'" style="stroke:var(--ink)"/>';
     [30,45,60].forEach((d,i)=>{ const a=d*Math.PI/180,px=mx+Math.cos(a)*mr,py=my-Math.sin(a)*mr;
      s+='<circle cx="'+px+'" cy="'+py+'" r="5" style="fill:'+["var(--target)","#0e7490","#b45309"][i]+'"/>'
       +'<text x="'+(px+8)+'" y="'+(py-6)+'" font-size="13" font-weight="700" style="fill:'+["var(--target)","#0e7490","#b45309"][i]+'">'+["π/6","π/4","π/3"][i]+'</text>'; }); }
+  { const ox=q.dir*4,oy=3;
+    s+='<line x1="'+CX+'" y1="'+CY+'" x2="'+(CX+ox*u)+'" y2="'+CY+'" style="stroke:var(--predict)" stroke-width="1.6" stroke-dasharray="4 4"/>'
+     +'<line x1="'+(CX+ox*u)+'" y1="'+CY+'" x2="'+(CX+ox*u)+'" y2="'+(CY-oy*u)+'" style="stroke:var(--predict)" stroke-width="1.6" stroke-dasharray="4 4"/>'
+     +'<text x="'+(CX+ox*u+(q.dir<0?-118:12))+'" y="'+(CY-oy*u-10)+'" font-size="14" style="fill:var(--predict)">原三角形 ('+ox+','+oy+')</text>'; }
+  { const pvx=val(q.pre[0]),pvy=val(q.pre[1]);
+    if(isFinite(pvx)&&isFinite(pvy)&&Math.abs(pvx)<=1.5&&Math.abs(pvy)<=1.5)
+     s+='<circle cx="'+(CX+pvx*u)+'" cy="'+(CY-pvy*u)+'" r="8" style="fill:none;stroke:var(--target)" stroke-width="3"/>'
+      +'<text x="'+(CX+pvx*u+11)+'" y="'+(CY-pvy*u+18)+'" font-size="13" font-weight="700" style="fill:var(--target)">预放点</text>'; }
   s+=pt(px,py,u,"var(--curve)","P r="+fmt(q.r));
   s+='<circle cx="'+CX+'" cy="'+CY+'" r="5" style="fill:var(--ink)"/>';
   return '<svg id="gridSvg" viewBox="0 0 '+W+' '+H+'" role="img" aria-label="单位圆收缩图">'+s+"</svg>"; }
  if(id==="q3"){ const q=S.q3;
+  if(q.zoom){ const R=4,t=q.deg*Math.PI/180,c=Math.cos(t),sn=Math.sin(t);
+   let s='<text x="30" y="40" font-size="16" font-weight="600" style="fill:var(--orig)">缩小比例找回交点：单位圆缩成小圆，x=1 在原点右侧一小格</text>'+axes(200);
+   s+='<circle cx="'+CX+'" cy="'+CY+'" r="'+R+'" style="fill:none;stroke:var(--orig)" stroke-width="2"/>'
+    +'<line x1="'+(CX+R)+'" y1="30" x2="'+(CX+R)+'" y2="470" style="stroke:#0e7490" stroke-width="2" stroke-dasharray="6 5"/>'
+    +'<text x="'+(CX+R+10)+'" y="52" font-size="15" style="fill:#0e7490">x=1</text>'
+    +'<line x1="'+(CX-60*c)+'" y1="'+(CY+60*sn)+'" x2="'+(CX+60*c)+'" y2="'+(CY-60*sn)+'" style="stroke:var(--predict)" stroke-width="2"/>';
+   if(Math.abs(c)>1e-9){ const ty=sn/c,py=CY-ty*R;
+    if(py>24&&py<476) s+='<circle cx="'+(CX+R)+'" cy="'+py+'" r="7" style="fill:#0e7490"/>'
+     +'<text x="'+(CX+R+14)+'" y="'+(py+5)+'" font-size="14" style="fill:#0e7490">交点纵坐标约 '+fmt(Math.round(ty*100)/100)+'</text>';
+    else s+='<text x="'+(CX+30)+'" y="'+(ty>0?60:450)+'" font-size="14" style="fill:#0e7490">交点还在画面'+(ty>0?"上方":"下方")+'</text>'; }
+   else s+='<text x="'+(CX+30)+'" y="90" font-size="15" font-weight="700" style="fill:#0e7490">两线平行，不相交</text>';
+   s+='<circle cx="'+CX+'" cy="'+CY+'" r="5" style="fill:var(--ink)"/>'
+    +'<text x="30" y="470" font-size="14" style="fill:var(--muted)">θ='+fmt(q.deg)+'°（缩小比例视图，点按钮返回正常比例）</text>';
+   return '<svg viewBox="0 0 '+W+' '+H+'" role="img" aria-label="缩小比例找交点">'+s+"</svg>"; }
   const extra=R=>{ let e=""; const t=q.deg*Math.PI/180;
-   e+='<line x1="'+(CX+R)+'" y1="'+(CY-R-30)+'" x2="'+(CX+R)+'" y2="'+(CY+R+30)+'" stroke="#0e7490" stroke-width="2" stroke-dasharray="6 5"/>'
-     +'<text x="'+(CX+R+8)+'" y="'+(CY-R-36)+'" font-size="15" fill="#0e7490">x=1</text>';
+   const vertical=Math.abs(Math.cos(t))<1e-9;
+   e+='<line x1="'+(CX+R)+'" y1="'+(CY-R-30)+'" x2="'+(CX+R)+'" y2="'+(CY+R+30)+'" style="stroke:#0e7490" stroke-width="'+(vertical?4:2)+'" stroke-dasharray="6 5"/>'
+     +'<text x="'+(CX+R+8)+'" y="'+(CY-R-36)+'" font-size="15" style="fill:#0e7490">x=1</text>';
    const c=Math.cos(t),sn=Math.sin(t);
-   e+='<line x1="'+(CX-1.45*c*R)+'" y1="'+(CY+1.45*sn*R)+'" x2="'+(CX+1.45*c*R)+'" y2="'+(CY-1.45*sn*R)+'" style="stroke:var(--predict)" stroke-width="2"/>';
-   if(Math.abs(c)>1e-9){ const ty=sn/c;
-    if(Math.abs(ty)<=1.45) e+='<circle cx="'+(CX+R)+'" cy="'+(CY-ty*R)+'" r="7" fill="#0e7490"/>'
-     +'<text x="'+(CX+R+12)+'" y="'+(CY-ty*R+5)+'" font-size="14" fill="#0e7490">交点纵坐标 '+fmt(ty)+'</text>'; }
+   e+='<line x1="'+(CX-1.45*c*R)+'" y1="'+(CY+1.45*sn*R)+'" x2="'+(CX+1.45*c*R)+'" y2="'+(CY-1.45*sn*R)+'" style="stroke:var(--predict)" stroke-width="'+(vertical?4:2)+'"/>';
+   if(vertical){ e+='<text x="'+(CX+16)+'" y="'+(CY-R-8)+'" font-size="15" font-weight="700" style="fill:var(--predict)">终边所在直线与 x=1 平行</text>';
+    if(q.seeAxis==="parallel"||q.axis) e+='<text x="'+(CX+R+14)+'" y="'+(CY+5)+'" font-size="14" font-weight="700" style="fill:#0e7490">不相交</text>'; }
+   else { const ty=sn/c;
+    if(Math.abs(ty)<=1.45) e+='<circle cx="'+(CX+R)+'" cy="'+(CY-ty*R)+'" r="7" style="fill:#0e7490"/>'
+     +'<text x="'+(CX+R+12)+'" y="'+(CY-ty*R+5)+'" font-size="14" style="fill:#0e7490">交点纵坐标 '+fmt(ty)+'</text>';
+    else if(ty>0) e+='<path d="M'+(CX+R)+' '+(CY-R-34)+' l-8 16 l16 0 z" style="fill:#0e7490"/>'
+     +'<text x="'+(CX+R+14)+'" y="'+(CY-R-18)+'" font-size="14" font-weight="700" style="fill:#0e7490">交点在画面上方 ↑ 出界</text>';
+    else e+='<path d="M'+(CX+R)+' '+(CY+R+34)+' l-8 -16 l16 0 z" style="fill:#0e7490"/>'
+     +'<text x="'+(CX+R+14)+'" y="'+(CY+R+30)+'" font-size="14" font-weight="700" style="fill:#0e7490">交点在画面下方 ↓ 出界</text>'; }
    e+=pt(c,sn,R,"var(--curve)","θ="+fmt(q.deg)+"°");
    const seen={};
    [[q.a1,"var(--target)","角1"],[q.a2,"#0e7490","角2"],[q.b1,"#b45309","对径1"],[q.b2,"#15803d","对径2"]]
@@ -450,16 +497,22 @@ function graphSVG(){ const id=S.cur;
    return e; };
   return unitSVG("拖终边穿轴；灰线是过原点的整条直线",extra); }
  if(id==="q4"){ const q=S.q4;
-  if(q.stage===0) return unitSVG("sinθ=3/5：空圆上点按落点，画全所有点",null,q.pts);
-  const extra=R=>{ const t=q.deg*Math.PI/180,c=Math.cos(t),sn=Math.sin(t);
+  if(q.stage===0) return unitSVG("sinθ=3/5：空圆上点按落点，画全所有点（落点投回圆上，标≈）",null,q.pts);
+  const obj=q.areaObj;
+  const oc=obj==="Q"?-0.8:(isFin(obj)?Math.cos(obj*Math.PI/180):Math.cos(q.deg*Math.PI/180));
+  const osn=obj==="Q"?0.6:(isFin(obj)?Math.sin(obj*Math.PI/180):Math.sin(q.deg*Math.PI/180));
+  const objLab=obj==="Q"?"Q=(−4/5,3/5)":(isFin(obj)?"θ="+fmt(obj)+"° 帧":"θ="+fmt(q.deg)+"°（探索，未选回答对象）");
+  const extra=R=>{ const c=oc,sn=osn;
    let e='<rect x="'+Math.min(CX,CX+c*R)+'" y="'+(CY-Math.abs(c)*R)+'" width="'+Math.abs(c)*R+'" height="'+Math.abs(c)*R+'" style="fill:var(--target);stroke:var(--target)" stroke-width="2" opacity="0.35"/>'
-    +'<rect x="'+CX+'" y="'+Math.min(CY,CY-sn*R)+'" width="'+Math.abs(sn)*R+'" height="'+Math.abs(sn)*R+'" fill="#b45309" stroke="#b45309" stroke-width="2" opacity="0.35"/>'
+    +'<rect x="'+CX+'" y="'+Math.min(CY,CY-sn*R)+'" width="'+Math.abs(sn)*R+'" height="'+Math.abs(sn)*R+'" style="fill:#b45309;stroke:#b45309" stroke-width="2" opacity="0.35"/>'
     +'<text x="'+(Math.min(CX,CX+c*R)+4)+'" y="'+(CY-Math.abs(c)*R+18)+'" font-size="13" style="fill:var(--target)">边长 |cosθ|</text>'
-    +'<text x="'+(CX+4)+'" y="'+(Math.min(CY,CY-sn*R)+18)+'" font-size="13" fill="#b45309">边长 |sinθ|</text>'
+    +'<text x="'+(CX+4)+'" y="'+(Math.min(CY,CY-sn*R)+18)+'" font-size="13" style="fill:#b45309">边长 |sinθ|</text>'
     +'<text x="470" y="90" font-size="15" style="fill:var(--target)">横投影平方 '+fmt(c*c)+'</text>'
-    +'<text x="470" y="116" font-size="15" fill="#b45309">纵投影平方 '+fmt(sn*sn)+'</text>';
-   e+=pt(c,sn,R,"var(--curve)","θ="+fmt(q.deg)+"°"); return e; };
-  return unitSVG("拖 θ 跨轴：两块正方形面积此消彼长",extra,q.pts); }
+    +'<text x="470" y="116" font-size="15" style="fill:#b45309">纵投影平方 '+fmt(sn*sn)+'</text>'
+    +'<text x="30" y="66" font-size="15" font-weight="700" style="fill:var(--ink)">面积对象：'+objLab+'</text>';
+   e+=pt(c,sn,R,"var(--curve)",objLab); return e; };
+  return unitSVG("两块正方形面积此消彼长（交卷后落点显示精确值）",extra,null,
+   [[[-0.8,0.6],"=(−4/5,3/5)"],[[0.8,0.6],"=(4/5,3/5)"]]); }
  if(id==="q5"){ const m=S.q5.m;
   const extra=R=>{ const x1=-1.4,y1=m-x1,x2=1.4,y2=m-x2;
    return '<line x1="'+(CX+x1*R)+'" y1="'+(CY-y1*R)+'" x2="'+(CX+x2*R)+'" y2="'+(CY-y2*R)+'" style="stroke:var(--curve)" stroke-width="3"/>'
@@ -472,28 +525,42 @@ function graphSVG(){ const id=S.cur;
   let s='<text x="30" y="40" font-size="16" font-weight="600" style="fill:var(--orig)">左：原图上的点 P（半径 5）　右：空单位圆，落点定位 Q</text>';
   s+='<line x1="'+(LC-170)+'" y1="'+CCY+'" x2="'+(LC+170)+'" y2="'+CCY+'" style="stroke:var(--ink)" stroke-width="1.6"/>'
     +'<line x1="'+LC+'" y1="'+(CCY-170)+'" x2="'+LC+'" y2="'+(CCY+170)+'" style="stroke:var(--ink)" stroke-width="1.6"/>'
-    +'<circle cx="'+LC+'" cy="'+CCY+'" r="'+(5*LR)+'" fill="none" style="stroke:var(--line)" stroke-width="1.8" stroke-dasharray="7 6"/>'
+    +'<circle cx="'+LC+'" cy="'+CCY+'" r="'+(5*LR)+'" style="fill:none;stroke:var(--line)" stroke-width="1.8" stroke-dasharray="7 6"/>'
     +'<line x1="'+LC+'" y1="'+CCY+'" x2="'+(LC-3*LR)+'" y2="'+(CCY+4*LR)+'" style="stroke:var(--predict)" stroke-width="3.4"/>'
     +'<circle cx="'+(LC-3*LR)+'" cy="'+(CCY+4*LR)+'" r="7" style="fill:var(--predict)"/>'
     +'<text x="'+(LC-3*LR-92)+'" y="'+(CCY+4*LR+5)+'" font-size="15" font-weight="700" style="fill:var(--predict)">P(−3,−4)</text>'
     +'<circle cx="'+LC+'" cy="'+CCY+'" r="5" style="fill:var(--ink)"/>';
   s+='<line x1="'+(RC-RR-46)+'" y1="'+CCY+'" x2="'+(RC+RR+46)+'" y2="'+CCY+'" style="stroke:var(--ink)" stroke-width="1.6"/>'
     +'<line x1="'+RC+'" y1="'+(CCY-RR-46)+'" x2="'+RC+'" y2="'+(CCY+RR+46)+'" style="stroke:var(--ink)" stroke-width="1.6"/>'
-    +'<circle cx="'+RC+'" cy="'+CCY+'" r="'+RR+'" fill="none" style="stroke:var(--line)" stroke-width="1.8"/>'
+    +'<circle cx="'+RC+'" cy="'+CCY+'" r="'+RR+'" style="fill:none;stroke:var(--line)" stroke-width="1.8"/>'
     +'<text x="'+(RC-30)+'" y="'+(CCY-RR-52)+'" font-size="15" style="fill:var(--muted)">单位圆</text>'
     +'<circle cx="'+RC+'" cy="'+CCY+'" r="5" style="fill:var(--ink)"/>';
-  S.q6.ptsB.forEach(p=>{ s+='<circle cx="'+(RC+p[0]*RR)+'" cy="'+(CCY-p[1]*RR)+'" r="8" style="fill:var(--target)"/>'
-   +'<text x="'+(RC+p[0]*RR+11)+'" y="'+(CCY-p[1]*RR-9)+'" font-size="13" font-weight="700" style="fill:var(--target)">('+fmt(p[0])+','+fmt(p[1])+')</text>'; });
+  if(S.q6.stage===2){ const q=[-0.6,-0.8];
+   s+='<circle cx="'+(RC+q[0]*RR)+'" cy="'+(CCY-q[1]*RR)+'" r="8" style="fill:var(--good)"/>'
+   +'<text x="'+(RC+q[0]*RR+11)+'" y="'+(CCY-q[1]*RR-9)+'" font-size="13" font-weight="700" style="fill:var(--good)">=(−3/5,−4/5)</text>'; }
+  else S.q6.ptsB.forEach(p=>{ const q=projPt(p);
+   s+='<circle cx="'+(RC+q[0]*RR)+'" cy="'+(CCY-q[1]*RR)+'" r="8" style="fill:var(--target)"/>'
+   +'<text x="'+(RC+q[0]*RR+11)+'" y="'+(CCY-q[1]*RR-9)+'" font-size="13" font-weight="700" style="fill:var(--target)">'+approxLabel(p)+'</text>'; });
   return '<svg id="gridSvg" viewBox="0 0 '+W+' '+H+'" role="img" aria-label="出口双视图">'+s+"</svg>"; }
  if(S.rt.stage===0) return unitSVG("隔日：sinθ=−4/5 且 cosθ&gt;0，落点画点",null,S.rt.pts);
- return unitSVG("隔周：空圆上先落点，再写角",R=>{
+ return unitSVG("隔周：空圆上先落点，再写角（落点投回圆上，标≈）",R=>{
   let e="";
-  S.rt.ptsTan.forEach(p=>{ e+='<circle cx="'+(CX+p[0]*R)+'" cy="'+(CY-p[1]*R)+'" r="8" style="fill:var(--target)"/>'
-   +'<text x="'+(CX+p[0]*R+11)+'" y="'+(CY-p[1]*R-9)+'" font-size="13" font-weight="700" style="fill:var(--target)">('+fmt(p[0])+','+fmt(p[1])+')</text>'; });
-  S.rt.ptsUndef.forEach(p=>{ const px=CX+p[0]*R,py=CY-p[1]*R;
-   e+='<path d="M'+(px-8)+' '+(py-8)+' L'+(px+8)+' '+(py+8)+' M'+(px+8)+' '+(py-8)+' L'+(px-8)+' '+(py+8)+'" stroke="#b45309" stroke-width="3.4"/>'; });
-  if(S.done.rt){ [135,315].forEach(d=>{ const a=d*Math.PI/180;
-   e+='<line x1="'+CX+'" y1="'+CY+'" x2="'+(CX+Math.cos(a)*R)+'" y2="'+(CY-Math.sin(a)*R)+'" style="stroke:var(--predict)" stroke-width="2"/>'; }); }
+  if(S.done.rt){
+   [[[-Math.SQRT1_2,Math.SQRT1_2],"=(−√2/2,√2/2)"],[[Math.SQRT1_2,-Math.SQRT1_2],"=(√2/2,−√2/2)"]]
+   .forEach(([q,lab])=>{ e+='<circle cx="'+(CX+q[0]*R)+'" cy="'+(CY-q[1]*R)+'" r="8" style="fill:var(--good)"/>'
+    +'<text x="'+(CX+q[0]*R+11)+'" y="'+(CY-q[1]*R-9)+'" font-size="13" font-weight="700" style="fill:var(--good)">'+lab+'</text>'; });
+   [[[0,1],"=(0,1)"],[[0,-1],"=(0,−1)"]].forEach(([q,lab])=>{ const px=CX+q[0]*R,py=CY-q[1]*R;
+    e+='<path d="M'+(px-8)+' '+(py-8)+' L'+(px+8)+' '+(py+8)+' M'+(px+8)+' '+(py-8)+' L'+(px-8)+' '+(py+8)+'" style="stroke:#b45309" stroke-width="3.4"/>'
+     +'<text x="'+(px+12)+'" y="'+(py-9)+'" font-size="13" font-weight="700" style="fill:#b45309">'+lab+'</text>'; });
+   [135,315].forEach(d=>{ const a=d*Math.PI/180;
+    e+='<line x1="'+CX+'" y1="'+CY+'" x2="'+(CX+Math.cos(a)*R)+'" y2="'+(CY-Math.sin(a)*R)+'" style="stroke:var(--predict)" stroke-width="2"/>'; });
+   return e; }
+  S.rt.ptsTan.forEach(p=>{ const q=projPt(p);
+   e+='<circle cx="'+(CX+q[0]*R)+'" cy="'+(CY-q[1]*R)+'" r="8" style="fill:var(--target)"/>'
+   +'<text x="'+(CX+q[0]*R+11)+'" y="'+(CY-q[1]*R-9)+'" font-size="13" font-weight="700" style="fill:var(--target)">'+approxLabel(p)+'</text>'; });
+  S.rt.ptsUndef.forEach(p=>{ const q=projPt(p),px=CX+q[0]*R,py=CY-q[1]*R;
+   e+='<path d="M'+(px-8)+' '+(py-8)+' L'+(px+8)+' '+(py+8)+' M'+(px+8)+' '+(py-8)+' L'+(px-8)+' '+(py+8)+'" style="stroke:#b45309" stroke-width="3.4"/>'
+    +'<text x="'+(px+12)+'" y="'+(py-9)+'" font-size="13" font-weight="700" style="fill:#b45309">'+approxLabel(p)+'</text>'; });
   return e; }); }
 const CAPTIONS={q1:"同一方向伸缩，两帧同图对比；虚线是横纵投影。",
  q2:"原三角形虚影收缩，r=1 时投影本身就是坐标。",
@@ -517,13 +584,15 @@ function panelQ1(){ const q=S.q1;
  h+='<h3>锁长度，找同高异向点</h3><div class="task"><p>橙点锁 r=5 在上半圆移动：把它移到与 P=(4,3) 高度相同、但在另一侧的位置，保存这一帧。只看高度够吗？</p></div>';
  h+='<label>橙点横坐标 x='+fmt(q.x2)+'，高度 y='+fmt(Math.sqrt(Math.max(0,25-q.x2*q.x2)))+
   '<input type="range" min="-5" max="5" step="0.5" data-range="q1.x2" value="'+q.x2+'"></label>';
- h+='<div class="inrow"><button class="btn" data-act="q1-save2">保存同高帧</button></div>';
+ h+='<div class="inrow"><button class="btn" data-act="q1-save2">保存候选帧</button>'+
+   (q.frame2!=null?'<span>'+(q.frame2===-4?'已存同高帧':'已存候选帧（还不是同高异向，继续移动）')+' x='+fmt(q.frame2)+'</span>':"")+'</div>';
  h+='<div class="inrow">'+chip("q1.judge","no","只看高度不够",q.judge==="no")+
    chip("q1.judge","yes","只看高度就够",q.judge==="yes")+'</div>';
   h+='<div class="task"><p>先限定范围：只在上半圆时，x/r 单独能定方向吗？（此时 y/r 取非负值。）</p></div>';
   h+='<div class="inrow">'+chip("q1.upper","yes","上半圆内能",q.upper==="yes")+
    chip("q1.upper","no","上半圆内也不能",q.upper==="no")+'</div>';
-  h+='<div class="task"><p>再开放到任意方向（全圆）：对照 (4,3) 与 (−4,3)、(4,−3)、(−4,−3) 三个点——同高、同横投影、同斜率各出现一次。三个比值里，哪一个单独就能定任意方向？</p></div>';
+  h+='<div class="task"><p>再开放到任意方向（全圆），自己找反例：先锁横坐标，找与 P 横投影相同、纵投影反号的点；再锁斜率，找与 P 斜率相同、方向相反的对径点。三个比值里，哪一个单独就能定任意方向？</p></div>';
+  if(S.done.q1) h+='<div class="known">验证后对照：同高异向 (−4,3)、同横投影 (4,−3)、同斜率对径 (−4,−3)，与 (4,3) 方向都不同。</div>';
  h+='<div class="inrow">'+chip("q1.judge2","yr","y/r 单独够",q.judge2==="yr")+
    chip("q1.judge2","xr","x/r 单独够",q.judge2==="xr")+
    chip("q1.judge2","yx","y/x 单独够",q.judge2==="yx")+
@@ -532,11 +601,20 @@ function panelQ1(){ const q=S.q1;
  return h+fbHTML()+hintHTML("q1"); }
 function panelQ2(){ const q=S.q2;
  let h='<h2>实验二 让半径变成 1</h2>'+progressHTML("q2");
+ h+='<div class="task"><p>先预放，再读数：起点是第二象限的点 (−4,3)，半径 5。沿同一条射线把它缩小到半径 1，你预测新点坐标是多少？先填预放点并提交，提交前不开放收缩读数。</p></div>';
+ h+='<div class="inrow">'+numInput("q2.pre.0",q.pre[0],"预放横坐标=")+numInput("q2.pre.1",q.pre[1],"预放纵坐标=")+
+   '<button class="btn" data-act="q2-pre">提交预放点</button></div>';
+ if(q.preOk){
+  h+='<div class="known">读数对照：原三角形横投影 −4、纵投影 3；−4÷5 与 3÷5 分别等于新点的横、纵坐标。原三角形与新三角形同图保留，逐边比较。</div>';
+  h+='<div class="task"><p>再预测一次：换成同方向的点 (−8,6)，沿同一条射线缩小到半径 1，新点坐标是多少？</p></div>';
+  h+='<div class="inrow">'+numInput("q2.pre2.0",q.pre2[0],"新点横坐标=")+numInput("q2.pre2.1",q.pre2[1],"新点纵坐标=")+'</div>';
+ }
  h+='<div class="known">同一坐标系里：虚线圆半径 5，实线圆半径 1。拖动 r 把 P 沿射线收缩到单位圆并保存；换到第二象限方向后，先把 r 拉回大于 1 保存，再完整收缩到 1 保存。</div>';
  h+='<div class="inrow">方向：'+chip("q2.dir","1","第一象限 (4,3) 方向",String(q.dir)==="1")+
    chip("q2.dir","-1","第二象限 (−4,3) 方向",String(q.dir)==="-1")+'</div>';
- h+='<label>r='+fmt(q.r)+'<input type="range" min="1" max="5" step="1" data-range="q2.r" value="'+q.r+'"></label>';
- h+='<div class="inrow"><button class="btn" data-act="q2-save">保存这一帧</button></div>';
+ h+='<label>r='+fmt(q.r)+'<input type="range" min="1" max="5" step="1" data-range="q2.r" value="'+q.r+'"'+(q.preOk?"":" disabled")+'></label>';
+ h+='<div class="inrow"><button class="btn" data-act="q2-save"'+(q.preOk?"":" disabled")+'>保存这一帧</button>'+
+   (q.preOk?"":'<span>先提交预放点，再开放收缩</span>')+'</div>';
  h+=framesText(q.frames,f=>f&&typeof f==="object"?("r="+fmt(f.r)+" "+(f.dir===-1?"第二象限":"第一象限")):("r="+fmt(f)));
   h+='<div class="task"><p>特殊角先现场生成再填表：拖生成点，先把横、纵投影调成等长保存一帧，再把一条投影调成 1/2 保存一帧（交换横纵投影得到另两个角）。</p></div>';
   h+='<label>生成点角度='+fmt(q.genDeg)+'°，横投影 '+fmt(Math.cos(q.genDeg*Math.PI/180))+'，纵投影 '+fmt(Math.sin(q.genDeg*Math.PI/180))+
@@ -549,7 +627,11 @@ function panelQ2(){ const q=S.q2;
    numInput("q2.spec."+i+".1",q.spec[i][1],"sinθ=","√")+'</div>'; });
  h+='<div class="task"><p>归纳：单位圆上终边与圆的交点 P 的坐标是？原点能这样归一化吗？</p></div>';
   h+='<div class="inrow"><span>默写：P=(</span>'+numInput("q2.conclX",q.conclX,"横坐标=")+
-   '<span>,</span>'+numInput("q2.conclY",q.conclY,"纵坐标=")+'<span>)（填 cosθ / sinθ）</span></div>';
+   '<span>,</span>'+numInput("q2.conclY",q.conclY,"纵坐标=")+'<span>)</span></div>';
+ h+='<div class="task"><p>用一句话说清归一化：哪一句对？</p></div>';
+ h+='<div class="inrow">'+chip("q2.say","ray","沿同一条射线，两个有符号坐标同时除以原半径，半径变成 1，两个比值恰好等于新坐标",q.say==="ray")+
+   chip("q2.say","yonly","只把纵坐标除以原半径，横坐标不变",q.say==="yonly")+
+   chip("q2.say","same","半径变成 1，但坐标保持不变",q.say==="same")+'</div>';
  h+='<div class="inrow">'+chip("q2.origin","no","原点不能归一化：没有方向",q.origin==="no")+
    chip("q2.origin","yes","原点也能归一化",q.origin==="yes")+'</div>';
  h+='<div class="inrow"><button class="btn primary" data-act="q2-check">提交判断</button></div>';
@@ -568,8 +650,25 @@ function panelQ3(){ const q=S.q3;
   h+='<div class="inrow"><button class="btn primary" data-act="q3-lock">锁定预测</button></div>';
  } else {
   h+='<div class="progress">首份预测（保留不覆盖）：sin '+(q.firstPred[0]==="pos"?"正":"负")+'，cos '+(q.firstPred[1]==="pos"?"正":"负")+'，θ=π 归零 '+(q.firstPred[2]==="sin"?"sinθ":"cosθ")+'</div>';
-  h+='<div class="task"><p>拖 θ 真正穿过 y 轴（滑杆步长 1°，可采样 89°、90°、91° 与 180°；90° 处 tan 无定义，不把无穷写成函数值），依次保存穿轴前、轴上、穿轴后三帧；预测错了的，在下面修正。</p></div>';
+  h+='<div class="task"><p>拖 θ 真正穿过 y 轴（滑杆步长 1°，可采样 89°、90°、91° 与 180°），依次保存穿轴前、轴上、穿轴后三帧；预测错了的，在下面修正。交点看不见时先判断它还在不在，不要把无穷写成函数值。</p></div>';
   h+='<label>θ='+fmt(q.deg)+'°<input type="range" min="0" max="360" step="1" data-range="q3.deg" value="'+q.deg+'"></label>';
+  { const t=q.deg*Math.PI/180,c=Math.cos(t),vertical=Math.abs(c)<1e-9,ty=vertical?null:Math.sin(t)/c;
+    h+='<div class="progress">读数：cosθ≈'+fmt(Math.round(c*10000)/10000)+'，sinθ≈'+fmt(Math.round(Math.sin(t)*10000)/10000)
+     +(vertical?'，交点：图上两线平行，先判断再揭示'
+       :(Math.abs(ty)<=1.45?'，交点纵坐标 '+fmt(ty)
+         :'，交点在画面'+(ty>0?"上方":"下方")+'（出界箭头）'
+           +((q.seeOut==="exists"||q.zoom)?'，纵坐标约 '+fmt(Math.round(ty*100)/100):"")))+'</div>';
+    if(!vertical&&Math.abs(ty)>1.45){
+     h+='<div class="task"><p>现在看不到交点，它还存在吗？</p></div>';
+     h+='<div class="inrow">'+chip("q3.seeOut","exists","还存在，只是超出画面",q.seeOut==="exists")+
+       chip("q3.seeOut","gone","不存在了",q.seeOut==="gone")+'</div>'; }
+    if(vertical){
+     h+='<div class="task"><p>现在看不到交点，它还存在吗？终边所在直线与 x=1 是什么关系？</p></div>';
+     h+='<div class="inrow">'+chip("q3.seeAxis","parallel","两线平行，不相交",q.seeAxis==="parallel")+
+       chip("q3.seeAxis","far","还相交，只是交点很远",q.seeAxis==="far")+'</div>'; }
+    h+='<div class="inrow"><button class="btn small" data-act="q3-zoom">'+(q.zoom?"返回正常比例":"缩小比例找回交点")+'</button></div>';
+    if(q.seeOut==="exists"&&q.seeAxis==="parallel")
+     h+='<div class="known">揭示：89° 交点约 +57.29（画面上方），91° 约 −57.29（画面下方），都还存在；90° 与 270° 两线平行、不相交，tan 无定义；180° 交点纵坐标为 0。</div>'; }
   h+='<div class="inrow"><button class="btn" data-act="q3-saveTraj">保存穿轴帧</button>'+
     '<button class="btn" data-act="q3-saveTan">保存正切帧</button></div>';
   h+=framesText(q.traj,f=>"θ="+fmt(f)+"°");
@@ -584,9 +683,11 @@ function panelQ3(){ const q=S.q3;
   h+='<div class="task"><p>自己构造（两个不同的圆上点）：一对 sin 相同、cos 相反；一对 tan 相同且有定义。可填 π 表达式，点 π 键插入。</p></div>';
   h+='<div class="inrow">'+numInput("q3.a1",q.a1,"同 sin 角1=","π")+numInput("q3.a2",q.a2,"角2=","π")+'</div>';
   h+='<div class="inrow">'+numInput("q3.b1",q.b1,"同 tan 角1=","π")+numInput("q3.b2",q.b2,"角2=","π")+'</div>';
-  h+='<div class="task"><p>轴上分开判：θ=π/2 时 tanθ 是？tanθ 是什么？</p></div>';
-  h+='<div class="inrow">'+chip("q3.axis","undef","无定义",q.axis==="undef")+
-    chip("q3.axis","zero","等于 0",q.axis==="zero")+'</div>';
+  if(q.seeOut&&q.seeAxis){
+   h+='<div class="task"><p>轴上分开判：θ=π/2 时 tanθ 是？tanθ 是什么？</p></div>';
+   h+='<div class="inrow">'+chip("q3.axis","undef","无定义",q.axis==="undef")+
+     chip("q3.axis","zero","等于 0",q.axis==="zero")+'</div>';
+  } else h+='<div class="task"><p>先在 89°/91° 与 90° 处各判断一次交点还在不在，再判轴上 tanθ。</p></div>';
   h+='<div class="inrow">'+chip("q3.tanConcl","slope","过原点直线的斜率，也是与 x=1 交点的纵坐标",q.tanConcl==="slope")+
     chip("q3.tanConcl","len","终边的长度",q.tanConcl==="len")+'</div>';
    h+='<div class="task"><p>默写符号表：第三、第四象限 sinθ、cosθ、tanθ 的符号（填 + 或 −）。</p></div>';
@@ -601,7 +702,7 @@ function panelQ3(){ const q=S.q3;
 function panelQ4(){ const q=S.q4;
  let h='<h2>实验四 已知一条投影</h2>'+progressHTML("q4");
  if(q.stage===0){
-  h+='<div class="task"><p>已知 sinθ=3/5。在空单位圆上点按落点，画全一圈内所有满足的点（同一点再点取消；落点按 0.1 吸附，图上标出吸附后坐标）。放几个点，你自己决定。</p></div>';
+  h+='<div class="task"><p>已知 sinθ=3/5。在空单位圆上点按落点，画全一圈内所有满足的点（同一点再点取消；落点按方向投回圆上，图上标≈近似坐标，交卷通过后显示精确值）。放几个点，你自己决定。提示里若点明数量、方向或坐标，按提示记账。</p></div>';
   h+='<div class="inrow"><button class="btn small" data-act="q4-clear">清空落点</button><span>已落 '+q.pts.length+' 点</span></div>';
   h+='<div class="inrow"><button class="btn primary" data-act="q4-checkPts">提交落点</button></div>';
   return h+fbHTML()+hintHTML("q4");
@@ -610,10 +711,15 @@ function panelQ4(){ const q=S.q4;
  h+='<div class="inrow">追加 cosθ&lt;0 后留下：'+chip("q4.pick","left","左点",q.pick==="left")+
    chip("q4.pick","right","右点",q.pick==="right")+'</div>';
  h+=numInput("q4.tan",q.tan,"此时 tanθ=");
- h+='<h3>两块正方形</h3><div class="task"><p>拖 θ 跨过 y 轴，在轴两侧各保存一帧，看两块正方形面积怎样变；再填 sin²θ、cos²θ 与和。</p></div>';
+ h+='<h3>两块正方形</h3><div class="task"><p>拖 θ 跨过 y 轴，在轴两侧各保存一帧，看两块正方形面积怎样变。填面积前先选回答对象：题面、画布方形与判分必须指向同一个对象。</p></div>';
  h+='<label>θ='+fmt(q.deg)+'°<input type="range" min="0" max="180" step="10" data-range="q4.deg" value="'+q.deg+'"></label>';
- h+='<div class="inrow"><button class="btn" data-act="q4-saveSq">保存面积帧</button></div>';
+ h+='<div class="inrow"><button class="btn" data-act="q4-saveSq">保存面积帧</button>'+
+   '<button class="btn" data-act="q4-useQ">用筛选点 Q=(−4/5,3/5) 回答</button>'+
+   '<button class="btn" data-act="q4-useFrame">用当前帧 θ='+fmt(q.deg)+'° 回答</button></div>';
  h+=framesText(q.sqFrames,f=>"θ="+fmt(f)+"°");
+ h+='<div class="task"><p>'+(q.areaObj==="Q"?"对刚选出的 Q=(−4/5,3/5)，两块面积各是多少？"
+   :(isFin(q.areaObj)?"对 θ="+fmt(q.areaObj)+"° 这一帧，两块面积各是多少？"
+     :"还没有选回答对象：点「用筛选点 Q 回答」或「用当前帧回答」后再填面积。"))+'</p></div>';
  h+='<div class="inrow">'+numInput("q4.sq.0",q.sq[0],"sin²θ=")+numInput("q4.sq.1",q.sq[1],"cos²θ=")+
    numInput("q4.sq.2",q.sq[2],"和=")+'</div>';
  h+='<div class="task"><p>换半径 5：终边上点 (4,3) 的 x²+y² 是多少？一般地，(x/r)²+(y/r)² 等于？</p></div>';
@@ -652,13 +758,13 @@ function countLine(m){ const d=Math.abs(m)/Math.SQRT2;
 function panelQ6(){ const q=S.q6;
  let h='<h2>实验六 出口</h2>'+progressHTML("q6");
  if(q.stage===0){
-  h+='<div class="task"><p>A：在空圆上落点画出 cosθ=−1/2 的全部点（落点按 0.1 吸附，图上标坐标），再标 [0,2π) 内的两个角（可填 π 表达式）。</p></div>';
+  h+='<div class="task"><p>A：在空圆上落点画出 cosθ=−1/2 的全部点（落点按方向投回圆上，图上标≈近似坐标，交卷通过后显示精确值），再标 [0,2π) 内的两个角（可填 π 表达式）。</p></div>';
   h+='<div class="inrow"><button class="btn small" data-act="q6-clearA">清空落点</button><span>已落 '+q.pts.length+' 点</span></div>';
   h+='<div class="inrow">'+numInput("q6.angA.0",q.angA[0],"角1=","π")+numInput("q6.angA.1",q.angA[1],"角2=","π")+'</div>';
   h+='<div class="inrow"><button class="btn primary" data-act="q6-checkA">提交 A</button></div>';
   return h+fbHTML()+hintHTML("q6a");
  }
- h+='<div class="task"><p>B：左图半径 5，终边经过 P(−3,−4)。在右图空单位圆上落点定位同一方向的 Q（落点按 0.1 吸附，图上标坐标），并填 cosθ、sinθ、tanθ。</p></div>';
+ h+='<div class="task"><p>B：左图半径 5，终边经过 P(−3,−4)。在右图空单位圆上落点定位同一方向的 Q（落点按方向投回圆上，图上标≈近似坐标，交卷通过后显示精确值），并填 cosθ、sinθ、tanθ。</p></div>';
  h+='<div class="inrow"><button class="btn small" data-act="q6-clearB">清空落点</button><span>已落 '+q.ptsB.length+' 点</span></div>';
  h+='<div class="inrow">'+numInput("q6.vals.0",q.vals[0],"cosθ=")+numInput("q6.vals.1",q.vals[1],"sinθ=")+
    numInput("q6.vals.2",q.vals[2],"tanθ=")+'</div>';
@@ -668,19 +774,23 @@ function panelRT(){ const q=S.rt;
  if(!S.test&&!S.done.rt&&!rtDueNow()) return rtGateHTML()+fbHTML();
  let h='<h2>延迟复测</h2>'+progressHTML("rt");
  if(q.stage===0){
-  h+='<div class="task"><p>隔日：落点画出 sinθ=−4/5 且 cosθ&gt;0 的点（落点按 0.1 吸附，图上标坐标），并填 cosθ 与 tanθ。</p></div>';
+  h+='<div class="task"><p>隔日：落点画出 sinθ=−4/5 且 cosθ&gt;0 的点（落点按方向投回圆上，图上标≈近似坐标），并填 cosθ 与 tanθ。</p></div>';
   h+='<div class="inrow"><button class="btn small" data-act="rt-clear">清空落点</button><span>已落 '+q.pts.length+' 点</span></div>';
   h+='<div class="inrow">'+numInput("rt.vals.0",q.vals[0],"cosθ=")+numInput("rt.vals.1",q.vals[1],"tanθ=")+'</div>';
   h+='<div class="inrow"><button class="btn primary" data-act="rt-check0">提交隔日复测</button></div>';
   return h+fbHTML()+hintHTML("rt0");
  }
- h+='<div class="task"><p>隔周：空圆上先落点（按 0.1 吸附，图上标坐标）——用圆点标 tanθ=−1 的全部点，用叉号标 tanθ 无定义的位置；再在 [0,2π) 内填对应的角。</p></div>';
+ h+='<div class="task"><p>隔周：先画后填——空圆上先落点（按方向投回圆上，图上标≈近似坐标，交卷通过后显示精确值），用圆点标 tanθ=−1 的全部点，用叉号标 tanθ 无定义的位置；提交落点图通过后，再在 [0,2π) 内填对应的角。</p></div>';
  h+='<div class="inrow">落点标记：'+chip("rt.mode","tan","圆点：tanθ=−1",q.mode==="tan")+
    chip("rt.mode","undef","叉号：无定义",q.mode==="undef")+
    '<button class="btn small" data-act="rt-clear1">清空落点</button>'+
    '<span>圆点 '+q.ptsTan.length+' 个，叉号 '+q.ptsUndef.length+' 个</span></div>';
- h+='<div class="inrow">'+numInput("rt.ang.0",q.ang[0],"tan=−1 角1=","π")+numInput("rt.ang.1",q.ang[1],"角2=","π")+'</div>';
- h+='<div class="inrow">'+numInput("rt.undef.0",q.undef[0],"无定义1=","π")+numInput("rt.undef.1",q.undef[1],"无定义2=","π")+'</div>';
+ h+='<div class="inrow"><button class="btn" data-act="rt-draw1">提交落点图</button>'+
+   (q.drawn1?'<span>落点图已通过，现在填角。</span>':'<span>角框在落点图提交通过后开放。</span>')+'</div>';
+ if(q.drawn1){
+  h+='<div class="inrow">'+numInput("rt.ang.0",q.ang[0],"tan=−1 角1=","π")+numInput("rt.ang.1",q.ang[1],"角2=","π")+'</div>';
+  h+='<div class="inrow">'+numInput("rt.undef.0",q.undef[0],"无定义1=","π")+numInput("rt.undef.1",q.undef[1],"无定义2=","π")+'</div>';
+ }
  h+='<div class="inrow"><button class="btn primary" data-act="rt-check1">'+(q.stage===2?"重新提交隔周":"提交隔周复测")+'</button></div>';
  return h+fbHTML()+hintHTML("rt1"); }
 const PANELS={q1:panelQ1,q2:panelQ2,q3:panelQ3,q4:panelQ4,q5:panelQ5,q6:panelQ6,rt:panelRT};
@@ -722,32 +832,41 @@ function setPath(path,v){ const ks=path.split("."); let o=S;
  for(let i=0;i<ks.length-1;i++) o=o[ks[i]]; o[ks[ks.length-1]]=v; }
 function onEdit(path){
  FB={cls:"",txt:""}; /* 改答/改点立即清旧成功与旧错误文案 */
- if(path==="q2.dir"||path==="rt.mode") return;
+ if(path==="q2.dir"||path==="rt.mode"||path==="q5.mIn"||path==="q3.zoom") return;
  const top=path.split(".")[0];
  if(top==="q6"){ if(path.includes("ptsB")||path.startsWith("q6.vals")) revoke("q6",1);
   else { revoke("q6",0); if(S.q6.stage>0) S.q6.stage=0; } }
  else if(top==="rt"){ if(path==="rt.pts"||path.startsWith("rt.vals")){ revoke("rt",0);
-   if(S.rt.stage>0) S.rt.stage=0; } else revoke("rt",1); }
- else if(top==="q4"&&path==="q4.pts"){ S.q4.stage=0;
+   if(S.rt.stage>0) S.rt.stage=0; }
+  else { revoke("rt",1); if(path==="rt.ptsTan"||path==="rt.ptsUndef") S.rt.drawn1=false; } }
+ else if(top==="q4"&&path==="q4.pts"){ S.q4.stage=0; S.q4.areaObj=null;
   EXPS.find(e=>e.id==="q4").steps.forEach((_,i)=>revoke("q4",i)); }
- else if(top==="q3"&&!path.startsWith("q3.deg")){ revoke("q3",1); revoke("q3",2); revoke("q3",3); }
- else if(["q1","q2","q4","q5"].includes(top)){
-  /* 改答案只撤结论步，已存帧证据步保留，进度不整段熄灭 */
-  revoke(top,1); revoke(top,2); }
+ else if(top==="q1"){ revoke("q1",path.startsWith("q1.ratio")?1:2); }
+ else if(top==="q2"){ if(path.startsWith("q2.pre.")) S.q2.preOk=false;
+  revoke("q2",path.startsWith("q2.spec")?1:2); }
+ else if(top==="q3"){ if(path.startsWith("q3.fix")||path==="q3.seeOut") revoke("q3",1);
+  else if(["q3.a1","q3.a2","q3.b1","q3.b2"].includes(path)) revoke("q3",2);
+  else if(!path.startsWith("q3.deg")&&!path.startsWith("q3.pred")) revoke("q3",3); }
+ else if(top==="q4"){ revoke("q4",(path==="q4.pick"||path==="q4.tan")?1:2); }
+ else if(top==="q5"){ revoke("q5",(path==="q5.maxIn"||path==="q5.reason")?1:2); }
 }
 function checkPts(pts,want,tol){ pts=ptsArr(pts);
- if(pts.length<want.length) return "还没有画全：需要落 "+want.length+" 个点，逐个核对每个点。";
- if(pts.length>want.length) return "多落了点：多余的点也要逐个核对，删掉不对的。";
- const used=new Set();
+ const used=new Set(), wrong=[];
  for(const [x,y] of pts){
   let hit=-1;
   want.forEach((w,i)=>{ if(!used.has(i)&&Math.hypot(x-w[0],y-w[1])<=tol) hit=i; });
   if(hit<0){ let bw=want[0],bd=1e9;
    want.forEach(w=>{const d=Math.hypot(x-w[0],y-w[1]); if(d<bd){bd=d;bw=w;}});
    const dir=(x<bw[0]-tol?"偏左":x>bw[0]+tol?"偏右":"")+(y<bw[1]-tol?"偏下":y>bw[1]+tol?"偏上":"");
-   return "落点 ("+fmt(x)+","+fmt(y)+") 不在应到的位置上"+(dir?"，相对目标"+dir:"")+"，逐个核对每个点。"; }
-  used.add(hit); }
- return ""; }
+   wrong.push("错点 "+approxLabel([x,y])+" 不在应到的位置上"+(dir?"，相对目标"+dir:"")); }
+  else used.add(hit); }
+ const missing=want.length-used.size;
+ const parts=[];
+ if(missing>0) parts.push("还没有画全（缺点）：还差 "+missing+" 个点");
+ if(wrong.length) parts.push(wrong.join("；"));
+ if(pts.length>want.length&&!wrong.length) parts.push("多落了点：多余的点也要逐个核对，删掉不对的");
+ else if(pts.length>want.length&&wrong.length) parts.push("多落了点，删掉不对的");
+ return parts.length?parts.join("；")+"，逐个核对每个点。":""; }
 const ACTS={
  "toggle-test":()=>{ if(!S.test){ if(!(parentEntry||parentRevealed)) return;
     snapshot=JSON.stringify(S); S.test=true;
@@ -760,7 +879,7 @@ const ACTS={
  "export":()=>{ if(exitLocked()){ fb("bad","出口/复测进行中，导出已锁定；完成后再导出。"); return; } const blob=new Blob([JSON.stringify(S,null,2)],{type:"application/json"});
   const a=document.createElement("a"); a.href=URL.createObjectURL(blob);
   a.download="trig03-record.json"; a.click(); },
- "hint":id=>{ const g=hintGate(id); if(g){ fb("bad",g); return; } S.hints[id]=Math.min(hintCap(id),(S.hints[id]||0)+1); },
+ "hint":id=>{ const g=hintGate(id); if(g){ fb("bad",g); return; } S.hints[id]=Math.min(hintCap(id),(S.hints[id]||0)+1); S.hintAt[id]=S.attempts[id]||0; },
  "sign":arg=>{ const v=String(getPath(arg)||"");
   setPath(arg,v.startsWith("-")?v.slice(1):"-"+v); onEdit(arg); },
  "ins":arg=>{ const [path,ch]=arg.split(":");
@@ -773,11 +892,12 @@ const ACTS={
   q.frames.push(q.s); if(q.frames.some(f=>near(f,1))&&q.frames.some(f=>near(f,2))) markDone("q1",0); fb("info","已存帧 s="+fmt(q.s)+"，P=("+(4*q.s)+","+(3*q.s)+")。"); },
  "q1-save2":()=>{ const q=S.q1;
   if(!isFin(q.x2)||Math.abs(q.x2)>5){ fb("bad","橙点坐标无效，未保存这一帧。"); return; }
-  q.frame2=q.x2;
-  fb("info","已存同高帧：x="+fmt(q.x2)+"，y="+fmt(Math.sqrt(Math.max(0,25-q.x2*q.x2)))+"，r 锁在 5。"); },
+  q.frame2=q.x2; revoke("q1",2);
+  fb("info",(q.x2===-4?"已存同高帧":"已存候选帧（还不是同高异向，继续移动）")+"：x="+fmt(q.x2)+"，y="+fmt(Math.sqrt(Math.max(0,25-q.x2*q.x2)))+"，r 锁在 5。"); },
  "q1-check":()=>{ const q=S.q1, r=q.ratio.map(val);
   if(!q.frames.some(f=>near(f,1))||!q.frames.some(f=>near(f,2)))
    fb("bad","证据不够：倍数 1 和倍数 2 各存一帧再下结论。");
+  else if(q.ratio.some(v=>!String(v).trim())) fb("bad","还没有填完：三个比值都要填。");
   else if(q.ratio.some(fmtBad)) fb("bad","格式不对：比值可填分数或小数，分母不能为零。");
   else if(!near(r[0],3/5,1e-4)||!near(r[1],4/5,1e-4)||!near(r[2],3/4,1e-4))
    fb("bad","比值不对：用两帧的 x、y、r 分别算，哪个量没变？");
@@ -788,6 +908,12 @@ const ACTS={
   else if(q.upper!=="yes") fb("bad","范围先说清：只在上半圆时 y/r=√(1−(x/r)²) 取非负，x/r 能否定方向？");
   else { markDone("q1",0); markDone("q1",1); markDone("q1",2);
    fb("good","对：上半圆内 x/r 能定方向；开放到全圆后同高、同横投影、同斜率都有反例，任意方向要 (x/r,y/r) 有序对。"); } },
+ "q2-pre":()=>{ const q=S.q2;
+  if(q.pre.some(v=>!String(v).trim())){ fb("bad","还没有填完：预放点的横、纵坐标都要填。"); return; }
+  if(q.pre.some(fmtBad)){ fb("bad","格式不对：预放坐标可填分数或小数，分母不能为零。"); return; }
+  if(near(val(q.pre[0]),-4/5,0.01)&&near(val(q.pre[1]),3/5,0.01)){ q.preOk=true;
+   fb("good","预放对了。现在开放收缩读数，对照原三角形与新三角形，再预测 (−8,6) 缩小后的点。"); }
+  else fb("bad","预放点还不对：检查它是否在同一条射线上、到原点的距离是否为 1，横纵符号是否与原点一致。"); },
  "q2-save":()=>{ const q=S.q2, dir=Number(q.dir)===-1?-1:1;
   if(!isFin(q.r)){ fb("bad","半径无效，未保存。"); return; }
   q.dir=dir;
@@ -801,17 +927,25 @@ const ACTS={
   fb("info","已存生成帧 θ="+fmt(q.genDeg)+"°，横投影 "+fmt(Math.cos(q.genDeg*Math.PI/180))+"，纵投影 "+fmt(Math.sin(q.genDeg*Math.PI/180))+"。"); },
  "q2-check":()=>{ const q=S.q2;
   const want=[[Math.sqrt(3)/2,1/2],[Math.sqrt(2)/2,Math.sqrt(2)/2],[1/2,Math.sqrt(3)/2]];
-  if(!q.frames.some(f=>f.r===1&&f.dir===1)
+  if(!q.preOk) fb("bad","先预放：先提交 (−4,3) 缩小到半径 1 的预放点，再开放收缩读数。");
+  else if(q.pre2.some(v=>!String(v).trim())) fb("bad","还没有填完：(−8,6) 缩小后的新点坐标都要填。");
+  else if(q.pre2.some(fmtBad)) fb("bad","格式不对：新点坐标可填分数或小数。");
+  else if(!near(val(q.pre2[0]),-4/5,0.01)||!near(val(q.pre2[1]),3/5,0.01))
+   fb("bad","(−8,6) 的预测还不对：同一方向缩小到半径 1，新点应与预放点重合。");
+  else if(!q.frames.some(f=>f.r===1&&f.dir===1)
     ||!q.frames.some(f=>f.r>1&&f.dir===-1)||!q.frames.some(f=>f.r===1&&f.dir===-1))
    fb("bad","先把 r 收缩到 1 并保存一帧；换第二象限方向后，先把 r 拉回大于 1 保存，再完整收缩到 1 保存。");
   else if(!(q.genFrames.some(f=>near(f,45,1))&&(q.genFrames.some(f=>near(f,30,1))||q.genFrames.some(f=>near(f,60,1)))))
    fb("bad","生成证据不够：投影等长存一帧、一条投影为 1/2 再存一帧，先生成再填表。");
+  else if(q.spec.flat().some(v=>!String(v).trim())||!String(q.conclX).trim()||!String(q.conclY).trim())
+   fb("bad","还没有填完：特殊角投影与默写坐标都要填。");
   else if(q.spec.flat().some(fmtBad)) fb("bad","格式不对：可填分数、根式或小数。");
   else if(q.spec.some((row,i)=>!near(val(row[0]),want[i][0],1e-4)||!near(val(row[1]),want[i][1],1e-4)))
    fb("bad","特殊角投影不对：横坐标是 cos，纵坐标是 sin，逐个用三角形推。");
   else if(!/^(cosθ|cos)$/.test(String(q.conclX).trim().toLowerCase().replace(/\s+/g,""))
     ||!/^(sinθ|sin)$/.test(String(q.conclY).trim().toLowerCase().replace(/\s+/g,"")))
    fb("bad","默写坐标还不对：r=1 时 x/r、y/r 各还剩什么？");
+  else if(q.say!=="ray") fb("bad","归一化说法还不对：两个有符号坐标怎样变、半径怎样变、比值与新坐标什么关系？");
   else if(q.origin!=="no") fb("bad","原点没有方向，除以 r=0 也无意义，能归一化吗？");
   else { markDone("q2",0); markDone("q2",1); markDone("q2",2);
    fb("good","对：两条投影都除以同一个 r，单位圆上 P=(cosθ,sinθ)；原点不能归一化。"); } },
@@ -819,6 +953,8 @@ const ACTS={
   if(q.pred.some(v=>!v)){ fb("bad","三项预测都选完再锁定。"); return; }
   q.locked=true; q.firstPred=q.pred.slice(); markDone("q3",0);
   fb("info","预测已锁定，首份猜想保留。拖 θ 穿轴验证，再构造两对角。"); },
+ "q3-zoom":()=>{ S.q3.zoom=!S.q3.zoom;
+  fb("info",S.q3.zoom?"已缩小比例：单位圆缩成小圆，交点在 x=1 上找回。":"已返回正常比例。"); },
  "q3-saveTraj":()=>{ const q=S.q3;
   if(!isFin(q.deg)){ fb("bad","角度无效，未保存。"); return; }
   if(q.traj.some(f=>near(f,q.deg))){ fb("bad","这一帧已经存过，换一个位置再存。"); return; }
@@ -837,6 +973,8 @@ const ACTS={
     &&q.tanFrames.some(f=>near(f,90)||near(f,270));
   if([q.a1,q.a2,q.b1,q.b2].some(fmtBadA)) fb("bad","格式不对：可填度数或 π 表达式。");
   else if(!trajOk) fb("bad","穿轴证据不够：先拖 θ 保存穿轴前、轴上、穿轴后三帧。");
+  else if(q.seeOut!=="exists"||q.seeAxis!=="parallel")
+   fb("bad","交点判断还不对：89°/91° 看不到是出界还是不存在？90° 两线是什么关系？先各判断一次。");
   else if(q.fix.join()!==["pos","neg","sin"].join())
    fb("bad","修正预测还不对：对照穿轴三帧，哪个投影变号、哪个在 θ=π 归零？");
   else if(a.some(v=>!isFinite(v))) fb("bad","同 sin 的两个角都要填。");
@@ -855,6 +993,7 @@ const ACTS={
   else if(q.axis!=="undef") fb("bad","θ=π/2 时 cosθ=0，tanθ=sinθ/cosθ 还能算吗？");
   else if(!tanOk) fb("bad","正切证据不够：在第一象限、第二象限、竖直位置各存一帧正切帧。");
   else if(q.tanConcl!=="slope") fb("bad","看灰线与 x=1 的交点纵坐标，它和 tanθ 是什么关系？");
+  else if(q.signTable.some(v=>!String(v).trim())) fb("bad","还没有填完：符号表六格都要填。");
   else if(q.signTable.map(v=>String(v).trim().replace("−","-").replace("正","+").replace("负","-")).join()
     !==["-","-","+","-","+","-"].join())
    fb("bad","符号表还没默对：逐象限看横、纵投影符号，再定 tan。");
@@ -862,8 +1001,13 @@ const ACTS={
    fb("good","对：穿轴看投影变号，同 sin 反 cos 取对称点，同 tan 取对径点；tanθ 是过原点直线的斜率，竖直时无定义。"); } },
  "q4-clear":()=>{ S.q4.pts=[]; onEdit("q4.pts"); },
  "q4-checkPts":()=>{ const q=S.q4, err=checkPts(q.pts,[[-0.8,0.6],[0.8,0.6]],0.051);
-  if(err) fb("bad",err);
-  else { q.stage=1; markDone("q4",0); fb("good","点画全了。现在追加条件筛选。"); } },
+  q.ptsTries=(q.ptsTries||0)+1;
+  if(err) fb("bad",q.ptsTries<=1?"还有遗漏：再想想满足条件的点是否都画了、每个点是否都在应到的位置上。":err);
+  else { q.stage=1; markDone("q4",0); fb("good","点画全了，精确值已显示在图上。现在追加条件筛选。"); } },
+ "q4-useQ":()=>{ const q=S.q4; q.areaObj="Q"; revoke("q4",2);
+  fb("info","已回到筛选点 Q=(−4/5,3/5) 并锁定为面积对象：对 Q 填两块面积。"); },
+ "q4-useFrame":()=>{ const q=S.q4; q.areaObj=q.deg; revoke("q4",2);
+  fb("info","已选当前帧 θ="+fmt(q.deg)+"° 为面积对象：对这一帧填两块面积。"); },
  "q4-saveSq":()=>{ const q=S.q4;
   if(!isFin(q.deg)){ fb("bad","角度无效，未保存。"); return; }
   if(q.sqFrames.some(f=>near(f,q.deg))){ fb("bad","这一帧已经存过，换一个位置再存。"); return; }
@@ -871,12 +1015,20 @@ const ACTS={
  "q4-check":()=>{ const q=S.q4, err=checkPts(q.pts,[[-0.8,0.6],[0.8,0.6]],0.051);
   if(err) fb("bad",err);
   else if(q.pick!=="left") fb("bad","两点画全了，追加 cosθ<0 后横坐标为负的是哪一点？");
-  else if(fmtBad(q.tan)||!near(val(q.tan),-3/4,1e-4)) fb("bad","tanθ 不对：左点纵横坐标相除，符号重判。");
+  else if(!String(q.tan).trim()) fb("bad","还没有填完：tanθ 要填。");
+  else if(fmtBad(q.tan)) fb("bad","格式不对：tanθ 可填分数或小数，分母不能为零。");
+  else if(!near(val(q.tan),-3/4,1e-4)) fb("bad","tanθ 不对：左点纵横坐标相除，符号重判。");
   else if(!(q.sqFrames.some(f=>f>0&&f<90)&&q.sqFrames.some(f=>f>90&&f<180)))
    fb("bad","面积证据不够：拖 θ 跨过 y 轴，在轴两侧各保存一帧。");
-  else if(q.sq.some(fmtBad)||!near(val(q.sq[0]),9/25,1e-4)||!near(val(q.sq[1]),16/25,1e-4)||!near(val(q.sq[2]),1,1e-4))
-   fb("bad","面积不对：sin²θ 与 cos²θ 分别算，再相加。");
-  else if(fmtBad(q.r5sum)||!near(val(q.r5sum),25,1e-4))
+  else if(q.areaObj==null) fb("bad","先选回答对象：点「用筛选点 Q 回答」或「用当前帧回答」，再填面积。");
+  else if(q.sq.some(v=>!String(v).trim())||!String(q.r5sum).trim())
+   fb("bad","还没有填完：sin²θ、cos²θ、和与 x²+y² 都要填。");
+  else if(q.sq.some(fmtBad)||fmtBad(q.r5sum)) fb("bad","格式不对：面积可填分数或小数，分母不能为零。");
+  else if(!near(val(q.sq[0]),q.areaObj==="Q"?9/25:Math.sin(q.areaObj*Math.PI/180)**2,1e-3)
+    ||!near(val(q.sq[1]),q.areaObj==="Q"?16/25:Math.cos(q.areaObj*Math.PI/180)**2,1e-3)
+    ||!near(val(q.sq[2]),1,1e-3))
+   fb("bad","面积不对：对"+(q.areaObj==="Q"?"筛选点 Q":"θ="+fmt(q.areaObj)+"° 这一帧")+"分别算 sin²θ 与 cos²θ，再相加。");
+  else if(!near(val(q.r5sum),25,1e-4))
    fb("bad","半径 5 时 x²+y² 不是 1：用勾股定理算。");
   else if(q.gen!=="one") fb("bad","x²+y²=r² 两边同除以什么，得到单位圆的恒等式？");
   else { markDone("q4",0); markDone("q4",1); markDone("q4",2);
@@ -905,12 +1057,20 @@ const ACTS={
  "q5-check":()=>{ const q=S.q5, counts=new Set(q.frames.map(frameCount));
   if(!(counts.has(2)&&counts.has(1)&&counts.has(0)))
    fb("bad","证据不够：两点、相切一点、无点三类帧都要亲手存到。");
-  else if(fmtBad(q.maxIn)||!near(val(q.maxIn),Math.SQRT2,1e-4))
+  else if(!String(q.maxIn).trim())
+   fb("bad","还没有填完：最大值要填。");
+  else if(fmtBad(q.maxIn))
+   fb("bad","格式不对：最大值可填分数、根式或小数，分母不能为零。");
+  else if(!near(val(q.maxIn),Math.SQRT2,1e-4))
    fb("bad","最大值不对：看正侧相切帧的 m，再大就无点。");
   else if(q.reason!=="dist"&&q.reason!=="sym")
    fb("bad","理由不够：用相切距离，或用一端切线加中心对称说明。");
-  else if(fmtBad(q.transMax)||!near(val(q.transMax),Math.SQRT2,1e-4)
-    ||q.transPt.some(fmtBad)||!near(val(q.transPt[0]),-Math.SQRT2/2,1e-4)
+  else if(q.transPt.some(v=>!String(v).trim())||!String(q.transMax).trim())
+   fb("bad","还没有填完：换方向最大值与取得点坐标都要填。");
+  else if(fmtBad(q.transMax)||q.transPt.some(fmtBad))
+   fb("bad","格式不对：换方向可填分数、根式或小数，分母不能为零。");
+  else if(!near(val(q.transMax),Math.SQRT2,1e-4)
+    ||!near(val(q.transPt[0]),-Math.SQRT2/2,1e-4)
     ||!near(val(q.transPt[1]),Math.SQRT2/2,1e-4))
    fb("bad","换方向还没对：sinθ−cosθ 的切线方向转了，最大值与取得点重判。");
   else { markDone("q5",0); markDone("q5",1); markDone("q5",2);
@@ -921,6 +1081,7 @@ const ACTS={
   const err=checkPts(q.pts,[[-0.5,Math.sqrt(3)/2],[-0.5,-Math.sqrt(3)/2]],0.051);
   const angs=q.angA.map(angleDeg);
   if(err) fb("bad",err);
+  else if(q.angA.some(v=>!String(v).trim())) fb("bad","还没有填完：两个角都要填。");
   else if(q.angA.some(fmtBadA)) fb("bad","格式不对：角可填度数或 π 表达式。");
   else if(!angs.every(v=>isFinite(v)&&v>=0&&v<360)
     ||!angs.some(v=>near(v,120,1e-4))||!angs.some(v=>near(v,240,1e-4)))
@@ -929,23 +1090,33 @@ const ACTS={
  "q6-checkB":()=>{ const q=S.q6, err=checkPts(q.ptsB,[[-0.6,-0.8]],0.051);
   const v=q.vals.map(val);
   if(err) fb("bad",err);
-  else if(q.vals.some(fmtBad)) fb("bad","格式不对：可填分数或小数。");
+  else if(q.vals.some(v=>!String(v).trim())) fb("bad","还没有填完：cosθ、sinθ、tanθ 都要填。");
+  else if(q.vals.some(fmtBad)) fb("bad","格式不对：可填分数或小数，分母不能为零。");
   else if(!near(v[0],-3/5,1e-4)||!near(v[1],-4/5,1e-4)||!near(v[2],4/3,1e-4))
    fb("bad","投影不对：先求 r=5 再除，第三象限符号与斜率重判。");
   else { markDone("q6",1); q.stage=2; q.b2view=true; fb("good","对：换半径后投影重判，cos=−3/5，sin=−4/5，tan=4/3。"); } },
  "rt-clear":()=>{ S.rt.pts=[]; onEdit("rt.pts"); },
  "rt-check0":()=>{ const q=S.rt, err=checkPts(q.pts,[[0.6,-0.8]],0.051);
   if(err) fb("bad",err);
-  else if(q.vals.some(fmtBad)||!near(val(q.vals[0]),3/5,1e-4)||!near(val(q.vals[1]),-4/3,1e-4))
+  else if(q.vals.some(v=>!String(v).trim())) fb("bad","还没有填完：cosθ 与 tanθ 都要填。");
+  else if(q.vals.some(fmtBad)) fb("bad","格式不对：可填分数或小数，分母不能为零。");
+  else if(!near(val(q.vals[0]),3/5,1e-4)||!near(val(q.vals[1]),-4/3,1e-4))
    fb("bad","cos 与 tan 不对：sin 为负、cos 为正，符号逐个重判。");
   else { markDone("rt",0); q.stage=1; fb("good","隔日通过。"); } },
  "rt-clear1":()=>{ S.rt.ptsTan=[]; S.rt.ptsUndef=[]; onEdit("rt.ptsTan"); },
+ "rt-draw1":()=>{ const q=S.rt;
+  const errT=checkPts(q.ptsTan,[[-Math.SQRT1_2,Math.SQRT1_2],[Math.SQRT1_2,-Math.SQRT1_2]],0.051);
+  const errU=checkPts(q.ptsUndef,[[0,1],[0,-1]],0.051);
+  if(errT||errU){ q.drawn1=false;
+   fb("bad",[errT?"圆点："+errT:"",errU?"叉号："+errU:""].filter(Boolean).join(" ")); }
+  else { q.drawn1=true; fb("good","落点图通过。现在填对应的角。"); } },
  "rt-check1":()=>{ const q=S.rt;
   const angs=q.ang.map(angleDeg), und=q.undef.map(angleDeg);
   const errT=checkPts(q.ptsTan,[[-Math.SQRT1_2,Math.SQRT1_2],[Math.SQRT1_2,-Math.SQRT1_2]],0.051);
   const errU=checkPts(q.ptsUndef,[[0,1],[0,-1]],0.051);
-  if(errT) fb("bad","圆点还没画全或位置不对：先在空圆上落点，再写角。");
-  else if(errU) fb("bad","叉号还没画全或位置不对：无定义位置先落点标记。");
+  if(errT||errU) fb("bad",[errT?"圆点："+errT:"",errU?"叉号："+errU:""].filter(Boolean).join(" "));
+  else if(!q.drawn1) fb("bad","先提交落点图：落点图通过后角框才开放。");
+  else if(q.ang.concat(q.undef).some(v=>!String(v).trim())) fb("bad","还没有填完：四个角都要填。");
   else if(q.ang.concat(q.undef).some(fmtBadA)) fb("bad","格式不对：角可填度数或 π 表达式。");
   else if(!angs.every(v=>isFinite(v)&&v>=0&&v<360)
     ||!angs.some(v=>near(v,135,1e-4))||!angs.some(v=>near(v,315,1e-4)))

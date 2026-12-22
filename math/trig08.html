@@ -105,7 +105,7 @@ html,body{overflow-anchor:none}
 </head>
 <body>
 <div class="topbar">
-  <span class="crumb" id="crumb" title="长按标题可打开家长入口">三角函数 · <b>第八节 波形变换</b></span><span class="crumb" id="buildId" title="构建号，可复制">trig08-20261222-r3</span>
+  <span class="crumb" id="crumb" title="长按标题可打开家长入口">三角函数 · <b>第八节 波形变换</b></span><span class="crumb" id="buildId" title="构建号，可复制">trig08-20261222-r4</span>
   <span class="spacer"></span>
   <a class="btn small" id="dirLink" href="trig.html">← 目录</a>
   <button class="btn small hidden" data-act="toggle-test" id="testBtn">测试模式</button>
@@ -142,7 +142,7 @@ const EXPS=[
  {id:"q2",name:"实验二 横向",steps:["预测","取样与峰位","周期与解释"]},
  {id:"q3",name:"实验三 顺序陷阱",steps:["锁定预测","探针区分","配式"]},
  {id:"q4",name:"实验四 反向造图",steps:["放标记","造图","对应点"]},
- {id:"q5",name:"实验五 深挖同图异式",steps:["预测叠图","构造同图"]},
+ {id:"q5",name:"实验五 深挖同图异式",steps:["过渡预测","预测叠图","构造同图"]},
  {id:"q6",name:"实验六 出口",steps:["A 复画","B 复画"]},
  {id:"rt",name:"延迟复测",steps:["隔日复测","隔周复测"]}];
 function fresh(){return{cur:"q1",test:false,testUsed:false,notesOpen:false,hints:{},hintMarks:{},attempts:{},attemptSigs:{},
@@ -151,7 +151,7 @@ function fresh(){return{cur:"q1",test:false,testUsed:false,notesOpen:false,hints
  q2:{omega:1,pred:"",predLocked:false,frames:[],visited:[],periods:{p05:"",p1:"",p2:"",pm2:""},degJ:"",peak2:"",peakM2:"",signWhy:""},
  q3:{pred:"",predLocked:false,probeX:0,probeTouched:false,probeInput:"",probeLabel:"",probe:null,pairA:"",pairB:""},
  q4:{marker:null,markerLocked:false,A:1,omega:1,phi:0,mapPeakX:"",mapPeakY:"",mapValleyX:"",mapValleyY:""},
- q5:{pred:"",predLocked:false,concl:"",why:"",form:"sin",A:1,phi:0},
+ q5:{transPredGraph:"",transPredPeak:"",transLocked:false,transPhi:Math.PI/3,transConclGraph:"",transConclPeak:"",transDone:false,pred:"",predLocked:false,concl:"",why:"",form:"sin",A:1,phi:0,firstEvidence:null,secondEvidence:null},
  q6:{stage:0,pts:[],ptsB:[]},
  rt:{stage:0,pts:[],marker:null,shift:""}}; }
 let S=fresh(); let snapshot=null;
@@ -198,6 +198,14 @@ function normalizeState(p){
  const q5=s.q5; q5.pred=cleanStr(q5.pred); q5.predLocked=!!q5.predLocked&&!!q5.pred;
  q5.concl=cleanStr(q5.concl); q5.why=cleanStr(q5.why); q5.form=q5.form==="cos"?"cos":"sin";
  q5.A=clamp(q5.A,-2,2,1); q5.phi=clamp(q5.phi,-2*Math.PI,2*Math.PI,0);
+ ["transPredGraph","transPredPeak","transConclGraph","transConclPeak"].forEach(k=>q5[k]=cleanStr(q5[k]));
+ q5.transLocked=!!q5.transLocked&&!!q5.transPredGraph&&!!q5.transPredPeak;
+ q5.transPhi=clamp(q5.transPhi,Math.PI/3,7*Math.PI/3,Math.PI/3);
+ q5.transDone=!!q5.transDone&&q5.transLocked&&q5.transConclGraph==="same"
+  &&q5.transConclPeak==="moved"&&Math.abs(q5.transPhi-7*Math.PI/3)<1e-9;
+ q5.firstEvidence=q5CleanEvidence(q5.firstEvidence);
+ q5.secondEvidence=q5CleanEvidence(q5.secondEvidence);
+ if(q5.secondEvidence&&q5.secondEvidence.kind!=="strong") q5.secondEvidence=null;
  const q6=s.q6; q6.stage=[0,1,2].includes(q6.stage)?q6.stage:0;
  q6.pts=cleanPts(q6.pts); q6.ptsB=cleanPts(q6.ptsB);
  const rt=s.rt; rt.stage=[0,1,2].includes(rt.stage)?rt.stage:0;
@@ -218,6 +226,15 @@ function normalizeState(p){
  if(s.done.q1&&!(q1.finalObs&&q1.degT&&q1.degHalf)){delete s.done.q1;s.legacyPending=true;}
  if(s.done.q2&&!(q2.peak2&&q2.peakM2&&q2.signWhy)){delete s.done.q2;s.legacyPending=true;}
  if(s.done.q5&&!q5.why){delete s.done.q5;s.legacyPending=true;}
+ /* 新证据口径：过渡预测与两段构造证据缺一不继承完成 */
+ if(!q5.transDone){ delete s.stepsDone["q5:0"];
+  delete s.stepsDone["q5:1"]; delete s.stepsDone["q5:2"]; }
+ if(s.stepsDone["q5:2"]&&!(q5.firstEvidence
+   &&(q5.firstEvidence.kind==="strong"||q5.secondEvidence))){
+  delete s.stepsDone["q5:2"]; delete s.done.q5; s.legacyPending=true; }
+ if(s.done.q5&&!(q5.transDone&&q5.firstEvidence
+   &&(q5.firstEvidence.kind==="strong"||q5.secondEvidence))){
+  delete s.done.q5; delete s.stepsDone["q5:2"]; s.legacyPending=true; }
  if(q4.markerLocked&&!(q4.marker&&Math.abs(q4.marker[0]+Math.PI/6)<1e-9&&Math.abs(q4.marker[1]-1)<=0.05)){
   q4.markerLocked=false; delete s.done.q4; s.legacyPending=true; }
  if(s.done.q4){ const px=parsePi(q4.mapPeakX),vx=parsePi(q4.mapValleyX);
@@ -270,6 +287,7 @@ function attemptKeysFor(act){
  if(act==="q6-checkB") return ["q6b"];
  if(act==="rt-check0") return ["rt0"];
  if(act==="rt-check1") return ["rt1"];
+ if(act==="q5-transCheck") return ["q5t"];
  const q=act.match(/^(q[1-5])-check/); if(q) return [q[1]];
  return []; }
 function stateSig(){ const raw=JSON.stringify(S,(k,v)=>
@@ -281,7 +299,7 @@ function panelEmpty(){
  return !hasPts&&!document.querySelector("#panel .chip.sel")
   &&![...document.querySelectorAll("#panel [data-input]")].some(el=>el.value.trim()); }
 function recordAttempt(act,keys,preSig,fbTxt,empty){ if(empty) return;
- if(!/check/.test(act)) return;
+ if(!/check/i.test(act)) return;
  if(/还没有|先落|先画|先选|先放|先标|先插|先保存|先填|先转|先预测|先拖|先确认|先锁定|证据不够|覆盖不够|都要|选完|格式不对/.test(fbTxt||"")) return;
  keys.forEach(key=>{ const arr=S.attemptSigs[key]||(S.attemptSigs[key]=[]);
   const sig=act+"|"+preSig; if(arr.includes(sig)) return; arr.push(sig);
@@ -309,6 +327,9 @@ const HINTS={
  q4:["先定中线与峰高，再由相邻峰距定横向快慢，最后用上穿点定相位。",
      "母图峰对应的内部角不变，把它代回内部角式子解输入。",
      "对应点映射里，横坐标由内部角反解，纵坐标由振幅与中线决定。"],
+ q5t:["整图看每一处高度，指定母峰只看母角 π/2 对应的那一个峰，两者不是一回事。",
+     "φ 增加多少？内部角多转了几圈？指定母峰的横坐标由 2x+φ=π/2 反解。",
+     "把终点图与原图逐处比高度，再读紫圈指定母峰的横坐标，与原横坐标 π/12 比。"],
  q5:["符号翻转与移过半个周期，图象上看是同一件事。",
      "余弦图象与正弦图象只差一个相位，试着把余弦的峰对到正弦的峰。",
      "全图重合要每一处高度都相同，只对上几个点不够。"],
@@ -351,7 +372,9 @@ function view(){ const id=S.cur;
  if(id==="q2") return Object.assign(base,{x0:-2*Math.PI,x1:4*Math.PI,y0:-1.7,y1:1.7});
  if(id==="q3") return Object.assign(base,{x0:-Math.PI,x1:Math.PI,y0:-1.7,y1:1.7});
  if(id==="q4") return Object.assign(base,{x0:-Math.PI,x1:Math.PI,y0:-2.2,y1:4.2});
- if(id==="q5") return Object.assign(base,{x0:-2*Math.PI,x1:2*Math.PI,y0:-1.7,y1:1.7});
+ if(id==="q5") return S.q5.transDone
+   ? Object.assign(base,{x0:-2*Math.PI,x1:2*Math.PI,y0:-1.7,y1:1.7})
+   : Object.assign(base,{x0:-Math.PI,x1:Math.PI,y0:-2.2,y1:4.2});
  if(id==="q6") return S.q6.stage===0
    ? Object.assign(base,{x0:-Math.PI/6,x1:5*Math.PI/6,y0:-2.2,y1:4.2})
    : Object.assign(base,{x0:Math.PI/2,x1:9*Math.PI/2,y0:-2.2,y1:4.2});
@@ -470,6 +493,14 @@ function graphSVG(){ const id=S.cur, v=view();
   s+=marker(v,q.marker,"var(--target)","标记");
   return svgWrap(s,"反向造图"); }
  if(id==="q5"){ const q=S.q5;
+  if(!q.transDone){
+   let s=graphTitle("蓝虚线：φ=π/3 原图　橙：当前 φ 的图　紫圈：指定母峰");
+   s+=axes(v,[-2,-1,0,1,2,3,4]);
+   s+=curvePath(v,x=>2*Math.sin(2*x+Math.PI/3)+1,"var(--orig)",2.6,"8 5");
+   s+=curvePath(v,x=>2*Math.sin(2*x+q.transPhi)+1,"var(--curve)",3.2);
+   s+=vline(v,Math.PI/12,"var(--predict)","原横坐标 π/12");
+   s+=marker(v,[(Math.PI/2-q.transPhi)/2,3],"var(--target)","指定母峰");
+   return svgWrap(s,"过渡预测"); }
   let s=graphTitle("蓝：y=sin x　紫虚线：叠图对照　橙虚线：你的构造");
   s+=axes(v,[-1,0,1]);
   s+=curvePath(v,x=>Math.sin(x),"var(--orig)",3);
@@ -498,7 +529,7 @@ const CAPTIONS={q1:"固定 x=π/2，观察这个点的位置和它两侧的高�
  q2:"固定内部角，观察峰的位置随横向系数怎样变。",
  q3:"两种顺序同图同尺对照，自己选探针输入区分。",
  q4:"先放对应标记，再拖参数造图，目标图不预绘。",
- q5:"禁用原参数，构造与 y=sin x 完全相同的图。",
+ q5:"整图与指定母点分开看；构造同图时禁用原式，式子须不同。",
  q6:"出口：空白复画两条波，独立完成。",
  rt:"复测：换频率复画，标同一峰并填等效位移。"};
 /* ---------- 判分工具 ---------- */
@@ -521,12 +552,12 @@ function curveErr(pts,fn,a,b,opts){
  const s=[...pts].sort((p,q)=>p[0]-q[0]);
  if(s.length<o.minPts)
   return "证据不够：这一周期至少落 "+o.minPts+" 点，已落 "+s.length+" 点。逐点落下连成曲线，只连几个关键点不够。";
- if(s[0][0]>a+o.maxGap/2)
+ if(s[0][0]>a+o.maxGap/2+1e-9)
   return "覆盖不够：左端 "+piFrac(a)+" 附近还没有落点，从左端画起。";
- if(s[s.length-1][0]<b-o.maxGap/2)
+ if(s[s.length-1][0]<b-o.maxGap/2-1e-9)
   return "覆盖不够：右端 "+piFrac(b)+" 附近还没有落点，画到右端。";
  for(let i=0;i<s.length-1;i++)
-  if(s[i+1][0]-s[i][0]>o.maxGap)
+  if(s[i+1][0]-s[i][0]>o.maxGap+1e-9)
    return "证据不够：x="+piFrac(s[i][0])+" 到 x="+piFrac(s[i+1][0])+" 之间没有中间点，补一个点。";
  for(const p of s){ const e=p[1]-fn(p[0]);
   if(Math.abs(e)>o.pointTol)
@@ -546,18 +577,36 @@ function parsePi(t){ const s=normExpr(t); if(!s) return null;
  if(/^-?\d+(\.\d+)?$/.test(s)) return parseFloat(s);
  const m=s.match(/^(-?\d*)π(?:\/(\d+))?$/);
  if(m){ const c=m[1]===""?1:m[1]==="-"?-1:parseInt(m[1],10);
-  return c*Math.PI/(m[2]?parseInt(m[2],10):1); }
+  const den=m[2]?parseInt(m[2],10):1; return den?c*Math.PI/den:NaN; }
  const m2=s.match(/^(-?\d+)\/(\d+)π$/);
- if(m2) return parseInt(m2[1],10)/parseInt(m2[2],10)*Math.PI;
+ if(m2){ const den=parseInt(m2[2],10);
+  return den?parseInt(m2[1],10)/den*Math.PI:NaN; }
  return NaN; }
 function parseCoef(t){ const v=String(t==null?"":t).trim().replace(/−/g,"-").replace(/\s+/g,"");
  if(!v) return null;
  const m=v.match(/^(-?\d+(?:\.\d+)?|-?\.\d+)(?:\/(\d+(?:\.\d+)?))?$/);
  if(!m) return NaN; const d=m[2]?parseFloat(m[2]):1;
  return d?parseFloat(m[1])/d:NaN; }
+/* 实验五构造证据：等价看全图，结构分周期性（正弦 A 为正）与负系数/余弦 */
+function q5MaxDiff(form,A,phi){ let m=0,maxX=0;
+ for(let j=0;j<=720;j++){ const x=-2*Math.PI+4*Math.PI*j/720;
+  const got=A*(form==="cos"?Math.cos(x+phi):Math.sin(x+phi));
+  const d=Math.abs(got-Math.sin(x)); if(d>m){ m=d; maxX=x; } }
+ return {maxDiff:m,maxX}; }
+function q5Kind(form,A){ return (form==="sin"&&A>0)?"period":"strong"; }
+function q5CleanEvidence(ev){
+ if(!ev||typeof ev!=="object") return null;
+ const form=ev.form==="cos"?"cos":ev.form==="sin"?"sin":null;
+ if(!form||!isNum(ev.A)||!isNum(ev.phi)) return null;
+ if(form==="sin"&&near(ev.A,1,1e-9)&&near(ev.phi,0,1e-9)) return null;
+ if(q5MaxDiff(form,ev.A,ev.phi).maxDiff>1e-6) return null;
+ return {form,A:ev.A,phi:ev.phi,kind:q5Kind(form,ev.A)}; }
+function q5Label(ev){ return "y = "+fmt(ev.A)+" "+ev.form
+ +"(x"+(ev.phi>=0?"+":"−")+piFrac(Math.abs(ev.phi)).replace("−","")+")"; }
 function drawGuide(extra){ return '<div class="sub">画法：逐点点击落点，或按住拖画连续落点；'
  +'相邻落点间隔不要太大，两端附近都要落点，曲线要弯、不要用直线段连关键点。'
- +'点已落的点可删，同一横坐标再落点可改高度。'+(extra||"")+'</div>'; }
+ +'点已落的点可删，同一横坐标再落点可改高度。'
+ +'指针在图上移动时，图下会报落笔前读数（将要落下的横、纵坐标）。'+(extra||"")+'</div>'; }
 function frameList(frames,labelFn,clearAct){
  if(!frames.length) return '<div class="sub">还没有保存的帧。</div>';
  return '<div class="sub">已保存：'+frames.map(labelFn).join("；")+'</div>'
@@ -611,6 +660,7 @@ function panelQ1(){ const q=S.q1;
   h+='<h3>A=0 时，图象有最小正周期吗？先自己试一个</h3>';
   h+='<div class="inrow"><span>任选一个正位移 T =</span>'+txtInput("q1.degT",q.degT,100)
    +'<span>把图象平移 T 后与原图重合吗？再试 T/2。</span></div>';
+  h+='<div class="sub">T 可以写数、分数，或 π 的倍数。</div>'+symBar();
   h+=chipRow("q1.degHalf",q.degHalf,[["not","T/2 不是周期"],["half","T/2 也是周期"]]);
   h+='<div class="sub">想一想：能不能找到一个最小的正位移，让它再小一点就不重合了？</div>';
   h+=chipRow("q1.degJ",q.degJ,[["period","有最小正周期 2π"],
@@ -745,6 +795,41 @@ function panelQ4(){ const q=S.q4;
  return h; }
 function panelQ5(){ const q=S.q5;
  let h='<h2>实验五 深挖同图异式</h2>'+progressHTML("q5");
+ if(!q.transDone){
+  h+='<div class="known">过渡预测：整图相同，指定母点就一定回原位吗？</div>';
+  h+='<div class="task"><p>条件：固定 A=2、ω=2，图象 y=2sin(2x+φ)+1，'
+   +'把 φ 从 π/3 增至 7π/3。指定母峰是母角 π/2 对应的那一个峰，'
+   +'它现在在原横坐标 π/12 处。先判断两件事并锁定：整图会不会变、'
+   +'指定母峰会不会回原横坐标；锁定后亲手拖 φ 跟踪，再下结论。</p></div>';
+  h+='<h3>预测一：φ 增至 7π/3 后，整图与原图相比？</h3>';
+  h+=chipRow("q5.transPredGraph",q.transPredGraph,
+   [["diff","整图与原图不同"],["same","整图与原图完全重合"]],q.transLocked);
+  h+='<h3>预测二：指定母峰的横坐标？</h3>';
+  h+=chipRow("q5.transPredPeak",q.transPredPeak,
+   [["moved","指定母峰不在原横坐标"],["back","指定母峰回到原横坐标"]],q.transLocked);
+  if(!q.transLocked)
+   h+='<div class="inrow"><button class="btn" data-act="q5-transLock">锁定过渡预测</button></div>'
+    +'<div class="sub">先选完两项预测并锁定，才能拖 φ；锁定后不能改选。</div>';
+  else {
+   h+='<div class="sub">预测已锁定。当前 φ = '+piFrac(q.transPhi)
+    +'，亲手拖 φ 到 7π/3，跟踪紫圈指定母峰，并与蓝虚线原图对照。</div>';
+   h+='<div class="sub">拖 φ（步长 π/12）：</div>'
+    +'<input type="range" min="'+(Math.PI/3)+'" max="'+(7*Math.PI/3)+'" step="'+(Math.PI/12)
+    +'" value="'+q.transPhi+'" data-range="q5.transPhi" aria-label="过渡 phi">';
+   if(q.transPhi>=7*Math.PI/3-1e-9){
+    h+='<h3>跟踪后判断一：整图与原图相比？</h3>';
+    h+=chipRow("q5.transConclGraph",q.transConclGraph,
+     [["diff","整图与原图不同"],["same","整图与原图完全重合"]]);
+    h+='<h3>跟踪后判断二：指定母峰的横坐标？</h3>';
+    h+=chipRow("q5.transConclPeak",q.transConclPeak,
+     [["back","指定母峰回到原横坐标"],["moved","指定母峰不在原横坐标"]]);
+   }
+  }
+  h+='<div class="inrow"><button class="btn primary" data-act="q5-transCheck">提交过渡判断</button></div>';
+  h+=fbHTML()+hintHTML("q5t");
+  return h; }
+ h+='<div class="sub">过渡已完成：φ 由 π/3 增至 7π/3，整图重合，'
+  +'指定母峰左移 π 到 −11π/12，原横坐标 π/12 处由母角 5π/2 的峰接替。</div>';
  h+='<div class="known">首问：式子不同，图象能完全相同吗？</div>';
  h+='<div class="task"><p>条件：先比较 y=−sin x 与 y=sin(x+π)，预测两图是否完全相同，'
   +'锁定后叠图验证。再禁用原参数构造与 y=sin x 完全相同的图：'
@@ -773,7 +858,16 @@ function panelQ5(){ const q=S.q5;
   h+='<div class="sub">拖 φ（步长 π/12）：</div>'
    +'<input type="range" min="'+(-2*Math.PI)+'" max="'+(2*Math.PI)+'" step="'+(Math.PI/12)
    +'" value="'+q.phi+'" data-range="q5.phi" aria-label="phi">';
-  h+='<div class="sub">判分比对全图每一处高度，只对上几个点不算重合。</div>';
+  h+='<div class="sub">判分比对全图每一处高度，只对上几个点不算重合。'
+   +'等价的构造会被保存为证据。</div>';
+  if(q.firstEvidence)
+   h+='<div class="sub">已保存第一份证据：'+q5Label(q.firstEvidence)
+    +(q.firstEvidence.kind==="period"?"（周期性等价成立）":"（与原式结构不同）")+'。</div>';
+  if(q.firstEvidence&&q.firstEvidence.kind==="period"&&!q.secondEvidence)
+   h+='<div class="task"><p>小挑战：保持全图重合，再用负系数或余弦构造一次。'
+    +'第一份证据保留，不会抹掉；这次提交通过后完成本实验。</p></div>';
+  if(q.secondEvidence)
+   h+='<div class="sub">已保存第二份证据：'+q5Label(q.secondEvidence)+'。</div>';
  }
  h+='<div class="inrow"><button class="btn primary" data-act="q5-check">提交检验</button></div>';
  h+=fbHTML()+hintHTML("q5");
@@ -790,7 +884,7 @@ function panelQ6(){ const q=S.q6;
  } else if(q.stage===1){
   h+='<div class="task"><p>B：在 [π/2, 9π/2] 内空白复画 y=−2sin(x/2−π/4)+1 的一周期。'
    +'无预置点、无目标曲线，逐点落下连成曲线。导航、手记与导出已锁定，独立完成。</p></div>';
-  h+='<div class="sub">已落 '+q.ptsB.length+' 点（至少 17 点）'+(q.ptsB.length?'，最近落点 x='+piFrac(q.ptsB[q.ptsB.length-1][0])+'。':'。')+'</div>';
+  h+='<div class="sub">已落 '+q.ptsB.length+' 点（至少 9 点）'+(q.ptsB.length?'，最近落点 x='+piFrac(q.ptsB[q.ptsB.length-1][0])+'。':'。')+'</div>';
   h+=drawGuide();
   h+='<div class="inrow"><button class="btn small" data-act="q6-clearB">清空 B</button>'
    +'<button class="btn primary" data-act="q6-checkB">提交 B</button></div>';
@@ -837,7 +931,7 @@ function notesHTML(){
   q2:S.done.q2?"实验二：追踪同一内部角定峰位，非退化周期由横向系数的绝对值定，ω=0 退化为常数。":"实验二：待完成",
   q3:S.done.q3?"实验三：平移与压缩顺序不同结果不同，同高探针不能区分，要换输入比较。":"实验三：待完成",
   q4:S.done.q4?"实验四：先放对应标记，再由中线、峰高、峰距、上穿位置反向造图。":"实验四：待完成",
-  q5:S.done.q5?"实验五：负振幅、同周期相移或余弦都能造出同一张图，判分看全图。":"实验五：待完成",
+  q5:S.done.q5?"实验五：φ 增加整周期整图重合而指定母峰左移一周期；同图异式判分看全图，周期性构造后还要再用负系数或余弦构造一次。":"实验五：待完成",
   q6:S.done.q6?"实验六：两条波空白复画，逐点连线、曲线弯曲。":"实验六：待完成",
   rt:S.done.rt?"复测：换频率复画一周期，标同一峰并填等效位移。":"复测：待完成"};
  return EXPS.map(e=>"<p>"+esc(lines[e.id])+"</p>").join("")
@@ -862,8 +956,13 @@ function setPath(path,v){ const ks=path.split("."); let o=S;
 function onEdit(path){
  if(FB.cls==="good"||FB.cls==="next") FB={cls:"",txt:""};
  /* 探索探针与已保存帧对应的滑杆移动保留成绩；构造与答案改动撤销相关完成 */
- if(["q1.A","q1.B","q2.omega","q3.probeX","q3.probeInput"].includes(path)) return;
+ if(["q1.A","q1.B","q2.omega","q3.probeX","q3.probeInput","q5.transPhi"].includes(path)) return;
  const top=path.split(".")[0];
+ if(top==="q5"){
+  if(path.startsWith("q5.transConcl")&&S.q5.transDone){
+   S.q5.transDone=false; revokeFrom("q5",0); return; }
+  if(path.startsWith("q5.trans")) return;
+  revoke("q5",2); return; }
  if(top==="q6") revoke("q6",Math.min(1,S.q6.stage));
  else if(top==="rt") revoke("rt",S.rt.stage===0?0:1);
  else if(EXPS.some(e=>e.id===top)) revokeFrom(top,0); }
@@ -918,10 +1017,10 @@ const ACTS={
    else if(!near(amp,eAmp,1e-9)) fb("bad","振幅不对：振幅是峰到中线的距离，距离不能为负，不能把 A 本身写成振幅。");
    else if(!near(lo,eMid-eAmp,1e-9)||!near(hi,eMid+eAmp,1e-9)) fb("bad","值域不对：中线上下各加一个振幅，逐端核对。");
    else if(!hasDeg) fb("bad","先保存第三帧：拖 A 到 0 保存，看退化后的图象。");
-   else { const T=parseCoef(q.degT);
+   else { let T=parsePi(q.degT); if(isNaN(T)) T=parseCoef(q.degT);
     if(T==null) fb("bad","先试一个：任选一个正位移 T 填进去，再判断 T/2。");
-    else if(isNaN(T)) fb("bad","格式不对：T 只填数，可以写分数。");
-    else if(!(T>0)) fb("bad","T 要选正数：周期说的是正的位移量。");
+    else if(isNaN(T)) fb("bad","格式不对：T 可以写数、分数或 π 的倍数，残缺的式子不行。");
+    else if(!(T>0)) fb("bad","T 必须为正：周期说的是正的位移量，0 和负数都不行，换一个正数再试。");
     else if(!q.degHalf) fb("bad","先判断：你选的 T 的一半，T/2 是不是周期？");
     else if(q.degHalf!=="half") fb("bad","T/2 判断不对：A=0 时图象是常数，平移任何正数都与原图重合，T/2 也不例外。");
     else if(!q.degJ) fb("bad","先选完：A=0 时有最小正周期吗？");
@@ -1022,24 +1121,58 @@ const ACTS={
        +"相邻周期的另一个谷不是这个母点的像。纵坐标看图象最低处。");
       else { markDone("q4",0); markDone("q4",1); markDone("q4",2);
        fb("good","对：标记、参数与对应点映射都对，整条波造出来了。"); } } } } },
+ "q5-transLock":()=>{ const q=S.q5;
+  if(!q.transPredGraph||!q.transPredPeak){
+   fb("bad","先选完过渡预测：整图变不变、指定母峰回不回原横坐标，两项都要选。"); return; }
+  q.transLocked=true; fb("info","过渡预测已锁定，亲手拖 φ 到 7π/3 跟踪。"); },
+ "q5-transCheck":()=>{ const q=S.q5;
+  if(!q.transLocked)
+   fb("bad","先锁定过渡预测：整图变不变、指定母峰回不回原横坐标。");
+  else if(q.transPhi<7*Math.PI/3-1e-9)
+   fb("bad","先拖 φ 到 7π/3 再下结论：当前 φ="+piFrac(q.transPhi)
+    +"，跟踪紫圈指定母峰走到哪里。");
+  else if(!q.transConclGraph||!q.transConclPeak)
+   fb("bad","先选完跟踪后判断：整图与原图相比如何、指定母峰在不在原横坐标。");
+  else if(q.transConclGraph!=="same")
+   fb("bad","整图判断不对：终点橙图与蓝虚线原图逐处比高度，哪里不同？再对照一次。");
+  else if(q.transConclPeak!=="moved")
+   fb("bad","指定母峰判断不对：读紫圈指定母峰终点的横坐标，与原横坐标 π/12 比一比。");
+  else { q.transDone=true; markDone("q5",0);
+   const overturned=q.transPredGraph!=="same"||q.transPredPeak!=="moved";
+   fb("next","对：φ 增加 2π，整图与原图重合；指定母峰由 π/12 左移到 −11π/12"
+    +"（左移 π），原横坐标 π/12 处现在是母角 5π/2 的峰。"
+    +(overturned?"你锁定的过渡预测被亲手跟踪推翻了。":"")
+    +"整图相同不等于指定母点回原位。"); } },
  "q5-check":()=>{ const q=S.q5;
-  if(!q.predLocked) fb("bad","先锁定预测：两图是否完全相同？");
+  if(!q.transDone) fb("bad","先完成过渡预测：整图与指定母峰分开判断。");
+  else if(!q.predLocked) fb("bad","先锁定预测：两图是否完全相同？");
   else if(!q.concl) fb("bad","先选完：叠图后两图相同吗？");
   else if(q.concl!=="same") fb("bad","叠图判断不对：两条曲线逐处比较高度，哪里不同？");
   else if(!q.why) fb("bad","先选完：为什么两图完全相同？");
   else if(q.why!=="all") fb("bad","理由不对：几个点相同推不出整图相同，要对任意 x 都成立。");
-  else if(q.form==="sin"&&q.A>0)
-   fb("bad","结构还不够不同：正弦且 A 为正与原式结构相同，须 A 为负或改用余弦。");
-  else { let maxDiff=0,maxX=0;
-   for(let j=0;j<=720;j++){ const x=-2*Math.PI+4*Math.PI*j/720;
-    const got=q.A*(q.form==="cos"?Math.cos(x+q.phi):Math.sin(x+q.phi));
-    const d=Math.abs(got-Math.sin(x));
-    if(d>maxDiff){ maxDiff=d; maxX=x; } }
-   if(maxDiff>1e-6)
-    fb("bad","全图还不重合：x="+piFrac(maxX)+" 附近高度差约 "+fmt(maxDiff)
+  else if(q.form==="sin"&&near(q.A,1,1e-9)&&near(q.phi,0,1e-9))
+   fb("bad","这是原式本身：A=1、φ=0 的正弦题面禁用。等价当然成立，"
+    +"但不算与原式不同的构造，换一个式子再交。");
+  else { const r=q5MaxDiff(q.form,q.A,q.phi);
+   if(r.maxDiff>1e-6)
+    fb("bad","全图还不重合：x="+piFrac(r.maxX)+" 附近高度差约 "+fmt(r.maxDiff)
      +"。只对上几个点不够，调整 A 与 φ 让每一处都重合。");
-   else { markDone("q5",0); markDone("q5",1);
-    fb("good","对：结构不同而全图重合，每一处高度都相同。"); } } },
+   else { const ev={form:q.form,A:q.A,phi:q.phi,kind:q5Kind(q.form,q.A)};
+    markDone("q5",1);
+    if(ev.kind==="period"&&!q.firstEvidence){
+     q.firstEvidence=ev;
+     fb("next","等价成立，你用的是周期性："+q5Label(ev)
+      +" 与 y=sin x 全图重合，第一份证据已保存，不会抹掉。"
+      +"小挑战：保持全图重合，再用负系数或余弦构造一次，提交通过后完成本实验。"); }
+    else if(ev.kind==="period"&&q.firstEvidence.kind==="period"&&!q.secondEvidence){
+     fb("next","等价仍成立，你用的仍是周期性，第一份证据 "
+      +q5Label(q.firstEvidence)+" 保留。"
+      +"还差小挑战：保持全图重合，再用负系数或余弦构造一次。"); }
+    else { if(!q.firstEvidence) q.firstEvidence=ev;
+     else if(ev.kind==="strong"&&q.firstEvidence.kind==="period") q.secondEvidence=ev;
+     markDone("q5",2);
+     fb("good","对："+q5Label(ev)+" 与 y=sin x 全图重合，每一处高度都相同，"
+      +"式子与原式不同。"); } } } },
  "q6-clearA":()=>{ S.q6.pts=[]; onEdit("q6.pts"); },
  "q6-checkA":()=>{ const q=S.q6;
   const err=curveErr(q.pts,x=>2*Math.sin(2*x+Math.PI/3)+1,
@@ -1050,7 +1183,7 @@ const ACTS={
  "q6-clearB":()=>{ S.q6.ptsB=[]; onEdit("q6.ptsB"); },
  "q6-checkB":()=>{ const q=S.q6;
   const err=curveErr(q.ptsB,x=>-2*Math.sin(x/2-Math.PI/4)+1,
-    Math.PI/2,9*Math.PI/2,{minPts:17,maxGap:Math.PI/2});
+    Math.PI/2,9*Math.PI/2,{minPts:9,maxGap:Math.PI/2});
   if(err) fb("bad",err);
   else { markDone("q6",1); q.stage=2;
    fb("good","出口完成：两条波都空白复画对了。"); } },
@@ -1131,6 +1264,7 @@ document.addEventListener("click",ev=>{
   const [path,valv]=chipEl.dataset.chip.split(":");
   const top=path.split(".")[0];
   if(path.endsWith(".pred")&&S[top].predLocked) return;
+  if(path.startsWith("q5.transPred")&&S.q5.transLocked) return;
   const sameChip=getPath(path)===valv;
   setPath(path,valv); if(!sameChip) onEdit(path);
   render(); return; }
@@ -1140,7 +1274,7 @@ document.addEventListener("click",ev=>{
    if(rtActionBlocked(act.dataset.act)){ fb("bad","延迟复测还没到期，到期后才能提交。"); render(); return; }
    const preDone=JSON.stringify(S.done), preSteps=JSON.stringify(S.stepsDone);
    fn(act.dataset.arg);
-   if(preEmpty&&/check/.test(act.dataset.act)){
+   if(preEmpty&&/check/i.test(act.dataset.act)){
     S.done=JSON.parse(preDone); S.stepsDone=JSON.parse(preSteps); }
    recordAttempt(act.dataset.act,preKeys,preSig,FB.txt,preEmpty); render(); }
   return; }
@@ -1172,7 +1306,13 @@ document.addEventListener("pointerdown",ev=>{
  if(host&&host.setPointerCapture){ try{ host.setPointerCapture(ev.pointerId); }catch(e){} }
  render(); });
 document.addEventListener("pointermove",ev=>{
- if(!dragCurve) return;
+ if(!dragCurve){ const svg0=ev.target.closest&&ev.target.closest("#gridSvg");
+  if(svg0&&curveTarget()){ const sp0=svgPoint(ev,svg0);
+   if(sp0){ const p0=snapGraph(view(),sp0[0],sp0[1]);
+    const cap=document.getElementById("caption");
+    if(cap) cap.textContent="落笔前读数：将落下 x="+piFrac(p0[0])+"，y="+fmt(p0[1])
+     +"。点击落点，点已落的点可删。"; } }
+  return; }
  const svg=document.querySelector("#gridSvg"); if(!svg) return;
  const sp=svgPoint(ev,svg); if(!sp) return;
  const p=snapGraph(view(),sp[0],sp[1]);
@@ -1203,7 +1343,8 @@ document.addEventListener("input",ev=>{
   const rp=rangeEl.dataset.range;
   let val=Number(rangeEl.value);
   /* φ 与探针按 π 的分数步长吸附，读数不回填长小数 */
-  if(rp==="q4.phi"||rp==="q5.phi") val=Math.round(val/(Math.PI/12))*(Math.PI/12);
+  if(rp==="q4.phi"||rp==="q5.phi"||rp==="q5.transPhi")
+   val=Math.round(val/(Math.PI/12))*(Math.PI/12);
   if(rp==="q3.probeX"){ val=Math.round(val/(Math.PI/24))*(Math.PI/24);
    S.q3.probeTouched=true; S.q3.probeLabel=""; }
   if(rp==="q2.omega"&&!S.q2.visited.includes(val)) S.q2.visited.push(val);
@@ -1249,6 +1390,6 @@ render();
   window.__scrollKeep={snap:snap,restore:restore};
 })();
 </script>
-<div class="wrap" style="padding-top:0"><div class="sub">构建号 <span id="buildIdFoot">trig08-20261222-r3</span> · <a href="trig.html" id="dirLinkFoot">返回目录</a></div></div>
+<div class="wrap" style="padding-top:0"><div class="sub">构建号 <span id="buildIdFoot">trig08-20261222-r4</span> · <a href="trig.html" id="dirLinkFoot">返回目录</a></div></div>
 </body>
 </html>

@@ -89,7 +89,6 @@
 <div class="topbar">
   <span class="crumb" id="crumb" title="几何探究">几何探究 · <b>一个垂足，为什么能决定另一条线的方向？</b></span>
   <span class="spacer"></span>
-  <button class="btn small danger hidden" data-act="abandon" id="abandonBtn">放弃本次，返回学习</button>
   <button class="btn small hidden" data-act="toggle-test" id="testBtn">测试模式</button>
   <button class="btn small" data-act="toggle-notes" id="notesBtn">实验手记</button>
   <button class="btn small" data-act="export" id="exportBtn">导出记录</button>
@@ -297,10 +296,16 @@ function missing(id){
   if(id==="rt"&&!S.done.rt)m.push("完成到期复测题");
   return m;
 }
-function stageLocked(id){
-  if(S.test) return null;
+function exitLocked(){
   const cur=STAGES.find(s=>s.id===S.cur);
-  if(cur&&cur.exit&&id!==S.cur) return "出口与复测进行中，导航已锁定；可点顶部「放弃本次，返回学习」退出。";
+  if(!cur||!cur.exit||S.done[S.cur]) return false;
+  if(S.cur==="rt") return S.test||dateGate(S.rtDue1,todayStr()).open;
+  return true;
+}
+function stageLocked(id){
+  if(exitLocked()&&id!==S.cur) return "导航已锁定："+(S.cur==="rt"?"延迟复测":"出口")+
+    "进行中不能切换实验，手记与导出也锁定。完成本页，或点面板顶部「放弃本次，返回学习」离开。";
+  if(S.test) return null;
   const idx=STAGES.findIndex(s=>s.id===id);
   for(let i=0;i<idx;i++){ if(!S.done[STAGES[i].id])
     return "先完成「"+STAGES[i].name+"」，再进入这一阶段。"; }
@@ -434,7 +439,10 @@ function constructHtml(stage,eLab){
   return h;
 }
 function panelHtml(id){
-  let h=progressHtml(id);
+  let h=exitLocked()?('<div class="task"><p><b>导航已锁定：</b>'+(id==="rt"?"延迟复测":"出口")+
+    '进行中不能切换实验，手记与导出也锁定。完成本页，或点下面「放弃本次，返回学习」即可离开。</p></div>'+
+    '<div class="inrow"><button class="btn small danger" data-act="abandon">放弃本次，返回学习</button></div>'):"";
+  h+=progressHtml(id);
   const {A,B,C}=stageABC(id), g=compute(A,B,C);
   if(id==="s1"){
     h+='<div class="task"><p>△ABC 中 AB &gt; AC，AD 平分 ∠BAC，D 在 BC 上。H 为 C 在 AD 上的垂足，M 为 BC 中点。</p>'+
@@ -530,7 +538,7 @@ function notesHtml(){
 function render(keepScroll){
   const y=window.scrollY;
   const cur=STAGES.find(s=>s.id===S.cur);
-  $("#abandonBtn").classList.toggle("hidden",!(cur&&cur.exit&&!S.done[S.cur]));
+  $("#notesBtn").disabled=exitLocked(); $("#exportBtn").disabled=exitLocked();
   $("#testBtn").classList.toggle("hidden",!(parentRevealed||S.test));
   $("#testBtn").textContent=S.test?"退出测试模式":"测试模式";
   $("#nav").innerHTML=STAGES.map(st=>{
@@ -542,7 +550,7 @@ function render(keepScroll){
   $("#caption").textContent=S.cur==="s5"?"拖 P；两条虚线是 P 到两直线的垂线段。":
     "B 沿射线 AB 拖动，C 自由拖动；H、D、M 按约束重算。H 在直线 AD 上，可能落在在线段 AD 之外。";
   $("#panel").innerHTML=panelHtml(S.cur);
-  $("#notesCard").classList.toggle("hidden",!S.notesOpen);
+  $("#notesCard").classList.toggle("hidden",!S.notesOpen||exitLocked());
   $("#notes").innerHTML=notesHtml();
   bindDrag(); bindSlider();
   if(keepScroll) window.scrollTo(0,y);

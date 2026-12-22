@@ -46,10 +46,12 @@
     .graphcol{ position:sticky; top:62px; max-height:calc(100vh - 74px); overflow-y:auto; overscroll-behavior:contain; } }
   .graphbox{ background:var(--card); border:1px solid var(--line2); border-radius:var(--radius);
     box-shadow:var(--shadow); padding:8px; margin-bottom:12px; }
-  .graphbox svg{ display:block; width:100%; height:auto; touch-action:none; }
+  .graphbox svg{ display:block; width:100%; height:auto; aspect-ratio:720/500; touch-action:none; }
   @media (orientation:portrait){ .graphcol{ position:sticky; top:58px; z-index:20; }
     .graphbox{ max-height:54vh; overflow-y:auto; overscroll-behavior:contain; }
-    .graphbox svg{ max-height:44vh; } }
+    /* 竖屏限高改限宽:元素框恒与 viewBox 720x500 等比,不产生 letterbox 拉伸,
+       点击映射=渲染映射=刻度,正负半轴同比例 */
+    .graphbox svg{ width:min(100%,63.36vh); margin:0 auto; } }
   .caption{ font-size:13.5px; color:var(--muted); margin-top:6px; line-height:1.6; }
   .card{ background:var(--card); border:1px solid var(--line2); border-radius:var(--radius);
     box-shadow:var(--shadow); padding:18px; margin-bottom:14px; }
@@ -105,7 +107,7 @@ html,body{overflow-anchor:none}
 </head>
 <body>
 <div class="topbar">
-  <span class="crumb" id="crumb" title="长按标题可打开家长入口">三角函数 · <b>第十一节 二倍角与合成</b></span><span class="crumb" id="buildId" title="构建号，可复制">trig11-20261221-r2</span>
+  <span class="crumb" id="crumb">三角函数 · <b>第十一节 二倍角与合成</b></span><span class="crumb" id="buildId" title="构建号，可复制">trig11-20261222-r3</span>
   <span class="spacer"></span>
   <a class="btn small" id="dirLink" href="trig.html">← 目录</a>
   <button class="btn small hidden" data-act="toggle-test" id="testBtn">测试模式</button>
@@ -143,18 +145,19 @@ const $=s=>document.querySelector(s);
    sinx−cosx 在 3π/4 最大（模 2π）。 */
 const EXPS=[
  {id:"q1",name:"实验一 双针同转",steps:["锁定预测、插旗并预测弧内高低","补波后拼式与保存样本帧"]},
- {id:"q2",name:"实验二 余弦三种读法",steps:["保存自选样本帧","拼出三种读法"]},
+ {id:"q2",name:"实验二 余弦三种读法",steps:["保存自选样本帧","拼出三种读法与 tan2θ"]},
  {id:"q3",name:"实验三 把平方画成波",steps:["提交第一组判断","叠合后对照"]},
  {id:"q4",name:"实验四 同频波相加",steps:["①锁定预测并试拖","②保存不同高度的帧","③判断峰附近的方向关系","④反推峰值与方向分量","⑤一般化并换系数验证"]},
  {id:"q5",name:"实验五 深挖异频",steps:["锁定预测并插零点旗","亲选间隔并提交判断"]},
  {id:"q6",name:"实验六 出口",steps:["A 复画 2sin²x−1","B 构造 4sinx−3cosx"]},
  {id:"rt",name:"延迟复测",steps:["隔日复画 sinxcosx","隔周重找最大方向"]}];
-function fresh(){return{cur:"q1",test:false,notesOpen:false,hints:{},attempts:{},attemptSigs:{},
+function fresh(){return{cur:"q1",test:false,testEverUsed:false,testUseCount:0,lastTestAt:null,
+ hintMarks:{},notesOpen:false,hints:{},attempts:{},attemptSigs:{},
  rtDue1:null,rtDue7:null,done:{},stepsDone:{},legacyPending:false,
  q1:{pred:"",predLocked:false,theta:20,flags:[],flagsOk:false,arcPts:[],waveShown:false,frames:[],form:"",ampPer:""},
- q2:{theta:20,frames:[],form1:"",form2:"",form3:""},
- q3:{mid:"",peak:"",period:"",revealed:false,x:50,rel:"",valSq:"",valAbs:"",concl:"",periodDist:""},
- q4:{pred:"",predLocked:false,x:0,frames:[],dirPick:"",maxV:"",cosV:"",sinV:"",rForm:"",phiForm:"",zeroCase:"",phasePick:"",altMaxV:"",altCosV:"",altSinV:""},
+ q2:{theta:20,frames:[],form1:"",form2:"",form3:"",tanForm:"",tanEdge:"",tanEdge2:""},
+ q3:{mid:"",peak:"",period:"",revealed:false,x:50,rel:"",valSq:"",valAbs:"",concl:"",periodDist:"",cosSq:""},
+ q4:{pred:"",predLocked:false,x:0,frames:[],dirPick:"",maxV:"",cosV:"",sinV:"",rForm:"",phiForm:"",zeroCase:"",phasePick:"",altMaxV:"",altCosV:"",altSinV:"",phiCos:"",phiSin:"",specAmp:"",specPhi:""},
  q5:{pred:"",predLocked:false,flags:[],flagsOk:false,intervalPick:"",spacing:"",center:"",why:""},
  q6:{stage:0,pts:[],eqPick:"",perPick:"",peakPick:"",ptsB:[],peakV:"",cosV:"",sinV:"",phasePick:""},
  rt:{stage:0,pts:[],ampV:"",perV:"",dirPick:"",x:0,frames:[],ang1:"",ang2:""}}; }
@@ -174,7 +177,10 @@ function normalizeState(p){
  const s=Object.assign(f,p);
  s.cur=EXPS.some(e=>e.id===p.cur)?p.cur:"q1"; s.test=false;
  s.notesOpen=!!p.notesOpen; s.legacyPending=!!p.legacyPending;
- ["hints","attempts","attemptSigs","done","stepsDone"].forEach(k=>{
+ s.testEverUsed=!!p.testEverUsed;
+ s.testUseCount=isNum(p.testUseCount)?Math.max(0,Math.floor(p.testUseCount)):(s.testEverUsed?1:0);
+ s.lastTestAt=isNum(p.lastTestAt)?p.lastTestAt:null;
+ ["hints","attempts","attemptSigs","hintMarks","done","stepsDone"].forEach(k=>{
    s[k]=(p[k]&&typeof p[k]==="object"&&!Array.isArray(p[k]))?p[k]:{};});
  s.rtDue1=isNum(p.rtDue1)?p.rtDue1:null; s.rtDue7=isNum(p.rtDue7)?p.rtDue7:null;
  EXPS.forEach(e=>{ const src=(p[e.id]&&typeof p[e.id]==="object")?p[e.id]:{};
@@ -185,12 +191,12 @@ function normalizeState(p){
  q1.form=cleanStr(q1.form); q1.ampPer=cleanStr(q1.ampPer);
  const q2=s.q2; q2.theta=clamp(q2.theta,0,360,20);
  q2.frames=cleanFrames(q2.frames,["neg","zero"]);
- ["form1","form2","form3"].forEach(k=>q2[k]=cleanStr(q2[k]));
+ ["form1","form2","form3","tanForm","tanEdge","tanEdge2"].forEach(k=>q2[k]=cleanStr(q2[k]));
  const q3=s.q3; q3.x=clamp(q3.x,0,360,50); q3.revealed=!!q3.revealed;
- ["mid","peak","period","rel","valSq","valAbs","concl","periodDist"].forEach(k=>q3[k]=cleanStr(q3[k]));
+ ["mid","peak","period","rel","valSq","valAbs","concl","periodDist","cosSq"].forEach(k=>q3[k]=cleanStr(q3[k]));
  const q4=s.q4; q4.pred=cleanStr(q4.pred); q4.predLocked=!!q4.predLocked&&!!q4.pred;
  q4.x=clamp(q4.x,0,360,0); q4.frames=cleanFrames(q4.frames,["peak","height"]).map(fr=>({v:fr.v,kind:"height"}));
- ["dirPick","maxV","cosV","sinV","rForm","phiForm","zeroCase","phasePick","altMaxV","altCosV","altSinV"].forEach(k=>q4[k]=cleanStr(q4[k]));
+ ["dirPick","maxV","cosV","sinV","rForm","phiForm","zeroCase","phasePick","altMaxV","altCosV","altSinV","phiCos","phiSin","specAmp","specPhi"].forEach(k=>q4[k]=cleanStr(q4[k]));
  const q5=s.q5; q5.pred=cleanStr(q5.pred); q5.predLocked=!!q5.predLocked&&!!q5.pred; q5.flags=cleanFlags(q5.flags); q5.flagsOk=!!q5.flagsOk&&q5.flags.length>0;
  ["intervalPick","spacing","center","why"].forEach(k=>q5[k]=cleanStr(q5[k]));
  const q6=s.q6; q6.stage=[0,1,2].includes(q6.stage)?q6.stage:0;
@@ -204,9 +210,9 @@ function normalizeState(p){
  EXPS.forEach(e=>{ if(s.done[e.id]&&!e.steps.every((_,i)=>s.stepsDone[e.id+":"+i])){
    delete s.done[e.id]; s.legacyPending=true; } });
  if(s.done.q1&&!(q1.predLocked&&q1.flagsOk&&q1.waveShown&&q1.arcPts.length>=4&&q1.frames.length&&q1.form&&q1.ampPer)){delete s.done.q1;s.legacyPending=true;}
- if(s.done.q2&&!(q2.frames.some(fr=>fr.kind==="neg")&&q2.frames.some(fr=>fr.kind==="zero")&&q2.form1&&q2.form2&&q2.form3)){delete s.done.q2;s.legacyPending=true;}
- if(s.done.q3&&!(q3.revealed&&q3.rel&&q3.valSq&&q3.valAbs&&q3.concl&&q3.periodDist)){delete s.done.q3;s.legacyPending=true;}
- if(s.done.q4&&!(q4.predLocked&&q4.frames.length>=3&&q4.dirPick&&q4.maxV&&q4.rForm&&q4.altMaxV)){delete s.done.q4;s.legacyPending=true;}
+ if(s.done.q2&&!(q2.frames.some(fr=>fr.kind==="neg")&&q2.frames.some(fr=>fr.kind==="zero")&&q2.form1&&q2.form2&&q2.form3&&q2.tanForm&&q2.tanEdge&&q2.tanEdge2)){delete s.done.q2;s.legacyPending=true;}
+ if(s.done.q3&&!(q3.revealed&&q3.rel&&q3.valSq&&q3.valAbs&&q3.concl&&q3.periodDist&&q3.cosSq)){delete s.done.q3;s.legacyPending=true;}
+ if(s.done.q4&&!(q4.predLocked&&q4.frames.length>=3&&q4.dirPick&&q4.maxV&&q4.rForm&&q4.altMaxV&&q4.phiCos&&q4.specPhi)){delete s.done.q4;s.legacyPending=true;}
  if(s.done.q5&&!(q5.predLocked&&q5.flagsOk&&q5.flags.length&&q5.intervalPick&&q5.spacing&&q5.center&&q5.why)){delete s.done.q5;s.legacyPending=true;}
  if(s.done.q6&&!(q6.pts.length>=13&&q6.ptsB.length>=13)){delete s.done.q6;s.legacyPending=true;}
  if(s.done.rt&&!(rt.pts.length>=13&&rt.frames.some(fr=>fr.kind==="plus"&&((fr.v%360)+360)%360===45)&&rt.frames.some(fr=>fr.kind==="minus"&&((fr.v%360)+360)%360===135))){delete s.done.rt;s.legacyPending=true;}
@@ -255,7 +261,7 @@ function attemptKeysFor(act){
   "rt-check0":["rt0"],"rt-check1":["rt1"]};
  return m[act]||[]; }
 function stateSig(){ const raw=JSON.stringify(S,(k,v)=>
-  ["attempts","attemptSigs","hints","notesOpen"].includes(k)?undefined:v);
+  ["attempts","attemptSigs","hints","hintMarks","notesOpen"].includes(k)?undefined:v);
  let h=5381; for(let i=0;i<raw.length;i++) h=((h<<5)+h+raw.charCodeAt(i))>>>0;
  return h.toString(36)+":"+raw.length; }
 function panelEmpty(){
@@ -283,7 +289,7 @@ const HINTS={
      "振幅看峰高，最小正周期看波重复一次的最短正长度。"],
  q2:["方块面积是平方、不会为负；差为负要让纵投影的平方更大。",
      "只用横投影时，用 sin²θ=1−cos²θ 换掉纵投影那块。",
-     "只用纵投影时，用 cos²θ=1−sin²θ 换掉横投影那块。"],
+     "只用纵投影时，用 cos²θ=1−sin²θ 换掉横投影那块；tan2θ 先写 sin2θ/cos2θ，边界先看 2θ 落在哪。"],
  q3a:["sin²x 不会为负，峰在 sinx=±1 处，谷在 sinx=0 处。",
      "sinx 与 −sinx 平方相同，所以半圈就重复一次。",
      "中线是峰与谷的正中间。"],
@@ -292,7 +298,7 @@ const HINTS={
  q4a:["比较你保存的几帧：和最大时，方向 (cosx, sinx) 与系数 (4, 3) 的两个分量成什么比例？",
      "把 (cosx,sinx) 看成单位向量 u，3sinx+4cosx 是 u 与向量 (4,3) 的数量积；数量积最大时两向量同向。"],
  q4b:["R sin(x+φ) 展开后，sinx 与 cosx 的系数分别对应 a 与 b。",
-     "a = b = 0 时合成波恒为零，任何 φ 都成立。"],
+     "a = b = 0 时合成波恒为零，任何 φ 都成立；本例 cosφ 对应 a=3、sinφ 对应 b=4，别与峰点分量抄反。"],
  q5:["零点就是波穿过横轴的位置，逐个插旗，不要漏端点 0；本次范围不含 2π。",
      "亲选两段相邻间隔量一量，单一正弦的相邻零点间距是固定的。",
      "两种频率不同，不能套同频合成的 R 与 φ。"],
@@ -352,6 +358,11 @@ function waveGeom(id){ if(id==="q1") return {x0:375,x1:688,y0:58,y1:438,ymin:-1.
 function WX(g,x){ return g.x0+(x/(2*Math.PI))*(g.x1-g.x0); }
 function WY(g,y){ return g.y1-((y-g.ymin)/(g.ymax-g.ymin))*(g.y1-g.y0); }
 function waveAxes(g,title,yticks){ let s="";
+ const yStep=(g.ymax-g.ymin)<=2.6?0.25:(g.ymax-g.ymin)<=4.4?0.5:1;
+ for(let y=Math.ceil(g.ymin/yStep)*yStep;y<=g.ymax+1e-9;y+=yStep)
+  s+='<line x1="'+g.x0+'" y1="'+WY(g,y).toFixed(1)+'" x2="'+g.x1+'" y2="'+WY(g,y).toFixed(1)+'" style="stroke:var(--line2)" stroke-width="0.6" opacity="0.55"/>';
+ for(let k=1;k<12;k++){ const x=k*Math.PI/6;
+  s+='<line x1="'+WX(g,x).toFixed(1)+'" y1="'+g.y0+'" x2="'+WX(g,x).toFixed(1)+'" y2="'+g.y1+'" style="stroke:var(--line2)" stroke-width="0.6" opacity="0.55"/>'; }
  s+='<text x="24" y="25" font-size="15.5" font-weight="600" style="fill:var(--orig);stroke:var(--card);stroke-width:4;paint-order:stroke">'+title+'</text>';
  [0,Math.PI/2,Math.PI,3*Math.PI/2,2*Math.PI].forEach(x=>{
   s+='<line x1="'+WX(g,x).toFixed(1)+'" y1="'+g.y0+'" x2="'+WX(g,x).toFixed(1)+'" y2="'+g.y1+'" style="stroke:var(--line2)" stroke-width="1"/>';
@@ -371,14 +382,14 @@ function waveDot(g,x,y,col,label,dx,dy){
  return '<circle cx="'+WX(g,x).toFixed(1)+'" cy="'+WY(g,y).toFixed(1)+'" r="6" style="fill:'+col+'"/>'
  +(label?'<text x="'+(WX(g,x)+(dx==null?10:dx)).toFixed(1)+'" y="'+(WY(g,y)+(dy==null?-10:dy)).toFixed(1)
    +'" font-size="13.5" font-weight="700" style="fill:'+col+';stroke:var(--card);stroke-width:3.5;paint-order:stroke">'+label+'</text>':""); }
-function flagMarks(g,flags,col){ return flags.map(x=>
+function flagMarks(g,flags,col,showLabel){ return flags.map(x=>
  '<line x1="'+WX(g,x).toFixed(1)+'" y1="'+WY(g,0).toFixed(1)+'" x2="'+WX(g,x).toFixed(1)
  +'" y2="'+(WY(g,0)-34).toFixed(1)+'" style="stroke:'+col+'" stroke-width="2.4"/>'
  +'<polygon points="'+WX(g,x).toFixed(1)+","+(WY(g,0)-34).toFixed(1)+" "
  +(WX(g,x)+15).toFixed(1)+","+(WY(g,0)-27).toFixed(1)+" "
  +WX(g,x).toFixed(1)+","+(WY(g,0)-20).toFixed(1)+'" style="fill:'+col+'"/>'
- +'<text x="'+WX(g,x).toFixed(1)+'" y="'+(WY(g,0)+38).toFixed(1)
- +'" font-size="12" text-anchor="middle" font-weight="700" style="fill:'+col+'">'+piLabel(x)+'</text>').join(""); }
+ +(showLabel===false?"":'<text x="'+WX(g,x).toFixed(1)+'" y="'+(WY(g,0)+38).toFixed(1)
+ +'" font-size="12" text-anchor="middle" font-weight="700" style="fill:'+col+'">'+piLabel(x)+'</text>')).join(""); }
 function placedWave(g,pts){ if(!pts.length) return "";
  const sorted=[...pts].sort((a,b)=>a[0]-b[0]);
  let s='<polyline points="'+sorted.map(p=>WX(g,p[0]).toFixed(1)+","+WY(g,p[1]).toFixed(1)).join(" ")
@@ -409,10 +420,10 @@ function cArrow(cx,cy,sc,p,col,width){ const hx=cx+p[0]*sc, hy=cy-p[1]*sc;
   +'" style="fill:'+col+'"/>'
   +'<circle cx="'+hx.toFixed(1)+'" cy="'+hy.toFixed(1)+'" r="5.5" style="fill:'+col+'"/>'; }
 function unitPt(d){ return [Math.cos(rad(d)),Math.sin(rad(d))]; }
-function svgWrap(inner,label){ return '<svg id="gridSvg" viewBox="0 0 '+W+' '+H+'" role="img" aria-label="'+label+'">'+inner+"</svg>"; }
+function svgWrap(inner,label){ return '<svg id="gridSvg" viewBox="0 0 '+W+' '+H+'" preserveAspectRatio="xMidYMid meet" role="img" aria-label="'+label+'">'+inner+"</svg>"; }
 function graphSVG(){ const id=S.cur;
  if(id==="rt"&&!S.test&&!S.done.rt&&!rtDueNow())
-  return '<svg viewBox="0 0 '+W+' '+H+'" role="img" aria-label="复测未到期"><text x="60" y="120" font-size="20" font-weight="700" style="fill:var(--muted)">延迟复测还没到期，到期后题目才显示。</text></svg>';
+  return '<svg viewBox="0 0 '+W+' '+H+'" preserveAspectRatio="xMidYMid meet" role="img" aria-label="复测未到期"><text x="60" y="120" font-size="20" font-weight="700" style="fill:var(--muted)">延迟复测还没到期，到期后题目才显示。</text></svg>';
  if(id==="q1"){ const q=S.q1, g=waveGeom("q1"), cx=178, cy=255, sc=128;
   let inner=cArrow(cx,cy,sc,unitPt(q.theta),"var(--orig)",3.6)
    +cArrow(cx,cy,sc,unitPt(2*q.theta),"var(--curve)",3.6)
@@ -452,14 +463,15 @@ function graphSVG(){ const id=S.cur;
   return svgWrap(s,"余弦三种读法"); }
  if(id==="q3"){ const q=S.q3, g=waveGeom("q3");
   let s=waveAxes(g,q.revealed?"橙：sin²x　紫虚线：(1−cos2x)/2　灰：|sinx|"
-    :"橙：sin²x　灰虚线：|sinx|（先提交你的判断）",[0,0.5,1]);
+    :"灰虚线：|sinx| 对照　sin²x 的波先不画，提交判断后才显示",[0,0.5,1]);
   s+=curvePath(g,x=>Math.abs(Math.sin(x)),"var(--predict)",2.2,"7 6");
-  s+=curvePath(g,x=>Math.sin(x)*Math.sin(x),"var(--curve)",3.4);
-  if(q.revealed) s+=curvePath(g,x=>(1-Math.cos(2*x))/2,"var(--target)",2.6,"10 7");
+  if(q.revealed){ s+=curvePath(g,x=>Math.sin(x)*Math.sin(x),"var(--curve)",3.4);
+   s+=curvePath(g,x=>(1-Math.cos(2*x))/2,"var(--target)",2.6,"10 7"); }
   const x=rad(q.x);
   s+='<line x1="'+WX(g,x).toFixed(1)+'" y1="'+g.y0+'" x2="'+WX(g,x).toFixed(1)+'" y2="'+g.y1
    +'" style="stroke:var(--predict)" stroke-width="1.8" stroke-dasharray="6 5"/>';
-  s+=waveDot(g,x,Math.sin(x)*Math.sin(x),"var(--curve)","x");
+  s+=q.revealed?waveDot(g,x,Math.sin(x)*Math.sin(x),"var(--curve)","x")
+    :waveDot(g,x,Math.abs(Math.sin(x)),"var(--predict)","x");
   return svgWrap(s,"把平方画成波"); }
  if(id==="q4"){ const q=S.q4, g=waveGeom("q4"), cx=178, cy=255, sc=128;
   const x=rad(q.x), u=[Math.cos(x),Math.sin(x)], vd=[0.8,0.6];
@@ -475,19 +487,21 @@ function graphSVG(){ const id=S.cur;
     +'<text x="24" y="452" font-size="13" style="fill:var(--muted)">虚线：u 在 (4, 3) 方向上的投影</text>'; }
   let s=circleSVG(cx,cy,sc,q.predLocked?"左：方向 u 与 (4, 3)　右：同一 x 的两段高与和"
     :"左：方向 u 与 (4, 3)　右：同一 x 的两段高（先锁定预测）",inner);
-  s+=waveAxes(g,"",[-5,-2.5,2.5,5]);
-  s+=curvePath(g,t=>3*Math.sin(t),"var(--orig)",2.4);
-  s+=curvePath(g,t=>4*Math.cos(t),"var(--target)",2.4);
-  if(q.predLocked) s+=curvePath(g,t=>3*Math.sin(t)+4*Math.cos(t),"var(--curve)",3.4);
+  s+=waveAxes(g,q.predLocked?"":"右侧两段高与和的波先不画，锁定预测后才显示分量",[-5,-2.5,2.5,5]);
+  if(q.predLocked){ s+=curvePath(g,t=>3*Math.sin(t),"var(--orig)",2.4);
+   s+=curvePath(g,t=>4*Math.cos(t),"var(--target)",2.4); }
+  if(S.stepsDone["q4:3"]) s+=curvePath(g,t=>3*Math.sin(t)+4*Math.cos(t),"var(--curve)",3.4);
   s+='<line x1="'+WX(g,x).toFixed(1)+'" y1="'+g.y0+'" x2="'+WX(g,x).toFixed(1)+'" y2="'+g.y1
    +'" style="stroke:var(--predict)" stroke-width="1.8" stroke-dasharray="6 5"/>';
   if(q.predLocked) s+=waveDot(g,x,3*Math.sin(x)+4*Math.cos(x),"var(--curve)","x");
   return svgWrap(s,"同频波相加"); }
  if(id==="q5"){ const q=S.q5, g=waveGeom("q5");
-  let s=waveAxes(g,"橙：sinx+sin2x　蓝虚线：sinx（在 [0, 2π) 内插零点旗）",[-2,-1,1,2]);
-  s+=curvePath(g,x=>Math.sin(x),"var(--orig)",2,"7 6");
-  s+=curvePath(g,x=>Math.sin(x)+Math.sin(2*x),"var(--curve)",3.6);
-  s+=flagMarks(g,q.flags,"var(--target)");
+  let s=waveAxes(g,!q.predLocked?"波先不画：锁定预测后才显示，在 [0, 2π) 内插零点旗"
+    :q.flagsOk?"橙：sinx+sin2x　蓝虚线：sinx（零点旗已标位置）"
+    :"橙：sinx+sin2x（在 [0, 2π) 内插零点旗，旗位提交后才标）",[-2,-1,1,2]);
+  if(q.flagsOk) s+=curvePath(g,x=>Math.sin(x),"var(--orig)",2,"7 6");
+  if(q.predLocked) s+=curvePath(g,x=>Math.sin(x)+Math.sin(2*x),"var(--curve)",3.6);
+  s+=flagMarks(g,q.flags,"var(--target)",q.flagsOk);
   return svgWrap(s,"深挖异频"); }
  if(id==="q6"){ const q=S.q6, g=waveGeom("q6");
   const yt=q.stage>=1?[-5,-2.5,2.5,5]:[-1,-0.5,0.5,1];
@@ -505,6 +519,13 @@ function graphSVG(){ const id=S.cur;
  let inner=cArrow(cx,cy,sc,p,"var(--curve)",3.6)
   +'<text x="'+(cx+p[0]*sc+12)+'" y="'+(cy-p[1]*sc-8)+'" font-size="14" font-weight="700" style="fill:var(--curve)">(cosx, sinx)</text>';
  return svgWrap(circleSVG(cx,cy,sc,"隔周：拖方向 (cosx, sinx)，分别找两个和的最大",inner),"延迟复测"); }
+function captionFor(id){ const q=S[id];
+ if(id==="q3"&&!q.revealed) return "灰虚线：y = |sinx| 对照；y = sin²x 的波提交判断后才画出。拖 x 看 sinx 的读数，自己平方。";
+ if(id==="q4"&&!q.predLocked) return "左：单位向量 u = (cosx, sinx) 与向量 (4, 3) 的方向；右侧波锁定预测后才显示。";
+ if(id==="q4"&&!S.stepsDone["q4:3"]) return "左：u 与 (4, 3)；右：3sinx 与 4cosx 两段高，合成波在峰值层提交后才画出，峰高先靠保存的帧判断。";
+ if(id==="q5"&&!q.predLocked) return "波先不画：锁定预测后才显示 y = sinx+sin2x，再插零点旗。";
+ if(id==="q5"&&!q.flagsOk) return "橙：y = sinx+sin2x。在 [0, 2π) 内点击横轴插零点旗，旗的精确位置提交后才标。";
+ return CAPTIONS[id]; }
 const CAPTIONS={q1:"蓝：慢针 θ 与 sinθ；橙：快针 2θ。右侧横轴可插旗，弧内可落预测点。",
  q2:"蓝：θ 终边；橙：2θ 终边；右侧两块面积是 cos²θ 与 sin²θ。拖 θ 看读数。",
  q3:"橙：y = sin²x；灰虚线：y = |sinx|。拖 x 看同一横坐标的两个读数。",
@@ -656,22 +677,37 @@ function panelQ2(){ const q=S.q2, c=Math.cos(rad(q.theta)), sn=Math.sin(rad(q.th
   h+='<div class="sub">只用纵投影：cos2θ =</div>';
   h+=chipRow("q2.form3",q.form3,[
    ["b","1−2sin²θ"],["a","2sin²θ−1"],["c","1+2sin²θ"],["d","sin²θ−1"]]);
+  h+='<h3>再拼 tan2θ</h3><div class="sub">由 tan2θ = sin2θ/cos2θ，分子分母同除 cos²θ，'
+   +'tan2θ =</div>';
+  h+=chipRow("q2.tanForm",q.tanForm,[
+   ["a","2tanθ/(1+tan²θ)"],["b","2tanθ"],
+   ["c","tan²θ/(1−tan²θ)"],["d","2tanθ/(1−tan²θ)"]]);
+  h+='<div class="sub">θ = π/4 时，tan2θ 怎样？</div>';
+  h+=chipRow("q2.tanEdge",q.tanEdge,[
+   ["a","等于 2"],["b","等于 0"],["c","无定义（2θ = π/2）"]]);
+  h+='<div class="sub">θ = π/2 时，tan2θ 与右边 2tanθ/(1−tan²θ) 怎样？</div>';
+  h+=chipRow("q2.tanEdge2",q.tanEdge2,[
+   ["a","两边都无定义"],["b","左边 tanπ = 0，右边因 tanθ 无定义不能直接代"],
+   ["c","左边等于 1，右边也等于 1"]]);
  }
  if(S.done.q2) h+='<div class="feedback info show">结论：cos2θ = cos²θ−sin²θ '
-  +'= 2cos²θ−1 = 1−2sin²θ，三种读法是同一横坐标。</div>';
+  +'= 2cos²θ−1 = 1−2sin²θ，三种读法是同一横坐标；'
+  +'tan2θ = 2tanθ/(1−tan²θ)，θ = π/4 时 tan2θ 无定义，'
+  +'θ = π/2 时 tan2θ = 0 而右边不能直接代 tanθ。</div>';
  h+='<div class="inrow"><button class="btn primary" data-act="q2-check">提交检验（还差见上方进度）</button></div>';
  h+=fbHTML()+hintHTML("q2");
  return h; }
 function panelQ3(){ const q=S.q3, x=rad(q.x);
  let h='<h2>实验三 把平方画成波</h2>'+progressHTML("q3");
  h+='<div class="known">首问：sin²x 的图象，是不是一条正弦型波？</div>';
- h+='<div class="task"><p>条件：橙色波是 y = sin²x，x 在 0 到 2π；灰色虚线是 '
-  +'y = |sinx| 作对照。先判断 sin²x 的中线、峰与谷、最小正周期并提交，'
-  +'判断对后才叠合另一条候选波；再填 x = π/6 处 sin²x 与 |sinx| '
-  +'的精确值，并判断零点和峰相同能否保证两条波中段一致。'
-  +'可拖 x 滑杆看读数。答错保留，只改错格。</p></div>';
- h+='<div class="sub">当前 x = '+angleText(q.x)
-  +'：sin²x = '+fmt(Math.sin(x)*Math.sin(x))+'，|sinx| = '+fmt(Math.abs(Math.sin(x)))+'。</div>';
+ h+='<div class="task"><p>条件：x 在 0 到 2π，灰色虚线是 y = |sinx| 作对照；'
+ +'y = sin²x 的波先不画。先凭定义判断 sin²x 的中线、峰与谷、最小正周期并提交，'
+ +'判断对后才画出 sin²x 并叠合另一条候选波；再填 x = π/6 处 sin²x 与 |sinx| '
+ +'的精确值，并判断零点和峰相同能否保证两条波中段一致。'
+ +'可拖 x 滑杆看 sinx 读数，自己平方。答错保留，只改错格。</p></div>';
+ h+='<div class="sub">当前 x = '+angleText(q.x)+'：sinx = '+fmt(Math.sin(x))
+ +(q.revealed?'，sin²x = '+fmt(Math.sin(x)*Math.sin(x))+'，|sinx| = '+fmt(Math.abs(Math.sin(x)))
+   :'，sin²x 的读数提交判断后才显示')+'。</div>';
  h+=angleSlider("q3.x",q.x,"x",0,360,false);
  h+='<h3>先判断 sin²x 的中线、峰谷、最小正周期</h3><div class="sub">中线 y =</div>';
  h+=chipRow("q3.mid",q.mid,[["a","0"],["b","1"],["c","1/2"]]);
@@ -692,13 +728,17 @@ function panelQ3(){ const q=S.q3, x=rad(q.x);
   h+='<div class="sub">sin²x 与 |sinx| 零点、峰都相同，中段是否一致？</div>';
   h+=chipRow("q3.concl",q.concl,[
    ["a","一致，零点峰相同就够了"],["b","不一致，中段取值不同"]]);
+  h+='<div class="sub">同理降幂：cos²x =</div>';
+  h+=chipRow("q3.cosSq",q.cosSq,[
+   ["a","(1−cos2x)/2"],["b","(1+cos2x)/2"],["c","1+cos2x"]]);
   h+='<div class="sub">再分清：2π 对 sin²x 是什么？</div>';
   h+=chipRow("q3.periodDist",q.periodDist,[
    ["a","是最小正周期"],["b","不是周期"],["c","是周期，但不是最小正周期"]]);
   h+='<div class="inrow"><button class="btn primary" data-act="q3-check2">提交叠合与对照（还差见上方进度）</button></div>';
  }
- if(S.done.q3) h+='<div class="feedback info show">结论：sin²x = (1−cos2x)/2，'
-  +'中线 1/2、峰 1 谷 0、最小正周期 π（2π 也是周期）；与 |sinx| 零点峰相同，中段不一致。</div>';
+ if(S.done.q3) h+='<div class="feedback info show">结论：sin²x = (1−cos2x)/2、'
+  +'cos²x = (1+cos2x)/2，中线 1/2、峰 1 谷 0、最小正周期 π（2π 也是周期）；'
+  +'与 |sinx| 零点峰相同，中段不一致。</div>';
  h+=fbHTML()+hintHTML(q.revealed?"q3b":"q3a");
  return h; }
 function panelQ4(){ const q=S.q4, x=rad(q.x);
@@ -708,7 +748,7 @@ function panelQ4(){ const q=S.q4, x=rad(q.x);
  h+='<div class="known">首问：3sinx 与 4cosx 在同一横坐标相加，最高能到多少？</div>';
  h+='<div class="task"><p>条件：同一 x 处，蓝段高 3sinx、紫段高 4cosx，'
   +'两段有向长度相加得 3sinx+4cosx；左侧 u = (cosx, sinx) 是随 x 转动的单位向量。'
-  +'按五层推进：①先预测能否达到 7 并锁定，试拖找上界证据；'
+  +'按五层推进：①先预测能否达到 7 并锁定（锁定前右侧波不画），试拖找上界证据；'
   +'②保存不同 x 处的高度帧，观察最大值附近；③归纳峰附近 u 与 (4, 3) 的方向关系；'
   +'④由峰值反推方向分量；⑤一般化并换一组系数验证。</p></div>';
  h+='<h3>① 预测：3sinx+4cosx 能达到 7 吗？</h3>';
@@ -739,7 +779,7 @@ function panelQ4(){ const q=S.q4, x=rad(q.x);
   h+='<div class="inrow"><button class="btn primary" data-act="q4-checkPeak">提交方向关系与峰值</button></div>';
  }
  if(S.stepsDone["q4:3"]){
-  h+='<h3>⑤ 一般化：a sinx + b cosx = R sin(x+φ)，其中 R =</h3>';
+  h+='<h3>⑤ 一般化：a sinx + b cosx = R sin(x+φ)，φ 称辅助角，其中 R =</h3>';
   h+=chipRow("q4.rForm",q.rForm,[
    ["a","a+b"],["b","√(a²+b²)"],["c","|a|+|b|"]]);
   h+='<div class="sub">φ 由哪组关系定？</div>';
@@ -749,6 +789,17 @@ function panelQ4(){ const q=S.q4, x=rad(q.x);
   h+='<div class="sub">峰点横坐标 x₀ 与相位 φ 是同一个角吗？</div>';
   h+=chipRow("q4.phasePick",q.phasePick,[
    ["a","是，x₀ = φ"],["b","不是，峰在 x₀+φ = π/2 处"]]);
+  h+='<h3>把辅助角落到本例：3sinx+4cosx = 5sin(x+φ)</h3>'
+   +'<div class="sub">填 cosφ 与 sinφ（注意与峰点 cosx、sinx 的顺序对照，可用分数）。</div>'
+   +'<div class="prop-table">'
+   +'<span class="cell-lab">cosφ =</span><span>'+txtInput("q4.phiCos",q.phiCos,120)+'</span>'
+   +'<span class="cell-lab">sinφ =</span><span>'+txtInput("q4.phiSin",q.phiSin,120)+'</span></div>';
+  h+='<h3>特殊值：sinx+cosx = R sin(x+φ)</h3>'
+   +'<div class="sub">填 R 与辅助角 φ（φ 可用 π 形式）。</div>'
+   +'<div class="prop-table">'
+   +'<span class="cell-lab">R =</span><span>'+txtInput("q4.specAmp",q.specAmp,120)+'</span>'
+   +'<span class="cell-lab">φ =</span><span>'+txtInput("q4.specPhi",q.specPhi,120)+'</span></div>';
+  h+=symBar();
   h+='<div class="sub">a = b = 0 时，φ 怎样？</div>';
   h+=chipRow("q4.zeroCase",q.zeroCase,[
    ["b","合成波恒为 0，φ 不唯一"],["a","φ 只能取 0"]]);
@@ -762,8 +813,9 @@ function panelQ4(){ const q=S.q4, x=rad(q.x);
   h+='<div class="inrow"><button class="btn primary" data-act="q4-checkGen">提交一般化与换系数验证（还差见上方进度）</button></div>';
  }
  if(S.done.q4) h+='<div class="feedback info show">结论：3sinx+4cosx 最大 5，'
-  +'峰点 cosx = 4/5、sinx = 3/5；一般地 R = √(a²+b²)，Rcosφ = a，Rsinφ = b，'
-  +'峰点方向与 (b, a) 同向，x₀ 与 φ 不是同一个角。</div>';
+  +'峰点 cosx = 4/5、sinx = 3/5；写成 5sin(x+φ) 时辅助角 cosφ = 3/5、sinφ = 4/5，'
+  +'与峰点分量顺序互换。一般地 R = √(a²+b²)，Rcosφ = a，Rsinφ = b，'
+  +'峰点方向与 (b, a) 同向，x₀ 与 φ 不是同一个角；sinx+cosx = √2sin(x+π/4)。</div>';
  h+=fbHTML()+hintHTML(S.stepsDone["q4:3"]?"q4b":"q4a");
  return h; }
 function q4FramesOk(){ const fr=S.q4.frames;
@@ -775,10 +827,10 @@ function q4FramesOk(){ const fr=S.q4.frames;
 function panelQ5(){ const q=S.q5;
  let h='<h2>实验五 深挖：改一个频率</h2>'+progressHTML("q5");
  h+='<div class="known">首问：sinx+sin2x 还能合成一条单一正弦波吗？</div>';
- h+='<div class="task"><p>条件：橙色波是 y = sinx+sin2x，x 在 [0, 2π)，'
-  +'蓝色虚线是 y = sinx 作对照。先预测它像不像一条单一正弦波并锁定；'
-  +'再在横轴上点击插旗，亲手标出橙色波的全部零点（点已插的旗可拔）。'
-  +'旗提交对后，你能找到两段长度不同的相邻零点间隔吗？亲选两段比较再下结论。</p></div>';
+ h+='<div class="task"><p>条件：x 在 [0, 2π)，波先不画。'
+ +'先预测 y = sinx+sin2x 像不像一条单一正弦波并锁定；锁定后才显示这条波，'
+ +'再在横轴上点击插旗，亲手标出它的全部零点（点已插的旗可拔，旗的精确位置提交后才标）。'
+ +'旗提交对后，你能找到两段长度不同的相邻零点间隔吗？亲选两段比较再下结论。</p></div>';
  h+='<h3>预测：它像一条单一正弦波吗？</h3>';
  h+=predBlock("q5.pred",q.pred,q.predLocked,
    [["like","像，零点应当等距"],["unlike","不像"],["unsure","还说不准"]],"q5-lockPred");
@@ -891,19 +943,20 @@ function notesHTML(){
  const fr=(list)=>list.length?" 帧："+list.map(f=>angleText(f.v)).join("、"):"";
  const lines={
   q1:S.done.q1?"实验一：sin2θ = 2sinθcosθ，振幅 1、最小正周期 π。"+fr(S.q1.frames):"实验一：待完成",
-  q2:S.done.q2?"实验二：cos2θ 三种读法，平方差可为负。"+fr(S.q2.frames):"实验二：待完成",
+  q2:S.done.q2?"实验二：cos2θ 三种读法，平方差可为负；tan2θ = 2tanθ/(1−tan²θ)，注意定义边界。"+fr(S.q2.frames):"实验二：待完成",
   q3:S.done.q3?"实验三：sin²x = (1−cos2x)/2，最小正周期 π，与 |sinx| 中段不一致。":"实验三：待完成",
-  q4:S.done.q4?"实验四：同频合成 R = √(a²+b²)，峰方向与 (b, a) 同向。"+fr(S.q4.frames):"实验四：待完成",
+  q4:S.done.q4?"实验四：同频合成 R = √(a²+b²)，辅助角 Rcosφ = a、Rsinφ = b，峰方向与 (b, a) 同向；sinx+cosx = √2sin(x+π/4)。"+fr(S.q4.frames):"实验四：待完成",
   q5:S.done.q5?"实验五：异频相加相邻零点间隔不全相等，不能套同频合成。":"实验五：待完成",
   q6:S.done.q6?"实验六：空图复画与减号合成，峰方向重判。":"实验六：待完成",
   rt:S.done.rt?"复测：sinxcosx 复画，换减号重找最大方向。"+fr(S.rt.frames):"复测：待完成"};
  return EXPS.map(e=>"<p>"+esc(lines[e.id])+"</p>").join("")
+  +(S.testEverUsed?"<p>记录：曾进入测试模式（家长）"+(S.testUseCount||1)+" 次，正式进度以退出恢复后的记录为准。</p>":"")
   +(S.legacyPending?"<p>旧记录缺少逐步证据，待补验。</p>":""); }
 function render(){
  $("#nav").innerHTML=EXPS.map((e,i)=>'<button data-nav="'+e.id+'"'+((unlocked(i)&&!(exitLocked()&&e.id!==S.cur))?"":" disabled")+
   ' class="'+(S.cur===e.id?"cur":"")+'">'+e.name+(S.done[e.id]?' <span class="st">✓</span>':"")+"</button>").join("");
  $("#main").innerHTML=graphSVG();
- $("#caption").textContent=CAPTIONS[S.cur];
+ $("#caption").textContent=captionFor(S.cur);
  $("#panel").innerHTML=PANELS[S.cur]();
  $("#notesCard").classList.toggle("hidden",!S.notesOpen||exitLocked());
  $("#notes").innerHTML=notesHTML();
@@ -922,14 +975,17 @@ function onEdit(path){
  const map={"q1.pred":["q1",[0,1]],"q1.flags":["q1",[0,1]],"q1.arcPts":["q1",[0,1]],
   "q1.form":["q1",[1]],"q1.ampPer":["q1",[1]],
   "q2.form1":["q2",[1]],"q2.form2":["q2",[1]],"q2.form3":["q2",[1]],
+  "q2.tanForm":["q2",[1]],"q2.tanEdge":["q2",[1]],"q2.tanEdge2":["q2",[1]],
   "q3.mid":["q3",[0,1]],"q3.peak":["q3",[0,1]],"q3.period":["q3",[0,1]],
   "q3.rel":["q3",[1]],"q3.valSq":["q3",[1]],"q3.valAbs":["q3",[1]],
-  "q3.concl":["q3",[1]],"q3.periodDist":["q3",[1]],
+  "q3.concl":["q3",[1]],"q3.periodDist":["q3",[1]],"q3.cosSq":["q3",[1]],
   "q4.pred":["q4",[0,1,2,3,4]],"q4.dirPick":["q4",[2,3,4]],
   "q4.maxV":["q4",[3,4]],"q4.cosV":["q4",[3,4]],"q4.sinV":["q4",[3,4]],
   "q4.rForm":["q4",[4]],"q4.phiForm":["q4",[4]],"q4.zeroCase":["q4",[4]],
   "q4.phasePick":["q4",[4]],"q4.altMaxV":["q4",[4]],
   "q4.altCosV":["q4",[4]],"q4.altSinV":["q4",[4]],
+  "q4.phiCos":["q4",[4]],"q4.phiSin":["q4",[4]],
+  "q4.specAmp":["q4",[4]],"q4.specPhi":["q4",[4]],
   "q5.pred":["q5",[0,1]],"q5.flags":["q5",[0,1]],
   "q5.intervalPick":["q5",[1]],"q5.spacing":["q5",[1]],
   "q5.center":["q5",[1]],"q5.why":["q5",[1]],
@@ -970,8 +1026,15 @@ function exactErr(vals,targets,labels,tol){
  return ""; }
 const ACTS={
  "toggle-test":()=>{ if(!S.test){ if(!(parentEntry||parentRevealed)) return;
-    snapshot=JSON.stringify(S); S.test=true;
-    fb("info","测试模式（家长）：进度不保存，退出后恢复进入前的页面与进度，按钮重新隐藏。"); }
+    /* 留痕:曾用标记写入正式记录并立即落盘,退出/导出后仍可见,test=false 不再零留痕 */
+    const formal=JSON.parse(JSON.stringify(S));
+    formal.test=false; formal.testEverUsed=true;
+    formal.testUseCount=(formal.testUseCount||0)+1; formal.lastTestAt=Date.now();
+    snapshot=JSON.stringify(formal);
+    try{localStorage.setItem("trig11-v1",snapshot);}catch(e){}
+    S.test=true; S.testEverUsed=true;
+    S.testUseCount=formal.testUseCount; S.lastTestAt=formal.lastTestAt;
+    fb("info","测试模式（家长）：进度不保存，退出后恢复进入前的页面与进度，按钮重新隐藏；本次进入已记入正式记录（曾用测试模式）。"); }
    else { if(snapshot) S=normalizeState(JSON.parse(snapshot)); snapshot=null; S.test=false; parentRevealed=false;
     fb("info","已退出测试模式，恢复正式进度与进入前页面。"); } },
  "toggle-notes":()=>{ if(exitLocked()){ S.notesOpen=false;
@@ -982,7 +1045,8 @@ const ACTS={
   const a=document.createElement("a"); a.href=URL.createObjectURL(blob);
   a.download="trig11-record.json"; a.click(); },
  "hint":id=>{ const g=hintGate(id); if(g){ fb("bad",g); return; }
-  S.hints[id]=Math.min(hintCap(id),(S.hints[id]||0)+1); },
+  S.hints[id]=Math.min(hintCap(id),(S.hints[id]||0)+1);
+  if(!S.hintMarks) S.hintMarks={}; S.hintMarks[id]=S.hints[id]; },
  "q1-lockPred":()=>lockPred("q1"),
  "q1-checkFlags":()=>{ const q=S.q1;
   if(!q.predLocked){ fb("bad","先锁定预测，再插过零旗。"); return; }
@@ -1037,7 +1101,7 @@ const ACTS={
     ?"对：过零旗、弧内预测、拼式与样本帧都对上了，sin2θ 有时与 2sinθ 相等、有时不等。"
     :"对：过零旗、弧内预测、拼式与样本帧都对上了。你锁定的预测被自己的帧推翻。"); } },
  "q2-save":()=>{ const q=S.q2, v=Math.cos(rad(2*q.theta));
-  const kind=v<-0.1?"neg":Math.abs(v)<=0.02?"zero":"";
+  const kind=v<-0.1?"neg":Math.abs(v)<=0.04?"zero":"";
   if(!kind){
    fb("bad","这一帧 cos2θ = "+fmt(v)+" 既不是负数，也不是零边界。"
     +"拖 θ 找 cos2θ 为负的情形，再找它恰为零、符号改变的边界，各保存一帧。"); return; }
@@ -1054,34 +1118,41 @@ const ACTS={
  "q2-check":()=>{ const q=S.q2;
   if(!(q.frames.some(fr=>fr.kind==="neg")&&q.frames.some(fr=>fr.kind==="zero")))
    fb("bad","还差帧：cos2θ 为负与恰为零的边界各保存一帧，再拼三种读法。");
-  else if(!q.form1||!q.form2||!q.form3) fb("bad","先选完：三种读法都要选。");
+  else if(!q.form1||!q.form2||!q.form3||!q.tanForm||!q.tanEdge||!q.tanEdge2)
+   fb("bad","先选完：三种读法、tan2θ 的拼法与两个边界都要选。");
   else if(q.form1!=="c"||q.form2!=="d"||q.form3!=="b"){
    const c=Math.cos(rad(q.theta)), sn=Math.sin(rad(q.theta));
    fb("bad","有一种读法与快针横坐标对不上：当前 cos2θ = "+fmt(Math.cos(rad(2*q.theta)))
     +"，cos²θ = "+fmt(c*c)+"，sin²θ = "+fmt(sn*sn)
     +"。逐种代入核对，只用一种投影时用 cos²θ+sin²θ = 1 换掉另一块。"); }
+  else if(q.tanForm!=="d"||q.tanEdge!=="c"||q.tanEdge2!=="b")
+   fb("bad","tan2θ 这一组对不上：先写 sin2θ/cos2θ 再同除 cos²θ；"
+    +"边界处先看 2θ 落在哪，再看 tanθ 本身有没有定义。重新选。");
   else { markDone("q2",0); markDone("q2",1);
-   fb("good","对：三种读法拼的是同一横坐标，平方非负而差可为负也亲手验过了。"); } },
+   fb("good","对：三种读法拼的是同一横坐标，平方非负而差可为负也亲手验过了；"
+    +"tan2θ 的拼法与两个边界也判对了。"); } },
  "q3-check1":()=>{ const q=S.q3;
   if(!q.mid||!q.peak||!q.period) fb("bad","先选完：中线、峰谷、最小正周期都要选。");
   else if(q.mid==="c"&&q.peak==="b"&&q.period==="a")
    fb("bad","2π 能使整图重合，它是一个周期；你能找到更短的正位移吗？"
     +"本题问的是原函数在实数轴上的最小正周期。");
   else if(q.mid!=="c"||q.peak!=="b"||q.period!=="c")
-   fb("bad","判断与橙色波对不上：sin²x 不会为负，看它的最高、最低与重复长度，"
-    +"对照图重新判断。");
+   fb("bad","判断对不上：sin²x 不会为负，想它的最高、最低出现在哪，"
+    +"sinx 变号时平方怎样，重新判断。");
   else { q.revealed=true; markDone("q3",0);
    fb("good","判断对了，已叠合 (1−cos2x)/2 的波：看两条波是否重合，"
     +"再与 |sinx| 对照中段。"); } },
  "q3-check2":()=>{ const q=S.q3;
   if(!q.revealed) fb("bad","先提交第一组判断，叠合后再对照。");
-  else if(!q.rel||!q.concl||!q.periodDist) fb("bad","先选完：叠合关系、中段判断与 2π 的身份都要选。");
+  else if(!q.rel||!q.concl||!q.periodDist||!q.cosSq) fb("bad","先选完：叠合关系、中段判断、cos²x 降幂与 2π 的身份都要选。");
   else { const err=exactErr([parseExact(q.valSq),parseExact(q.valAbs)],
      [0.25,0.5],["sin²x ","|sinx| "]);
    if(err) fb("bad",err);
    else if(q.periodDist!=="c")
     fb("bad","2π 的身份判断对不上：平移 2π 整图重合，平移更短的正长度也能重合。"
      +"分清“周期”与“最小正周期”再选。");
+   else if(q.cosSq!=="b")
+    fb("bad","cos²x 降幂对不上：x = 0 时 cos²x = 1，代入你选的式子核对符号。重新选。");
    else if(q.rel!=="b"||q.concl!=="b")
     fb("bad","判断与叠合结果对不上：紫色虚线与橙色波处处贴合，"
      +"而 π/6 处两值不同说明中段不一致。重新判断。");
@@ -1128,12 +1199,17 @@ const ACTS={
    fb("bad","一般化与 3、4 的例子对不上：把 a = 3、b = 4 代回你选的关系，"
     +"看 R、峰方向与峰点位置是否回到刚保存的帧。重新选。");
   else { const err=exactErr(
-     [parseExact(q.altMaxV),parseExact(q.altCosV),parseExact(q.altSinV)],
-     [5,-0.8,0.6],["换系数最大值 ","换系数峰点 cosx ","换系数峰点 sinx "]);
+     [parseExact(q.phiCos),parseExact(q.phiSin),
+      parseExact(q.specAmp),parseExact(q.specPhi),
+      parseExact(q.altMaxV),parseExact(q.altCosV),parseExact(q.altSinV)],
+     [0.6,0.8,Math.SQRT2,Math.PI/4,5,-0.8,0.6],
+     ["cosφ ","sinφ ","sinx+cosx 的 R ","sinx+cosx 的辅助角 φ ",
+      "换系数最大值 ","换系数峰点 cosx ","换系数峰点 sinx "]);
    if(err) fb("bad",err);
    else { markDone("q4",4);
-    fb("good","对：R = √(a²+b²)，Rcosφ = a，Rsinφ = b；换成减号后峰方向的 "
-     +"cosx 分量变号、峰高不变；a = b = 0 时相位不唯一。"); } } },
+    fb("good","对：R = √(a²+b²)，Rcosφ = a，Rsinφ = b，本例 cosφ = 3/5、"
+     +"sinφ = 4/5 与峰点分量顺序互换；sinx+cosx = √2sin(x+π/4)；"
+     +"换成减号后峰方向的 cosx 分量变号、峰高不变；a = b = 0 时相位不唯一。"); } } },
  "q5-lockPred":()=>lockPred("q5"),
  "q5-checkFlags":()=>{ const q=S.q5;
   if(!q.predLocked){ fb("bad","先锁定预测，再插零点旗。"); return; }
@@ -1389,6 +1465,6 @@ render();
   window.__scrollKeep={snap:snap,restore:restore};
 })();
 </script>
-<div class="wrap" style="padding-top:0"><div class="sub">构建号 <span id="buildIdFoot">trig11-20261221-r2</span> · <a href="trig.html" id="dirLinkFoot">返回目录</a></div></div>
+<div class="wrap" style="padding-top:0"><div class="sub">构建号 <span id="buildIdFoot">trig11-20261222-r3</span> · <a href="trig.html" id="dirLinkFoot">返回目录</a></div></div>
 </body>
 </html>

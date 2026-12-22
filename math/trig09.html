@@ -105,7 +105,7 @@ html,body{overflow-anchor:none}
 </head>
 <body>
 <div class="topbar">
-  <span class="crumb" id="crumb" title="长按标题可打开家长入口">三角函数 · <b>第九节 由图定参</b></span><span class="crumb" id="buildId" title="构建号，可复制">trig09-20261222-r2</span>
+  <span class="crumb" id="crumb">三角函数 · <b>第九节 由图定参</b></span><span class="crumb" id="buildId" title="构建号，可复制">trig09-20261222-r3</span>
   <span class="spacer"></span>
   <a class="btn small" id="dirLink" href="trig.html">← 目录</a>
   <button class="btn small hidden" data-act="toggle-test" id="testBtn">测试模式</button>
@@ -151,7 +151,7 @@ const EXPS=[
  {id:"q5",name:"实验五 深挖采样",steps:["锁定猜想","采样与观测取证","拼理由"]},
  {id:"q6",name:"实验六 出口",steps:["A 复画并填参","B 两帧与区分点"]},
  {id:"rt",name:"延迟复测",steps:["隔日复测","隔周区分、匹配并复画"]}];
-function fresh(){return{cur:"q1",test:false,notesOpen:false,hints:{},attempts:{},attemptSigs:{},
+function fresh(){return{cur:"q1",test:false,testUsed:false,testHints:{},testAttempts:{},notesOpen:false,hints:{},attempts:{},attemptSigs:{},
  rtDue1:null,rtDue7:null,done:{},stepsDone:{},legacyPending:false,
  q1:{pred:"",predLocked:false,B:0,A:1,frames:[],mid:"",amp:""},
  q2:{omega:2,frames:[],concl:"",testW:"",testPred:"",testDone:false,tested:[],testResult:null,oddReason:"",scopePick:""},
@@ -171,7 +171,9 @@ function normalizeState(p){
  const f=fresh(); if(!p||typeof p!=="object") return f;
  const s=Object.assign(f,p);
  s.cur=EXPS.some(e=>e.id===p.cur)?p.cur:"q1"; s.test=false;
- s.notesOpen=!!p.notesOpen; s.legacyPending=!!p.legacyPending;
+ s.notesOpen=!!p.notesOpen; s.legacyPending=!!p.legacyPending; s.testUsed=!!p.testUsed;
+ ["testHints","testAttempts"].forEach(k=>{
+   s[k]=(p[k]&&typeof p[k]==="object"&&!Array.isArray(p[k]))?p[k]:{};});
  ["hints","attempts","attemptSigs","done","stepsDone"].forEach(k=>{
    s[k]=(p[k]&&typeof p[k]==="object"&&!Array.isArray(p[k]))?p[k]:{};});
  s.rtDue1=isNum(p.rtDue1)?p.rtDue1:null; s.rtDue7=isNum(p.rtDue7)?p.rtDue7:null;
@@ -224,9 +226,23 @@ function normalizeState(p){
  if(s.done.q5&&!(q5.predLocked&&q5.triedCoincide&&q5.obs&&q5.reason)){delete s.done.q5;s.legacyPending=true;}
  if(s.done.q6&&!(q6.pts.length&&q6.frames.length>=2&&q6.dist)){delete s.done.q6;s.legacyPending=true;}
  if(s.done.rt&&!(rt.pts.length&&rt.dist&&rt.matchDone&&rt.pts7.length)){delete s.done.rt;s.legacyPending=true;}
+ /* 导出如实：旧档区分读数按已存位置与帧确定性回填，结论按已选理由回填 */
+ if(q3.measure&&q3.measure.ya==null){q3.measure.ya=3+2*Math.cos(q3.measure.x);
+  q3.measure.yb=3+2*Math.cos(3*q3.measure.x);}
+ if(q5.obs&&q5.obs.ya==null){q5.obs.ya=Math.cos(q5.obs.x);q5.obs.yb=Math.cos(3*q5.obs.x);}
+ if(q6.dist&&q6.dist.ya==null&&q6.frames.length>=2){
+  q6.dist.ya=2*Math.cos(q6.frames[0]*q6.dist.x);q6.dist.yb=2*Math.cos(q6.frames[1]*q6.dist.x);}
+ if(s.done.q2&&!q2.concl&&q2.oddReason==="odd"&&q2.scopePick==="two")
+  q2.concl="cos(ωπ)=−1，ω=2k+1（正奇数）；两条反例证不唯一，列全所有靠方程链推导";
+ if(!s.done.q2) q2.concl="";
  return s; }
 try{const raw=localStorage.getItem("trig09-v1"); if(raw) S=normalizeState(JSON.parse(raw));}catch(e){}
-function save(){ if(!S.test){try{localStorage.setItem("trig09-v1",JSON.stringify(S));}catch(e){}} }
+function save(){ try{
+ if(!S.test){ localStorage.setItem("trig09-v1",JSON.stringify(S)); }
+ else if(snapshot){ const formal=JSON.parse(snapshot);
+  formal.testUsed=true; formal.testHints=S.testHints; formal.testAttempts=S.testAttempts;
+  localStorage.setItem("trig09-v1",JSON.stringify(formal)); }
+}catch(e){} }
 function esc(s){return String(s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;");}
 function fmt(n,d){ const p=Math.pow(10,d==null?2:d);
  const r=Math.round(n*p)/p;
@@ -289,7 +305,8 @@ function recordAttempt(act,keys,preSig,fbTxt,empty){ if(empty) return;
  if(/还没有|先落|先画|先选|先放|先标|先插|先保存|先填|先转|先预测|先拖|先确认|先锁定|证据不够|覆盖不够|都要|选完|格式不对/.test(fbTxt||"")) return;
  keys.forEach(key=>{ const arr=S.attemptSigs[key]||(S.attemptSigs[key]=[]);
   const sig=act+"|"+preSig; if(arr.includes(sig)) return; arr.push(sig);
-  S.attempts[key]=(S.attempts[key]||0)+1; }); }
+  S.attempts[key]=(S.attempts[key]||0)+1;
+  if(S.test) S.testAttempts[key]=(S.testAttempts[key]||0)+1; }); }
 function hintGate(key){ const n=S.hints[key]||0, cap=hintCap(key);
  if(n>=cap) return cap===1?"出口与复测最多一级提示。":"提示已用满三级。";
  if((S.attempts[key]||0)<=n)
@@ -358,7 +375,9 @@ function txtInput(path,val,width,dis){ return '<input class="txt-input" type="te
 const W=720,H=500;
 function view(){ const id=S.cur;
  const base={gx:70,gw:620,top:44,bottom:430};
- if(id==="q1"||id==="q2"||id==="q3")
+ if(id==="q1")
+  return Object.assign(base,{x0:-Math.PI/2,x1:3*Math.PI/2,y0:-1.8,y1:6.2});
+ if(id==="q2"||id==="q3")
   return Object.assign(base,{x0:-Math.PI/2,x1:3*Math.PI/2,y0:-0.6,y1:6.2});
  if(id==="q4") return Object.assign(base,{x0:-Math.PI,x1:Math.PI,y0:-1.8,y1:3.8});
  if(id==="q5") return Object.assign(base,{x0:-5*Math.PI/4,x1:13*Math.PI/4,y0:-1.8,y1:1.8});
@@ -410,13 +429,16 @@ function axes(v,yticks){ let s="";
  s+='<text x="'+(yAxisX+9)+'" y="'+(v.top+4)+'" font-size="15" style="fill:var(--muted)">y</text>';
  return s; }
 function curvePath(v,fn,col,width,dash){
- const pts=[];
+ /* 超出纵轴范围处断开，不钳成贴边平段误读为恒定 */
+ const segs=[]; let cur=[];
  for(let j=0;j<=360;j++){ const x=v.x0+(v.x1-v.x0)*j/360, y=fn(x);
-  if(isFinite(y)) pts.push([x,Math.max(v.y0,Math.min(v.y1,y))]); }
- if(pts.length<2) return "";
- return '<polyline points="'+pts.map(p=>X(v,p[0]).toFixed(1)+","+Y(v,p[1]).toFixed(1)).join(" ")
+  if(isFinite(y)&&y>=v.y0&&y<=v.y1) cur.push([x,y]);
+  else { if(cur.length>1) segs.push(cur); cur=[]; } }
+ if(cur.length>1) segs.push(cur);
+ return segs.map(pts=>'<polyline points="'
+  +pts.map(p=>X(v,p[0]).toFixed(1)+","+Y(v,p[1]).toFixed(1)).join(" ")
   +'" fill="none" style="stroke:'+col+'" stroke-width="'+(width||3)+'" stroke-linejoin="round"'
-  +(dash?' stroke-dasharray="'+dash+'"':"")+'/>'; }
+  +(dash?' stroke-dasharray="'+dash+'"':"")+'/>').join(""); }
 function ptsPath(v,pts,col){ if(!pts||!pts.length) return "";
  const sorted=[...pts].sort((a,b)=>a[0]-b[0]); let s="";
  if(sorted.length>1) s+='<polyline points="'
@@ -447,7 +469,7 @@ function graphSVG(){ const id=S.cur, v=view();
   return '<svg viewBox="0 0 '+W+' '+H+'" role="img" aria-label="复测未到期"><text x="60" y="120" font-size="20" font-weight="700" style="fill:var(--muted)">延迟复测还没到期，到期后题目才显示。</text></svg>';
  if(id==="q1"){ const q=S.q1;
   let s=graphTitle(q.predLocked?"橙：预览曲线　紫圈：题目给的峰与谷":"只给峰与谷两点，中间不画线");
-  s+=axes(v,[0,1,2,3,4,5]);
+  s+=axes(v,[-1,0,1,2,3,4,5]);
   if(q.predLocked){ s+=curvePath(v,x=>q.B+q.A*Math.cos(x),"var(--curve)",3.2);
    s+=hline(v,q.B,"var(--predict)","中线"); }
   s+=marker(v,[0,5],"var(--target)","峰 (0, 5)");
@@ -601,7 +623,7 @@ function frameButtons(frames,labelFn,delAct){
  if(!frames.length) return '<div class="sub">还没有保存的帧。</div>';
  return '<div class="sub">已保存的帧（可删，删后重新保存）：</div><div class="inrow">'
   +frames.map((fr,i)=>'<button class="btn small" data-act="'+delAct+'" data-arg="'+i
-   +'">删 '+labelFn(fr)+'</button>').join("")+'</div>'; }
+   +'">删 '+labelFn(fr,i)+'</button>').join("")+'</div>'; }
 function xPicker(sliderPath,sliderVal,inputPath,inputVal,label,rangeText){
  const typed=String(inputVal||"").trim();
  const trial=typed?("当前试测：精确输入 x = "+esc(typed.replace(/-/g,"−"))
@@ -651,13 +673,14 @@ function panelQ1(){ const q=S.q1;
   +'模型限单一正弦加常数，A&gt;0、ω&gt;0。此处未说明这两个极值相邻。</div>';
  h+='<div class="task"><p>条件：峰 (0, 5)、谷 (π, 1) 两点已标记，中间不画线。'
   +'先预测通过两点的波有几条，锁定后拖中线 B 与振幅 A，'
-  +'预览曲线 y=B+Acos x 随拖动更新；亲手调到同时过两点并保存帧，再填中线与振幅。</p></div>';
+  +'预览曲线暂按 y=B+Acos x 画、随拖动更新（本实验只调中线与振幅，频率能不能改下一实验验证）；亲手调到同时过两点并保存帧，再填中线与振幅。</p></div>';
  h+='<h3>预测：通过这两点的波有几条？</h3>';
  h+=predBlock("q1.pred",q.pred,q.predLocked,
    [["one","恰好一条"],["many","许多条"],["two","恰好两条"]],"q1-lockPred");
- h+='<div class="sub">当前 B = '+fmt(q.B)+'，A = '+fmt(q.A)
-  +(q.predLocked?"，预览曲线在 x=0 处高 "+fmt(q.B+q.A)
-    +"，在 x=π 处高 "+fmt(q.B-q.A)+"。":"，锁定预测后预览曲线才显示。")+'</div>';
+ h+='<div class="sub">'+(q.predLocked
+   ?"预览曲线在 x=0 处高 "+fmt(q.B+q.A)+"，在 x=π 处高 "+fmt(q.B-q.A)
+    +"。中线与振幅的数值不显示，自己从峰高与谷高算。"
+   :"锁定预测后预览曲线才显示。")+'</div>';
  h+='<div class="sub">拖中线 B（步长 0.5）：</div>'
   +'<input type="range" min="-1" max="6" step="0.5" value="'+q.B+'" data-range="q1.B" aria-label="B"'
   +(q.predLocked?"":" disabled")+'>';
@@ -665,7 +688,7 @@ function panelQ1(){ const q=S.q1;
   +'<input type="range" min="0" max="5" step="0.5" value="'+q.A+'" data-range="q1.A" aria-label="A"'
   +(q.predLocked?"":" disabled")+'>';
  h+='<div class="inrow"><button class="btn" data-act="q1-save">保存当前帧</button></div>';
- h+=frameButtons(q.frames,fr=>"B="+fmt(fr.B)+", A="+fmt(fr.A),"q1-delFrame");
+ h+=frameButtons(q.frames,(fr,i)=>"帧"+(i+1),"q1-delFrame");
  if(q.frames.length){
   h+='<h3>填中线与振幅（分清峰高与振幅）</h3>';
   h+='<div class="prop-table">'
@@ -707,9 +730,9 @@ function panelQ2(){ const q=S.q2;
    ["half","cos(ωπ)=−1，所以 ω=π/2+kπ"]]);
   h+='<div class="sub">两条反例的效力：</div>';
   h+=chipRow("q2.scopePick",q.scopePick,[
-   ["all","找到两条就已经列全所有可能"],
+   ["all","找到两条就已经列全所有可能，不需要再列方程推导"],
    ["two","找到两条已证不唯一；列全所有还要靠上面的方程链推导"],
-   ["one","滑杆外检验过一个数，就已经列全所有可能"]]);
+   ["one","滑杆外检验过一个数，就已经列全所有可能，不需要方程链"]]);
   h+='<div class="inrow"><button class="btn primary" data-act="q2-checkOdd">提交理由</button></div>';
  }
  if(S.done.q2) h+='<div class="feedback info show">结论：ω 取正奇数时都过这两点；'
@@ -727,8 +750,9 @@ function panelQ3(){ const q=S.q3;
  h+='<h3>自选测量位置 x</h3>';
  h+=xPicker("q3.measureX",q.measureX,"q3.measureInput",q.measureInput,"测量位置","−π/2 到 3π/2");
  h+='<div class="inrow"><button class="btn primary" data-act="q3-checkMeasure">提交测量</button></div>';
- if(q.measure) h+=adoptedHTML(q.measure,"蓝",3+2*Math.cos(q.measure.x),
-  "橙",3+2*Math.cos(3*q.measure.x));
+ if(q.measure) h+=adoptedHTML(q.measure,"蓝",
+  q.measure.ya!=null?q.measure.ya:3+2*Math.cos(q.measure.x),
+  "橙",q.measure.yb!=null?q.measure.yb:3+2*Math.cos(3*q.measure.x));
  h+=hintHTML("q3m");
  if(S.stepsDone["q3:0"]){
   h+='<h3>自己选：再补什么信息？</h3>';
@@ -822,14 +846,14 @@ function panelQ5(){ const q=S.q5;
   h+='<h3>或自加观测点 x</h3>';
   h+=xPicker("q5.obsX",q.obsX,"q5.obsInput",q.obsInput,"观测点","−5π/4 到 13π/4");
   h+='<div class="inrow"><button class="btn primary" data-act="q5-checkObs">提交观测</button></div>';
-  if(q.obs) h+=adoptedHTML(q.obs,"甲",Math.cos(q.obs.x),"乙",Math.cos(3*q.obs.x));
+  if(q.obs) h+=adoptedHTML(q.obs,"甲",q.obs.ya!=null?q.obs.ya:Math.cos(q.obs.x),"乙",q.obs.yb!=null?q.obs.yb:Math.cos(3*q.obs.x));
   h+=hintHTML("q5o");
  }
  if(S.stepsDone["q5:1"]){
   h+='<h3>拼理由：原采样为什么失效？</h3>';
   h+=chipRow("q5.reason",q.reason,[
-   ["same","采样点相同，所以两条波处处相同"],
-   ["more","再多采几个 nπ 处的点就能证明处处相同"],
+   ["same","采样点相同，所以两条波在采样点之间也处处相同"],
+   ["more","再多采几个 nπ 处的点、采得足够多就能证明处处相同"],
    ["spacing","采样位置的规律让差异始终看不见：间距 π 或 π/2 时采样点总重合，点间变化被漏掉"]]);
   h+='<div class="inrow"><button class="btn primary" data-act="q5-checkReason">提交理由</button></div>';
   h+=hintHTML("q5r");
@@ -869,7 +893,8 @@ function panelQ6(){ const q=S.q6;
   h+='<h3>自选区分点 x</h3>';
   h+=xPicker("q6.distX",q.distX,"q6.distInput",q.distInput,"区分点","−π/2 到 5π/2");
   if(q.dist&&q.frames.length>=2) h+=adoptedHTML(q.dist,"帧一",
-   2*Math.cos(q.frames[0]*q.dist.x),"帧二",2*Math.cos(q.frames[1]*q.dist.x));
+   q.dist.ya!=null?q.dist.ya:2*Math.cos(q.frames[0]*q.dist.x),
+   "帧二",q.dist.yb!=null?q.dist.yb:2*Math.cos(q.frames[1]*q.dist.x));
   h+='<div class="inrow"><button class="btn primary" data-act="q6-checkB">提交 B</button></div>';
  } else {
   h+='<div class="task"><p>出口完成：A 复画填参、B 两帧与区分点都已提交。</p></div>';
@@ -938,7 +963,11 @@ function notesHTML(){
   q5:S.done.q5?"实验五：采样位置的规律会让差异始终看不见，改间距才能露出。":"实验五：待完成",
   q6:S.done.q6?"实验六：相邻复画填参，未说相邻造两条并区分。":"实验六：待完成",
   rt:S.done.rt?"复测：换数值复画；隔周在候选集合内区分、匹配后复画较快者。":"复测：待完成"};
- return EXPS.map(e=>"<p>"+esc(lines[e.id])+"</p>").join("")
+ const trace=S.testUsed?("<p>测试模式曾用：提示 "
+   +Object.values(S.testHints||{}).reduce((a,b)=>a+b,0)+" 次，提交 "
+   +Object.values(S.testAttempts||{}).reduce((a,b)=>a+b,0)
+   +" 次（明细见导出记录 testHints / testAttempts）。</p>"):"";
+ return EXPS.map(e=>"<p>"+esc(lines[e.id])+"</p>").join("")+trace
   +(S.legacyPending?"<p>旧记录缺少逐步证据，待补验。</p>":""); }
 function render(){
  $("#nav").innerHTML=EXPS.map((e,i)=>{
@@ -989,10 +1018,14 @@ function delFrame(list,arg){ const i=parseInt(arg,10);
  if(i>=0&&i<list.length) list.splice(i,1); }
 const ACTS={
  "toggle-test":()=>{ if(!S.test){ if(!(parentEntry||parentRevealed)) return;
-    snapshot=JSON.stringify(S); S.test=true;
-    fb("info","测试模式（家长）：进度不保存，退出后恢复进入前的页面与进度，按钮重新隐藏。"); }
-   else { if(snapshot) S=normalizeState(JSON.parse(snapshot)); snapshot=null; S.test=false; parentRevealed=false;
-    fb("info","已退出测试模式，恢复正式进度与进入前页面。"); } },
+    snapshot=JSON.stringify(S); S.test=true; S.testUsed=true;
+    fb("info","测试模式（家长）：正式进度不保存，退出后恢复；曾用测试模式、用过的提示与提交次数会留痕在导出记录里。"); }
+   else { const trace={testHints:S.testHints,testAttempts:S.testAttempts};
+    if(snapshot) S=normalizeState(JSON.parse(snapshot));
+    snapshot=null; S.test=false; S.testUsed=true;
+    S.testHints=trace.testHints; S.testAttempts=trace.testAttempts;
+    parentRevealed=false;
+    fb("info","已退出测试模式，恢复正式进度与进入前页面；测试模式曾用已留痕。"); } },
  "toggle-notes":()=>{ if(exitLocked()){ S.notesOpen=false;
    fb("info","出口与复测期间手记锁定，独立完成。"); }
   else S.notesOpen=!S.notesOpen; },
@@ -1001,7 +1034,8 @@ const ACTS={
   const a=document.createElement("a"); a.href=URL.createObjectURL(blob);
   a.download="trig09-record.json"; a.click(); },
  "hint":id=>{ const g=hintGate(id); if(g){ fb("bad",g); return; }
-  S.hints[id]=Math.min(hintCap(id),(S.hints[id]||0)+1); },
+  S.hints[id]=Math.min(hintCap(id),(S.hints[id]||0)+1);
+  if(S.test) S.testHints[id]=(S.testHints[id]||0)+1; },
  "q1-lockPred":()=>lockPred("q1"),
  "q1-save":()=>{ const q=S.q1;
   if(!q.predLocked){ fb("bad","先锁定预测，再拖中线与振幅保存帧。"); return; }
@@ -1012,7 +1046,7 @@ const ACTS={
   if(q.frames.some(fr=>fr.B===q.B&&fr.A===q.A)){
    fb("bad","这一帧已经保存过。"); return; }
   q.frames.push({B:q.B,A:q.A});
-  fb("info","已保存过两点的帧：B="+fmt(q.B)+", A="+fmt(q.A)+"。"); },
+  fb("info","已保存过两点的帧。下面填中线与振幅：从峰高与谷高算，不照抄滑杆位置。"); },
  "q1-delFrame":arg=>{ delFrame(S.q1.frames,arg); revoke("q1",1); revoke("q1",2); },
  "q1-check":()=>{ const q=S.q1;
   if(!q.predLocked) fb("bad","先锁定预测：通过两点的波有几条？");
@@ -1036,7 +1070,7 @@ const ACTS={
    fb("bad","ω="+fmt(w)+" 已经保存过，同一条波不算第二条。换一个不同的 ω。"); return; }
   q.frames.push(w);
   fb("info","已保存 ω="+fmt(w)+"，过峰 (0, 5) 与谷 (π, 1)。"); },
- "q2-delFrame":arg=>{ delFrame(S.q2.frames,arg);
+ "q2-delFrame":arg=>{ delFrame(S.q2.frames,arg); S.q2.concl="";
   revoke("q2",0); revoke("q2",1); revoke("q2",2); },
  "q2-check":()=>{ const q=S.q2;
   const good=q.frames.filter(w=>near(3+2*Math.cos(w*Math.PI),1,1e-9));
@@ -1068,6 +1102,7 @@ const ACTS={
   else if(q.scopePick!=="two")
    fb("bad","效力判断对不上：分清「证不唯一」与「列全所有可能」各需要什么证据。");
   else { markDone("q2",1); markDone("q2",2);
+   q.concl="cos(ωπ)=−1，ω=2k+1（正奇数）；两条反例证不唯一，列全所有靠方程链推导";
    fb("good","对：ω 取正奇数时都过这两点。两条反例已证不唯一，"
     +"列全所有靠 cos(ωπ)=−1 的推导。"); } },
   "q3-checkMeasure":()=>{ const q=S.q3;
@@ -1078,7 +1113,7 @@ const ACTS={
    fb("bad","这次测量分不开：x="+r.label+" 处蓝读数 "+fmtR(ya)
     +"，橙读数 "+fmtR(yb)+"，两读数相同。换位置再测，选两图高度拉开的地方。"
     +(q.measure?"已采用证据保留。":"")); return; }
-  q.measure={x,label:r.label};
+  q.measure={x,label:r.label,ya,yb};
   markDone("q3",0);
   fb("good","分开了：x="+r.label+" 处蓝读数 "+fmtR(ya)+"，橙读数 "+fmtR(yb)
    +"，两读数不同。下面自己选再补什么信息。"); },
@@ -1163,7 +1198,7 @@ const ACTS={
    fb("info","这次采样全部重合：间距 "+hLabel+"、范围 "
     +(q.wide?"−π 到 3π":"0 到 2π")+"，每个采样点两读数都相同。重合记录已保存"
     +(q.obs?"。下面拼理由。":"；还要找到分开两条波的观测。")); }
-  else { q.obs={x:sep,label:piFrac(sep)};
+  else { q.obs={x:sep,label:piFrac(sep),ya:Math.cos(sep),yb:Math.cos(3*sep)};
    if(q.triedCoincide) markDone("q5",1);
    fb("good","这次采样分开了：间距 "+hLabel+"，在 x="+piFrac(sep)
     +" 处甲读数 "+fmtR(Math.cos(sep))+"，乙读数 "+fmtR(Math.cos(3*sep))
@@ -1177,7 +1212,7 @@ const ACTS={
    fb("bad","这个观测点分不开：x="+r.label+" 处甲读数 "+fmtR(ya)
     +"，乙读数 "+fmtR(yb)+"，两读数相同。换位置再测。"
     +(q.obs?"已采用证据保留。":"")); return; }
-  q.obs={x,label:r.label};
+  q.obs={x,label:r.label,ya,yb};
   if(q.triedCoincide) markDone("q5",1);
   fb("good","抓到了：x="+r.label+" 处甲读数 "+fmtR(ya)+"，乙读数 "+fmtR(yb)
    +"，两读数不同。"+(q.triedCoincide?"下面拼理由。"
@@ -1191,7 +1226,7 @@ const ACTS={
     +"想想哪种采样位置让差异看不见。");
   else { markDone("q5",2);
    fb("good","对：采样位置的规律让差异始终看不见，改间距或取点间观测才能露出。"); } },
- "q6-clearA":()=>{ S.q6.pts=[]; S.q6.aDrawn=false; onEdit("q6.pts"); },
+ "q6-clearA":()=>{ S.q6.pts=[]; S.q6.aDrawn=false; onEdit("q6.pts"); fb("info","A 已清空，重新逐点落点。"); },
  "q6-checkA":()=>{ const q=S.q6;
   const err=curveErr(q.pts,x=>1+3*Math.cos(2*x-Math.PI/3),
     Math.PI/6,7*Math.PI/6,{minPts:13,maxGap:Math.PI/4,pointTol:0.45,probeTol:0.4});
@@ -1231,11 +1266,11 @@ const ACTS={
    fb("bad","这个区分点分不开：x="+r.label+" 处帧一读数 "+fmtR(ya)
     +"，帧二读数 "+fmtR(yb)+"，两读数相同。换位置再提交。"
     +(q.dist?"已采用证据保留。":"")); return; }
-  q.dist={x,label:r.label};
+  q.dist={x,label:r.label,ya,yb};
   markDone("q6",1); q.stage=2;
   fb("good","出口完成：两条不同波都过两点，区分点 x="+r.label
    +" 处帧一读数 "+fmtR(ya)+"，帧二读数 "+fmtR(yb)+"，两读数不同。"); },
- "rt-clear0":()=>{ S.rt.pts=[]; onEdit("rt.pts"); },
+ "rt-clear0":()=>{ S.rt.pts=[]; onEdit("rt.pts"); fb("info","已清空，重新逐点落点。"); },
  "rt-check0":()=>{ const q=S.rt;
   const s=[...q.pts].sort((a,b)=>a[0]-b[0]);
   if(s.length&&s[0][0]<1-0.2)
@@ -1277,11 +1312,11 @@ const ACTS={
   q.dist=null; q.matchJia=""; q.matchYi=""; q.fasterPick="";
   q.matchDone=false; q.pts7=[]; revoke("rt",1);
   fb("info","已清除区分点与匹配，重新自选区分点。"); },
- "rt-clear7":()=>{ S.rt.pts7=[]; onEdit("rt.pts7"); },
+ "rt-clear7":()=>{ S.rt.pts7=[]; onEdit("rt.pts7"); fb("info","已清空，重新逐点落点。"); },
  "rt-check1":()=>{ const q=S.rt;
   if(!q.matchDone) fb("bad","先完成区分与匹配：锁定较快者后，再复画。");
   else { const err=curveErr(q.pts7,x=>Math.sin(3*x),
-     0,Math.PI,{minPts:13,maxGap:Math.PI/6,pointTol:0.32,probeTol:0.18});
+     0,Math.PI,{minPts:13,maxGap:Math.PI/6,pointTol:0.45,probeTol:0.30});
    if(err) fb("bad",err);
    else { markDone("rt",1); q.stage=2;
     fb("good","复测通过：自选区分点、亲自匹配，较快者 y=sin 3x 复画对了。"); } } }
@@ -1433,6 +1468,6 @@ render();
   window.__scrollKeep={snap:snap,restore:restore};
 })();
 </script>
-<div class="wrap" style="padding-top:0"><div class="sub">构建号 <span id="buildIdFoot">trig09-20261222-r2</span> · <a href="trig.html" id="dirLinkFoot">返回目录</a></div></div>
+<div class="wrap" style="padding-top:0"><div class="sub">构建号 <span id="buildIdFoot">trig09-20261222-r3</span> · <a href="trig.html" id="dirLinkFoot">返回目录</a></div></div>
 </body>
 </html>

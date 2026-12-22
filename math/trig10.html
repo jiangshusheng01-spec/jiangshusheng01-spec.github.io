@@ -49,7 +49,7 @@
   .graphbox svg{ display:block; width:100%; height:auto; touch-action:none; }
   @media (orientation:portrait){ .graphcol{ position:sticky; top:58px; z-index:20; }
     .graphbox{ max-height:54vh; overflow-y:auto; overscroll-behavior:contain; }
-    .graphbox svg{ max-height:44vh; } }
+    .graphbox svg{ width:min(100%,calc(44vh*720/500)); margin:0 auto; } }
   .caption{ font-size:13.5px; color:var(--muted); margin-top:6px; line-height:1.6; }
   .card{ background:var(--card); border:1px solid var(--line2); border-radius:var(--radius);
     box-shadow:var(--shadow); padding:18px; margin-bottom:14px; }
@@ -105,7 +105,7 @@ html,body{overflow-anchor:none}
 </head>
 <body>
 <div class="topbar">
-  <span class="crumb" id="crumb" title="长按标题可打开家长入口">三角函数 · <b>第十节 和差角</b></span><span class="crumb" id="buildId" title="构建号，可复制">trig10-20261222-r2</span>
+  <span class="crumb" id="crumb">三角函数 · <b>第十节 和差角</b></span><span class="crumb" id="buildId" title="构建号，可复制">trig10-20261222-r3</span>
   <span class="spacer"></span>
   <a class="btn small" id="dirLink" href="trig.html">← 目录</a>
   <button class="btn small hidden" data-act="toggle-test" id="testBtn">测试模式</button>
@@ -153,7 +153,7 @@ const EXPS=[
  {id:"q5",name:"实验五 深挖 tan",steps:["造两类情形并作商","判断定义域并拼 tan 差"]},
  {id:"q6",name:"实验六 出口",steps:["A 两段复画标方向","B 顺时针两段投影"]},
  {id:"rt",name:"延迟复测",steps:["隔日复测","隔周复测"]}];
-function fresh(){return{cur:"q1",test:false,notesOpen:false,hints:{},attempts:{},attemptSigs:{},
+function fresh(){return{cur:"q1",test:false,testUsed:false,testUsedAt:null,notesOpen:false,hints:{},attempts:{},attemptSigs:{},
  hintMarks:{},
  rtDue1:null,rtDue7:null,done:{},stepsDone:{},legacyPending:false,
  q1:{pred:"",predLocked:false,a:20,b:20,frames:[],zoomGuess:"",zoomRevealed:false,zoomA:null,zoomB:null},
@@ -173,7 +173,10 @@ function cleanStr(v){return typeof v==="string"?v:"";}
 function clamp(v,a,b,d){return isNum(v)?Math.max(a,Math.min(b,v)):d;}
 function cleanFrames(a,kinds){return Array.isArray(a)?a.filter(fr=>fr&&isNum(fr.a)&&isNum(fr.b)
  &&(!kinds||kinds.includes(fr.kind)))
- .map(fr=>({a:clamp(fr.a,-180,180,0),b:clamp(fr.b,-180,180,0),kind:cleanStr(fr.kind)})):[];}
+ .map(fr=>{ const o={a:clamp(fr.a,-180,180,0),b:clamp(fr.b,-180,180,0),kind:cleanStr(fr.kind)};
+  if(Array.isArray(fr.joint)&&isNum(fr.joint[0])&&isNum(fr.joint[1]))
+   o.joint=[clamp(fr.joint[0],-1.3,1.3,0),clamp(fr.joint[1],-1.3,1.3,0)];
+  return o; }):[];}
 function isMult360(d){ return ((Math.round(d)%360)+360)%360===0; }
 function q1StrictEqual(a,b){ if(a===0&&b===0) return false;
  return isMult360(a)||isMult360(b)||isMult360(a+b); }
@@ -198,6 +201,7 @@ function normalizeState(p){
  const s=Object.assign(f,p);
  s.cur=EXPS.some(e=>e.id===p.cur)?p.cur:"q1"; s.test=false;
  s.notesOpen=!!p.notesOpen; s.legacyPending=!!p.legacyPending;
+ s.testUsed=!!p.testUsed; s.testUsedAt=isNum(p.testUsedAt)?p.testUsedAt:null;
  ["hints","attempts","attemptSigs","hintMarks","done","stepsDone"].forEach(k=>{
    s[k]=(p[k]&&typeof p[k]==="object"&&!Array.isArray(p[k]))?p[k]:{};});
  s.rtDue1=isNum(p.rtDue1)?p.rtDue1:null; s.rtDue7=isNum(p.rtDue7)?p.rtDue7:null;
@@ -212,13 +216,15 @@ function normalizeState(p){
  q1.frames=q1Before.filter(q1FrameValid);
  if(q1.frames.length!==q1Before.length) s.legacyPending=true;
  const q2=s.q2; q2.a=clamp(q2.a,-90,180,30); q2.b=clamp(q2.b,-180,180,40);
- q2.frames=cleanFrames(q2.frames); q2.jointPts=cleanPts(q2.jointPts).slice(0,1);
+ q2.frames=cleanFrames(q2.frames).map(fr=>({a:fr.a,b:fr.b,kind:"joint",
+   ...(fr.joint?{joint:fr.joint}:{})})); q2.jointPts=cleanPts(q2.jointPts).slice(0,1);
  ["lenBy","dirBy","sourcePick","term1","term2"].forEach(k=>q2[k]=cleanStr(q2[k]));
  const q3=s.q3; q3.a=clamp(q3.a,-90,180,30); q3.b=clamp(q3.b,-180,180,30);
  q3.predDir=cleanStr(q3.predDir); q3.predLocked=!!q3.predLocked&&!!q3.predDir;
  q3.sign=cleanStr(q3.sign);
  q3.frames=cleanFrames(q3.frames).map(fr=>({a:fr.a,b:fr.b,
-   kind:q3Discrim(fr.a,fr.b)>=0.01?"valid":"obs"}));
+   kind:(q3Discrim(fr.a,fr.b)>=0.01&&Math.cos((fr.a+fr.b)*Math.PI/180)<-1e-9
+     &&Math.sin((fr.a+fr.b)*Math.PI/180)>1e-9)?"valid":"obs"}));
  q3.flipDone=!!q3.flipDone; q3.flipFrom=isNum(q3.flipFrom)?q3.flipFrom:null;
  ["keepPick","revPick","diffSin","diffCos"].forEach(k=>q3[k]=cleanStr(q3[k]));
  const q4=s.q4; ["split75","split15","sin75","cos75","split105","cos105","why105",
@@ -244,18 +250,21 @@ function normalizeState(p){
    &&q1.frames.some(fr=>fr.kind==="equal"))) legacy("q1");
  const q2c=q2FrameCats(q2.frames);
  if(s.done.q2&&!(q2.frames.length>=2&&q2c.n>=2&&q2c.negFirst&&q2c.negSecond
-   &&q2.lenBy==="beta"&&q2.dirBy==="alpha"&&q2.sourcePick==="b"&&q2.term1&&q2.term2)) legacy("q2");
+   &&q2.lenBy==="beta"&&q2.dirBy==="alpha"&&q2.sourcePick==="b"
+   &&((q2.term1==="sc"&&q2.term2==="cs")||(q2.term1==="cs"&&q2.term2==="sc")))) legacy("q2");
  if(s.done.q3&&!(q3.predLocked&&q3.sign==="minus"
    &&q3.frames.some(fr=>fr.kind==="valid")&&q3.flipDone
-   &&q3.keepPick==="first"&&q3.revPick==="second"&&q3.diffSin&&q3.diffCos)) legacy("q3");
+   &&q3.keepPick==="first"&&q3.revPick==="second"
+   &&["sm","ms"].includes(q3.diffSin)&&["cp","pc"].includes(q3.diffCos))) legacy("q3");
  if(s.done.q4&&!(q4.split75&&q4.split15&&q4.split105&&q4.pointSeg==="seg2"
    &&q4.horizPathA==="pos"&&q4.horizPathB==="zero"
-   &&q4.sin75&&q4.cos75&&q4.cos105&&q4.why105)) legacy("q4");
+   &&q4.sin75&&q4.cos75&&q4.cos105&&q4.why105==="b")) legacy("q4");
  if(s.done.q5&&!(q5.frames.some(fr=>fr.kind==="origUndef")
    &&q5.frames.some(fr=>fr.kind==="sumUndef")&&q5.quotient==="vertOverHoriz"
-   &&q5.dividePick==="both"&&q5.judgeA&&q5.judgeB&&q5.tanDiff)) legacy("q5");
+   &&q5.dividePick==="b"&&q5.judgeA==="b"&&q5.judgeB==="c"&&q5.tanDiff==="a")) legacy("q5");
  if(s.done.q6&&!(q6.pts.length&&q6.ptsB.length)) legacy("q6");
  if(s.done.rt&&!(rt.pts.length&&rt.pts7.length&&rt.dirPick==="ccw")) legacy("rt");
+ if(EXPS.every(e=>s.done[e.id])) s.legacyPending=false;
  return s; }
 try{const raw=localStorage.getItem("trig10-v1"); if(raw) S=normalizeState(JSON.parse(raw));}catch(e){}
 function save(){ if(!S.test){try{localStorage.setItem("trig10-v1",JSON.stringify(S));}catch(e){}} }
@@ -270,7 +279,8 @@ let FB={cls:"",txt:""};
 function fb(cls,txt){FB={cls,txt};}
 function markDone(id,step){ S.stepsDone[id+":"+step]=true;
  const e=EXPS.find(x=>x.id===id);
- if(e.steps.every((_,i)=>S.stepsDone[id+":"+i])){ S.done[id]=true; if(id==="q6") ensureRtDue(); } }
+ if(e.steps.every((_,i)=>S.stepsDone[id+":"+i])){ S.done[id]=true; if(id==="q6") ensureRtDue();
+  if(EXPS.every(x=>S.done[x.id])) S.legacyPending=false; } }
 function revoke(id,step){ delete S.stepsDone[id+":"+step]; delete S.done[id]; }
 function unlocked(i){ if(S.test) return true; if(i===0) return true;
  return !!S.done[EXPS[i-1].id]||!!S.done[EXPS[i].id]; }
@@ -313,7 +323,10 @@ function panelEmpty(){
   &&![...document.querySelectorAll("#panel [data-input]")].some(el=>el.value.trim()); }
 function recordAttempt(act,keys,preSig,fbTxt,empty){ if(empty) return;
  if(!/check/.test(act)) return;
- if(/还没有|先落|先画|先选|先放|先标|先插|先保存|先填|先转|先预测|先拖|先确认|先锁定|先指认|先标记|先归纳|先作商|先同除|证据不够|覆盖不够|还差|都要|选完|格式不对/.test(fbTxt||"")) return;
+ if(/^(先|还差|证据不够|格式不对|落点多于|延迟复测|提示还没|出口)/.test(fbTxt||"")
+   ||/先选完|先填完|先标完|都要选|都要写|还没解锁|未到期|覆盖不够/.test(fbTxt||"")) return;
+ if(act==="q4-check"&&[S.q4.sin75,S.q4.cos75,S.q4.cos105]
+   .some(v=>v&&isNaN(parseExact(v)))) return;
  keys.forEach(key=>{ const arr=S.attemptSigs[key]||(S.attemptSigs[key]=[]);
   const sig=act+"|"+preSig; if(arr.includes(sig)) return; arr.push(sig);
   S.attempts[key]=(S.attempts[key]||0)+1; }); }
@@ -396,6 +409,9 @@ function segSignText(name,v){ return name+"有向分量 "+fmt(v)
  +(Math.abs(v)<0.005?"，为零，不标方向":v>0?"，为正":"，为负"); }
 function circleAxes(title){ let s="";
  s+='<text x="24" y="25" font-size="16" font-weight="600" style="fill:var(--orig);stroke:var(--card);stroke-width:4;paint-order:stroke">'+title+'</text>';
+ [-0.75,-0.25,0.25,0.75].forEach(v=>{
+  s+='<line x1="'+PX(v)+'" y1="'+PY(-1.25)+'" x2="'+PX(v)+'" y2="'+PY(1.25)+'" style="stroke:var(--line2)" stroke-width="0.6" opacity="0.55"/>';
+  s+='<line x1="'+PX(-1.3)+'" y1="'+PY(v)+'" x2="'+PX(1.3)+'" y2="'+PY(v)+'" style="stroke:var(--line2)" stroke-width="0.6" opacity="0.55"/>'; });
  [-1,-0.5,0.5,1].forEach(v=>{
   s+='<line x1="'+PX(v)+'" y1="'+PY(-1.25)+'" x2="'+PX(v)+'" y2="'+PY(1.25)+'" style="stroke:var(--line2)" stroke-width="1"/>';
   s+='<line x1="'+PX(-1.3)+'" y1="'+PY(v)+'" x2="'+PX(1.3)+'" y2="'+PY(v)+'" style="stroke:var(--line2)" stroke-width="1"/>';
@@ -428,10 +444,10 @@ function projDash(p,col){ return '<line x1="'+PX(p[0]).toFixed(1)+'" y1="'+PY(p[
 function unitPt(d){ return [Math.cos(rad(d)),Math.sin(rad(d))]; }
 function segJoint(a,b){ const c=Math.cos(rad(b));
  return [c*Math.cos(rad(a)),c*Math.sin(rad(a))]; }
-function svgWrap(inner,label){ return '<svg id="gridSvg" viewBox="0 0 '+W+' '+H+'" role="img" aria-label="'+label+'">'+inner+"</svg>"; }
+function svgWrap(inner,label){ return '<svg id="gridSvg" viewBox="0 0 '+W+' '+H+'" preserveAspectRatio="xMidYMid meet" role="img" aria-label="'+label+'">'+inner+"</svg>"; }
 function graphSVG(){ const id=S.cur;
  if(id==="rt"&&!S.test&&!S.done.rt&&!rtDueNow())
-  return '<svg viewBox="0 0 '+W+' '+H+'" role="img" aria-label="复测未到期"><text x="60" y="120" font-size="20" font-weight="700" style="fill:var(--muted)">延迟复测还没到期，到期后题目才显示。</text></svg>';
+  return '<svg viewBox="0 0 '+W+' '+H+'" preserveAspectRatio="xMidYMid meet" role="img" aria-label="复测未到期"><text x="60" y="120" font-size="20" font-weight="700" style="fill:var(--muted)">延迟复测还没到期，到期后题目才显示。</text></svg>';
  if(id==="q1"){ const q=S.q1;
   let s=circleAxes(q.predLocked?"蓝：α 终边　橙：α+β 终边　虚线：纵投影（高度）"
    :"先转 α，再从 α 终边转 β；先锁定判断");
@@ -458,12 +474,15 @@ function graphSVG(){ const id=S.cur;
   let s=circleAxes(q.predLocked?"同一拼图改看横投影：橙第一段、紫第二段、虚线到横轴"
    :"先猜第二段的水平分量往左还是往右，锁定后再看横投影");
   s+=arrow([0,0],unitPt(q.a),"var(--orig)",2,"7 6");
-  const perp=[-Math.sin(rad(q.a)),Math.cos(rad(q.a))];
-  s+=arrow([0,0],perp,"var(--predict)",2,"7 6");
-  s+=arrow([0,0],j,"var(--curve)",3.6);
-  s+=arrow(j,f,"var(--target)",3.6);
-  if(q.predLocked){ s+=projDash(j,"var(--curve)"); s+=projDash(f,"var(--target)"); }
-  s+=dot(j,"var(--curve)","接头"); s+=dot(f,"var(--target)","终点");
+  if(q.predLocked){
+   const perp=[-Math.sin(rad(q.a)),Math.cos(rad(q.a))];
+   s+=arrow([0,0],perp,"var(--predict)",2,"7 6");
+   s+=arrow([0,0],j,"var(--curve)",3.6);
+   s+=arrow(j,f,"var(--target)",3.6);
+   s+=projDash(j,"var(--curve)"); s+=projDash(f,"var(--target)");
+   s+=dot(j,"var(--curve)","接头"); }
+  else s+=arrow([0,0],f,"var(--target)",2.4,"7 6");
+  s+=dot(f,"var(--target)","终点");
   s+=dot(unitPt(q.a),"var(--orig)","α 方向");
   return svgWrap(s,"换横轴"); }
  if(id==="q4"){ const q=S.q4;
@@ -681,7 +700,8 @@ function panelQ3(){ const q=S.q3, j=segJoint(q.a,q.b), f=unitPt(q.a+q.b);
  } else {
   h+='<div class="task"><p>你的初猜已锁定。决定 cos(α+β) = cosαcosβ □ sinαsinβ '
    +'中 □ 的符号，再拖 α、β 保存一帧能区分加减的复验帧：两候选之差的绝对值'
-   +'为 2|sinαsinβ|，为零或小到显示精度分不出的帧只能留作观察，不能算有效复验。'
+   +'为 2|sinαsinβ|，为零或小到显示精度分不出的帧只能留作观察，不能算有效复验；'
+   +'有效复验帧还须合角终点在第二象限，即终点横坐标为负、纵坐标为正（没有别的隐藏门槛）。'
    +'之后把 β 实际反向，推出两条差角式。</p></div>';
   h+='<div class="sub">你的初猜：第二段水平分量'
    +(q.predDir==="left"?"往左":q.predDir==="right"?"往右":"为零")
@@ -924,7 +944,11 @@ function notesHTML(){
     +"且合角为 π/2+kπ 时，合角正切无定义，分母为零。":"实验五：待完成",
   q6:S.done.q6?"实验六：空圆复画两段并标方向，顺时针箭头跟着改。":"实验六：待完成",
   rt:S.done.rt?"复测：105° 横坐标负，逆时针转 90° 坐标变换。":"复测：待完成"};
+ const hintUsed=Object.keys(S.hints||{}).filter(k=>S.hints[k]>0);
  return EXPS.map(e=>"<p>"+esc(lines[e.id])+"</p>").join("")
+  +(hintUsed.length?"<p>用过提示的环节："+esc(hintUsed.join("、"))
+    +"（这些环节不记独立完成）。</p>":"")
+  +(S.testUsed?"<p>曾使用测试模式（家长入口），正式进度未被测试作答改动。</p>":"")
   +(S.legacyPending?"<p>旧记录缺少逐步证据，待补验。</p>":""); }
 function render(){
  $("#nav").innerHTML=EXPS.map((e,i)=>'<button data-nav="'+e.id+'"'+((unlocked(i)&&!(exitLocked()&&e.id!==S.cur))?"":" disabled")+
@@ -961,7 +985,7 @@ function onEdit(path){
   "q4.sin75":["q4",1],"q4.cos75":["q4",1],
   "q4.cos105":["q4",1],"q4.why105":["q4",1],
   "q5.quotient":["q5",0],"q5.dividePick":["q5",0],
-  "q5.judgeA":["q5",1],"q5.judgeB":["q5",1],"q5.tanDiff":["q5",1],
+  "q5.judgeA":["q5",0],"q5.judgeB":["q5",0],"q5.tanDiff":["q5",1],
   "q6.pts":["q6",0],"q6.heightPick":["q6",0],"q6.horizPick":["q6",0],
   "q6.ptsB":["q6",1],"q6.seg2Dir":["q6",1],"q6.finalY":["q6",1],
   "rt.pts":["rt",0],"rt.terms105":["rt",0],"rt.whyNeg":["rt",0],
@@ -995,10 +1019,16 @@ function q4PathErr(q){
  return ""; }
 const ACTS={
  "toggle-test":()=>{ if(!S.test){ if(!(parentEntry||parentRevealed)) return;
-    snapshot=JSON.stringify(S); S.test=true;
-    fb("info","测试模式（家长）：进度不保存，退出后恢复进入前的页面与进度，按钮重新隐藏。"); }
-   else { if(snapshot) S=normalizeState(JSON.parse(snapshot)); snapshot=null; S.test=false; parentRevealed=false;
-    fb("info","已退出测试模式，恢复正式进度与进入前页面。"); } },
+    snapshot=JSON.stringify(S); S.test=true; S.testUsed=true; S.testUsedAt=Date.now();
+    try{ const formal=JSON.parse(snapshot); formal.test=false;
+     formal.testUsed=true; formal.testUsedAt=S.testUsedAt;
+     localStorage.setItem("trig10-v1",JSON.stringify(formal)); }catch(e){}
+    fb("info","测试模式（家长）：进度不保存，退出后恢复进入前的页面与进度，按钮重新隐藏；"
+     +"曾用测试模式会在记录中留痕。"); }
+   else { const usedAt=S.testUsedAt;
+    if(snapshot) S=normalizeState(JSON.parse(snapshot)); snapshot=null;
+    S.test=false; S.testUsed=true; if(usedAt) S.testUsedAt=usedAt; parentRevealed=false;
+    fb("info","已退出测试模式，恢复正式进度与进入前页面（测试模式使用已留痕）。"); } },
  "toggle-notes":()=>{ if(exitLocked()){ S.notesOpen=false;
    fb("info","出口与复测期间手记锁定，独立完成。"); }
   else S.notesOpen=!S.notesOpen; },
@@ -1072,13 +1102,14 @@ const ACTS={
     :"接头到终点还不垂直于 α 所在直线：沿这条直线挪接头，使第二段与它垂直，再量。");
    return; }
   q.frames=q.frames.filter(fr=>!(fr.a===q.a&&fr.b===q.b));
-  q.frames.push({a:q.a,b:q.b,kind:""});
-  const c1=Math.cos(rad(q.b)), c2=Math.sin(rad(q.b));
-  const v1=Math.sin(rad(q.a))*c1, v2=Math.cos(rad(q.a))*c2;
+  q.frames.push({a:q.a,b:q.b,kind:"joint",joint:[j[0],j[1]]});
+  const u=unitPt(q.a), vv=[-Math.sin(rad(q.a)),Math.cos(rad(q.a))];
+  const d1=j[0]*u[0]+j[1]*u[1], d2=(f[0]-j[0])*vv[0]+(f[1]-j[1])*vv[1];
   fb("info","已保存这一帧：α = "+angleLabel(q.a)+"、β = "+angleLabel(q.b)
-   +"。"+segSignText("第一段",c1)+"；"+segSignText("第二段",c2)
-   +"。两段纵贡献分别为 "+fmt4(v1)+"、"+fmt4(v2)
-   +"，合高度 "+fmt4(v1+v2)+"，终点高度 "+fmt4(f[1])+"。"); },
+   +"，你放的接头 ("+fmt(j[0])+", "+fmt(j[1])+")。"
+   +segSignText("第一段实测",d1)+"；"+segSignText("第二段实测",d2)
+   +"。两段纵贡献（实测）分别为 "+fmt4(j[1])+"、"+fmt4(f[1]-j[1])
+   +"，合高度 "+fmt4(f[1])+"，终点高度 "+fmt4(f[1])+"。"); },
  "q2-delFrame":arg=>{ delFrame(S.q2.frames,arg); revoke("q2",0); revoke("q2",1); },
  "q2-check":()=>{ const q=S.q2, cats=q2FrameCats(q.frames);
   if(q.frames.length<2||cats.n<2||!cats.negFirst||!cats.negSecond)
@@ -1118,9 +1149,10 @@ const ACTS={
     +"想一想：哪一段消失或哪一段的水平分量为零？这里"+gone
     +"。保留它与有效帧对比，再换一组两候选明显不同的帧。");
    return; }
-  if(!(f[0]<-0.1&&f[1]>0.1)){
-   fb("bad","这一帧合角 α+β = "+angleLabel(q.a+q.b)+" 还不在第二象限：终点横坐标 "
-    +fmt(f[0])+"。把合角转到第二象限、横投影为负，再保存有效复验帧。"); return; }
+  if(!(f[0]<-1e-9&&f[1]>1e-9)){
+   fb("bad","这一帧合角 α+β = "+angleLabel(q.a+q.b)+" 还不在第二象限：终点 ("
+    +fmt(f[0])+", "+fmt(f[1])+")。第二象限要求横坐标为负、纵坐标为正，"
+    +"把合角转进第二象限再保存有效复验帧。"); return; }
   q.frames=q.frames.filter(fr=>!(fr.a===q.a&&fr.b===q.b));
   q.frames.push({a:q.a,b:q.b,kind:"valid"});
   fb("info","已保存有效复验帧：α = "+angleLabel(q.a)+"、β = "+angleLabel(q.b)
@@ -1145,7 +1177,7 @@ const ACTS={
  "q3-flip":()=>{ const q=S.q3;
   if(q.b===0){ fb("bad","β 现在为零，反向看不出变化：先把 β 拖到非零，再反向。"); return; }
   q.flipFrom=q.b; q.b=-q.b; q.flipDone=true;
-  q.keepPick=""; q.revPick=""; q.diffSin=""; q.diffCos="";
+  q.keepPick=""; q.revPick=""; q.diffSin=""; q.diffCos=""; revoke("q3",1);
   fb("info","已把 β 从 "+angleLabel(q.flipFrom)+" 实际反转为 "+angleLabel(q.b)
    +"，α 保持 "+angleLabel(q.a)+"。观察两段，标出哪段保持、哪段反向。"); },
  "q3-checkFlip":()=>{ const q=S.q3;
@@ -1308,7 +1340,13 @@ const ACTS={
     +"半径与有向弧方向也对。"); } }
 };
 /* ---------- 落点 ---------- */
-function svgPoint(ev,svg){ const r=svg.getBoundingClientRect();
+function svgPoint(ev,svg){
+ try{ const m=svg.getScreenCTM&&svg.getScreenCTM();
+  if(m){ const inv=m.inverse();
+   const vx=inv.a*ev.clientX+inv.c*ev.clientY+inv.e;
+   const vy=inv.b*ev.clientX+inv.d*ev.clientY+inv.f;
+   if(isFinite(vx)&&isFinite(vy)) return (vx<0||vx>W||vy<0||vy>H)?null:[vx,vy]; } }catch(e){}
+ const r=svg.getBoundingClientRect();
  if(!r.width||!r.height) return null;
  const scale=Math.min(r.width/W,r.height/H);
  const ox=(r.width-W*scale)/2, oy=(r.height-H*scale)/2;
@@ -1422,6 +1460,6 @@ render();
   window.__scrollKeep={snap:snap,restore:restore};
 })();
 </script>
-<div class="wrap" style="padding-top:0"><div class="sub">构建号 <span id="buildIdFoot">trig10-20261222-r2</span> · <a href="trig.html" id="dirLinkFoot">返回目录</a></div></div>
+<div class="wrap" style="padding-top:0"><div class="sub">构建号 <span id="buildIdFoot">trig10-20261222-r3</span> · <a href="trig.html" id="dirLinkFoot">返回目录</a></div></div>
 </body>
 </html>

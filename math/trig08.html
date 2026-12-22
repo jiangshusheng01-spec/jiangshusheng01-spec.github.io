@@ -105,7 +105,7 @@ html,body{overflow-anchor:none}
 </head>
 <body>
 <div class="topbar">
-  <span class="crumb" id="crumb" title="长按标题可打开家长入口">三角函数 · <b>第八节 波形变换</b></span><span class="crumb" id="buildId" title="构建号，可复制">trig08-20261221-r2</span>
+  <span class="crumb" id="crumb" title="长按标题可打开家长入口">三角函数 · <b>第八节 波形变换</b></span><span class="crumb" id="buildId" title="构建号，可复制">trig08-20261222-r3</span>
   <span class="spacer"></span>
   <a class="btn small" id="dirLink" href="trig.html">← 目录</a>
   <button class="btn small hidden" data-act="toggle-test" id="testBtn">测试模式</button>
@@ -145,7 +145,7 @@ const EXPS=[
  {id:"q5",name:"实验五 深挖同图异式",steps:["预测叠图","构造同图"]},
  {id:"q6",name:"实验六 出口",steps:["A 复画","B 复画"]},
  {id:"rt",name:"延迟复测",steps:["隔日复测","隔周复测"]}];
-function fresh(){return{cur:"q1",test:false,notesOpen:false,hints:{},attempts:{},attemptSigs:{},
+function fresh(){return{cur:"q1",test:false,testUsed:false,notesOpen:false,hints:{},hintMarks:{},attempts:{},attemptSigs:{},
  rtDue1:null,rtDue7:null,done:{},stepsDone:{},legacyPending:false,
  q1:{A:1,B:0,pred:"",predLocked:false,frames:[],mid:"",amp:"",lo:"",hi:"",degJ:"",finalObs:"",degT:"",degHalf:""},
  q2:{omega:1,pred:"",predLocked:false,frames:[],visited:[],periods:{p05:"",p1:"",p2:"",pm2:""},degJ:"",peak2:"",peakM2:"",signWhy:""},
@@ -164,9 +164,10 @@ function normalizeState(p){
  const f=fresh(); if(!p||typeof p!=="object") return f;
  const s=Object.assign(f,p);
  s.cur=EXPS.some(e=>e.id===p.cur)?p.cur:"q1"; s.test=false;
- s.notesOpen=!!p.notesOpen; s.legacyPending=!!p.legacyPending;
- ["hints","attempts","attemptSigs","done","stepsDone"].forEach(k=>{
+ s.notesOpen=!!p.notesOpen; s.legacyPending=!!p.legacyPending; s.testUsed=!!p.testUsed;
+ ["hints","hintMarks","attempts","attemptSigs","done","stepsDone"].forEach(k=>{
    s[k]=(p[k]&&typeof p[k]==="object"&&!Array.isArray(p[k]))?p[k]:{};});
+ Object.keys(s.hints).forEach(k=>{ if(s.hints[k]>0&&s.hintMarks[k]==null) s.hintMarks[k]=s.attempts[k]||0; });
  s.rtDue1=isNum(p.rtDue1)?p.rtDue1:null; s.rtDue7=isNum(p.rtDue7)?p.rtDue7:null;
  EXPS.forEach(e=>{ const src=(p[e.id]&&typeof p[e.id]==="object")?p[e.id]:{};
    s[e.id]=Object.assign(fresh()[e.id],src); });
@@ -217,13 +218,13 @@ function normalizeState(p){
  if(s.done.q1&&!(q1.finalObs&&q1.degT&&q1.degHalf)){delete s.done.q1;s.legacyPending=true;}
  if(s.done.q2&&!(q2.peak2&&q2.peakM2&&q2.signWhy)){delete s.done.q2;s.legacyPending=true;}
  if(s.done.q5&&!q5.why){delete s.done.q5;s.legacyPending=true;}
- if(q4.markerLocked&&!(q4.marker&&Math.abs(q4.marker[0]+Math.PI/6)<1e-9&&Math.abs(q4.marker[1]-1)<0.011)){
+ if(q4.markerLocked&&!(q4.marker&&Math.abs(q4.marker[0]+Math.PI/6)<1e-9&&Math.abs(q4.marker[1]-1)<=0.05)){
   q4.markerLocked=false; delete s.done.q4; s.legacyPending=true; }
  if(s.done.q4){ const px=parsePi(q4.mapPeakX),vx=parsePi(q4.mapValleyX);
   if(!(isFinite(px)&&isFinite(vx)&&Math.abs(px-(Math.PI/2-q4.phi)/q4.omega)<0.01
    &&Math.abs(vx-(3*Math.PI/2-q4.phi)/q4.omega)<0.01)){delete s.done.q4;s.legacyPending=true;} }
  if(s.done.q3&&q3.probe&&Math.abs(Math.sin(2*q3.probe.x))<1e-6){delete s.done.q3;s.legacyPending=true;}
- if(rt.marker&&!(Math.abs(rt.marker[1]-1)<0.011&&[-Math.PI,0,Math.PI].some(v=>Math.abs(rt.marker[0]-v)<1e-9))){
+ if(rt.marker&&!(Math.abs(rt.marker[1]-1)<=0.05&&[-Math.PI,0,Math.PI].some(v=>Math.abs(rt.marker[0]-v)<=0.05))){
   if(s.done.rt){delete s.done.rt;s.legacyPending=true;} }
  return s; }
 try{const raw=localStorage.getItem("trig08-v1"); if(raw) S=normalizeState(JSON.parse(raw));}catch(e){}
@@ -272,7 +273,7 @@ function attemptKeysFor(act){
  const q=act.match(/^(q[1-5])-check/); if(q) return [q[1]];
  return []; }
 function stateSig(){ const raw=JSON.stringify(S,(k,v)=>
-  ["attempts","attemptSigs","hints","notesOpen"].includes(k)?undefined:v);
+  ["attempts","attemptSigs","hints","hintMarks","testUsed","notesOpen"].includes(k)?undefined:v);
  let h=5381; for(let i=0;i<raw.length;i++) h=((h<<5)+h+raw.charCodeAt(i))>>>0;
  return h.toString(36)+":"+raw.length; }
 function panelEmpty(){
@@ -285,10 +286,13 @@ function recordAttempt(act,keys,preSig,fbTxt,empty){ if(empty) return;
  keys.forEach(key=>{ const arr=S.attemptSigs[key]||(S.attemptSigs[key]=[]);
   const sig=act+"|"+preSig; if(arr.includes(sig)) return; arr.push(sig);
   S.attempts[key]=(S.attempts[key]||0)+1; }); }
+function hintReady(key){ const n=S.hints[key]||0;
+ if(n===0) return (S.attempts[key]||0)>=1;
+ return (S.attempts[key]||0)>((S.hintMarks||{})[key]||0); }
 function hintGate(key){ const n=S.hints[key]||0, cap=hintCap(key);
  if(n>=cap) return cap===1?"出口与复测最多一级提示。":"提示已用满三级。";
- if((S.attempts[key]||0)<=n)
-  return "提示还没解锁：先自己提交一次可判的答案（空交、同一内容重复交不算），再来要提示。每多一级提示，要再提交一次。";
+ if(!hintReady(key))
+  return "提示还没解锁：先自己提交一次可判的答案（空交、同一内容重复交不算），再来要提示。上一级提示之后要有新的有效提交，才能开下一级，之前的提交不能预存连开。";
  return ""; }
 function rtActionBlocked(act){ return !S.test&&!S.done.rt&&!rtDueNow()
  &&/^rt-/.test(act)&&!/clear/.test(act); }
@@ -315,7 +319,7 @@ const HINTS={
 function hintHTML(id){ const n=S.hints[id]||0, cap=hintCap(id); let h="";
  for(let i=0;i<n;i++) h+='<div class="feedback info show">提示'+(i+1)+'：'+HINTS[id][i]+'</div>';
  if(n>0) h+='<div class="sub">用过提示后，本实验不记独立完成。</div>';
- if(n<cap){ const ready=(S.attempts[id]||0)>n;
+ if(n<cap){ const ready=hintReady(id);
   h+='<div class="inrow"><button class="btn small" data-act="hint" data-arg="'+id+'">'
    +(ready?"我卡住了，给我一个方向":"提示（先提交一次自己的答案后解锁）")+'</button></div>'; }
  else if(cap===1) h+='<div class="sub">出口与复测最多一级提示。</div>';
@@ -376,13 +380,15 @@ function axes(v,yticks){ let s="";
  for(let k=Math.ceil(v.x0/(Math.PI/12));k<=Math.floor(v.x1/(Math.PI/12));k++){
   const px=X(v,k*Math.PI/12);
   s+='<line x1="'+px.toFixed(1)+'" y1="'+(xAxisY-3)+'" x2="'+px.toFixed(1)+'" y2="'+(xAxisY+3)+'" style="stroke:var(--muted)" stroke-width="1"/>'; }
- [v.x0,v.x1].forEach(xv=>{ const k=xv/(Math.PI/2);
+ [v.x0,v.x1].forEach(xv=>{ const k=xv/(Math.PI/2), px=X(v,xv);
+  /* 端点刻度线与标签中心同 x 对齐，照标签中心落点即端点 */
+  s+='<line class="endpoint-tick" x1="'+px.toFixed(1)+'" y1="'+(xAxisY-6)+'" x2="'+px.toFixed(1)+'" y2="'+(xAxisY+6)+'" style="stroke:var(--ink)" stroke-width="1.8"/>';
   if(Math.abs(k-Math.round(k))>1e-9)
-   s+='<text x="'+X(v,xv).toFixed(1)+'" y="'+(v.bottom+26)+'" font-size="13.5" text-anchor="middle" style="fill:var(--muted)">'+piFrac(xv)+'</text>'; });
+   s+='<text class="endpoint-label" x="'+px.toFixed(1)+'" y="'+(v.bottom+26)+'" font-size="13.5" text-anchor="middle" style="fill:var(--muted)">'+piFrac(xv)+'</text>'; });
  for(let k=Math.ceil(v.x0/(Math.PI/2));k<=Math.floor(v.x1/(Math.PI/2));k++){
   const x=k*Math.PI/2, px=X(v,x);
   s+='<line x1="'+px.toFixed(1)+'" y1="'+(xAxisY-5)+'" x2="'+px.toFixed(1)+'" y2="'+(xAxisY+5)+'" style="stroke:var(--ink)" stroke-width="1.6"/>'
-   +((hasOrigin&&k===0)?"":'<text x="'+px.toFixed(1)+'" y="'+(v.bottom+26)+'" font-size="13.5" text-anchor="middle" style="fill:var(--muted)">'+piLabel(k)+'</text>'); }
+   +((hasOrigin&&k===0)?"":'<text class="tick-label" x="'+px.toFixed(1)+'" y="'+(v.bottom+26)+'" font-size="13.5" text-anchor="middle" style="fill:var(--muted)">'+piLabel(k)+'</text>'); }
  (yticks||[-2,-1,0,1,2]).forEach(yv=>{ if(yv<v.y0||yv>v.y1) return;
   s+='<line x1="'+(yAxisX-5)+'" y1="'+Y(v,yv).toFixed(1)+'" x2="'+(yAxisX+5)+'" y2="'+Y(v,yv).toFixed(1)+'" style="stroke:var(--ink)" stroke-width="1.6"/>'
    +((hasOrigin&&yv===0)?"":'<text x="'+(yAxisX-10)+'" y="'+(Y(v,yv)+5).toFixed(1)+'" font-size="13.5" text-anchor="end" style="fill:var(--muted)">'+fmt(yv,0)+'</text>'); });
@@ -742,7 +748,7 @@ function panelQ5(){ const q=S.q5;
  h+='<div class="known">首问：式子不同，图象能完全相同吗？</div>';
  h+='<div class="task"><p>条件：先比较 y=−sin x 与 y=sin(x+π)，预测两图是否完全相同，'
   +'锁定后叠图验证。再禁用原参数构造与 y=sin x 完全相同的图：'
-  +'原式是 A=1、φ=0 的正弦，构造须至少一处结构不同——A&lt;0 或改用余弦；'
+  +'原式是 A=1、φ=0 的正弦，这个原式不能直接交，构造的式子须与原式不同；'
   +'横向系数与中线锁住，输入 x → 内部角 θ=x+φ → 输出 y。</p></div>';
  h+='<h3>预测：y=−sin x 与 y=sin(x+π) 是同一张图吗？</h3>';
  h+=predBlock("q5.pred",q.pred,q.predLocked,
@@ -867,6 +873,8 @@ function lockPred(id){ const q=S[id];
  q.predLocked=true; fb("info","预测已锁定，动手验证。"); }
 const ACTS={
  "toggle-test":()=>{ if(!S.test){ if(!(parentEntry||parentRevealed)) return;
+    /* 留痕：testUsed 写进正式记录并随快照保留，退出/导出仍可见曾用测试模式 */
+    S.testUsed=true; save();
     snapshot=JSON.stringify(S); S.test=true;
     fb("info","测试模式（家长）：进度不保存，退出后恢复进入前的页面与进度，按钮重新隐藏。"); }
    else { if(snapshot) S=normalizeState(JSON.parse(snapshot)); snapshot=null; S.test=false; parentRevealed=false;
@@ -879,7 +887,8 @@ const ACTS={
   const a=document.createElement("a"); a.href=URL.createObjectURL(blob);
   a.download="trig08-record.json"; a.click(); },
  "hint":id=>{ const g=hintGate(id); if(g){ fb("bad",g); return; }
-  S.hints[id]=Math.min(hintCap(id),(S.hints[id]||0)+1); },
+  S.hints[id]=Math.min(hintCap(id),(S.hints[id]||0)+1);
+  if(!S.hintMarks) S.hintMarks={}; S.hintMarks[id]=S.attempts[id]||0; },
  "q1-lockPred":()=>lockPred("q1"),
  "q2-lockPred":()=>lockPred("q2"),
  "q3-lockPred":()=>lockPred("q3"),
@@ -982,14 +991,16 @@ const ACTS={
     :"对：顺序不同结果不同，探针处两图高度不同就是证据。"); } },
  "q4-confirmMarker":()=>{ const q=S.q4;
   if(!q.marker){ fb("bad","先放标记：在图上点击上穿中线点的位置。"); return; }
-  if(Math.abs(q.marker[0]+Math.PI/6)>1e-9||Math.abs(q.marker[1]-1)>0.011){
+  if(Math.abs(q.marker[0]+Math.PI/6)>0.05||Math.abs(q.marker[1]-1)>0.05){
+   const dir=Math.abs(q.marker[1]-1)>0.05?(q.marker[1]>1?"偏高":"偏低")
+    :(q.marker[0]>-Math.PI/6?"偏右":"偏左");
    fb("bad","标记位置不对：标记在 ("+piFrac(q.marker[0])+", "+fmt(q.marker[1])
-    +")，题目给的上穿中线点是 (−π/6, 1)，偏一格也不算。点到准确位置再确认。"); return; }
+    +")，比题目给的上穿中线点 (−π/6, 1)"+dir+"。往回挪一点再确认。"); return; }
   q.markerLocked=true; onEdit("q4.marker");
   fb("info","标记已确认，参数开放。拖 A、ω、φ 造图。"); },
  "q4-check":()=>{ const q=S.q4;
-  if(!q.markerLocked||!q.marker||Math.abs(q.marker[0]+Math.PI/6)>1e-9||Math.abs(q.marker[1]-1)>0.011)
-   fb("bad","先确认标记：标记须准确落在 (−π/6, 1)，偏一格不算。");
+  if(!q.markerLocked||!q.marker||Math.abs(q.marker[0]+Math.PI/6)>0.05||Math.abs(q.marker[1]-1)>0.05)
+   fb("bad","先确认标记：标记须落在上穿中线点 (−π/6, 1) 附近。");
   else if(!near(q.A,2,1e-9))
    fb("bad","峰高还不对：你造的图峰高是 "+fmt(q.A+1)+"，对照题目给的峰高与中线调整 A。");
   else if(!near(q.omega,2,1e-9))
@@ -1058,10 +1069,14 @@ const ACTS={
  "rt-clear7":()=>{ S.rt.marker=null; S.rt.shift=""; onEdit("rt.marker"); },
  "rt-check1":()=>{ const q=S.rt;
   if(!q.marker) fb("bad","先标峰：在图上点击两图共同峰的位置。");
-  else if(Math.abs(q.marker[1]-1)>0.011
-    ||![-Math.PI,0,Math.PI].some(px=>Math.abs(q.marker[0]-px)<1e-9))
+  else if(Math.abs(q.marker[1]-1)>0.05
+    ||![-Math.PI,0,Math.PI].some(px=>Math.abs(q.marker[0]-px)<=0.05)){
+   const nearPeak=[-Math.PI,0,Math.PI].reduce((a,b)=>
+    Math.abs(q.marker[0]-b)<Math.abs(q.marker[0]-a)?b:a,0);
+   const dir=Math.abs(q.marker[1]-1)>0.05?(q.marker[1]>1?"偏高":"偏低")
+    :(q.marker[0]>nearPeak?"偏右":"偏左");
    fb("bad","峰标记不对：标记在 ("+piFrac(q.marker[0])+", "+fmt(q.marker[1])
-    +")，共同峰须准确落在最高处，偏一格不算。");
+    +")，比共同峰的最高处"+dir+"。往回挪一点再提交。"); }
   else { const v=parsePi(q.shift);
    if(v==null) fb("bad","先填完：相对 y=sin 2x 向左移了多少？");
    else if(isNaN(v)) fb("bad","格式不对：位移用 π 写。");
@@ -1116,13 +1131,18 @@ document.addEventListener("click",ev=>{
   const [path,valv]=chipEl.dataset.chip.split(":");
   const top=path.split(".")[0];
   if(path.endsWith(".pred")&&S[top].predLocked) return;
-  setPath(path,valv); onEdit(path);
+  const sameChip=getPath(path)===valv;
+  setPath(path,valv); if(!sameChip) onEdit(path);
   render(); return; }
  const act=ev.target.closest("[data-act]");
  if(act){ const fn=ACTS[act.dataset.act];
   if(fn){ const preSig=stateSig(), preEmpty=panelEmpty(), preKeys=attemptKeysFor(act.dataset.act);
    if(rtActionBlocked(act.dataset.act)){ fb("bad","延迟复测还没到期，到期后才能提交。"); render(); return; }
-   fn(act.dataset.arg); recordAttempt(act.dataset.act,preKeys,preSig,FB.txt,preEmpty); render(); }
+   const preDone=JSON.stringify(S.done), preSteps=JSON.stringify(S.stepsDone);
+   fn(act.dataset.arg);
+   if(preEmpty&&/check/.test(act.dataset.act)){
+    S.done=JSON.parse(preDone); S.stepsDone=JSON.parse(preSteps); }
+   recordAttempt(act.dataset.act,preKeys,preSig,FB.txt,preEmpty); render(); }
   return; }
  const svg=ev.target.closest("#gridSvg");
  if(!svg) return;
@@ -1172,7 +1192,9 @@ document.addEventListener("input",ev=>{
  const txt=ev.target.closest&&ev.target.closest("[data-input]");
  if(txt){ if(txt.disabled) return;
   const path=txt.dataset.input, at=txt.selectionStart;
-  setPath(path,txt.value); onEdit(path); render();
+  /* 清空输入框（空交前兆）不撤销已完成；填入不同内容才撤销 */
+  const emptied=txt.value.trim()==="";
+  setPath(path,txt.value); if(!emptied) onEdit(path); render();
   const el=document.querySelector('[data-input="'+path+'"]');
   if(el){ try{el.focus({preventScroll:true});}catch(e){el.focus();} if(at!=null) el.setSelectionRange(at,at); }
   return; }
@@ -1185,9 +1207,10 @@ document.addEventListener("input",ev=>{
   if(rp==="q3.probeX"){ val=Math.round(val/(Math.PI/24))*(Math.PI/24);
    S.q3.probeTouched=true; S.q3.probeLabel=""; }
   if(rp==="q2.omega"&&!S.q2.visited.includes(val)) S.q2.visited.push(val);
+  const sameRange=getPath(rp)===val;
   setPath(rp,val);
   if(FB.cls==="good"||FB.cls==="next") FB={cls:"",txt:""};
-  onEdit(rp); render(); } });
+  if(!sameRange) onEdit(rp); render(); } });
 /* 家长入口：长按标题 2 秒临时显示测试模式按钮 */
 (function(){ const c=document.getElementById("crumb"); if(!c) return; let timer=null;
  const clear=()=>{ if(timer){ clearTimeout(timer); timer=null; } };
@@ -1226,6 +1249,6 @@ render();
   window.__scrollKeep={snap:snap,restore:restore};
 })();
 </script>
-<div class="wrap" style="padding-top:0"><div class="sub">构建号 <span id="buildIdFoot">trig08-20261221-r2</span> · <a href="trig.html" id="dirLinkFoot">返回目录</a></div></div>
+<div class="wrap" style="padding-top:0"><div class="sub">构建号 <span id="buildIdFoot">trig08-20261222-r3</span> · <a href="trig.html" id="dirLinkFoot">返回目录</a></div></div>
 </body>
 </html>

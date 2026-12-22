@@ -105,7 +105,7 @@ html,body{overflow-anchor:none}
 </head>
 <body>
 <div class="topbar">
-  <span class="crumb" id="crumb" title="长按标题可打开家长入口">三角函数 · <b>第十三节 摩天轮综合</b></span><span class="crumb" id="buildId" title="构建号，可复制">trig13-20261221-r1</span>
+  <span class="crumb" id="crumb" title="长按标题可打开家长入口">三角函数 · <b>第十三节 摩天轮综合</b></span><span class="crumb" id="buildId" title="构建号，可复制">trig13-20261222-r2</span>
   <span class="spacer"></span>
   <a class="btn small" id="dirLink" href="trig.html">← 目录</a>
   <button class="btn small hidden" data-act="toggle-test" id="testBtn">测试模式</button>
@@ -145,24 +145,29 @@ const $=s=>document.querySelector(s);
    在 t=2.5、5.5；删相邻后 k=3 倍频 2−4cos(π(t−1)) 仍过两点。 */
 const EXPS=[
  {id:"q1",name:"实验一 两种解释",steps:["构造两个不同快慢的模型"]},
- {id:"q2",name:"实验二 选一张照片",steps:["选能区分的时刻","删模型定周期判方向"]},
+ {id:"q2",name:"实验二 选一张能区分的照片",steps:["选时刻拍照","用照片划去模型","删模型定周期判方向"]},
  {id:"q3",name:"实验三 拍摄窗口",steps:["画可拍时段并回放","改严格门槛重画"]},
  {id:"q4",name:"实验四 条件连续变",steps:["插旗并写根数分类","改闭端与视口判断"]},
- {id:"q5",name:"实验五 深挖同高",steps:["标同高时刻","判同高时方向"]},
+ {id:"q5",name:"实验五 深挖同高",steps:["标同高时刻并判两轮方向","换周期独立重验"]},
  {id:"q6",name:"实验六 出口",steps:["A 复画与分类","B 浮标恰一次"]},
  {id:"rt",name:"延迟复测",steps:["隔日最高处开表","隔周陌生装置"]}];
 function fresh(){return{cur:"q1",test:false,notesOpen:false,hints:{},attempts:{},attemptSigs:{},
  rtDue1:null,rtDue7:null,done:{},stepsDone:{},legacyPending:false,
  q1:{center:"",radius:"",kA:"",kB:"",dirA:"",dirB:"",savedA:false,savedB:false},
- q2:{t:3,phase:0,keep:"",period:"",dirJudge:"",half:""},
- q3:{phase:0,flags:[],locked:false,replay:0.3,dirL:"",dirR:"",flags2:[],endL:"",endR:""},
- q4:{q:10.37,countPick:"",frames:[],cLow:"",cMid:"",cHigh:"",cPeak:"",cAbove:"",
-     closed:false,closedFrame:false,closedCount:"",viewport:""},
- q5:{flags:[],locked:false,dir0:"",dir4:"",dir8:""},
- q6:{stage:0,pts:[],dirL:"",dirR:"",cLow:"",cMid:"",cHigh:"",cPeak:"",cAbove:"",
+ q2:{t:3,phase:0,exactT:"",scaleCant:false,photoT:null,photoH:null,elimA:"",elimB:"",
+     keep:"",period:"",dirJudge:"",half:"",unique:""},
+ q3:{phase:0,flags:[],firstFlags:null,locked:false,replay:0.3,replayVisited:[],replayClaim:"",
+     dirL:"",dirR:"",flags2:[],endL:"",endR:""},
+ q4:{q:10.37,picked:[],nonePick:false,lockState:"",diag:"",firstPick:null,frames:[],
+     markers:[],segCounts:{},
+     closed:false,closedFrame:false,viewport:""},
+ q5:{stage:0,flags:[],firstFlags:null,locked:false,dirs:{},
+     flags2:[],firstFlags2:null,locked2:false,dirs2:{}},
+ q6:{stage:0,pts:[],dirL:"",dirR:"",markers:[],segCounts:{},
      ptsB:[],setV:"",unit:"",count5:""},
  rt:{stage:0,pts:[],flags:[],flagMode:false,endL:"",endR:"",
-     pts7:[],center:"",radius:"",period:"",form:"",times:"",k2:""}}; }
+     pts7:[],center:"",radius:"",period:"",form:"",times:"",k2:"",
+     witMode:false,witPt:null,witJudge:"",witWhy:""}}; }
 let S=fresh(); let snapshot=null;
 function isNum(v){return typeof v==="number"&&isFinite(v);}
 function cleanStr(v){return typeof v==="string"?v:"";}
@@ -178,6 +183,14 @@ function q4Kind(q){ if(q<6)return"low"; if(q===6)return"exact6";
 function kindsOf(frames){ return new Set(frames.map(f=>f.kind)); }
 function q4CatsDone(frames){ const k=kindsOf(frames);
  return ["low","exact6","mid","exact14","high","exact18","above"].every(x=>k.has(x)); }
+function cleanMarkers(a){ if(!Array.isArray(a)) return [];
+ const out=[]; a.forEach(v=>{ if(isNum(v)){ const r=Math.round(clamp(v,0,20,0)*2)/2;
+   if(!out.includes(r)) out.push(r); } }); return out.sort((x,y)=>x-y).slice(0,6); }
+function cleanDirs(o){ const out={};
+ if(o&&typeof o==="object"&&!Array.isArray(o))
+  Object.keys(o).forEach(k=>{ const v=o[k];
+   if(v&&typeof v==="object") out[k]={a:cleanStr(v.a),b:cleanStr(v.b)}; });
+ return out; }
 function normalizeState(p){
  const f=fresh(); if(!p||typeof p!=="object") return f;
  const s=Object.assign(f,p);
@@ -191,41 +204,61 @@ function normalizeState(p){
  const q1=s.q1; ["center","radius","kA","kB","dirA","dirB"].forEach(k=>q1[k]=cleanStr(q1[k]));
  q1.savedA=!!q1.savedA; q1.savedB=!!q1.savedB;
  const q2=s.q2; q2.t=clamp(q2.t,0.1,5.9,3);
- q2.phase=[0,1].includes(q2.phase)?q2.phase:0;
- ["keep","period","dirJudge","half"].forEach(k=>q2[k]=cleanStr(q2[k]));
+ q2.phase=[0,1,2].includes(q2.phase)?q2.phase:0;
+ q2.scaleCant=!!q2.scaleCant;
+ q2.photoT=isNum(q2.photoT)?clamp(q2.photoT,0,6,0):null;
+ q2.photoH=isNum(q2.photoH)?q2.photoH:null;
+ ["exactT","elimA","elimB","keep","period","dirJudge","half","unique"]
+  .forEach(k=>q2[k]=cleanStr(q2[k]));
  const q3=s.q3; q3.phase=[0,1,2].includes(q3.phase)?q3.phase:0;
  q3.flags=cleanFlags(q3.flags,0,12); q3.flags2=cleanFlags(q3.flags2,0,12);
+ q3.firstFlags=Array.isArray(q3.firstFlags)?cleanFlags(q3.firstFlags,0,12):null;
  q3.locked=!!q3.locked&&q3.flags.length===2;
  q3.replay=clamp(q3.replay,0,11.9,0.3);
- ["dirL","dirR","endL","endR"].forEach(k=>q3[k]=cleanStr(q3[k]));
+ q3.replayVisited=Array.isArray(q3.replayVisited)
+  ?q3.replayVisited.filter(isNum).map(v=>Math.round(clamp(v,0,12,0)*10)/10):[];
+ ["dirL","dirR","endL","endR","replayClaim"].forEach(k=>q3[k]=cleanStr(q3[k]));
  const q4=s.q4; q4.q=clamp(q4.q,0,20,10.37);
  q4.frames=Array.isArray(q4.frames)?q4.frames.filter(fr=>fr&&isNum(fr.v))
    .map(fr=>{ const v=Math.round(clamp(fr.v,0,20,0)*100)/100;
      return {v,kind:q4Kind(v)}; }):[];
+ q4.picked=Array.isArray(q4.picked)?q4.picked.filter(isNum):[];
+ q4.nonePick=!!q4.nonePick;
+ q4.lockState=["wrong","correct"].includes(q4.lockState)?q4.lockState:"";
+ q4.diag=cleanStr(q4.diag); q4.firstPick=Array.isArray(q4.firstPick)?q4.firstPick.filter(isNum):null;
+ q4.markers=cleanMarkers(q4.markers);
+ q4.segCounts=(q4.segCounts&&typeof q4.segCounts==="object"&&!Array.isArray(q4.segCounts))?q4.segCounts:{};
  q4.closed=!!q4.closed; q4.closedFrame=!!q4.closedFrame;
- ["countPick","cLow","cMid","cHigh","cPeak","cAbove","closedCount","viewport"]
-  .forEach(k=>q4[k]=cleanStr(q4[k]));
- const q5=s.q5; q5.flags=cleanFlags(q5.flags,0,12);
+ q4.viewport=cleanStr(q4.viewport);
+ const q5=s.q5; q5.stage=[0,1].includes(q5.stage)?q5.stage:0;
+ q5.flags=cleanFlags(q5.flags,0,12); q5.flags2=cleanFlags(q5.flags2,0,12);
+ q5.firstFlags=Array.isArray(q5.firstFlags)?cleanFlags(q5.firstFlags,0,12):null;
+ q5.firstFlags2=Array.isArray(q5.firstFlags2)?cleanFlags(q5.firstFlags2,0,12):null;
  q5.locked=!!q5.locked&&q5.flags.length>=1;
- ["dir0","dir4","dir8"].forEach(k=>q5[k]=cleanStr(q5[k]));
+ q5.locked2=!!q5.locked2&&q5.flags2.length>=1;
+ q5.dirs=cleanDirs(q5.dirs); q5.dirs2=cleanDirs(q5.dirs2);
  const q6=s.q6; q6.stage=[0,1,2].includes(q6.stage)?q6.stage:0;
  q6.pts=cleanPts(q6.pts,0,12,0,20); q6.ptsB=cleanPts(q6.ptsB,0,8,1.5,8.5);
- ["dirL","dirR","cLow","cMid","cHigh","cPeak","cAbove","setV","unit","count5"]
-  .forEach(k=>q6[k]=cleanStr(q6[k]));
+ q6.markers=cleanMarkers(q6.markers);
+ q6.segCounts=(q6.segCounts&&typeof q6.segCounts==="object"&&!Array.isArray(q6.segCounts))?q6.segCounts:{};
+ ["dirL","dirR","setV","unit","count5"].forEach(k=>q6[k]=cleanStr(q6[k]));
  const rt=s.rt; rt.stage=[0,1,2].includes(rt.stage)?rt.stage:0;
  rt.pts=cleanPts(rt.pts,0,12,0,20); rt.flags=cleanFlags(rt.flags,0,12); rt.flagMode=!!rt.flagMode;
  rt.pts7=cleanPts(rt.pts7,1,7,-4,8);
- ["endL","endR","center","radius","period","form","times","k2"]
+ rt.witMode=!!rt.witMode;
+ rt.witPt=(Array.isArray(rt.witPt)&&isNum(rt.witPt[0])&&isNum(rt.witPt[1]))
+  ?[clamp(rt.witPt[0],1,7,1),clamp(rt.witPt[1],-4,8,0)]:null;
+ ["endL","endR","center","radius","period","form","times","k2","witJudge","witWhy"]
   .forEach(k=>rt[k]=cleanStr(rt[k]));
  EXPS.forEach(e=>{ if(s.done[e.id]&&!e.steps.every((_,i)=>s.stepsDone[e.id+":"+i])){
    delete s.done[e.id]; s.legacyPending=true; } });
  if(s.done.q1&&!(q1.savedA&&q1.savedB&&q1.center&&q1.kA&&q1.kB)){delete s.done.q1;s.legacyPending=true;}
- if(s.done.q2&&!(q2.phase===1&&q2.keep&&q2.period)){delete s.done.q2;s.legacyPending=true;}
+ if(s.done.q2&&!(q2.phase===2&&q2.photoT!=null&&q2.elimA&&q2.elimB&&q2.keep&&q2.period)){delete s.done.q2;s.legacyPending=true;}
  if(s.done.q3&&!(q3.flags.length===2&&q3.flags2.length===2&&q3.endL)){delete s.done.q3;s.legacyPending=true;}
- if(s.done.q4&&!(q4CatsDone(q4.frames)&&q4.cLow&&q4.closedFrame)){delete s.done.q4;s.legacyPending=true;}
- if(s.done.q5&&!(q5.flags.length===3&&q5.dir0)){delete s.done.q5;s.legacyPending=true;}
- if(s.done.q6&&!(q6.pts.length&&q6.ptsB.length&&q6.setV)){delete s.done.q6;s.legacyPending=true;}
- if(s.done.rt&&!(rt.pts.length&&rt.flags.length===2&&rt.pts7.length&&rt.times)){delete s.done.rt;s.legacyPending=true;}
+ if(s.done.q4&&!(q4CatsDone(q4.frames)&&q4.markers.length===3&&q4.closedFrame)){delete s.done.q4;s.legacyPending=true;}
+ if(s.done.q5&&!(q5.flags.length===3&&q5.flags2.length===4&&Object.keys(q5.dirs).length>=3)){delete s.done.q5;s.legacyPending=true;}
+ if(s.done.q6&&!(q6.pts.length&&q6.ptsB.length&&q6.setV&&q6.markers.length===3)){delete s.done.q6;s.legacyPending=true;}
+ if(s.done.rt&&!(rt.pts.length&&rt.flags.length===2&&rt.pts7.length&&rt.times&&rt.witPt)){delete s.done.rt;s.legacyPending=true;}
  return s; }
 try{const raw=localStorage.getItem("trig13-v1"); if(raw) S=normalizeState(JSON.parse(raw));}catch(e){}
 function save(){ if(!S.test){try{localStorage.setItem("trig13-v1",JSON.stringify(S));}catch(e){}} }
@@ -265,9 +298,10 @@ function migrateRtDue(){ if(!S.attempts) S.attempts={}; if(!S.attemptSigs) S.att
  if(S.done.q6&&!S.rtDue1&&!S.done.rt){ const now=Date.now();
   S.rtDue1=now; S.rtDue7=now+6*86400000; } }
 function attemptKeysFor(act){
- const m={"q1-check":["q1"],"q2-compare":["q2a"],"q2-check":["q2b"],
-  "q3-check":["q3"],"q3-check2":["q3"],"q4-check":["q4a"],
-  "q4-check2":["q4b"],"q5-check":["q5"],"q6-checkA":["q6a"],
+ const m={"q1-check":["q1"],"q2-photo":["q2a"],"q2-photoExact":["q2a"],
+  "q2-scaleCant":["q2a"],"q2-elim":["q2a"],"q2-check":["q2b"],
+  "q3-check":["q3a"],"q3-check2":["q3b"],"q4-lock":["q4a"],"q4-check":["q4a"],
+  "q4-check2":["q4b"],"q5-check":["q5"],"q5-check2":["q5b"],"q6-checkA":["q6a"],
   "q6-checkB":["q6b"],"rt-check0":["rt0"],"rt-check1":["rt1"]};
  return m[act]||[]; }
 function stateSig(){ const raw=JSON.stringify(S,(k,v)=>
@@ -275,12 +309,12 @@ function stateSig(){ const raw=JSON.stringify(S,(k,v)=>
  let h=5381; for(let i=0;i<raw.length;i++) h=((h<<5)+h+raw.charCodeAt(i))>>>0;
  return h.toString(36)+":"+raw.length; }
 function panelEmpty(){
- const hasWork=/"pts":\[\[|"ptsB":\[\[|"pts7":\[\[|"frames":\[\{|"flags":\[[0-9]|"flags2":\[[0-9]/.test(JSON.stringify(S[S.cur]||{}));
+ const hasWork=/"pts":\[\[|"ptsB":\[\[|"pts7":\[\[|"frames":\[\{|"flags":\[[0-9]|"flags2":\[[0-9]|"markers":\[[0-9]|"picked":\[[0-9]|"witPt":\[/.test(JSON.stringify(S[S.cur]||{}));
  return !hasWork&&!document.querySelector("#panel .chip.sel")
   &&![...document.querySelectorAll("#panel [data-input]")].some(el=>el.value.trim()); }
 function recordAttempt(act,keys,preSig,fbTxt,empty){ if(empty) return;
- if(!/check|compare/.test(act)) return;
- if(/还没有|先落|先画|先选|先放|先标|先插|先保存|先填|先转|先预测|先拖|先确认|先锁定|先删|先构造|证据不够|覆盖不够|还差|都要|选完|格式不对/.test(fbTxt||"")) return;
+ if(!/check|photo|elim|lock|scaleCant/.test(act)) return;
+ if(/还没有|先落|先画|先选|先放|先标|先插|先保存|先填|先转|先预测|先拖|先确认|先锁定|先删|先构造|证据不够|覆盖不够|还差|都要|选完|格式不对|先点|先判断/.test(fbTxt||"")) return;
  keys.forEach(key=>{ const arr=S.attemptSigs[key]||(S.attemptSigs[key]=[]);
   const sig=act+"|"+preSig; if(arr.includes(sig)) return; arr.push(sig);
   S.attempts[key]=(S.attempts[key]||0)+1; }); }
@@ -295,15 +329,16 @@ const HINTS={
  q1:["轮心高度是最低与最高的正中间，半径是两者差的一半。",
      "快慢用倍数 k 表示：k 越大转得越快。想一想 t=6 恰在最高，k 能取哪些整数。",
      "方向相反但快慢相同，高度随时间完全一样，证明不了不唯一。"],
- q2a:["把你选的时刻代入两条曲线比较读数，读数相同就区分不了。",
-      "避开两条曲线相交的时刻，往读数差得开的地方选。"],
+ q2a:["把你选的时刻代入两条曲线比较预测读数，读数相同这张照片就分不开。",
+      "避开两条曲线相交的时刻；若这把时间尺上处处同高，就声明分不出，再改取样精度。"],
  q2b:["新记录说 t=6 是出发后第一次最高：此前已经到过最高的模型要删。",
       "从最低到最高是半圈，半圈用时定了，整圈用时随之定了。",
       "高度只看竖直位置，顺时针与逆时针的高度随时间可以完全相同。"],
- q3:["先用模型解 h≥14 的 t 范围，再拖时间线回放核对端点。",
-     "恰好 14 的两个时刻，一个在上行段、一个在下行段。",
-     "门槛改严格大于后，恰好等于门槛的端点取不取要重判。"],
- q4a:["拖 q 扫过整个范围，合法时刻数每次变化时停下来插旗保存。",
+ q3a:["先用模型解 h≥14 的 t 范围，再拖时间线回放核对端点。",
+      "恰好 14 的两个时刻，一个在上行段、一个在下行段；核对你旗上的高度。"],
+ q3b:["门槛改严格大于后，恰好等于门槛的端点取不取要重判。",
+      "时段位置不变，只改端点开闭：等号没了，恰好取等号的时刻还算不算？"],
+ q4a:["拖 q 扫过整个范围，每到一个新情形就点出你认的合法交点，锁定比对后再保存帧。",
       "临界 q 要恰好拖到，近邻值存的帧不算临界帧。",
       "右端 t=8 开区间，恰在 t=8 的时刻不合法；t=6 最高处是相切。"],
  q4b:["右端改闭只多收 t=8 这一个时刻，看哪个 q 恰在 t=8 取得。",
@@ -311,13 +346,15 @@ const HINTS={
  q5:["把两条高度曲线写出来相等，解 t 并限制在 [0, 12)。",
      "同高不等于同方向：逐个时刻看两条曲线各自在升还是降。",
      "共同最低点处两条都转向，与一升一降的时刻分开判。"],
+ q5b:["换周期后重新列方程解 t，不要照抄上一轮的时刻。",
+      "先数一个周期内交几次，再看 [0, 12) 里有几个周期。"],
  q6a:["收起参照后凭记录复画：最低、最高、起始、首次最高定了整条曲线。",
-      "分类回到 [2, 8) 窗口，端点开闭与相切单独判。"],
+      "新窗口 (2, 8] 重新判：左端开、右端闭，界标与孤立点在空白 q 轴上自己插。"],
  q6b:["浮标从均值向下出发，先画一周期再限定短窗数恰一次的高度。",
       "短窗右端开区间，峰恰在窗外端点时取不到；单位是秒不是分钟。"],
  rt0:["最高处开表，曲线从最高出发；h≤6 的时段端点恰好取等号。"],
  rt1:["相邻谷峰的高度中点是中心，半差是振幅，时间差是半个周期。",
-      "删掉相邻后，倍频更高的曲线也能过这两点，亲手造一条。"]};
+      "删掉相邻后，倍频更高的曲线也能过这两点，再落一个见证点把两条分开。"]};
 function hintHTML(id){ const n=S.hints[id]||0, cap=hintCap(id); let h="";
  for(let i=0;i<n;i++) h+='<div class="feedback info show">提示'+(i+1)+'：'+HINTS[id][i]+'</div>';
  if(n>0) h+='<div class="sub">用过提示后，本实验不记独立完成。</div>';
@@ -362,11 +399,48 @@ function drawGuide(snap){ return '<div class="sub">画法：逐点点击落点�
  +'覆盖要够密，折线与真实曲线矛盾会被拦。</div>'; }
 function countTable(rows){ return '<div class="prop-table">'+rows.map(r=>
  '<span class="cell-lab">'+r[0]+' 时合法时刻数 =</span><span>'+txtInput(r[1],r[2],90)+'</span>').join("")+'</div>'; }
-function classRows(prefix,q){ return [
- ["q&lt;6 或 q&gt;18",prefix+".cAbove",q.cAbove],
- ["6≤q≤14",prefix+".cMid",q.cMid],
- ["14&lt;q&lt;18",prefix+".cHigh",q.cHigh],
- ["q=18",prefix+".cPeak",q.cPeak]]; }
+function segRows(markers){ const rows=[]; let prev=null;
+ markers.forEach(m=>{ rows.push(prev==null?{lab:"q&lt;"+fmt(m,1),at:Math.max(0,m-2)}
+   :{lab:fmt(prev,1)+"&lt;q&lt;"+fmt(m,1),at:(prev+m)/2});
+  rows.push({lab:"q="+fmt(m,1),at:m}); prev=m; });
+ rows.push(prev==null?{lab:"全部 q",at:10}:{lab:"q&gt;"+fmt(prev,1),at:Math.min(20,prev+2)});
+ return rows; }
+const COUNT_ORDERS=[["1","2","0"],["2","0","1"],["0","2","1"],["2","1","0"],
+ ["1","0","2"],["0","1","2"],["2","0","1"]];
+function axisHTML(prefix,obj,review){ const markers=obj.markers, rows=segRows(markers);
+ const X=q=>40+q/20*560;
+ let svg='<svg data-axis="'+prefix+'" viewBox="0 0 640 96" style="width:100%;height:auto;touch-action:none" role="img" aria-label="空白 q 轴，点轴插界标">';
+ svg+='<line x1="40" y1="46" x2="600" y2="46" style="stroke:var(--ink)" stroke-width="2.4"/>';
+ for(let q=0;q<=20;q+=2){
+  svg+='<line x1="'+X(q)+'" y1="40" x2="'+X(q)+'" y2="52" style="stroke:var(--muted)" stroke-width="1.6"/>'
+   +'<text x="'+X(q)+'" y="74" font-size="13" text-anchor="middle" style="fill:var(--muted)">'+q+'</text>'; }
+ svg+='<text x="612" y="50" font-size="14" font-weight="700" style="fill:var(--ink)">q</text>';
+ markers.forEach(m=>{ svg+='<line x1="'+X(m)+'" y1="16" x2="'+X(m)+'" y2="46" style="stroke:var(--target)" stroke-width="3"/>'
+  +'<circle cx="'+X(m)+'" cy="46" r="7" style="fill:var(--target)"/>'
+  +'<text x="'+X(m)+'" y="12" font-size="13" font-weight="700" text-anchor="middle" style="fill:var(--target)">'+fmt(m,1)+'</text>'; });
+ svg+="</svg>";
+ let h='<div class="sub">空白 q 轴：点轴插界标（按 0.5 吸附，点已插界标可删），'
+  +'界标把 q 分成区段与孤立点；逐段标合法时刻数。界标：'
+  +(markers.length?markers.map(m=>fmt(m,1)).join("、"):"无")+'。</div>'+svg;
+ h+='<div class="inrow"><button class="btn small" data-act="axis-clear" data-arg="'+prefix+'">清除界标</button></div>';
+ rows.forEach((r,i)=>{ const cur=obj.segCounts[i]||"";
+  h+='<div class="inrow"><span style="min-width:118px">'+r.lab+' 时次数 =</span>'
+   +COUNT_ORDERS[i%COUNT_ORDERS.length].map(v=>chip(prefix+".segCounts."+i,v,v+" 次",cur===v)).join("")
+   +(review?'<button class="btn small" data-act="axis-review" data-arg="'+prefix+":"+r.at+'">回看这段的水平线</button>':"")
+   +'</div>'; });
+ return h; }
+function axisErr(obj,expected){
+ const m=obj.markers;
+ if(m.length!==3||m.some((v,i)=>Math.abs(v-[6,14,18][i])>1e-9))
+  return "界标不对：次数发生变化的 q、以及孤立点，要逐个插在轴上。"
+   +"拖 q 扫一遍，看次数在哪几个 q 处改变，改界标再标次数。";
+ const rows=segRows(m);
+ for(let i=0;i<rows.length;i++){
+  if(!obj.segCounts[i]) return "先选完：每一段与每个孤立点的次数都要标。";
+  if(parseInt(obj.segCounts[i],10)!==expected[i])
+   return "有一段次数不对："+rows[i].lab.replace(/&lt;/g,"<").replace(/&gt;/g,">")
+    +" 这一段回到图上重新数，其余段保留，只改这一段。"; }
+ return ""; }
 </script>
 <script>
 /* ---------- 数学 ---------- */
@@ -428,7 +502,16 @@ function waveErr(pts,fn,opt){
   if(Math.abs(p[1]-fn(p[0]))>opt.tolY)
    return "有点与曲线对不上：("+fmt(p[0],1)+", "+fmt(p[1])
     +") 不在这条曲线上。逐点核对最低、最高与中线位置，改掉错点。";
- if(sorted[0][0]>opt.xmin+opt.edgeTol||sorted[sorted.length-1][0]<opt.xmax-opt.edgeTol)
+ if(opt.exactEdges){
+  const missL=sorted[0][0]>opt.xmin+1e-9, missR=sorted[sorted.length-1][0]<opt.xmax-1e-9;
+  if(missL&&missR) return "两端都缺：闭区间左端 t="+fmt(opt.xmin,1)+" 与右端 t="
+   +fmt(opt.xmax,1)+" 都要落实点，已落范围 "+fmt(sorted[0][0],1)
+   +" 到 "+fmt(sorted[sorted.length-1][0],1)+"。补上两端。";
+  if(missL) return "缺左端：闭区间左端 t="+fmt(opt.xmin,1)
+   +" 要落实点，已落最左 "+fmt(sorted[0][0],1)+"。补上左端。";
+  if(missR) return "缺右端：闭区间右端 t="+fmt(opt.xmax,1)
+   +" 要落实点，已落最右 "+fmt(sorted[sorted.length-1][0],1)+"。补上右端。"; }
+ else if(sorted[0][0]>opt.xmin+opt.edgeTol||sorted[sorted.length-1][0]<opt.xmax-opt.edgeTol)
   return "覆盖不够：从左端到右端两端都要落点，已落范围 "+fmt(sorted[0][0],1)
    +" 到 "+fmt(sorted[sorted.length-1][0],1)+"。";
  for(let i=1;i<sorted.length;i++){
@@ -453,15 +536,53 @@ function flagsErr(flags,targets,label){
    return label+"有一面旗位置不对：已标 "+got.map(v=>fmt(v,1)).join("、")
     +"。回到模型重新解，改掉错旗。";
  return ""; }
-function buoySetKind(t){ const s=String(t==null?"":t).trim().replace(/\s+/g,"")
-  .replace(/−/g,"-").replace(/U/g,"∪").replace(/或/g,"∪");
+function parseSet(t){ let s=String(t==null?"":t).trim().replace(/\s+/g,"")
+  .replace(/−/g,"-").replace(/U/g,"∪").replace(/或/g,"∪")
+  .replace(/（/g,"(").replace(/）/g,")").replace(/，/g,",");
  if(!s) return null;
- if(/^\{3\}∪\(5,7\)$/.test(s)||/^3∪\(5,7\)$/.test(s)
-  ||/^\{3\}∪5<h<7$/.test(s)||/^h=3或5<h<7$/.test(s)) return "ok";
- if(/\[5,7\)|\[5,7\]|\(5,7\]/.test(s)) return "closed";
- if(/^\{3\}$/.test(s)||/^\(5,7\)$/.test(s)) return "partial";
- if(!/^[0-9.{}()\[\],∪<>=h]+$/.test(s)) return NaN;
+ const parts=s.split("∪");
+ if(parts.some(x=>!x)) return NaN;
+ const comps=[];
+ for(const part of parts){
+  let m=part.match(/^\{(-?\d+(?:\.\d+)?)\}$/)||part.match(/^(-?\d+(?:\.\d+)?)$/)
+   ||part.match(/^h=(-?\d+(?:\.\d+)?)$/);
+  if(m){ const v=parseFloat(m[1]); comps.push({lo:v,hi:v,lc:true,hc:true}); continue; }
+  m=part.match(/^([\(\[])(-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?)([\)\]])$/);
+  if(m){ const lo=parseFloat(m[2]),hi=parseFloat(m[3]);
+   if(lo>hi) return NaN;
+   comps.push({lo,hi,lc:m[1]==="[",hc:m[4]==="]"}); continue; }
+  m=part.match(/^(-?\d+(?:\.\d+)?)(<=|<)h(<=|<)(-?\d+(?:\.\d+)?)$/);
+  if(m){ comps.push({lo:parseFloat(m[1]),hi:parseFloat(m[4]),
+   lc:m[2]==="<=",hc:m[3]==="<="}); continue; }
+  return NaN; }
+ comps.sort((a,b)=>a.lo-b.lo||a.hi-b.hi);
+ const out=[];
+ for(const c of comps){ const last=out[out.length-1];
+  if(last&&(c.lo<last.hi-1e-9
+   ||(Math.abs(c.lo-last.hi)<=1e-9&&(last.hc||c.lc)))){
+   if(c.hi>last.hi+1e-9){ last.hi=c.hi; last.hc=c.hc; }
+   else if(Math.abs(c.hi-last.hi)<=1e-9) last.hc=last.hc||c.hc;
+   if(Math.abs(c.lo-last.lo)<=1e-9) last.lc=last.lc||c.lc;
+  } else out.push(Object.assign({},c)); }
+ return out; }
+function setHas(comps,v){ return comps.some(c=>
+ (v>c.lo+1e-9||(Math.abs(v-c.lo)<=1e-9&&c.lc))
+ &&(v<c.hi-1e-9||(Math.abs(v-c.hi)<=1e-9&&c.hc))); }
+function buoySetKind(t){ const comps=parseSet(t);
+ if(comps==null) return null;
+ if(Number.isNaN(comps)) return NaN;
+ const target=[{lo:3,hi:3,lc:true,hc:true},{lo:5,hi:7,lc:false,hc:false}];
+ const eq=comps.length===target.length&&comps.every((c,i)=>
+  Math.abs(c.lo-target[i].lo)<1e-9&&Math.abs(c.hi-target[i].hi)<1e-9
+  &&c.lc===target[i].lc&&c.hc===target[i].hc);
+ if(eq) return "ok";
+ if(setHas(comps,5)||setHas(comps,7)) return "closed";
+ if(!setHas(comps,3)) return "missing3";
+ if(setHas(comps,8)||comps.some(c=>c.hi>7+1e-9||c.lo<3-1e-9)) return "extra";
  return "wrong"; }
+function dirOf(k,t){ const d=Math.sin(k*Math.PI*t/6);
+ if(d>1e-9) return "up"; if(d<-1e-9) return "down";
+ return Math.cos(k*Math.PI*t/6)>0?"min":"max"; }
 function parseTimes(t){ const s=String(t==null?"":t).trim();
  if(!s) return null;
  const parts=s.split(/[,，、\s]+/).filter(Boolean);
@@ -476,9 +597,9 @@ function geomFor(id){
  const base={x0:90,x1:660,y0:58,y1:438};
  if(id==="q1"||id==="q2") return Object.assign({},base,{xmin:0,xmax:9,ymin:0,ymax:20,
   xticks:[0,3,6,9],yticks:[2,10,18],xlab:"t / min",ylab:"h / m"});
- if(id==="q6"&&S.q6.stage===1) return Object.assign({},base,{xmin:0,xmax:8,ymin:1.5,ymax:8.5,
+ if(id==="q6"&&S.q6.stage>=1) return Object.assign({},base,{xmin:0,xmax:8,ymin:1.5,ymax:8.5,
   xticks:[0,2,4,6,8],yticks:[3,5,7],xlab:"t / s",ylab:"h / m"});
- if(id==="rt"&&S.rt.stage===1) return Object.assign({},base,{xmin:1,xmax:7,ymin:-4,ymax:8,
+ if(id==="rt"&&S.rt.stage>=1) return Object.assign({},base,{xmin:1,xmax:7,ymin:-4,ymax:8,
   xticks:[1,2,3,4,5,6,7],yticks:[-2,2,6],xlab:"t / s",ylab:"h / m"});
  return Object.assign({},base,{xmin:0,xmax:12,ymin:0,ymax:20,
   xticks:[0,2,4,6,8,10,12],yticks:[2,6,10,14,18],xlab:"t / min",ylab:"h / m"}); }
@@ -548,7 +669,14 @@ function graphSVG(){ const id=S.cur;
   s+=dot(g,0,2,"var(--ink)",6)+dot(g,6,18,"var(--ink)",6);
   if(S.q1.savedA&&ks[0]!=null) s+=curvePath(g,t=>hModel(ks[0],t),"var(--orig)",3.2);
   if(S.q1.savedB&&ks[1]!=null) s+=curvePath(g,t=>hModel(ks[1],t),"var(--target)",3.2,"8 5");
-  return svgWrap(s,"两种解释"); }
+  ["A","B"].forEach(m=>{ const k=parseExact(S.q1["k"+m]);
+   if(k!=null&&isFinite(k)&&k>0&&!Number.isInteger(k)){
+    s+=curvePath(g,t=>hModel(k,t),"var(--predict)",2.6,"3 5");
+    s+=dot(g,6,hModel(k,6),"var(--curve)",7.5);
+    s+='<text x="'+(WX(g,6)+10).toFixed(1)+'" y="'+(WY(g,hModel(k,6))-10).toFixed(1)
+     +'" font-size="13" font-weight="700" style="fill:var(--curve);stroke:var(--card);stroke-width:3.5;paint-order:stroke">k='
+     +fmt(k)+' 时第 6 分钟落在这里 h='+fmt(hModel(k,6))+' m</text>'; } });
+  return svgWrap(s,"恢复运动"); }
  if(id==="q2"){ const ks=modelKs(), t=S.q2.t;
   let s=axes(g,"蓝实线模型甲　紫虚线模型乙　橙线：你选的时刻");
   if(ks[0]!=null) s+=curvePath(g,x=>hModel(ks[0],x),"var(--orig)",3.2);
@@ -556,7 +684,14 @@ function graphSVG(){ const id=S.cur;
   s+=vLine(g,t,"var(--curve)");
   if(ks[0]!=null) s+=dot(g,t,hModel(ks[0],t),"var(--orig)",7);
   if(ks[1]!=null) s+=dot(g,t,hModel(ks[1],t),"var(--target)",7);
-  return svgWrap(s,"选一张照片"); }
+  if(S.q2.photoT!=null&&S.q2.phase>=1){
+   s+=vLine(g,S.q2.photoT,"var(--good)","7 5");
+   s+='<circle cx="'+WX(g,S.q2.photoT).toFixed(1)+'" cy="'+WY(g,S.q2.photoH).toFixed(1)
+    +'" r="9" style="fill:none;stroke:var(--good)" stroke-width="3.2"/>';
+   s+='<text x="'+(WX(g,S.q2.photoT)+12).toFixed(1)+'" y="'+(WY(g,S.q2.photoH)-12).toFixed(1)
+    +'" font-size="13" font-weight="700" style="fill:var(--good);stroke:var(--card);stroke-width:3.5;paint-order:stroke">照片实测 '
+    +fmt(S.q2.photoH)+' m</text>'; }
+  return svgWrap(s,"选一张能区分的照片"); }
  if(id==="q3"){ const q=S.q3;
   let s=axes(g,q.phase===2?"门槛改严格大于：重新插旗，端点开闭自己判"
    :(q.locked?"回放：拖时间线，橙点是当前高度":"先画可拍时段：点图插两面旗定起止"));
@@ -581,23 +716,33 @@ function graphSVG(){ const id=S.cur;
   s+=hLine(g,q.q,"var(--curve)");
   rootsWheel(q.q,0,12,true).forEach(t=>{
    const legal=t>=2-1e-9&&(q.closed?t<=8+1e-9:t<8-1e-9);
-   s+=legal?dot(g,t,q.q,"var(--curve)",7):openDot(g,t,q.q,"var(--predict)"); });
-  return svgWrap(s,"条件连续变"); }
- if(id==="q5"){ const q=S.q5;
-  let s=axes(g,q.locked?"紫虚线：第二轮曲线　旗：你标的同高时刻"
+   const picked=q.picked.some(x=>Math.abs(x-t)<1e-6);
+   if(q.lockState==="correct")
+    s+=legal?dot(g,t,q.q,"var(--curve)",7):openDot(g,t,q.q,"var(--predict)");
+   else {
+    s+='<circle data-q4root="'+t+'" cx="'+WX(g,t).toFixed(1)+'" cy="'+WY(g,q.q).toFixed(1)
+     +'" r="13" style="fill:transparent;cursor:pointer"/>';
+    s+=picked?dot(g,t,q.q,"var(--target)",8):openDot(g,t,q.q,"var(--predict)");
+    if(picked) s+='<text x="'+WX(g,t).toFixed(1)+'" y="'+(WY(g,q.q)-15).toFixed(1)
+     +'" font-size="12.5" font-weight="700" text-anchor="middle" style="fill:var(--target);stroke:var(--card);stroke-width:3.5;paint-order:stroke">你点的</text>'; } });
+  return svgWrap(s,"条件连续变：点出你认的合法交点"); }
+ if(id==="q5"){ const q=S.q5, st=q.stage, kk=st===0?2:3;
+  const flags=st===0?q.flags:q.flags2, locked=st===0?q.locked:q.locked2;
+  let s=axes(g,locked?"紫虚线：第二轮曲线　旗：你标的同高时刻"
    :"蓝：第一轮曲线　第二轮先不画，标出你判断的同高时刻");
   s+=curvePath(g,hWheel,"var(--orig)",3.2);
-  if(q.locked) s+=curvePath(g,hSecond,"var(--target)",3.2,"8 5");
-  q.flags.forEach(t=>{ s+=vLine(g,t,"var(--curve)","7 5");
+  if(locked) s+=curvePath(g,t=>hModel(kk,t),"var(--target)",3.2,"8 5");
+  flags.forEach(t=>{ s+=vLine(g,t,"var(--curve)","7 5");
    s+=dot(g,t,hWheel(t),"var(--curve)",7);
-   if(q.locked) s+=dot(g,t,hSecond(t),"var(--target)",5); });
+   if(locked) s+=dot(g,t,hModel(kk,t),"var(--target)",5); });
   return svgWrap(s,"深挖同高"); }
  if(id==="q6"){ const q=S.q6;
   if(q.stage===0){ let s=axes(g,"出口 A：空图，逐点复画一个周期");
    s+=placedWave(g,q.pts); return svgWrap(s,"出口A"); }
-  let s=axes(g,"出口 B：空图，逐点画浮标一个周期");
+  let s=axes(g,q.stage===2?"出口 B 完成：你的浮标作品（t / s）"
+   :"出口 B：空图，逐点画浮标一个周期");
   s+=vLine(g,6,"var(--predict)","7 5");
-  s+='<text x="'+WX(g,6).toFixed(1)+'" y="'+(g.y0+16)+'" font-size="12.5" text-anchor="middle" style="fill:var(--muted)">记录到 6（不取）</text>';
+  s+='<text x="'+(WX(g,6)-8).toFixed(1)+'" y="'+(g.y0+16)+'" font-size="12.5" text-anchor="end" style="fill:var(--muted);stroke:var(--card);stroke-width:3.5;paint-order:stroke">记录到 6（不取）</text>';
   s+=placedWave(g,q.ptsB); return svgWrap(s,"出口B"); }
  const q=S.rt;
  if(q.stage===0){ let s=axes(g,"隔日：空图复画，并插旗标时段起止");
@@ -605,14 +750,21 @@ function graphSVG(){ const id=S.cur;
   s+=placedWave(g,q.pts);
   s+=flagMarks(g,q.flags,6,"var(--target)");
   return svgWrap(s,"隔日复测"); }
- let s=axes(g,"隔周：空图复原陌生装置一个周期");
+ let s=axes(g,q.stage===2?"隔周完成：你的作品（t / s）":"隔周：空图复原陌生装置一个周期");
  s+=dot(g,1,-2,"var(--ink)",6.5)+dot(g,4,6,"var(--ink)",6.5);
+ const k2v=parseExact(q.k2);
+ if(k2v!=null&&Number.isInteger(k2v)&&k2v>1&&k2v%2===1)
+  s+=curvePath(g,t=>2-4*Math.cos(k2v*Math.PI*(t-1)/3),"var(--target)",3,"8 5");
  s+=placedWave(g,q.pts7);
+ if(q.witPt){ s+=dot(g,q.witPt[0],q.witPt[1],"var(--good)",8);
+  s+='<text x="'+(WX(g,q.witPt[0])+10).toFixed(1)+'" y="'+(WY(g,q.witPt[1])-10).toFixed(1)
+   +'" font-size="13" font-weight="700" style="fill:var(--good);stroke:var(--card);stroke-width:3.5;paint-order:stroke">见证点 ('
+   +fmt(q.witPt[0],1)+", "+fmt(q.witPt[1])+")</text>"; }
  return svgWrap(s,"隔周复测"); }
-const CAPTIONS={q1:"只剩几条记录时，快慢不同的两种解释可以同时成立。",
- q2:"选一张能区分模型的照片，再用新记录删掉不合格的模型。",
+const CAPTIONS={q1:"记录不完整时，先构造符合记录的曲线。",
+ q2:"选一张能区分的照片，用实测高度划去不合格的模型。",
  q3:"先画可拍时段，再回放核对；门槛严格与否决定端点开闭。",
- q4:"开机窗口内数合法时刻，临界高度与端点开闭单独判。",
+ q4:"开机窗口内点出你认的合法交点，锁定后再比对。",
  q5:"同高不等于同方向，逐个时刻看升降。",
  q6:"出口：收起参照复画分类，换浮标重判。",
  rt:"复测：最高处开表，陌生装置复原。"};
@@ -620,7 +772,7 @@ const CAPTIONS={q1:"只剩几条记录时，快慢不同的两种解释可以同
 <script>
 /* ---------- panels ---------- */
 function panelQ1(){ const q=S.q1;
- let h='<h2>实验一 先让两种解释都成立</h2>'+progressHTML("q1");
+ let h='<h2>实验一 恢复运动</h2>'+progressHTML("q1");
  h+='<div class="known">传感器坏了。只剩下几条高度记录，你能恢复它的运动，'
   +'并决定什么时候能拍到指定高度的照片吗？摩天轮匀速转动，座舱在竖直圆周上运动。</div>';
  h+='<div class="task"><p>已知记录：最低 2 m、最高 18 m；t=0 时在最低处，'
@@ -636,6 +788,10 @@ function panelQ1(){ const q=S.q1;
   h+='<h3>模型'+m[1]+(saved?"（已保存）":"")+'</h3>';
   h+='<div class="inrow"><span>倍数 k =</span>'+txtInput("q1."+key,q[key],90)
    +'<button class="btn small" data-act="q1-save'+m[0]+'">保存模型'+m[1]+'的预测</button></div>';
+  const kv=parseExact(q[key]);
+  if(kv!=null&&isFinite(kv)&&kv>0&&!Number.isInteger(kv))
+   h+='<div class="sub">k='+fmt(kv)+' 不是整数：灰虚线是这条曲线，第 6 分钟它落在 h='
+    +fmt(hModel(kv,6))+' m，对照记录 t=6 在最高 18 m，自己判断它合不合记录。</div>';
   h+='<div class="sub">转动方向：</div>'+chipRow("q1."+dk,q[dk],
    [["cw","顺时针"],["ccw","逆时针"]]); });
  h+=symBar();
@@ -645,25 +801,49 @@ function panelQ1(){ const q=S.q1;
  h+=fbHTML()+hintHTML("q1");
  return h; }
 function panelQ2(){ const q=S.q2, ks=modelKs();
- let h='<h2>实验二 选择最有用的一张照片</h2>'+progressHTML("q2");
+ let h='<h2>实验二 选一张能区分的照片</h2>'+progressHTML("q2");
  if(q.phase===0){
-  h+='<div class="task"><p>在 0 到 6 min 之间选一个时刻拍照，比较两条模型在'
-   +'该时刻的高度读数。读数不同，这张照片才能区分两个模型；读数相同则没用。'
-   +'拖时刻选好后提交比较。</p></div>';
-  if(ks[0]!=null&&ks[1]!=null)
-   h+='<div class="sub">当前 t = '+fmt(q.t,1)+' min：模型甲读数 '
-    +fmt(hModel(ks[0],q.t))+' m，模型乙读数 '+fmt(hModel(ks[1],q.t))+' m。</div>';
+  h+='<div class="task"><p>在 0 到 6 min 之间选一个时刻拍照。拍之前先想：'
+   +'两个模型在该时刻预测的高度若相同，这张照片就分不开它们。'
+   +'选好时刻点「拍照」，你会收到该时刻的真实高度，再亲手划去不合格的模型。</p></div>';
   h+=paramSlider("q2.t",q.t,"t",0.1,5.9,0.1,false);
-  h+='<div class="inrow"><button class="btn primary" data-act="q2-compare">用这个时刻比较</button></div>';
+  h+='<div class="inrow"><button class="btn primary" data-act="q2-photo">在 t='
+   +fmt(q.t,1)+' min 拍照</button></div>';
+  h+='<h3>这把时间尺（0.1 min 一档）能分开两个模型吗？</h3>';
+  h+='<div class="inrow"><button class="btn" data-act="q2-scaleCant">这把时间尺分不出</button></div>';
+  if(q.scaleCant){
+   h+='<div class="task"><p>已确认这把尺上处处同高。改取样精度：输入一个分数时刻'
+    +'（用分数或小数写，须在 0 与 6 之间），在那个时刻拍照。</p></div>';
+   h+='<div class="inrow"><span>分数时刻 t =</span>'+txtInput("q2.exactT",q.exactT,110)
+    +'<span>min</span><button class="btn primary" data-act="q2-photoExact">在这个时刻拍照</button></div>';
+   h+=symBar(); }
+ } else if(q.phase===1){
+  h+='<div class="known">照片拍到了：t='+fmt(q.photoT)+' min 时真实高度 '
+   +fmt(q.photoH)+' m。</div>';
+  h+='<div class="task"><p>对照每个模型在该时刻预测的高度，亲手划去与实测'
+   +'对不上的模型；对得上的保留。两个都对不上就两个都划去。</p></div>';
+  [["A","甲","var(--orig)"],["B","乙","var(--target)"]].forEach((m,i)=>{
+   const k=ks[i];
+   h+='<h3>模型'+m[1]+(k!=null?"（k="+fmt(k,0)+"）":"")+'在该时刻预测 h='
+    +(k!=null?fmt(hModel(k,q.photoT)):"?")+' m，实测 '+fmt(q.photoH)+' m</h3>';
+   const opts=i===0?[["delete","划去模型甲"],["keep","保留模型甲"]]
+    :[["keep","保留模型乙"],["delete","划去模型乙"]];
+   h+=chipRow("q2.elim"+m[0],q["elim"+m[0]],opts); });
+  h+='<div class="inrow"><button class="btn primary" data-act="q2-elim">按照片划去（还差见上方进度）</button></div>';
  } else {
   h+='<div class="known">新记录：t=6 min 是出发后第一次到达最高处。</div>';
-  h+='<div class="task"><p>按新记录删掉不合格的模型，解释半圈与整圈的关系'
-   +'得到完整一圈的用时，并判断：只靠高度记录，能不能定出顺时针还是逆时针？</p></div>';
+  h+='<div class="task"><p>结合照片划去的结果与新记录，定下最后保留哪个模型'
+   +'（都删了就另造一条），解释半圈与整圈的关系得到完整一圈的用时，'
+   +'并判断唯一性与方向。</p></div>';
   const opts=[["both","两条都保留"]];
   if(ks[0]!=null) opts.push(["A","只保留模型甲（k="+fmt(ks[0],0)+"）"]);
   if(ks[1]!=null) opts.push(["B","只保留模型乙（k="+fmt(ks[1],0)+"）"]);
   opts.push(["none","两条都删，另造一条"]);
-  h+='<h3>删模型</h3>'+chipRow("q2.keep",q.keep,opts);
+  h+='<h3>最后保留</h3>'+chipRow("q2.keep",q.keep,opts);
+  h+='<h3>剩下的候选，是否已经唯一？</h3>'+chipRow("q2.unique",q.unique,
+   [["all","全部唯一，连顺逆方向都定了"],
+    ["none","高度曲线也还没定"],
+    ["heightOnly","高度曲线已定，但顺逆方向仍未定"]]);
   h+='<h3>t=6 是转了多少？</h3>'+chipRow("q2.half",q.half,
    [["full","整圈"],["quarter","四分之一圈"],["half","半圈"]]);
   h+='<div class="inrow"><span>完整一圈用时 =</span>'+txtInput("q2.period",q.period,100)
@@ -673,9 +853,9 @@ function panelQ2(){ const q=S.q2, ks=modelKs();
   h+=symBar();
   h+='<div class="inrow"><button class="btn primary" data-act="q2-check">提交检验（还差见上方进度）</button></div>';
  }
- if(S.done.q2) h+='<div class="feedback info show">结论：首次最高删掉快模型，'
-  +'半圈 6 min 故周期 12 min；高度记录定不了顺逆方向。</div>';
- h+=fbHTML()+hintHTML(q.phase===0?"q2a":"q2b");
+ if(S.done.q2) h+='<div class="feedback info show">结论：照片实测划去不合格模型，'
+  +'首次最高定下高度曲线，半圈 6 min 故周期 12 min；顺逆方向仍定不了。</div>';
+ h+=fbHTML()+hintHTML(q.phase===2?"q2b":"q2a");
  return h; }
 function panelQ3(){ const q=S.q3;
  let h='<h2>实验三 拍摄窗口</h2>'+progressHTML("q3");
@@ -695,6 +875,10 @@ function panelQ3(){ const q=S.q3;
    [["down","下行"],["up","上行"]]);
   h+='<h3>时段终点处座舱在</h3>'+chipRow("q3.dirR",q.dirR,
    [["up","上行"],["down","下行"]]);
+  h+='<h3>你核对过吗？</h3>'+chipRow("q3.replayClaim",q.replayClaim,
+   [["direct","我直接算的，没回放"],["replayed","我拖时间线回放核对过"]]);
+  h+='<div class="sub">直接算对可以不回放，但不会记成已回放；声称回放过，'
+   +'时间线要真的拖到两面旗附近。</div>';
   h+='<div class="inrow"><button class="btn small" data-act="q3-unlock">改旗重画</button>'
    +'<button class="btn primary" data-act="q3-check">提交检验（还差见上方进度）</button></div>';
  } else {
@@ -710,34 +894,46 @@ function panelQ3(){ const q=S.q3;
  }
  if(S.done.q3) h+='<div class="feedback info show">结论：h≥14 的时段 [4, 8]，'
   +'恰好 14 在 t=4 上行、t=8 下行；h&gt;14 为 (4, 8)，端点空心。</div>';
- h+=fbHTML()+hintHTML("q3");
+ h+=fbHTML()+hintHTML(q.phase===2?"q3b":"q3a");
  return h; }
-function panelQ4(){ const q=S.q4, n=countQ(q.q,q.closed);
+function panelQ4(){ const q=S.q4;
  let h='<h2>实验四 条件连续变</h2>'+progressHTML("q4");
- h+='<div class="task"><p>设备只在 [2, 8) min 开机（右端 t=8 不取）。拖目标高度 q，'
-  +'研究 h=q 在开机窗口内的合法时刻数：先选你判断的个数，再保存帧插旗。'
-  +'个数不同的情形与临界高度都要保存到，帧齐后写分类。</p></div>';
+ h+='<div class="task"><p>设备只在 '+(q.closed?"[2, 8]":"[2, 8)")
+  +' min 开机'+(q.closed?"":"（右端 t=8 不取）")
+  +'。拖目标高度 q，点图上的交点，点出你认的合法交点；若认为一个也没有，'
+  +'选「没有合法交点」。锁定后才比对，比对通过才能保存帧。'
+  +'情形不同的 q 与临界高度都要保存到，帧齐后在空白 q 轴上插界标分类。</p></div>';
  h+='<div class="sub">当前 q = '+fmt(q.q)+' m，窗口 '+(q.closed?"[2, 8]":"[2, 8)")
-  +' 内合法时刻 '+n+' 个。已保存 '+q.frames.length+' 帧。</div>';
+  +'。已保存 '+q.frames.length+' 帧。'
+  +(q.lockState==="correct"?"当前 q 已锁定比对通过，可以保存帧。"
+    :q.lockState==="wrong"?"当前 q 已锁定但比对未通过，先判断错在哪。"
+    :"当前 q 还没锁定：先点交点或选没有。")+'</div>';
  h+=paramSlider("q4.q",q.q,"q",0,20,0.01,false);
- h+='<h3>当前 q 的合法时刻数是</h3>'+chipRow("q4.countPick",q.countPick,
-  [["2","2 个"],["0","0 个"],["1","1 个"]]);
- h+='<div class="inrow"><button class="btn" data-act="q4-save">保存当前帧</button></div>';
+ h+='<div class="inrow"><button class="btn'+(q.nonePick?" sel":"")
+  +'" data-act="q4-none">没有合法交点</button>'
+  +'<button class="btn primary" data-act="q4-lock">锁定我的判断</button></div>';
+ if(q.lockState==="wrong"){
+  h+='<h3>先判断：刚才错在哪？</h3>'+chipRow("q4.diag",q.diag,
+   [["outside","多选了窗口外的交点"],["missed","漏选了窗口内的交点"],
+    ["openend","多选了开端点上的交点"],["noneWrong","误判没有合法交点"]]);
+  h+='<div class="inrow"><button class="btn" data-act="q4-diag">确认判断后改选</button></div>'; }
+ if(q.lockState==="correct"&&!q.closed)
+  h+='<div class="inrow"><button class="btn" data-act="q4-save">保存当前帧</button></div>';
+ if(q.lockState==="correct"&&q.closed)
+  h+='<div class="inrow"><button class="btn" data-act="q4-saveClosed">保存改闭帧</button></div>';
  h+=frameButtons(q.frames,fr=>"q="+fmt(fr.v),"q4-delFrame");
- if(q4CatsDone(q.frames)){
-  h+='<h3>写分类：[2, 8) 内 h=q 的合法时刻数</h3>';
-  h+=countTable(classRows("q4",q));
+ if(q4CatsDone(q.frames)&&!S.stepsDone["q4:0"]){
+  h+='<h3>在空白 q 轴上插界标，标次数：[2, 8) 内 h=q 的合法时刻数</h3>';
+  h+=axisHTML("q4",q,true);
   h+='<div class="inrow"><button class="btn primary" data-act="q4-check">提交分类（还差见上方进度）</button></div>';
  }
  if(S.stepsDone["q4:0"]){
   h+='<h3>改闭端与视口</h3>';
   h+='<div class="task"><p>把右端改闭，窗口变 [2, 8]。拖 q 到受影响的临界高度，'
-   +'选合法时刻数并保存改闭后的帧。再判断：若只显示到第 6 分钟，后半段是否真的消失？</p></div>';
+   +'重新点出你认的合法交点，锁定比对后保存改闭帧。'
+   +'再判断：若只显示到第 6 分钟，后半段是否真的消失？</p></div>';
   h+='<div class="inrow"><button class="btn small" data-act="q4-toggleClosed">'
    +(q.closed?"改回半开窗 [2, 8)":"右端改闭 [2, 8]")+'</button></div>';
-  h+='<h3>改闭后当前 q 的合法时刻数是</h3>'+chipRow("q4.closedCount",q.closedCount,
-   [["1","1 个"],["2","2 个"],["0","0 个"]]);
-  h+='<div class="inrow"><button class="btn" data-act="q4-saveClosed">保存改闭帧</button></div>';
   h+='<div class="sub">'+(q.closedFrame?"已保存改闭帧。":"还没有保存改闭帧。")+'</div>';
   h+='<h3>只显示到第 6 分钟，后半段</h3>'+chipRow("q4.viewport",q.viewport,
    [["gone","真的消失，解数随之改变"],
@@ -750,37 +946,49 @@ function panelQ4(){ const q=S.q4, n=countQ(q.q,q.closed);
   +'缩视口不改定义域。</div>';
  h+=fbHTML()+hintHTML(S.stepsDone["q4:0"]?"q4b":"q4a");
  return h; }
-function panelQ5(){ const q=S.q5;
+function q5DirRows(flags,dirs,prefix){
+ const base=[["up","上行"],["down","下行"],["min","最低点"],["max","最高点"]];
+ let h="";
+ flags.forEach((t,i)=>{
+  const d=dirs[t]||{a:"",b:""};
+  const rot=arr=>arr.slice(i%4).concat(arr.slice(0,i%4));
+  h+='<h3>t='+fmt(t,1)+' 时</h3>';
+  h+='<div class="sub">第一轮（周期 12 min）：</div>'
+   +chipRow(prefix+"."+t+".a",d.a,rot(base));
+  h+='<div class="sub">第二轮：</div>'
+   +chipRow(prefix+"."+t+".b",d.b,rot(base.slice().reverse())); });
+ return h; }
+function panelQ5(){ const q=S.q5, st=q.stage;
  let h='<h2>实验五 深挖 · 第二轮同高</h2>'+progressHTML("q5");
- if(!q.locked){
-  h+='<div class="task"><p>第二轮：同轮心、同半径，周期 6 min，同时从最低点开始。'
+ const period=st===0?6:4, flags=st===0?q.flags:q.flags2,
+  locked=st===0?q.locked:q.locked2, dirs=st===0?q.dirs:q.dirs2;
+ if(!locked){
+  h+='<div class="task"><p>'+(st===0?"第二轮":"独立重验：第二轮换周期")
+   +'：同轮心、同半径，周期 '+period+' min，同时从最低点开始。'
    +'第一轮曲线已画，第二轮先收起。在 [0, 12) 内点图插旗，标出两轮高度相同的'
-   +'全部时刻（按 0.5 min 吸附），锁定后显示第二轮曲线核对。</p></div>';
-  h+='<div class="sub">已插旗：'+(q.flags.length?q.flags.map(t=>"t="+fmt(t,1)).join("、"):"无")+'。</div>';
+   +'全部时刻（按 0.5 min 吸附，12 不取），锁定后叠第二轮曲线自行核对。</p></div>';
+  h+='<div class="sub">已插旗：'+(flags.length?flags.map(t=>"t="+fmt(t,1)).join("、"):"无")+'。</div>';
   h+='<div class="inrow"><button class="btn small" data-act="q5-clear">清除旗</button>'
    +'<button class="btn primary" data-act="q5-lock">锁定同高时刻</button></div>';
  } else {
-  h+='<div class="task"><p>第二轮曲线已显示。同高是否同方向？逐个时刻判断'
-   +'两轮各自的升降。</p></div>';
-  const opts=[["up","同升"],["down","同降"],["opp","一升一降"],["min","共同最低"]];
-  h+='<h3>t=0 时</h3>'+chipRow("q5.dir0",q.dir0,opts);
-  h+='<h3>t=4 时</h3>'+chipRow("q5.dir4",q.dir4,
-   [["up","同升"],["min","共同最低"],["opp","一升一降"],["down","同降"]]);
-  h+='<h3>t=8 时</h3>'+chipRow("q5.dir8",q.dir8,
-   [["down","同降"],["up","同升"],["min","共同最低"],["opp","一升一降"]]);
-  h+='<div class="inrow"><button class="btn small" data-act="q5-unlock">改旗重标</button>'
-   +'<button class="btn primary" data-act="q5-check">提交检验（还差见上方进度）</button></div>';
+  h+='<div class="task"><p>第二轮曲线已叠上（紫虚线），自行对照你插的旗。'
+   +'同高是否同方向？对你标的每个时刻，分别判断两轮各自的升降。</p></div>';
+  h+=q5DirRows(flags,dirs,st===0?"q5.dirs":"q5.dirs2");
+  h+='<div class="inrow"><button class="btn small" data-act="q5-unlock">改旗重标（修正另记）</button>'
+   +'<button class="btn primary" data-act="'
+   +(st===0?"q5-check":"q5-check2")+'">提交检验（还差见上方进度）</button></div>';
  }
- if(S.done.q5) h+='<div class="feedback info show">结论：同高时刻 t=0、4、8；'
-  +'0 为共同最低，4 与 8 一升一降，同高不同方向。</div>';
- h+=fbHTML()+hintHTML("q5");
+ if(S.done.q5) h+='<div class="feedback info show">结论：周期 6 时同高时刻 t=0、4、8，'
+  +'0 为共同最低，4 与 8 两轮方向相反；换周期后独立重验也通过。</div>';
+ h+=fbHTML()+hintHTML(st===0?"q5":"q5b");
  return h; }
 function panelQ6(){ const q=S.q6;
  let h='<h2>实验六 出口</h2>'+progressHTML("q6");
  if(q.stage===0){
   h+='<div class="task"><p>出口 A：参照已收起。只给记录：最低 2 m、最高 18 m、'
-   +'t=0 在最低处、t=6 min 第一次到最高处。逐点复画一个周期（t 在 [0, 12]），'
-   +'标 h=14 两次的方向，再画 [2, 8) 内 h=q 解数分类。两份作品一起提交。</p></div>';
+   +'t=0 在最低处、t=6 min 第一次到最高处。逐点复画一个周期（t 在 [0, 12]，'
+   +'两端都要落实点），标 h=14 两次的方向，再换新窗口 (2, 8]：'
+   +'在空白 q 轴上插界标，标 h=q 合法时刻数分类。两份作品一起提交。</p></div>';
   h+='<div class="sub">已落 '+q.pts.length+' 点。</div>'+drawGuide("0.5 min");
   h+='<div class="inrow"><button class="btn small" data-act="q6-clearA">清空复画</button>'
    +'<button class="btn small" data-act="q6-undoA">撤销一点</button></div>';
@@ -788,8 +996,8 @@ function panelQ6(){ const q=S.q6;
    [["down","下行"],["up","上行"]]);
   h+='<h3>h=14 第二次（较晚）时座舱在</h3>'+chipRow("q6.dirR",q.dirR,
    [["up","上行"],["down","下行"]]);
-  h+='<h3>[2, 8) 内 h=q 的合法时刻数分类</h3>';
-  h+=countTable(classRows("q6",q));
+  h+='<h3>新窗口 (2, 8] 内 h=q 的合法时刻数分类（空白 q 轴）</h3>';
+  h+=axisHTML("q6",q,false);
   h+=symBar();
   h+='<div class="inrow"><button class="btn primary" data-act="q6-checkA">提交 A（还差见上方进度）</button></div>';
  } else if(q.stage===1){
@@ -807,7 +1015,8 @@ function panelQ6(){ const q=S.q6;
   h+=symBar();
   h+='<div class="inrow"><button class="btn primary" data-act="q6-checkB">提交 B（还差见上方进度）</button></div>';
  } else {
-  h+='<div class="feedback good show">出口完成：A 复画与分类、B 浮标恰一次都对。'
+  h+='<div class="feedback good show">出口完成：A 复画与新窗口分类、B 浮标恰一次都对。'
+   +'图上保留你的浮标作品（横轴 t / s、纵轴 3、5、7）。'
    +'复测到期时间已排：隔日一次、隔周一次。</div>';
  }
  if(!S.done.q6)
@@ -835,9 +1044,11 @@ function panelRT(){ const q=S.rt;
   h+='<div class="inrow"><button class="btn primary" data-act="rt-check0">提交隔日（还差见上方进度）</button></div>';
  } else if(q.stage===1){
   h+='<div class="task"><p>隔周：陌生装置只给相邻谷 (1, −2)、峰 (4, 6)，'
-   +'时间单位秒。逐点复原一个周期（t 在 [1, 7]），填中心、振幅、周期与模型，'
-   +'找 [1, 7) 内高度 2 的全部时刻。再删掉“相邻”：亲手造第二条也过这两点的'
-   +'曲线，填它的倍数 k（k=1 是刚复原的那条）。</p></div>';
+   +'时间单位秒。以下假设它做单一匀速圆周运动、高度是正弦型函数'
+   +'（只给峰谷的普通装置定不了波形）。逐点复原一个周期（t 在 [1, 7]，'
+   +'两端都要落实点），填中心、振幅、周期与模型，找 [1, 7) 内高度 2 的全部时刻。'
+   +'再删掉“相邻”：亲手造第二条也过这两点的曲线，填倍数 k（k=1 是刚复原的那条），'
+   +'并在图上落一个见证点把两条曲线分开。</p></div>';
   h+='<div class="sub">已落 '+q.pts7.length+' 点。</div>'+drawGuide("0.5 s");
   h+='<div class="inrow"><button class="btn small" data-act="rt-clear7">清空复画</button>'
    +'<button class="btn small" data-act="rt-undo7">撤销一点</button></div>';
@@ -852,11 +1063,24 @@ function panelRT(){ const q=S.rt;
    +txtInput("rt.times",q.times,160)+'<span>s（多个用逗号隔开）</span></div>';
   h+='<div class="inrow"><span>删“相邻”后第二条的倍数 k =</span>'
    +txtInput("rt.k2",q.k2,90)+'</div>';
+  h+='<h3>见证点：落一个两条曲线高度不同的点</h3>';
+  h+='<div class="sub">紫虚线是第二条曲线。切到见证点模式后点图落点'
+   +'（落在第二条曲线上、且该时刻两条高度不同），再判断哪条更高、'
+   +'并解释原两点为什么仍同时吻合。'
+   +(q.witPt?"已落见证点 ("+fmt(q.witPt[0],1)+", "+fmt(q.witPt[1])+")。":"还没有见证点。")+'</div>';
+  h+='<div class="inrow"><button class="btn small" data-act="rt-toggleWit">'
+   +(q.witMode?"当前：见证点模式（点图落见证点）":"当前：落点模式（点图画第一条）")+'</button></div>';
+  h+='<h3>见证时刻哪条更高？</h3>'+chipRow("rt.witJudge",q.witJudge,
+   [["first","第一条更高"],["same","一样高"],["second","第二条更高"]]);
+  h+='<h3>原两点 (1, −2)、(4, 6) 为什么两条都过？</h3>'+chipRow("rt.witWhy",q.witWhy,
+   [["samePeriod","两条周期相同"],
+    ["phase","两点处第二条的相位恰好多转整圈或半圈的奇数倍，余弦值相同"],
+    ["center","两条中心相同就必然过同两点"]]);
   h+=symBar();
   h+='<div class="inrow"><button class="btn primary" data-act="rt-check1">提交隔周（还差见上方进度）</button></div>';
  } else {
   h+='<div class="feedback good show">复测完成：最高处开表与陌生装置复原都对，'
-   +'信息充分性也验过了。</div>';
+   +'见证点把第二条曲线分开了。图上保留你的隔周作品（横轴 t / s、纵轴 −2、2、6）。</div>';
  }
  if(!S.done.rt)
   h+='<div class="inrow"><button class="btn small" data-act="rt-abandon">放弃本次复测（清空本次作品，回到出口页）</button></div>';
@@ -864,14 +1088,27 @@ function panelRT(){ const q=S.rt;
  return h; }
 const PANELS={q1:panelQ1,q2:panelQ2,q3:panelQ3,q4:panelQ4,q5:panelQ5,q6:panelQ6,rt:panelRT};
 function notesHTML(){
+ const ks=modelKs();
+ const flagTxt=a=>a&&a.length?a.map(t=>"t="+fmt(t,1)).join("、"):"无";
  const lines={
-  q1:S.done.q1?"实验一：两条快慢不同的曲线都符合记录，模型不唯一。":"实验一：待完成",
-  q2:S.done.q2?"实验二：区分时刻选读数不同处，首次最高定周期。":"实验二：待完成",
-  q3:S.done.q3?"实验三：拍摄窗口端点开闭看门槛严格与否。":"实验三：待完成",
-  q4:S.done.q4?"实验四：窗口内根数分类，临界与端点单独判。":"实验四：待完成",
-  q5:S.done.q5?"实验五：同高时刻逐个判方向。":"实验五：待完成",
-  q6:S.done.q6?"实验六：出口复画分类与浮标重判完成。":"实验六：待完成",
-  rt:S.done.rt?"复测：最高处开表与陌生装置复原完成。":"复测：待完成"};
+  q1:S.done.q1?"实验一：模型甲 k="+(ks[0]!=null?fmt(ks[0],0):"?")
+    +"、模型乙 k="+(ks[1]!=null?fmt(ks[1],0):"?")
+    +"，两条快慢不同的曲线都符合记录，模型不唯一。":"实验一：待完成",
+  q2:S.done.q2?"实验二：照片在 t="+fmt(S.q2.photoT)+" min 实测 "
+    +fmt(S.q2.photoH)+" m，据此划去不合格模型；首次最高定高度曲线，顺逆未定。"
+    :"实验二：待完成",
+  q3:S.done.q3?"实验三：首猜时段旗 "+flagTxt(S.q3.firstFlags)
+    +"，修正后 "+flagTxt(S.q3.flags)
+    +"；"+(S.q3.replayClaim==="replayed"?"已拖时间线回放核对。":"直接算得，未回放。")
+    +"门槛严格与否决定端点开闭。":"实验三：待完成",
+  q4:S.done.q4?"实验四：空白 q 轴界标 "+S.q4.markers.map(m=>fmt(m,1)).join("、")
+    +"，窗口内根数分类与改闭判断完成。":"实验四：待完成",
+  q5:S.done.q5?"实验五：首猜同高旗 "+flagTxt(S.q5.firstFlags)
+    +"，修正后 "+flagTxt(S.q5.flags)
+    +"；换周期首猜 "+flagTxt(S.q5.firstFlags2)
+    +"，修正后 "+flagTxt(S.q5.flags2)+"，两轮方向分别判。":"实验五：待完成",
+  q6:S.done.q6?"实验六：出口复画、新窗口 (2, 8] 分类与浮标重判完成。":"实验六：待完成",
+  rt:S.done.rt?"复测：最高处开表、陌生装置复原与见证点完成。":"复测：待完成"};
  return EXPS.map(e=>"<p>"+esc(lines[e.id])+"</p>").join("")
   +(S.legacyPending?"<p>旧记录缺少逐步证据，待补验。</p>":""); }
 function render(){
@@ -897,15 +1134,18 @@ function onEdit(path){
  if(path.startsWith("q1.")){ revoke("q1",0); revoke("q2",0); revoke("q2",1);
   if(path==="q1.kA"||path==="q1.dirA") S.q1.savedA=false;
   if(path==="q1.kB"||path==="q1.dirB") S.q1.savedB=false;
-  if(S.q2.phase===1&&path.startsWith("q1.k")) S.q2.phase=0;
+  if(path.startsWith("q1.k")){ S.q2.phase=0; S.q2.photoT=null; S.q2.photoH=null;
+   S.q2.elimA=""; S.q2.elimB=""; S.q2.scaleCant=false; }
   return; }
- if(path.startsWith("q2.")){ revoke("q2",1); return; }
+ if(path.startsWith("q2.")){ revoke("q2",2); return; }
  if(path==="q3.flags"){ revoke("q3",0); revoke("q3",1); return; }
  if(path.startsWith("q3.")){ revoke("q3",path==="q3.flags2"||path.startsWith("q3.end")?1:0);
   if(path==="q3.dirL"||path==="q3.dirR") revoke("q3",0); return; }
- if(path.startsWith("q4.")){ if(["q4.closedCount","q4.viewport"].includes(path)) revoke("q4",1);
+ if(path.startsWith("q4.")){ if(path==="q4.viewport") revoke("q4",1);
+  else if(path==="q4.diag") return;
   else revoke("q4",0); return; }
- if(path.startsWith("q5.")){ revoke("q5",0); revoke("q5",1); return; }
+ if(path.startsWith("q5.")){ revoke("q5",S.q5.stage===1?1:0);
+  if(path==="q5.flags"||path==="q5.flags2") revoke("q5",1); return; }
  if(path.startsWith("q6.")){ revoke("q6",S.q6.stage===1?1:0); return; }
  if(path.startsWith("rt.")){ revoke("rt",S.rt.stage===1?1:0); return; } }
 </script>
@@ -934,7 +1174,14 @@ const ACTS={
   const step=Math.abs(d), cur=getPath(path);
   let v=Math.round((cur+d)/step)*step;
   v=Math.max(rg[0],Math.min(rg[1],Math.round(v*100)/100));
-  setPath(path,v); onEdit(path); },
+  setPath(path,v); onEdit(path);
+  if(path==="q4.q") resetQ4Pick();
+  if(path==="q3.replay"&&!S.q3.replayVisited.includes(v)) S.q3.replayVisited.push(v); },
+ "axis-clear":arg=>{ const o=S[arg]; if(!o) return;
+  o.markers=[]; o.segCounts={}; onEdit(arg+".markers"); },
+ "axis-review":arg=>{ const i=arg.lastIndexOf(":"), v=parseFloat(arg.slice(i+1));
+  S.q4.q=Math.round(v*100)/100; resetQ4Pick();
+  fb("info","已把 q 拖到 "+fmt(S.q4.q)+" m 回看这段的水平线，重新点交点锁定。"); },
  "q1-saveA":()=>saveModel("A"), "q1-saveB":()=>saveModel("B"),
  "q1-check":()=>{ const q=S.q1;
   const err=exactErr([parseExact(q.center),parseExact(q.radius)],[10,8],
@@ -949,19 +1196,43 @@ const ACTS={
     :"，是同一条曲线。改一条的倍数 k，让快慢不同。")); return; }
   markDone("q1",0);
   fb("good","对：轮心与半径对，两条快慢不同的曲线都符合记录，保存了两份不同预测。"); },
- "q2-compare":()=>{ const q=S.q2, ks=modelKs();
-  if(ks[0]==null||ks[1]==null){
-   fb("bad","先保存两个模型，再选区分时刻。"); return; }
-  const a=hModel(ks[0],q.t), b=hModel(ks[1],q.t);
-  if(Math.abs(a-b)<0.05){
-   fb("bad","t="+fmt(q.t,1)+" 时两模型读数都是 "+fmt(a)
-    +" m，相同读数区分不了两个模型。换一个读数不同的时刻。"); return; }
-  q.phase=1; markDone("q2",0);
-  fb("next","这个时刻有用：t="+fmt(q.t,1)+" 时甲 "+fmt(a)+" m、乙 "+fmt(b)
-   +" m，读数不同。现在看新记录。"); },
+ "q2-scaleCant":()=>{ const q=S.q2, ks=modelKs();
+  if(ks[0]==null||ks[1]==null){ fb("bad","先保存两个模型，再判断时间尺。"); return; }
+  let distinguishable=false;
+  for(let n=1;n<=59;n++){ const t=n/10;
+   if(Math.abs(hModel(ks[0],t)-hModel(ks[1],t))>0.02){ distinguishable=true; break; } }
+  if(distinguishable){
+   fb("bad","这把时间尺分得出：0.1 min 一档里存在两模型读数不同的时刻，继续找，别急着换精度。");
+   return; }
+  q.scaleCant=true;
+  fb("next","判断对：这把 0.1 min 的尺上每个时刻两模型都同高，分不出。"
+   +"改取样精度，输入分数时刻拍照。"); },
+ "q2-photo":()=>takePhoto(S.q2.t),
+ "q2-photoExact":()=>{ const v=parseExact(S.q2.exactT);
+  if(v==null){ fb("bad","先填完：分数时刻要写。"); return; }
+  if(isNaN(v)){ fb("bad","格式不对：时刻用分数或小数写。"); return; }
+  if(!(v>0&&v<6)){ fb("bad","时刻须在 0 与 6 min 之间，重新选。"); return; }
+  takePhoto(Math.round(v*10000)/10000); },
+ "q2-elim":()=>{ const q=S.q2, ks=modelKs();
+  if(q.phase!==1||q.photoT==null){ fb("bad","先拍照，收到实测高度再划去。"); return; }
+  if(!q.elimA||!q.elimB){ fb("bad","先选完：两个模型保留还是划去都要选。"); return; }
+  const matchA=Math.abs(hModel(ks[0],q.photoT)-q.photoH)<=0.04;
+  const matchB=Math.abs(hModel(ks[1],q.photoT)-q.photoH)<=0.04;
+  if(matchA&&matchB){
+   q.phase=0; q.photoT=null; q.photoH=null; q.elimA=""; q.elimB="";
+   fb("bad","这张照片分不开：两个模型预测都与实测对得上，一个也划不掉。换一个时刻重拍。");
+   return; }
+  const wantA=matchA?"keep":"delete", wantB=matchB?"keep":"delete";
+  if(q.elimA!==wantA||q.elimB!==wantB){
+   fb("bad","划错了：逐个对照预测与实测 "+fmt(q.photoH)
+    +" m——对得上的保留，对不上的划去。"); return; }
+  markDone("q2",0); markDone("q2",1); q.phase=2;
+  fb("next",(!matchA&&!matchB)
+   ?"两个模型都与实测对不上，都划去了。现在看新记录，另造一条。"
+   :"按照片划去了不合格模型。现在看新记录。"); },
  "q2-check":()=>{ const q=S.q2, ks=modelKs();
-  if(!q.keep||!q.half||!q.dirJudge){
-   fb("bad","先选完：删模型、半圈判断、方向判断都要选。"); return; }
+  if(!q.keep||!q.half||!q.dirJudge||!q.unique){
+   fb("bad","先选完：删模型、唯一性、半圈判断、方向判断都要选。"); return; }
   const err=exactErr([parseExact(q.period)],[12],["完整一圈用时 "],0.001);
   if(err){ fb("bad",err); return; }
   const keepOk=(ks[0]===1&&ks[1]!==1&&q.keep==="A")
@@ -976,44 +1247,107 @@ const ACTS={
    fb("bad","半圈判断不对：从最低到最高是半圈，不是整圈。半圈 6 min，整圈随之定。"); return; }
   if(q.dirJudge!=="cannot"){
    fb("bad","方向判断不对：顺时针与逆时针的高度随时间完全相同，高度记录定不了顺逆。"); return; }
-  markDone("q2",1);
-  fb("good","对：删掉不合格模型，半圈 6 min 故周期 12 min，方向仍定不了。"); },
+  if(q.unique!=="heightOnly"){
+   fb("bad",q.unique==="all"
+    ?"唯一性判断不对：高度曲线定了，但顺时针与逆时针高度相同，方向还没定。"
+    :"唯一性判断不对：首次最高已把高度曲线定下，没定的是顺逆方向。"); return; }
+  markDone("q2",2);
+  fb("good","对：删掉不合格模型，半圈 6 min 故周期 12 min，高度曲线唯一、方向仍定不了。"); },
  "q3-clear":()=>{ S.q3.flags=[]; S.q3.locked=false; onEdit("q3.flags"); },
  "q3-lock":()=>{ const q=S.q3;
   if(q.flags.length!==2){
    fb("bad","先插两面旗：可拍时段的起止时刻都要标，已插 "+q.flags.length+" 面。"); return; }
+  if(!q.firstFlags) q.firstFlags=[...q.flags];
   q.locked=true; q.phase=1;
   fb("info","时段已锁定，曲线已显示。拖时间线回放核对，再判方向。"); },
  "q3-unlock":()=>{ const q=S.q3; q.locked=false; q.phase=0; onEdit("q3.flags"); },
  "q3-check":()=>{ const q=S.q3;
   const err=flagsErr(q.flags,[4,8],"可拍时段");
-  if(err){ fb("bad",err); return; }
-  if(!q.dirL||!q.dirR){ fb("bad","先选完：两个恰好 14 m 时刻的方向都要选。"); return; }
+  if(err){
+   const wrong=q.flags.filter(t=>Math.abs(hWheel(t)-14)>1e-9);
+   if(q.flags.length===2&&wrong.length===2)
+    fb("bad","两面旗都错：你旗上的高度分别是 "
+     +q.flags.map(t=>"t="+fmt(t,1)+" 时 h="+fmt(hWheel(t))+" m").join("、")
+     +"，都不是 14 m。先核对自己旗上的高度，再重新解 h≥14。");
+   else if(q.flags.length===2&&wrong.length===1)
+    fb("bad","一面旗错：t="+fmt(wrong[0],1)+" 时 h="+fmt(hWheel(wrong[0]))
+     +" m，不是 14 m；另一面旗对。改掉错旗。");
+   else fb("bad",err);
+   return; }
+  if(!q.dirL||!q.dirR||!q.replayClaim){
+   fb("bad","先选完：两个方向与核对方式都要选。"); return; }
   if(q.dirL!=="up"||q.dirR!=="down"){
-   fb("bad","方向判断不对：t=4 在去最高路上、t=8 在回最低路上，逐个看回放。"); return; }
+   fb("bad","方向判断不对：时段起点在去最高路上、终点在回最低路上，逐个看回放。"); return; }
+  if(q.replayClaim==="replayed"){
+   const nearFlag=t=>q.replayVisited.some(v=>Math.abs(v-t)<=0.2);
+   if(!(nearFlag(q.flags[0])&&nearFlag(q.flags[1]))){
+    fb("bad","回放证据不够：时间线还没拖到两面旗附近，不能记成已回放。"
+     +"真的拖过去核对，或改选直接算的。"); return; } }
   markDone("q3",0); q.phase=2;
-  fb("good","对：时段 [4, 8]，恰好 14 在 t=4 上行、t=8 下行。再改严格门槛。"); },
+  fb("good","对：时段 [4, 8]，恰好 14 在起点上行、终点下行"
+   +(q.replayClaim==="replayed"?"，回放核对已记录。":"，直接算得、未记回放。")
+   +"再改严格门槛。"); },
  "q3-clear2":()=>{ S.q3.flags2=[]; onEdit("q3.flags2"); },
  "q3-check2":()=>{ const q=S.q3;
   const err=flagsErr(q.flags2,[4,8],"严格门槛时段");
-  if(err){ fb("bad",err); return; }
+  if(err){
+   const wrong=q.flags2.filter(t=>Math.abs(hWheel(t)-14)>1e-9);
+   if(q.flags2.length===2&&wrong.length===2)
+    fb("bad","两面旗都错：你旗上的高度分别是 "
+     +q.flags2.map(t=>"t="+fmt(t,1)+" 时 h="+fmt(hWheel(t))+" m").join("、")
+     +"，都不是 14 m。先核对自己旗上的高度。");
+   else if(q.flags2.length===2&&wrong.length===1)
+    fb("bad","一面旗错：t="+fmt(wrong[0],1)+" 时 h="+fmt(hWheel(wrong[0]))
+     +" m，不是 14 m；另一面旗对。");
+   else fb("bad",err);
+   return; }
   if(!q.endL||!q.endR){ fb("bad","先选完：两个端点取不取都要选。"); return; }
   if(q.endL!=="open"||q.endR!=="open"){
    fb("bad","端点开闭不对：h>14 严格大于，恰好 14 的端点不取，应为空心。"); return; }
   markDone("q3",1);
   fb("good","对：h>14 的时段 (4, 8)，两端空心不取。"); },
+ "q4-none":()=>{ const q=S.q4;
+  if(q.lockState==="wrong"){ fb("bad","先判断刚才错在哪，确认后再改选。"); return; }
+  q.nonePick=!q.nonePick; if(q.nonePick) q.picked=[];
+  if(q.lockState==="correct") q.lockState=""; },
+ "q4-lock":()=>{ const q=S.q4;
+  const legal=rootsWheel(q.q,2,8,q.closed);
+  const picked=[...q.picked].sort((a,b)=>a-b);
+  if(!picked.length&&!q.nonePick){
+   fb("bad","先点交点或选「没有合法交点」，再锁定。"); return; }
+  if(!q.firstPick) q.firstPick=[...picked];
+  const okPick=q.nonePick?legal.length===0
+   :(picked.length===legal.length&&picked.every((t,i)=>Math.abs(t-legal[i])<1e-6));
+  if(okPick){ q.lockState="correct"; q.diag="";
+   fb("good","锁定比对通过：q="+fmt(q.q)+" m 时窗口 "
+    +(q.closed?"[2, 8]":"[2, 8)")+" 内合法时刻 "+legal.length
+    +" 个。可以保存帧。"); return; }
+  q.lockState="wrong";
+  fb("bad","锁定比对未通过。先判断错在哪：多选了窗外、开端点，还是漏选了窗内交点？"); },
+ "q4-diag":()=>{ const q=S.q4;
+  if(q.lockState!=="wrong") return;
+  if(!q.diag){ fb("bad","先判断刚才错在哪。"); return; }
+  const legal=rootsWheel(q.q,2,8,q.closed);
+  const picked=q.picked;
+  let want;
+  if(q.nonePick&&legal.length) want="noneWrong";
+  else if(picked.some(t=>Math.abs(t-8)<1e-6)&&!q.closed) want="openend";
+  else if(picked.some(t=>t<2-1e-9||t>8+1e-9)) want="outside";
+  else want="missed";
+  if(q.diag!==want){
+   fb("bad","这个判断对不上：对照窗口 "+(q.closed?"[2, 8]":"[2, 8)")
+    +" 与你点的交点位置再想想，错在哪一类？"); return; }
+  q.lockState=""; q.diag=""; q.picked=[]; q.nonePick=false;
+  fb("info","判断对了。现在改选交点，重新锁定。"); },
  "q4-save":()=>{ const q=S.q4;
   if(q.closed){ fb("bad","现在是改闭窗：先改回半开窗 [2, 8) 再保存分类帧。"); return; }
-  if(!q.countPick){ fb("bad","先选完：当前 q 的合法时刻数是几个？"); return; }
-  const n=countQ(q.q,false);
-  if(parseInt(q.countPick,10)!==n){
-   fb("bad","个数判断不对：q="+fmt(q.q)+" 时窗口 [2, 8) 内橙点 "+n
-    +" 个，空心点在窗口外不合法。数清再保存。"); return; }
-  const v=Math.round(q.q*100)/100;
+  if(q.lockState!=="correct"){
+   fb("bad","先点交点锁定比对，通过后才能保存帧。"); return; }
+  const v=Math.round(q.q*100)/100, n=countQ(q.q,false);
   if(q.frames.some(fr=>Math.abs(fr.v-v)<1e-9)){
    fb("bad","这一帧已经保存过，同帧不算新证据。拖到别的 q。"); return; }
   q.frames.push({v,kind:q4Kind(v)});
-  fb("info","已保存帧：q="+fmt(v)+"，合法时刻 "+n+" 个。继续拖 q 找其他情形，临界高度恰好拖到。"); },
+  fb("good","已保存帧：q="+fmt(v)+"，合法时刻 "+n+" 个。继续拖 q 找其他情形，临界高度恰好拖到。"); },
  "q4-delFrame":arg=>{ delFrame(S.q4.frames,arg); revoke("q4",0); revoke("q4",1); },
  "q4-check":()=>{ const q=S.q4;
   if(!q4CatsDone(q.frames)){
@@ -1023,22 +1357,19 @@ const ACTS={
     ["above","18 以上"]].filter(x=>!k.has(x)).map(x=>x[1]);
    fb("bad","保存的帧不够齐：还缺 "+miss.join("、")
     +" 的帧。临界高度要恰好拖到，近邻值不算临界帧。"); return; }
-  const err=countErr([q.cAbove,q.cMid,q.cHigh,q.cPeak],[0,1,2,1],
-   ["q<6 或 q>18 ","6≤q≤14 ","14<q<18 ","q=18 "]);
+  const err=axisErr(q,[0,1,1,1,2,1,0]);
   if(err){ fb("bad",err); return; }
   markDone("q4",0);
-  fb("good","对：分类与帧对上了，t=8 开端与 t=6 相切都处理了。再改闭端。"); },
- "q4-toggleClosed":()=>{ S.q4.closed=!S.q4.closed;
+  fb("good","对：界标与各段次数都对，孤立点单独标了。再改闭端。"); },
+ "q4-toggleClosed":()=>{ S.q4.closed=!S.q4.closed; resetQ4Pick();
   fb("info",S.q4.closed?"已改闭窗 [2, 8]：t=8 现在合法。"
    :"已改回半开窗 [2, 8)：t=8 不合法。"); },
  "q4-saveClosed":()=>{ const q=S.q4;
   if(!q.closed){ fb("bad","先把右端改闭 [2, 8]，再保存改闭帧。"); return; }
-  if(!q.closedCount){ fb("bad","先选完：改闭后当前 q 的合法时刻数是几个？"); return; }
   if(Math.abs(q.q-14)>1e-9){
-   fb("bad","当前 q="+fmt(q.q)+" 不是受改闭影响的临界高度。拖 q 恰好到临界值再保存，近邻不算。"); return; }
-  const n=countQ(q.q,true);
-  if(parseInt(q.closedCount,10)!==n){
-   fb("bad","个数判断不对：改闭后 q=14 在 t=4 与 t=8 两处取得，合法时刻 "+n+" 个。"); return; }
+   fb("bad","当前 q="+fmt(q.q)+" 不是受改闭影响的临界高度。拖 q 恰好到临界值再点交点锁定，近邻不算。"); return; }
+  if(q.lockState!=="correct"){
+   fb("bad","先在改闭窗里点出你认的合法交点，锁定比对通过后保存。"); return; }
   q.closedFrame=true;
   fb("info","已保存改闭帧：q=14.00，改闭后合法时刻 2 个，只多了 t=8。"); },
  "q4-check2":()=>{ const q=S.q4;
@@ -1049,36 +1380,35 @@ const ACTS={
    fb("bad","视口判断不对：只显示到第 6 分钟是缩视口，不是改定义域，后半段时刻仍合法。"); return; }
   markDone("q4",1);
   fb("good","对：改闭仅 q=14 多一次，缩视口不改定义域。"); },
- "q5-clear":()=>{ S.q5.flags=[]; S.q5.locked=false; onEdit("q5.flags"); },
- "q5-lock":()=>{ const q=S.q5;
-  if(!q.flags.length){ fb("bad","先插旗：标出你判断的同高时刻再锁定。"); return; }
-  q.locked=true;
-  fb("info","同高时刻已锁定，第二轮曲线已显示。逐个判方向。"); },
- "q5-unlock":()=>{ S.q5.locked=false; onEdit("q5.flags"); },
- "q5-check":()=>{ const q=S.q5;
-  const err=flagsErr(q.flags,[0,4,8],"同高时刻");
-  if(err){ fb("bad",err); return; }
-  if(!q.dir0||!q.dir4||!q.dir8){ fb("bad","先选完：三个时刻的方向都要选。"); return; }
-  if(q.dir0!=="min"){
-   fb("bad","t=0 判断不对：两轮同时从最低点开始，是共同最低。"); return; }
-  if(q.dir4!=="opp"||q.dir8!=="opp"){
-   fb("bad","方向判断不对：t=4 与 t=8 处一轮升、另一轮降，同高不同方向。"); return; }
-  markDone("q5",0); markDone("q5",1);
-  fb("good","对：同高时刻 0、4、8，0 共同最低，4 与 8 一升一降。"); },
+ "q5-clear":()=>{ const q=S.q5;
+  if(q.stage===0){ q.flags=[]; q.locked=false; onEdit("q5.flags"); }
+  else { q.flags2=[]; q.locked2=false; onEdit("q5.flags2"); } },
+ "q5-lock":()=>{ const q=S.q5, st=q.stage;
+  const flags=st===0?q.flags:q.flags2;
+  if(!flags.length){ fb("bad","先插旗：标出你判断的同高时刻再锁定。"); return; }
+  if(st===0){ if(!q.firstFlags) q.firstFlags=[...flags]; q.locked=true; }
+  else { if(!q.firstFlags2) q.firstFlags2=[...flags]; q.locked2=true; }
+  const dirs=st===0?q.dirs:q.dirs2;
+  flags.forEach(t=>{ if(!dirs[t]) dirs[t]={a:"",b:""}; });
+  fb("info","同高时刻已锁定，第二轮曲线已叠上。自行对照你插的旗，再逐个判两轮方向。"); },
+ "q5-unlock":()=>{ const q=S.q5;
+  if(q.stage===0){ q.locked=false; onEdit("q5.flags"); }
+  else { q.locked2=false; onEdit("q5.flags2"); } },
+ "q5-check":()=>q5Check(0),
+ "q5-check2":()=>q5Check(1),
  "q6-clearA":()=>{ S.q6.pts=[]; onEdit("q6.pts"); },
  "q6-undoA":()=>{ S.q6.pts.pop(); onEdit("q6.pts"); },
  "q6-checkA":()=>{ const q=S.q6;
   const err=waveErr(q.pts,hWheel,{minPts:13,tolY:0.9,maxGap:1.6,segTol:1.4,
-   xmin:0,xmax:12,edgeTol:0.6});
+   xmin:0,xmax:12,exactEdges:true});
   if(err){ fb("bad",err); return; }
   if(!q.dirL||!q.dirR){ fb("bad","先选完：h=14 两次的方向都要选。"); return; }
   if(q.dirL!=="up"||q.dirR!=="down"){
    fb("bad","方向判断不对：h=14 第一次在上行段、第二次在下行段。"); return; }
-  const e2=countErr([q.cAbove,q.cMid,q.cHigh,q.cPeak],[0,1,2,1],
-   ["q<6 或 q>18 ","6≤q≤14 ","14<q<18 ","q=18 "]);
+  const e2=axisErr(q,[0,0,1,2,2,1,0]);
   if(e2){ fb("bad",e2); return; }
   markDone("q6",0); q.stage=1;
-  fb("good","A 通过：复画贴合，方向与分类都对。下一步 B 浮标。"); },
+  fb("good","A 通过：复画两端齐全，方向与新窗口 (2, 8] 分类都对。下一步 B 浮标。"); },
  "q6-clearB":()=>{ S.q6.ptsB=[]; onEdit("q6.ptsB"); },
  "q6-undoB":()=>{ S.q6.ptsB.pop(); onEdit("q6.ptsB"); },
  "q6-checkB":()=>{ const q=S.q6;
@@ -1090,9 +1420,13 @@ const ACTS={
   if(err){ fb("bad",err); return; }
   const kind=buoySetKind(q.setV);
   if(kind==null){ fb("bad","先填完：恰一次的高度集合要写。"); return; }
-  if(Number.isNaN(kind)){ fb("bad","格式不对：集合用 { } 与区间写法，符号键盘里有 ∪。"); return; }
+  if(Number.isNaN(kind)){ fb("bad","格式不对：用 { } 与区间写法，符号键盘里有 ∪。"); return; }
   if(kind==="closed"){
-   fb("bad","集合端点照抄了闭端：[0, 6) 内高度 5 达到两次、高度 7 在 t=6 取不到，端点开闭重新判。"); return; }
+   fb("bad","集合端点不对：含了不该含的端点高度。[0, 6) 内逐个高度数次数，端点开闭重新判。"); return; }
+  if(kind==="missing3"){
+   fb("bad","集合漏了孤立高度：谷值高度在短窗内恰好达到一次，要单独写进集合。"); return; }
+  if(kind==="extra"){
+   fb("bad","集合多收了高度：有高度在短窗内达不到或达到不止一次，逐个高度重新数。"); return; }
   if(kind!=="ok"){
    fb("bad","集合与短窗对不上：逐个高度在 [0, 6) 内数次数，谷值与峰值附近单独判。"); return; }
   const e2=countErr([q.count5],[2],["高度 5 达到次数 "]);
@@ -1104,6 +1438,8 @@ const ACTS={
   fb("good","出口完成：浮标复画贴合，恰一次集合与单位都对。"); },
  "q6-abandon":()=>{ S.q6=fresh().q6; revoke("q6",0); revoke("q6",1); S.cur="q5";
   fb("info","已放弃本次出口，出口作品已清空。准备好后可重新进入出口。"); },
+ "rt-toggleWit":()=>{ S.rt.witMode=!S.rt.witMode;
+  fb("info",S.rt.witMode?"已切见证点模式：点图落见证点。":"已切落点模式：点图画第一条曲线。"); },
  "rt-toggleFlag":()=>{ S.rt.flagMode=!S.rt.flagMode;
   fb("info",S.rt.flagMode?"已切插旗模式：点图插时段旗。":"已切落点模式：点图落曲线点。"); },
  "rt-clear0":()=>{ S.rt.pts=[]; onEdit("rt.pts"); },
@@ -1124,7 +1460,7 @@ const ACTS={
  "rt-undo7":()=>{ S.rt.pts7.pop(); onEdit("rt.pts7"); },
  "rt-check1":()=>{ const q=S.rt;
   const err=waveErr(q.pts7,hD7,{minPts:7,tolY:0.6,maxGap:1.6,segTol:1.0,
-   xmin:1,xmax:7,edgeTol:0.6});
+   xmin:1,xmax:7,exactEdges:true});
   if(err){ fb("bad",err); return; }
   const e2=exactErr([parseExact(q.center),parseExact(q.radius),parseExact(q.period)],
    [2,4,6],["中心高度 ","振幅 ","周期 "],0.001);
@@ -1144,8 +1480,24 @@ const ACTS={
    fb("bad","k=1 就是刚复原的那条，不是第二条。删掉相邻后造一条快慢不同的。"); return; }
   if(!(Number.isInteger(k2)&&k2>0&&k2%2===1)){
    fb("bad","这条曲线过不了两点：t=1 要在谷、t=4 要在峰，倍数 k 须为正奇数。"); return; }
+  if(!q.witPt){ fb("bad","先落见证点：切到见证点模式，点图落一个两条高度不同的点。"); return; }
+  const wt=q.witPt[0], h1=hD7(wt), h2=2-4*Math.cos(k2*Math.PI*(wt-1)/3);
+  if(Math.abs(h2-h1)<=0.1){
+   fb("bad","这个见证点分不开两条：t="+fmt(wt,1)+" 时两条高度都是约 "
+    +fmt(h1)+" m，这张照片能淘汰谁？换一个时刻落点。"); return; }
+  if(Math.abs(q.witPt[1]-h2)>0.6){
+   fb("bad","见证点不在第二条曲线上：t="+fmt(wt,1)+" 时第二条高度约 "
+    +fmt(h2)+" m，你的点在 "+fmt(q.witPt[1])+" m。落到紫虚线上。"); return; }
+  if(!q.witJudge||!q.witWhy){
+   fb("bad","先选完：见证时刻哪条更高、原两点为何都过，都要选。"); return; }
+  const wantJudge=h2>h1?"second":"first";
+  if(q.witJudge!==wantJudge){
+   fb("bad","高低判断不对：对照见证点与第一条曲线在该时刻的位置再判。"); return; }
+  if(q.witWhy!=="phase"){
+   fb("bad","解释不对：中心相同或周期相同都保证不了过同两点，"
+    +"想想第二条在 t=1 与 t=4 的相位比第一条多转了多少。"); return; }
   markDone("rt",1); q.stage=2;
-  fb("good","复测通过：模型复原、时刻齐全，删相邻后第二条也造出来了。"); },
+  fb("good","复测通过：模型复原、时刻齐全，见证点把第二条曲线分开了。"); },
  "rt-abandon":()=>{ const st=S.rt.stage;
   if(st===0) S.rt=fresh().rt;
   else { const keep={stage:1,pts:S.rt.pts,flags:S.rt.flags,
@@ -1154,11 +1506,47 @@ const ACTS={
   S.cur="q6";
   fb("info","已放弃本次复测，本次作品已清空。准备好后可重新进入复测。"); }
 };
+function takePhoto(t){ const q=S.q2, ks=modelKs();
+ if(ks[0]==null||ks[1]==null){ fb("bad","先保存两个模型，再拍照。"); return; }
+ q.photoT=t; q.photoH=hWheel(t); q.elimA=""; q.elimB=""; q.phase=1;
+ fb("next","照片拍到了：t="+fmt(t)+" min 真实高度 "+fmt(q.photoH)
+  +" m。对照两个模型的预测，亲手划去对不上的。"); }
+function resetQ4Pick(){ const q=S.q4;
+ q.picked=[]; q.nonePick=false; q.lockState=""; q.diag=""; }
+function q5Check(st){ const q=S.q5, kk=st===0?2:3;
+ const flags=st===0?q.flags:q.flags2, dirs=st===0?q.dirs:q.dirs2;
+ const targets=st===0?[0,4,8]:[0,3,6,9];
+ if(flags.some(t=>t>=12)){
+  fb("bad","t=12 不在 [0, 12) 内，不取。删掉这面旗。"); return; }
+ const wrong=flags.filter(t=>Math.abs(hWheel(t)-hModel(kk,t))>1e-9);
+ if(wrong.length){
+  fb("bad","有旗不对："+wrong.map(t=>"t="+fmt(t,1)+" 时第一轮 h="
+   +fmt(hWheel(t))+" m、第二轮 h="+fmt(hModel(kk,t))+" m").join("；")
+   +"，高度不同。叠图对照，改掉错旗（修正另记）。"); return; }
+ if(flags.length<targets.length){
+  fb("bad","证据不够：还有同高时刻没标。叠图逐段对照两条曲线的交点，补齐再提交。");
+  return; }
+ if(flags.length>targets.length){
+  fb("bad","旗标多了：已标 "+flags.map(t=>fmt(t,1)).join("、")+"，删掉多余的。"); return; }
+ for(const t of flags){ const d=dirs[t]||{};
+  if(!d.a||!d.b){ fb("bad","先选完：每个时刻两轮方向都要分别选。"); return; } }
+ for(const t of flags){ const d=dirs[t];
+  if(d.a!==dirOf(1,t)||d.b!==dirOf(kk,t)){
+   fb("bad","t="+fmt(t,1)+" 的方向判断不对：两轮分别看——"
+    +"一轮在去最高路上还是回最低路上，另一轮呢？对照叠图再判。"); return; } }
+ if(st===0){ markDone("q5",0); q.stage=1;
+  fb("good","对：同高时刻齐全，两轮方向分别判对。独立重验：第二轮换周期。"); }
+ else { markDone("q5",1);
+  fb("good","对：换周期后同高时刻与两轮方向都独立判对了。"); } }
 function saveModel(m){ const q=S.q1, k=parseExact(q["k"+m]);
  if(k==null){ fb("bad","先填完：模型"+(m==="A"?"甲":"乙")+"的倍数 k 要写。"); return; }
  if(isNaN(k)){ fb("bad","格式不对：倍数 k 填正整数。"); return; }
  if(!(Number.isInteger(k)&&k>0)){
-  fb("bad","倍数 k 须为正整数：k 越大转得越快，重新填。"); return; }
+  if(k>0) fb("bad","k="+fmt(k)+" 不是整数：第 6 分钟这条曲线落在 h="
+   +fmt(hModel(k,6))+" m，不在记录的最高 18 m 处（灰虚线与橙点）。"
+   +"想一想 t=6 恰在最高，k 能取哪些整数，重新填。");
+  else fb("bad","倍数 k 须为正整数：k 越大转得越快，重新填。");
+  return; }
  if(k%2===0){
   fb("bad","k="+fmt(k,0)+" 时 t=6 又回到最低处，与记录 t=6 在最高处矛盾。换一个 k。"); return; }
  if(!q["dir"+m]){ fb("bad","先选完：模型"+(m==="A"?"甲":"乙")+"的转动方向要选。"); return; }
@@ -1185,13 +1573,15 @@ function snapFor(g,vx,vy,stepX,stepY){
 function clickTarget(){ const id=S.cur;
  if(id==="q3"&&S.q3.phase===0) return {kind:"flags",flags:S.q3.flags,path:"q3.flags",max:2};
  if(id==="q3"&&S.q3.phase===2) return {kind:"flags",flags:S.q3.flags2,path:"q3.flags2",max:2};
- if(id==="q5"&&!S.q5.locked) return {kind:"flags",flags:S.q5.flags,path:"q5.flags",max:6};
+ if(id==="q5"&&S.q5.stage===0&&!S.q5.locked) return {kind:"flags",flags:S.q5.flags,path:"q5.flags",max:6};
+ if(id==="q5"&&S.q5.stage===1&&!S.q5.locked2) return {kind:"flags",flags:S.q5.flags2,path:"q5.flags2",max:6};
  if(id==="q6"&&S.q6.stage===0) return {kind:"wave",pts:S.q6.pts,path:"q6.pts",stepY:0.5};
  if(id==="q6"&&S.q6.stage===1) return {kind:"wave",pts:S.q6.ptsB,path:"q6.ptsB",stepY:0.25};
  if(id==="rt"&&S.rt.stage===0&&rtDueNow())
   return {kind:"waveFlags",pts:S.rt.pts,flags:S.rt.flags,path:"rt.pts",stepY:0.5};
  if(id==="rt"&&S.rt.stage===1&&rtDueNow())
-  return {kind:"wave",pts:S.rt.pts7,path:"rt.pts7",stepY:0.5};
+  return S.rt.witMode?{kind:"witness",path:"rt.witPt",stepY:0.25}
+   :{kind:"wave",pts:S.rt.pts7,path:"rt.pts7",stepY:0.5};
  return null; }
 function togglePt(pts,p){ const i=pts.findIndex(x=>near(x[0],p[0],1e-9)&&near(x[1],p[1],1e-9));
  if(i>=0) pts.splice(i,1); else pts.push(p); }
@@ -1214,6 +1604,26 @@ document.addEventListener("click",ev=>{
    const el=document.querySelector('[data-input="'+path+'"]');
    if(el){ try{el.focus({preventScroll:true});}catch(e){el.focus();} el.setSelectionRange(at+sym.dataset.sym.length,at+sym.dataset.sym.length); } }
   return; }
+ const axisSvg=ev.target.closest("[data-axis]");
+ if(axisSvg){ const prefix=axisSvg.dataset.axis, o=S[prefix];
+  const r=axisSvg.getBoundingClientRect();
+  if(o&&r.width){ const scale=Math.min(r.width/640,r.height/96);
+   const ox=(r.width-640*scale)/2;
+   const vx=(ev.clientX-r.left-ox)/scale;
+   const qv=Math.round(((vx-40)/560*20)*2)/2;
+   if(qv>=0&&qv<=20){ const i=o.markers.indexOf(qv);
+    if(i>=0) o.markers.splice(i,1);
+    else if(o.markers.length<6){ o.markers.push(qv); o.markers.sort((a,b)=>a-b); }
+    o.segCounts={}; onEdit(prefix+".markers"); render(); } }
+  return; }
+ const rootEl=ev.target.closest("[data-q4root]");
+ if(rootEl){ const q=S.q4;
+  if(q.lockState==="wrong"){ fb("bad","先判断刚才错在哪，确认后再改选。"); render(); return; }
+  const t=parseFloat(rootEl.dataset.q4root);
+  const i=q.picked.findIndex(x=>Math.abs(x-t)<1e-6);
+  if(i>=0) q.picked.splice(i,1); else q.picked.push(t);
+  q.nonePick=false; if(q.lockState==="correct") q.lockState="";
+  render(); return; }
  const nav=ev.target.closest("[data-nav]");
  if(nav&&!nav.disabled){ if(exitLocked()&&nav.dataset.nav!==S.cur) return;
   S.cur=nav.dataset.nav; FB={cls:"",txt:""}; render(); return; }
@@ -1250,6 +1660,7 @@ document.addEventListener("click",ev=>{
   if(err) fb("bad",err);
   onEdit("rt.flags"); render(); return; }
  const p=snapFor(g,sp[0],sp[1],0.5,tgt.stepY||0.5);
+ if(tgt.kind==="witness"){ S.rt.witPt=p; onEdit(tgt.path); render(); return; }
  togglePt(tgt.pts,p);
  onEdit(tgt.path);
  render(); });
@@ -1271,6 +1682,8 @@ document.addEventListener("input",ev=>{
   crit.forEach(c=>{ if(Math.abs(val-c)<=step*0.4) val=c; });
   val=Math.round(val*100)/100;
   setPath(rp,val);
+  if(rp==="q4.q") resetQ4Pick();
+  if(rp==="q3.replay"&&!S.q3.replayVisited.includes(val)) S.q3.replayVisited.push(val);
   if(FB.cls==="good"||FB.cls==="next") FB={cls:"",txt:""};
   onEdit(rp); render(); } });
 (function(){ const c=document.getElementById("crumb"); if(!c) return; let timer=null;
@@ -1282,7 +1695,8 @@ document.addEventListener("input",ev=>{
 migrateRtDue();
 window.__trig13={state:()=>S,render,setCur:id=>{S.cur=id;render();},
  notesHTML,normalizeState,parseExact,svgPoint,waveErr,geomFor,
- hWheel,hModel,hSecond,hBuoy,hD1,hD7,countQ,rootsWheel,buoySetKind};
+ hWheel,hModel,hSecond,hBuoy,hD1,hD7,countQ,rootsWheel,buoySetKind,
+ parseSet,setHas,dirOf,axisErr,segRows};
 render();
 </script>
 <script>
@@ -1308,6 +1722,6 @@ render();
   window.__scrollKeep={snap:snap,restore:restore};
 })();
 </script>
-<div class="wrap" style="padding-top:0"><div class="sub">构建号 <span id="buildIdFoot">trig13-20261221-r1</span> · <a href="trig.html" id="dirLinkFoot">返回目录</a></div></div>
+<div class="wrap" style="padding-top:0"><div class="sub">构建号 <span id="buildIdFoot">trig13-20261222-r2</span> · <a href="trig.html" id="dirLinkFoot">返回目录</a></div></div>
 </body>
 </html>

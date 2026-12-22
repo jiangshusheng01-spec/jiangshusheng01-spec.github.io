@@ -38,6 +38,7 @@
   .nav{ display:flex; gap:6px; flex-wrap:wrap; margin-bottom:12px; }
   .nav button{ min-height:44px; padding:6px 12px; border-radius:999px; border:1.5px solid var(--line);
     background:var(--card); color:var(--ink); font-size:14px; }
+  .nav button[aria-disabled="true"]{ opacity:.55; }
   .nav button.cur{ border-color:var(--accent); background:var(--accent-soft); font-weight:700; }
   .nav button .st{ color:var(--good); font-weight:700; }
   .stage-grid{ display:grid; grid-template-columns:1fr; gap:14px; align-items:start; }
@@ -200,6 +201,14 @@ function unlocked(i){ if(S.test) return true; if(i===0) return true;
 /* 出口/复测进行中全锁导航与导出：完成前不能回看前面实验与手记结论 */
 function exitLocked(){ return !S.test&&((S.cur==="q6"&&!S.done.q6)||
  (S.cur==="rt"&&!S.done.rt&&!rtWaiting())); }
+/* 导航锁死修复（同 trig01）：锁定说明与放弃入口常驻面板顶部，只有一个放弃按钮 */
+function abandonHTML(kind){
+ if(!exitLocked()) return "";
+ const rt=kind==="rt";
+ return '<div class="task"><p><b>导航已锁定：</b>'+(rt?"延迟复测":"出口")+
+  '进行中不能切换实验、手记与导出也锁定。完成本页，或点下面「放弃本次'+(rt?"复测":"挑战")+'，返回学习」即可离开。</p></div>'+
+  '<div class="inrow"><button class="btn small" data-act="abandon">放弃本次'+(rt?"复测":"挑战")+'，返回学习</button></div>';
+}
 function notesLocked(){ return !S.test&&((S.cur==="q6"&&!S.done.q6)||
  (S.done.q6&&!S.done.rt)); }
 /* 真诚提交计数：含可判内容才算，空交/格式错不算；同一内容重复交不重复计数 */
@@ -650,7 +659,7 @@ function panelQ5(){ const q=S.q5;
  }
  return h+fbHTML()+hintHTML("q5"); }
 function panelQ6(){ const q=S.q6;
- let h='<h2>实验六 换一条斜线（出口）</h2>'+progressHTML("q6");
+ let h=abandonHTML("q6")+'<h2>实验六 换一条斜线（出口）</h2>'+progressHTML("q6");
  h+='<div class="known">独立挑战：实验手记、顶部导航与导出已锁定，完成出口前不能回看前面实验。图与数字要一起交。</div>';
  if(q.stage===0){
   h+='<div class="task"><p>A：撤掉参照，自己复画差图。下图空白网格点落点作图——顶点、两个零点、左右分支都要有（点错再点一次可删）；再写出两个零点和峰顶坐标。只填数字、没有图不能过。</p></div>';
@@ -692,7 +701,7 @@ function panelQ6(){ const q=S.q6;
  if(S.done.q6) h+='<div class="task"><p>出口完成：差图亲手画得出，换斜率、换固定点、换弦都重判得了。改动上面任一答案，成功反馈会撤销。</p></div>';
  return h+fbHTML()+hintHTML("q6c"); }
 function panelRT(){ const q=S.rt;
- let h='<h2>延迟复测</h2>'+progressHTML("rt");
+ let h=abandonHTML("rt")+'<h2>延迟复测</h2>'+progressHTML("rt");
  if(q.stage<2&&!rtOpen(q.stage)){
   const due=q.stage===0?S.rtDue.d1:S.rtDue.d7;
   h+='<div class="task"><p>'+(q.stage===0?"隔日":"隔周")+'复测还没到期。'+
@@ -736,8 +745,8 @@ function notesHTML(){
    (done?"<br>"+lines[e.id]+(hintUsed(e.id)?"（用过提示，不记独立完成）":""):"<br>待完成")+"</p>"; }).join(""); }
 function render(){ const locked=exitLocked();
  $("#nav").innerHTML=EXPS.map((e,i)=>
-  '<button data-nav="'+e.id+'" class="'+(S.cur===e.id?"cur":"")+'" '+
-  ((unlocked(i)&&!(locked&&e.id!==S.cur))?"":"disabled")+'>'+
+  '<button data-nav="'+e.id+'" class="'+(S.cur===e.id?"cur":"")+(locked&&e.id!==S.cur?" locked":"")+'" '+
+  (unlocked(i)?(locked&&e.id!==S.cur?'aria-disabled="true" title="出口/复测进行中，导航已锁定"':""):"disabled")+'>'+
   e.name+(S.done[e.id]?' <span class="st">✓</span>':"")+'</button>').join("");
  $("#main").innerHTML=graphSVG(); $("#caption").textContent=CAPTIONS[S.cur];
  $("#panel").innerHTML=PANELS[S.cur]();
@@ -753,6 +762,8 @@ function q2NoteSeen(){ const q=S.q2;
  [-1.01,-1,-0.99].forEach(v=>{ if(Math.abs(q.n-v)<1e-9&&!q.seen.includes(v)) q.seen.push(v); }); }
 function q4Visit(x){ if(!S.q4.visited.includes(x)) S.q4.visited.push(x); }
 const ACTIONS={
+ "abandon":()=>{ if(!exitLocked()) return; S.cur="q1"; S.notesOpen=false;
+   fb("info","已放弃本次出口/复测挑战，返回学习；重新进入时三锁照常。"); },
  "toggle-test":()=>{ if(!S.test){ if(!(parentEntry||parentRevealed)) return;
     snapshot=JSON.stringify(S); S.test=true;
     fb("info","测试模式（家长）：进度不保存，退出后恢复进入前的页面与进度，按钮重新隐藏。"); }
@@ -1112,7 +1123,8 @@ function addPt(zone,gx,gy){
  render(); }
 document.addEventListener("click",ev=>{
  const nav=ev.target.closest("[data-nav]");
- if(nav&&!nav.disabled){ if(exitLocked()&&nav.dataset.nav!==S.cur) return;
+ if(nav&&!nav.disabled){ if(exitLocked()&&nav.dataset.nav!==S.cur){
+     fb("bad","导航已锁定："+(S.cur==="rt"?"延迟复测":"出口")+"进行中不能切换实验。完成本页，或点面板顶部「放弃本次"+(S.cur==="rt"?"复测":"挑战")+"，返回学习」离开。"); render(); return; }
    S.cur=nav.dataset.nav; FB={cls:"",txt:""}; render(); return; }
  const chipEl=ev.target.closest("[data-chip]");
  if(chipEl){ const i=chipEl.dataset.chip.lastIndexOf(":");

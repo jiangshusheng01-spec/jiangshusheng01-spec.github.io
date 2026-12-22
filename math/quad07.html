@@ -39,6 +39,7 @@
   .nav button{ min-height:44px; padding:6px 12px; border-radius:999px; border:1.5px solid var(--line);
     background:var(--card); color:var(--ink); font-size:14px; }
   .nav button.cur{ border-color:var(--accent); background:var(--accent-soft); font-weight:700; }
+  .nav button[aria-disabled="true"]{ opacity:.55; }
   .nav button .st{ color:var(--good); font-weight:700; }
   .stage-grid{ display:grid; grid-template-columns:1fr; gap:14px; align-items:start; }
   @media (orientation:landscape) and (min-width:760px){
@@ -187,6 +188,9 @@ function rtWaiting(){ return S.cur==="rt"&&S.rt.stage<2&&!rtOpen(S.rt.stage); }
 /* 出口/复测进行中全锁导航、手记、导出；等待到期时导航放开，手记/导出锁到复测完成 */
 function exitLocked(){ return !S.test&&((S.cur==="q6"&&!S.done.q6)||
  (S.cur==="rt"&&!S.done.rt&&!rtWaiting())); }
+function abandonHTML(kind){ const locked=exitLocked();
+ return (locked?'<div class="task"><p><b>导航已锁定：</b>'+(kind==="rt"?"延迟复测":"出口")+'进行中不能切换实验、手记与导出也锁定。完成本页，或点下面「放弃本次'+(kind==="rt"?"复测":"挑战")+'，返回学习」即可离开。</p></div>':"")
+  +'<div class="inrow"><button class="btn small" data-act="abandon">放弃本次'+(kind==="rt"?"复测":"挑战")+'，返回学习</button></div>'; }
 function notesLocked(){ return !S.test&&((S.cur==="q6"&&!S.done.q6)||(S.done.q6&&!S.done.rt)); }
 /* 真诚提交计数：同内容重复交不重复计数；提示级间强制一次新提交 */
 function attempt(key,sig){ if(!S.attempts) S.attempts={};
@@ -499,7 +503,7 @@ function panelQ5(){ const q=S.q5;
   h+='<div class="inrow"><button class="btn primary" data-act="q5-check">提交分类</button></div>'; }
  return h+fbHTML()+hintHTML("q5"); }
 function panelQ6(){ const q=S.q6;
- let h='<h2>实验六 不看参照再折一次（出口）</h2>'+progressHTML("q6");
+ let h=abandonHTML("q6")+'<h2>实验六 不看参照再折一次（出口）</h2>'+progressHTML("q6");
  if(q.stage===0){ h+='<div class="task"><p>A1：独立复画第一张。点网格落点画 |f(x)|——峰、两个零点、左右分支都要有。只填数字、没有图不能过。</p></div>';
   h+='<div class="inrow"><span>已落点 '+q.pts.length+' 个</span><button class="btn small" data-act="q6-clearpts">清空落点</button></div>';
   h+='<div class="inrow">'+numInput("q6.peakY",q.peakY,"|f(x)| 峰纵坐标=")+
@@ -534,6 +538,7 @@ function panelRT(){ const q=S.rt;
    (due?"到期时间："+new Date(due).toLocaleString()+"。":"完成出口后，这里会出现到期时间。")+
    '到期前题目不显示——复测测的是隔一段时间后还记不记得，不是当场重做。可以先离开本页，到期再回来；复测完成前实验手记与导出保持锁定。</p></div>';
   return h+fbHTML(); }
+ h=abandonHTML("rt")+h;
  if(q.stage===0){ h+='<div class="task"><p>隔日复测：g(x)=(x−2)²−1。答案图隐藏，先点网格独立落点画 y=g(|x|)，再写全部零点、谷底纵坐标与 x=0 处高度。</p></div>';
   h+='<div class="inrow"><span>已落点 '+q.pts.length+' 个</span><button class="btn small" data-act="rt-clearpts">清空落点</button></div>';
   h+='<div class="inrow">'+[0,1,2,3].map(i=>numInput("rt.z."+i,q.z[i],"零点 x=")).join("")+'</div>';
@@ -565,7 +570,7 @@ function notesHTML(){
 function render(){ const locked=exitLocked();
  $("#nav").innerHTML=EXPS.map((e,i)=>
   '<button data-nav="'+e.id+'" class="'+(S.cur===e.id?"cur":"")+'" '+
-  ((unlocked(i)&&!(locked&&e.id!==S.cur))?"":"disabled")+'>'+
+  ((locked&&e.id!==S.cur)?'aria-disabled="true" title="出口/复测进行中，导航已锁定"':unlocked(i)?"":"disabled")+'>'+
   e.name+(S.done[e.id]?' <span class="st">✓</span>':"")+'</button>').join("");
  $("#main").innerHTML=graphSVG(); $("#caption").textContent=CAPTIONS[S.cur]+
   (locked?" 出口/复测进行中：导航、手记与导出已锁定，独立完成后再对照。":"");
@@ -649,6 +654,7 @@ const ACTIONS={
     fb("info","测试模式（家长）：进度不保存，退出后恢复进入前的页面与进度，按钮重新隐藏。"); }
    else { S=JSON.parse(snapshot); S.test=false; snapshot=null; parentRevealed=false;
     fb("info","已退出测试模式，恢复进入前的页面与正式进度。"); } },
+ "abandon":()=>{ S.cur="q1"; S.notesOpen=false; fb("info","已放弃本次出口/复测挑战，返回学习；重新进入时三锁照常。"); },
  "toggle-notes":()=>{ if(exitLocked()||notesLocked()){
      fb("bad","出口/复测进行中，手记锁定。独立完成后再对照。"); return; }
    S.notesOpen=!S.notesOpen; },
@@ -913,7 +919,7 @@ document.addEventListener("click",ev=>{
    if(x>=X0-0.3&&x<=X1+0.3&&y>=Y0-0.3&&y<=Y1+0.3) plotPoint(x,y);
    return; } }
  const nav=ev.target.closest("[data-nav]");
- if(nav&&!nav.disabled){ if(exitLocked()&&nav.dataset.nav!==S.cur) return;
+ if(nav&&!nav.disabled){ if(exitLocked()&&nav.dataset.nav!==S.cur){ fb("bad","导航已锁定："+(S.cur==="rt"?"延迟复测":"出口")+"进行中不能切换实验。完成本页，或点面板顶部「放弃本次"+(S.cur==="rt"?"复测":"挑战")+"，返回学习」离开。"); render(); return; }
    S.cur=nav.dataset.nav; FB={cls:"",txt:""}; render(); return; }
  const chipEl=ev.target.closest("[data-chip]");
  if(chipEl){ const i=chipEl.dataset.chip.lastIndexOf(":");

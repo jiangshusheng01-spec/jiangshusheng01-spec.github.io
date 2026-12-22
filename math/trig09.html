@@ -39,6 +39,7 @@
   .nav button{ min-height:44px; padding:6px 12px; border-radius:999px; border:1.5px solid var(--line);
     background:var(--card); color:var(--ink); font-size:14px; }
   .nav button.cur{ border-color:var(--accent); background:var(--accent-soft); font-weight:700; }
+  .nav button[aria-disabled="true"]{ opacity:.55; }
   .nav button .st{ color:var(--good); font-weight:700; }
   .stage-grid{ display:grid; grid-template-columns:1fr; gap:14px; align-items:start; }
   @media (orientation:landscape) and (min-width:760px){
@@ -278,6 +279,9 @@ function exitLocked(){
  if(S.cur==="q6") return !S.done.q6;
  if(S.cur==="rt") return !S.done.rt&&rtDueNow();
  return false; }
+function abandonHTML(kind){ if(!exitLocked()) return "";
+ return '<div class="task"><p><b>导航已锁定：</b>'+(kind==="rt"?"延迟复测":"出口")+'进行中不能切换实验、手记与导出也锁定。完成本页，或点下面「放弃本次'+(kind==="rt"?"复测":"挑战")+'，返回学习」即可离开。</p></div>'
+  +'<div class="inrow"><button class="btn small" data-act="abandon">放弃本次'+(kind==="rt"?"复测":"挑战")+'，返回学习</button></div>'; }
 function rtGateHTML(){ const stage=rtStageGate(), due=rtDueAt(stage);
  const name=stage===0?"隔日复测":"隔周复测";
  if(!S.done.q6) return '<h2>延迟复测</h2><div class="task"><p>先完成出口，复测的到期时间从出口完成时起算：隔日一次、隔周一次。</p></div>';
@@ -936,7 +940,7 @@ function panelQ5(){ const q=S.q5;
  return h; }
 
 function panelQ6(){ const q=S.q6;
- let h='<h2>实验六 出口</h2>'+progressHTML("q6");
+ let h=abandonHTML("q6")+'<h2>实验六 出口</h2>'+progressHTML("q6");
  if(q.stage===0){
   h+='<div class="task"><p>A：相邻峰 (π/6, 4)、谷 (2π/3, −2) 只给两标记。'
    +'在 [π/6, 7π/6] 内空白逐点落点复画一周期，画对后再填中线、振幅与频率。'
@@ -978,7 +982,7 @@ function panelQ6(){ const q=S.q6;
  return h; }
 function panelRT(){ const q=S.rt;
  if(!S.test&&!S.done.rt&&!rtDueNow()) return rtGateHTML()+fbHTML();
- let h='<h2>延迟复测</h2>'+progressHTML("rt");
+ let h=abandonHTML("rt")+'<h2>延迟复测</h2>'+progressHTML("rt");
  if(q.stage===0){
   h+='<div class="task"><p>隔日：峰值 7、谷值 1、相邻峰距 6、x=1 向下过中线。'
    +'空白复画 x 在 [1, 7] 内的一周期，逐点落下连成曲线。'
@@ -1046,7 +1050,7 @@ function notesHTML(){
 function render(){
  $("#nav").innerHTML=EXPS.map((e,i)=>{
   const label=(e.id==="q2"&&!unlocked(i))?"实验二 改变频率":e.name;
-  return '<button data-nav="'+e.id+'"'+((unlocked(i)&&!(exitLocked()&&e.id!==S.cur))?"":" disabled")+
+  return '<button data-nav="'+e.id+'"'+(unlocked(i)?(exitLocked()&&e.id!==S.cur?' aria-disabled="true" title="出口/复测进行中，导航已锁定"':""):" disabled")+
   ' class="'+(S.cur===e.id?"cur":"")+'">'+label+(S.done[e.id]?' <span class="st">✓</span>':"")+"</button>"; }).join("");
  $("#main").innerHTML=graphSVG();
  $("#caption").textContent=CAPTIONS[S.cur];
@@ -1105,6 +1109,7 @@ const ACTS={
  "toggle-notes":()=>{ if(exitLocked()){ S.notesOpen=false;
    fb("info","出口与复测期间手记锁定，独立完成。"); }
   else S.notesOpen=!S.notesOpen; },
+ "abandon":()=>{ S.cur="q1"; S.notesOpen=false; fb("info","已放弃本次出口/复测挑战，返回学习；重新进入时三锁照常。"); },
  "export":()=>{ if(exitLocked()){ fb("bad","出口/复测进行中，导出已锁定；完成后再导出。"); return; }
   const blob=new Blob([JSON.stringify(S,null,2)],{type:"application/json"});
   const a=document.createElement("a"); a.href=URL.createObjectURL(blob);
@@ -1449,7 +1454,7 @@ document.addEventListener("click",ev=>{
    if(el){ try{el.focus({preventScroll:true});}catch(e){el.focus();} el.setSelectionRange(at+sym.dataset.sym.length,at+sym.dataset.sym.length); } }
   return; }
  const nav=ev.target.closest("[data-nav]");
- if(nav&&!nav.disabled){ if(exitLocked()&&nav.dataset.nav!==S.cur) return;
+ if(nav&&!nav.disabled){ if(exitLocked()&&nav.dataset.nav!==S.cur){ fb("bad","导航已锁定："+(S.cur==="rt"?"延迟复测":"出口")+"进行中不能切换实验。完成本页，或点面板顶部「放弃本次"+(S.cur==="rt"?"复测":"挑战")+"，返回学习」离开。"); render(); return; }
   S.cur=nav.dataset.nav; FB={cls:"",txt:""}; render(); return; }
  const chipEl=ev.target.closest("[data-chip]");
  if(chipEl){ if(chipEl.disabled) return;

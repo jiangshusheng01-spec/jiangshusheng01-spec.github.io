@@ -39,6 +39,7 @@
   .nav button{ min-height:44px; padding:6px 12px; border-radius:999px; border:1.5px solid var(--line);
     background:var(--card); color:var(--ink); font-size:14px; }
   .nav button.cur{ border-color:var(--accent); background:var(--accent-soft); font-weight:700; }
+  .nav button[aria-disabled="true"]{ opacity:.55; }
   .nav button .st{ color:var(--good); font-weight:700; }
   .stage-grid{ display:grid; grid-template-columns:1fr; gap:14px; align-items:start; }
   @media (orientation:landscape) and (min-width:760px){
@@ -314,6 +315,9 @@ function exitLocked(){
  if(S.cur==="q6") return !S.done.q6;
  if(S.cur==="rt") return !S.done.rt&&rtDueNow();
  return false; }
+function abandonHTML(kind){ if(!exitLocked()) return "";
+ return '<div class="task"><p><b>导航已锁定：</b>'+(kind==="rt"?"延迟复测":"出口")+'进行中不能切换实验、手记与导出也锁定。完成本页，或点下面「放弃本次'+(kind==="rt"?"复测":"挑战")+'，返回学习」即可离开。</p></div>'
+  +'<div class="inrow"><button class="btn small" data-act="'+(kind==="rt"?"rt-abandon":"q6-abandon")+'">放弃本次'+(kind==="rt"?"复测":"挑战")+'，返回学习（清空'+(kind==="rt"?"本次":"出口")+'作品）</button></div>'; }
 function rtGateHTML(){ const stage=rtStageGate(), due=rtDueAt(stage);
  const name=stage===0?"隔日复测":"隔周复测";
  if(!S.done.q6) return '<h2>延迟复测</h2><div class="task"><p>先完成出口，复测的到期时间从出口完成时起算：隔日一次、隔周一次。</p></div>';
@@ -1124,7 +1128,7 @@ function panelQ5(){ const q=S.q5;
  h+=fbHTML()+hintHTML(q.compOk?"q5b":q.flagsOk?"q5c":"q5a");
  return h; }
 function panelQ6(){ const q=S.q6;
- let h='<h2>实验六 出口</h2>'+progressHTML("q6");
+ let h=abandonHTML("q6")+'<h2>实验六 出口</h2>'+progressHTML("q6");
  if(q.stage===0){
   h+='<div class="task"><p>A：空图逐点复画 y = sin x（x 在 [0, 2π]），'
    +'闭端、峰、谷与关键交点都要有落点。再写水平线 y = m 与它交点数随 m 的分类，特殊高度单列。'
@@ -1164,14 +1168,12 @@ function panelQ6(){ const q=S.q6;
  } else {
   h+='<div class="task"><p>出口完成：A 复画分类与 B 换余弦分类都已提交。</p></div>';
  }
- if(!S.done.q6)
-  h+='<div class="inrow"><button class="btn small" data-act="q6-abandon">放弃本次出口（清空出口作品，回到实验五）</button></div>';
  h+=fbHTML();
  if(q.stage===0) h+=hintHTML("q6a"); else if(q.stage===1) h+=hintHTML("q6b");
  return h; }
 function panelRT(){ const q=S.rt;
  if(!S.test&&!S.done.rt&&!rtDueNow()) return rtGateHTML()+fbHTML();
- let h='<h2>延迟复测</h2>'+progressHTML("rt");
+ let h=abandonHTML("rt")+'<h2>延迟复测</h2>'+progressHTML("rt");
  if(q.stage===0&&!q.guess0Submitted){
   h+='<div class="task"><p>隔日：y = sin x，x 在 [0, π)，水平线 y = m。'
    +'先不看曲线：在空参数轴上落下你猜测使交点恰好一个的 m，写成集合并提交。'
@@ -1257,8 +1259,6 @@ function panelRT(){ const q=S.rt;
  } else {
   h+='<div class="task"><p>复测完成。</p></div>'+fbHTML();
  }
- if(!S.done.rt)
-  h+='<div class="inrow"><button class="btn small" data-act="rt-abandon">放弃本次复测（清空本次作品，回到出口页）</button></div>';
  return h; }
 const PANELS={q1:panelQ1,q2:panelQ2,q3:panelQ3,q4:panelQ4,q5:panelQ5,q6:panelQ6,rt:panelRT};
 function notesHTML(){
@@ -1277,7 +1277,7 @@ function render(){
  const sk=subKey();
  if(lastSubKey!==null&&sk!==lastSubKey&&FB.txt){ PREVFB=FB; FB={cls:"",txt:""}; }
  lastSubKey=sk;
- $("#nav").innerHTML=EXPS.map((e,i)=>'<button data-nav="'+e.id+'"'+((unlocked(i)&&!(exitLocked()&&e.id!==S.cur))?"":" disabled")+
+ $("#nav").innerHTML=EXPS.map((e,i)=>'<button data-nav="'+e.id+'"'+(unlocked(i)?(exitLocked()&&e.id!==S.cur?' aria-disabled="true" title="出口/复测进行中，导航已锁定"':""):" disabled")+
   ' class="'+(S.cur===e.id?"cur":"")+'">'+e.name+(S.done[e.id]?' <span class="st">✓</span>':"")+"</button>").join("");
  $("#main").innerHTML=graphSVG();
  $("#caption").textContent=CAPTIONS[S.cur];
@@ -1884,7 +1884,7 @@ document.addEventListener("click",ev=>{
    if(el){ try{el.focus({preventScroll:true});}catch(e){el.focus();} el.setSelectionRange(at+sym.dataset.sym.length,at+sym.dataset.sym.length); } }
   return; }
  const nav=ev.target.closest("[data-nav]");
- if(nav&&!nav.disabled){ if(exitLocked()&&nav.dataset.nav!==S.cur) return;
+ if(nav&&!nav.disabled){ if(exitLocked()&&nav.dataset.nav!==S.cur){ fb("bad","导航已锁定："+(S.cur==="rt"?"延迟复测":"出口")+"进行中不能切换实验。完成本页，或点面板顶部「放弃本次"+(S.cur==="rt"?"复测":"挑战")+"，返回学习」离开。"); render(); return; }
   S.cur=nav.dataset.nav; FB={cls:"",txt:""}; PREVFB={cls:"",txt:""}; render(); return; }
  const chipEl=ev.target.closest("[data-chip]");
  if(chipEl){ if(chipEl.disabled) return;

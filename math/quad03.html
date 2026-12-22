@@ -38,6 +38,7 @@
   .nav{ display:flex; gap:6px; flex-wrap:wrap; margin-bottom:12px; }
   .nav button{ min-height:44px; padding:6px 12px; border-radius:999px; border:1.5px solid var(--line);
     background:var(--card); color:var(--ink); font-size:14px; }
+  .nav button[aria-disabled="true"]{ opacity:.55; }
   .nav button.cur{ border-color:var(--accent); background:var(--accent-soft); font-weight:700; }
   .nav button .st{ color:var(--good); font-weight:700; }
   .stage-grid{ display:grid; grid-template-columns:1fr; gap:14px; align-items:start; }
@@ -218,6 +219,14 @@ function exitLocked(){
   if(S.cur==="q6")return !S.done.q6;
   if(S.cur==="rt")return retestDueUndone();
   return false;
+}
+/* 导航锁死修复（同 trig01）：锁定说明与放弃入口常驻面板顶部，只有一个放弃按钮 */
+function abandonHTML(kind){
+  if(!exitLocked())return "";
+  var rt=kind==="rt";
+  return '<div class="task"><p><b>导航已锁定：</b>'+(rt?"延迟复测":"出口")+
+   '进行中不能切换实验、手记与导出也锁定。完成本页，或点下面「放弃本次'+(rt?"复测":"挑战")+'，返回学习」即可离开。</p></div>'+
+   '<div class="inrow"><button class="btn small" data-act="abandon-exit">放弃本次'+(rt?"复测":"挑战")+'，返回学习（清空本次'+(rt?"复测":"出口")+'作品）</button></div>';
 }
 /* 提示门槛：按子任务分别记；首次真诚提交后才给 L1，每升一级再交一次新答案
    （空交、格式错、同一内容重复交不计数）。出口与复测最多 L1。 */
@@ -631,8 +640,7 @@ function panelQ5(){ const q=S.q5; let h='<h2>05 只有一个交点（选做）</
  }
  if(!S.done.q5) h+='<div class="inrow"><button class="btn small" data-act="q5-skip">跳过选做，去出口</button></div>';
  return h+fbHTML()+hintHTML("q5"+q.stage); }
-function panelQ6(){ const q=S.q6; let h='<h2>06 数轴能把图找回来吗</h2>'+progressHTML("q6");
- if(exitLocked()) h+='<div class="inrow"><button class="btn small" data-act="abandon-exit">放弃本次挑战，返回学习（清空本次出口作品）</button></div>';
+function panelQ6(){ const q=S.q6; let h=abandonHTML("q6")+'<h2>06 数轴能把图找回来吗</h2>'+progressHTML("q6");
  if(q.stage===0){ h+=ctrlLine("自己画图、涂数轴","只给式子与横线 y=3");
   h+='<div class="task"><p>P(x)=2(x−2)²−5。空图上没有任何标记：点网格亲手落点作图——顶点、与横线 y=3 的两个交点、左右分支各至少一点（点错再点一次可删）。图与解集分别交：再写方程的解、涂两条数轴。没有画图不能完成。</p></div>';
   h+='<div class="inrow"><span>已落点 '+(q.drawPts||[]).length+' 个'+((q.draftPts||[]).length?"，草稿点 "+q.draftPts.length+" 个（不判分）":"")+'</span>'+
@@ -671,8 +679,7 @@ function panelQ6(){ const q=S.q6; let h='<h2>06 数轴能把图找回来吗</h2>
   h+='<div class="inrow"><button class="btn primary" data-act="q6-b2">提交 B 作品</button></div>';
  }
  return h+fbHTML()+hintHTML(q.stage===0?"q6a":"q6b"+q.stage); }
-function panelRT(){ const q=S.rt; let h='<h2>延迟复测</h2>'+progressHTML("rt");
- if(exitLocked()) h+='<div class="inrow"><button class="btn small" data-act="abandon-exit">放弃本次复测，返回学习（清空本次复测作品）</button></div>';
+function panelRT(){ const q=S.rt; let h=abandonHTML("rt")+'<h2>延迟复测</h2>'+progressHTML("rt");
  if(!retestOpen(q.stage===0?"d1":"d7")){
   const due=q.stage===0?q.due1:q.due7;
   h+='<div class="task"><p>'+(due?
@@ -706,8 +713,8 @@ function notesHTML(){ if(exitLocked())
  return EXPS.map(e=>'<div>'+(S.done[e.id]?lines[e.id]:"<b>"+e.name+"</b>：待完成")+'</div>').join(""); }
 function render(){ const locked=exitLocked();
  $("#nav").innerHTML=EXPS.map((e,i)=>
-  '<button data-nav="'+e.id+'" class="'+(S.cur===e.id?"cur":"")+'" '+
-  ((unlocked(i)&&!(locked&&e.id!==S.cur))?"":"disabled")+'>'+
+  '<button data-nav="'+e.id+'" class="'+(S.cur===e.id?"cur":"")+(locked&&e.id!==S.cur?" locked":"")+'" '+
+  (unlocked(i)?(locked&&e.id!==S.cur?'aria-disabled="true" title="出口/复测进行中，导航已锁定"':""):"disabled")+'>'+
   e.name+(S.done[e.id]?' <span class="st">✓</span>':"")+'</button>').join("");
  $("#main").innerHTML=graphSVG();
  $("#caption").textContent=CAPTIONS[S.cur];
@@ -1080,7 +1087,7 @@ const ACTIONS={
 document.addEventListener("click",ev=>{
  const nav=ev.target.closest("[data-nav]");
  if(nav&&!nav.disabled){
-   if(exitLocked()&&nav.dataset.nav!==S.cur){ fb("info","出口/复测进行中，导航已锁定。"); render(); return; }
+   if(exitLocked()&&nav.dataset.nav!==S.cur){ fb("bad","导航已锁定："+(S.cur==="rt"?"延迟复测":"出口")+"进行中不能切换实验。完成本页，或点面板顶部「放弃本次"+(S.cur==="rt"?"复测":"挑战")+"，返回学习」离开。"); render(); return; }
    S.cur=nav.dataset.nav; FB={cls:"",txt:""}; render(); return; }
  const chipEl=ev.target.closest("[data-chip]");
  if(chipEl){ const i=chipEl.dataset.chip.lastIndexOf(":");

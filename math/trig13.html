@@ -101,12 +101,13 @@
 </style>
 <style>/* 滚动保持：反馈粘性，不自动滚动 */
 html,body{overflow-anchor:none}
-.feedback.show{position:sticky;bottom:10px;z-index:35;box-shadow:0 4px 18px rgba(20,50,66,.22)}
+#feedback.show{position:sticky;bottom:10px;z-index:35;box-shadow:0 4px 18px rgba(20,50,66,.22);pointer-events:none}
+#feedback.show.feedback-static{position:static;box-shadow:none;pointer-events:auto}
 </style>
 </head>
 <body>
 <div class="topbar">
-  <span class="crumb" id="crumb">三角函数 · <b>第十三节 摩天轮综合</b></span><span class="crumb" id="buildId" title="构建号，可复制">trig13-20261222-r3</span>
+  <span class="crumb" id="crumb">三角函数 · <b>第十三节 摩天轮综合</b></span><span class="crumb" id="buildId" title="构建号，可复制">trig13-20261222-r4</span>
   <span class="spacer"></span>
   <a class="btn small" id="dirLink" href="trig.html">← 目录</a>
   <button class="btn small hidden" data-act="toggle-test" id="testBtn">测试模式</button>
@@ -168,7 +169,7 @@ function fresh(){return{cur:"q1",test:false,notesOpen:false,hints:{},attempts:{}
      ptsB:[],setV:"",unit:"",count5:""},
  rt:{stage:0,pts:[],flags:[],flagMode:false,endL:"",endR:"",
      pts7:[],center:"",radius:"",period:"",form:"",times:"",k2:"",
-     witMode:false,witPt:null,witJudge:"",witWhy:""}}; }
+     witMode:false,witPt:null,witT:"",witJudge:"",witWhy:"",witTurns:""}}; }
 let S=fresh(); let snapshot=null;
 function isNum(v){return typeof v==="number"&&isFinite(v);}
 function cleanStr(v){return typeof v==="string"?v:"";}
@@ -250,7 +251,7 @@ function normalizeState(p){
  rt.witMode=!!rt.witMode;
  rt.witPt=(Array.isArray(rt.witPt)&&isNum(rt.witPt[0])&&isNum(rt.witPt[1]))
   ?[clamp(rt.witPt[0],1,7,1),clamp(rt.witPt[1],-4,8,0)]:null;
- ["endL","endR","center","radius","period","form","times","k2","witJudge","witWhy"]
+ ["endL","endR","center","radius","period","form","times","k2","witT","witJudge","witWhy","witTurns"]
   .forEach(k=>rt[k]=cleanStr(rt[k]));
  EXPS.forEach(e=>{ if(s.done[e.id]&&!e.steps.every((_,i)=>s.stepsDone[e.id+":"+i])){
    delete s.done[e.id]; s.legacyPending=true; } });
@@ -260,7 +261,7 @@ function normalizeState(p){
  if(s.done.q4&&!(q4CatsDone(q4.frames)&&q4.markers.length===3&&q4.closedFrame)){delete s.done.q4;s.legacyPending=true;}
  if(s.done.q5&&!(q5.flags.length===3&&q5.flags2.length===4&&Object.keys(q5.dirs).length>=3)){delete s.done.q5;s.legacyPending=true;}
  if(s.done.q6&&!(q6.pts.length&&q6.ptsB.length&&q6.setV&&q6.markers.length===3)){delete s.done.q6;s.legacyPending=true;}
- if(s.done.rt&&!(rt.pts.length&&rt.flags.length===2&&rt.pts7.length&&rt.times&&rt.witPt)){delete s.done.rt;s.legacyPending=true;}
+ if(s.done.rt&&!(rt.pts.length&&rt.flags.length===2&&rt.pts7.length&&rt.times&&rt.witPt&&rt.witTurns)){delete s.done.rt;s.legacyPending=true;}
  return s; }
 try{const raw=localStorage.getItem("trig13-v1"); if(raw) S=normalizeState(JSON.parse(raw));}catch(e){}
 function save(){ if(!S.test){try{localStorage.setItem("trig13-v1",JSON.stringify(S));}catch(e){}} }
@@ -375,8 +376,9 @@ function progressHTML(id){ const e=EXPS.find(x=>x.id===id);
  const missing=e.steps.filter((_,i)=>!S.stepsDone[id+":"+i]);
  return '<div class="progress">进度：'+parts.join("　")+
   (missing.length?'　<b>还差：'+missing.join("、")+'</b>':'　<b>本实验已完成</b>')+'</div>'; }
-function fbHTML(){ return FB.txt?'<div class="feedback show '+FB.cls+'" id="feedback">'+esc(FB.txt)+'</div>'
- :'<div class="feedback" id="feedback"></div>'; }
+function fbHTML(mode){ const st=mode==="static"?" feedback-static":"";
+ return FB.txt?'<div class="feedback show '+FB.cls+st+'" id="feedback">'+esc(FB.txt)+'</div>'
+ :'<div class="feedback'+st+'" id="feedback"></div>'; }
 function chip(path,valv,label,sel,dis){ return '<button class="chip'+(sel?" sel":"")+'" data-chip="'+path+":"+valv+'"'
  +(dis?" disabled":"")+'>'+label+'</button>'; }
 function chipRow(path,cur,opts,dis){ return '<div class="inrow">'+opts.map(o=>chip(path,o[0],o[1],cur===o[0],dis)).join("")+'</div>'; }
@@ -503,6 +505,16 @@ function waveErr(pts,fn,opt){
   if(Math.abs(sorted[i][0]-sorted[i-1][0])<1e-9
    &&Math.abs(sorted[i][1]-sorted[i-1][1])>opt.tolY)
    return "同横坐标落了两个不同高度，折线自相矛盾：点多余的点删掉。";
+ if(opt.leftExact){
+  const lp=sorted.find(p=>Math.abs(p[0]-opt.xmin)<=1e-9);
+  if(!lp) return "缺左端实点：定义域左端 t="+fmt(opt.xmin,1)
+   +" 要落实点，你最左只画到 t="+fmt(sorted[0][0],1)
+   +"。左端决定起始位置，补上左端实点再提交"
+   +(opt.rightOpen?"（右端不取，不用补右端）":"")+"。";
+  if(Math.abs(lp[1]-opt.leftExact)>opt.tolY)
+   return "左端实点高度不对：t="+fmt(opt.xmin,1)+" 时高度应为 "
+    +fmt(opt.leftExact,1)+" m，你的左端点在 "+fmt(lp[1])
+    +" m。对照已知记录改左端点。"; }
  for(const p of sorted)
   if(Math.abs(p[1]-fn(p[0]))>opt.tolY)
    return "有点与曲线对不上：("+fmt(p[0],1)+", "+fmt(p[1])
@@ -765,7 +777,7 @@ function graphSVG(){ const id=S.cur;
  if(q.witPt){ s+=dot(g,q.witPt[0],q.witPt[1],"var(--good)",8);
   s+='<text x="'+(WX(g,q.witPt[0])+10).toFixed(1)+'" y="'+(WY(g,q.witPt[1])-10).toFixed(1)
    +'" font-size="13" font-weight="700" style="fill:var(--good);stroke:var(--card);stroke-width:3.5;paint-order:stroke">见证点 ('
-   +fmt(q.witPt[0],1)+", "+fmt(q.witPt[1])+")</text>"; }
+   +fmt(q.witPt[0],2)+", "+fmt(q.witPt[1])+")</text>"; }
  return svgWrap(s,"隔周复测"); }
 const CAPTIONS={q1:"记录不完整时，先构造符合记录的曲线。",
  q2:"选一张能区分的照片，用实测高度划去不合格的模型。",
@@ -928,9 +940,12 @@ function panelQ4(){ const q=S.q4;
  if(q.lockState==="correct"&&q.closed)
   h+='<div class="inrow"><button class="btn" data-act="q4-saveClosed">保存改闭帧</button></div>';
  h+=frameButtons(q.frames,fr=>"q="+fmt(fr.v),"q4-delFrame");
+ let fbPlaced=false;
  if(q4CatsDone(q.frames)&&!S.stepsDone["q4:0"]){
+  fbPlaced=true;
   h+='<h3>在空白 q 轴上插界标，标次数：[2, 8) 内 h=q 的合法时刻数</h3>';
   h+=axisHTML("q4",q,true);
+  h+=fbHTML("static");
   h+='<div class="inrow"><button class="btn primary" data-act="q4-check">提交分类（还差见上方进度）</button></div>';
  }
  if(S.stepsDone["q4:0"]){
@@ -950,7 +965,8 @@ function panelQ4(){ const q=S.q4;
  if(S.done.q4) h+='<div class="feedback info show">结论：[2, 8) 内 q&lt;6 或 q&gt;18 为 0，'
   +'6≤q≤14 为 1，14&lt;q&lt;18 为 2，q=18 为 1；改闭仅 q=14 多 t=8 变 2；'
   +'缩视口不改定义域。</div>';
- h+=fbHTML()+hintHTML(S.stepsDone["q4:0"]?"q4b":"q4a");
+ if(!fbPlaced) h+=fbHTML();
+ h+=hintHTML(S.stepsDone["q4:0"]?"q4b":"q4a");
  return h; }
 function q5DirRows(flags,dirs,prefix){
  const base=[["up","上行"],["down","下行"],["min","最低点"],["max","最高点"]];
@@ -1073,18 +1089,24 @@ function panelRT(){ const q=S.rt;
   h+='<div class="inrow"><span>删“相邻”后第二条的倍数 k =</span>'
    +txtInput("rt.k2",q.k2,90)+'</div>';
   h+='<h3>见证点：落一个两条曲线高度不同的点</h3>';
-  h+='<div class="sub">紫虚线是第二条曲线。切到见证点模式后点图落点'
-   +'（落在第二条曲线上、且该时刻两条高度不同），再判断哪条更高、'
-   +'并解释原两点为什么仍同时吻合。'
-   +(q.witPt?"已落见证点 ("+fmt(q.witPt[0],1)+", "+fmt(q.witPt[1])+")。":"还没有见证点。")+'</div>';
+  h+='<div class="sub">紫虚线是第二条曲线。第一条复画按半秒吸附；见证点可单独用分数时刻：'
+   +'输入时刻后点按钮，纵坐标自动落在第二条曲线上，再由你判断哪条更高、'
+   +'并解释原两点为什么仍同时吻合。也可以切到见证点模式点图落点。'
+   +(q.witPt?"已落见证点 ("+fmt(q.witPt[0],2)+", "+fmt(q.witPt[1])+")。":"还没有见证点。")+'</div>';
+  h+='<div class="inrow"><span>见证时刻 t =</span>'+txtInput("rt.witT",q.witT,110)
+   +'<span>s（分数或小数）</span>'
+   +'<button class="btn small" data-act="rt-witExact">按此时刻在第二条上落见证点</button></div>';
   h+='<div class="inrow"><button class="btn small" data-act="rt-toggleWit">'
    +(q.witMode?"当前：见证点模式（点图落见证点）":"当前：落点模式（点图画第一条）")+'</button></div>';
   h+='<h3>见证时刻哪条更高？</h3>'+chipRow("rt.witJudge",q.witJudge,
    [["first","第一条更高"],["same","一样高"],["second","第二条更高"]]);
   h+='<h3>原两点 (1, −2)、(4, 6) 为什么两条都过？</h3>'+chipRow("rt.witWhy",q.witWhy,
-   [["samePeriod","两条周期相同"],
-    ["phase","两点处第二条的相位恰好多转整圈或半圈的奇数倍，余弦值相同"],
-    ["center","两条中心相同就必然过同两点"]]);
+   [["wholeTurns","在1秒两条都从最低处出发。在4秒第二条转了奇数个整圈，第一条只转半圈，所以同高。"],
+    ["center","在1秒两条中心相同所以同高。在4秒两条振幅相同，所以最高处也必然相同。"],
+    ["phase","在1秒两条都从最低处出发。在4秒两条都转了奇数个半圈，所以都在最高处。"]]);
+  h+='<div class="inrow"><span>追问：若 k=5，从 t=1 到 t=4，第二条比第一条多转几圈？</span>'
+   +txtInput("rt.witTurns",q.witTurns,110)
+   +'<span>（填圈数，或用 π 写弧度）</span></div>';
   h+=symBar();
   h+='<div class="inrow"><button class="btn primary" data-act="rt-check1">提交隔周（还差见上方进度）</button></div>';
  } else {
@@ -1137,7 +1159,8 @@ function getPath(path){ return path.split(".").reduce((o,k)=>o[k],S); }
 function setPath(path,v){ const ks=path.split("."); let o=S;
  for(let i=0;i<ks.length-1;i++) o=o[ks[i]]; o[ks[ks.length-1]]=v; }
 function onEdit(path){
- if(FB.cls==="good"||FB.cls==="next") FB={cls:"",txt:""};
+ if(S.cur==="q6"&&S.q6.stage===1&&path.startsWith("q6.")) FB={cls:"",txt:""};
+ else if(FB.cls==="good"||FB.cls==="next") FB={cls:"",txt:""};
  if(["q2.t","q3.replay","q4.q"].includes(path)) return;
  if(path.startsWith("q1.")){ revoke("q1",0); revoke("q2",0); revoke("q2",1);
   if(path==="q1.kA"||path==="q1.dirA") S.q1.savedA=false;
@@ -1173,7 +1196,7 @@ const ACTS={
    fb("info","出口与复测期间手记锁定，独立完成。"); }
   else S.notesOpen=!S.notesOpen; },
  "export":()=>{ if(exitLocked()){ fb("bad","出口/复测进行中，导出已锁定；完成后再导出。"); return; }
-  const payload=Object.assign({},S,{build:"trig13-20261222-r3",
+  const payload=Object.assign({},S,{build:"trig13-20261222-r4",
    exportedAt:new Date().toISOString(),testUsed:S.testUsed||{count:0,lastAt:null}});
   const blob=new Blob([JSON.stringify(payload,null,2)],{type:"application/json"});
   const a=document.createElement("a"); a.href=URL.createObjectURL(blob);
@@ -1233,7 +1256,8 @@ const ACTS={
   const matchB=Math.abs(hModel(ks[1],q.photoT)-q.photoH)<=0.04;
   if(matchA&&matchB){
    q.phase=0; q.photoT=null; q.photoH=null; q.elimA=""; q.elimB="";
-   fb("bad","这张照片分不开：两个模型预测都与实测对得上，一个也划不掉。换一个时刻重拍。");
+   fb("bad","这张照片分不开：两个模型预测都与实测对得上，一个也划不掉。换一个时刻重拍；"
+    +"若换遍这把时间尺的时刻都分不开，还可判断整把时间尺是否有效。");
    return; }
   const wantA=matchA?"keep":"delete", wantB=matchB?"keep":"delete";
   if(q.elimA!==wantA||q.elimB!==wantB){
@@ -1429,7 +1453,7 @@ const ACTS={
   if(start.length&&start[0][1]<4.2){
    fb("bad","起点照抄了摩天轮的最低处：浮标初始在均值 5 m 且向下，不在最低处。改起点重画。"); return; }
   const err=waveErr(q.ptsB,hBuoy,{minPts:9,tolY:0.45,maxGap:1.6,segTol:0.7,
-   xmin:0,xmax:8,edgeTol:0.6});
+   xmin:0,xmax:8,edgeTol:0.6,leftExact:5,rightOpen:true});
   if(err){ fb("bad",err); return; }
   const kind=buoySetKind(q.setV);
   if(kind==null){ fb("bad","先填完：恰一次的高度集合要写。"); return; }
@@ -1453,6 +1477,17 @@ const ACTS={
   fb("info","已放弃本次出口，出口作品已清空。准备好后可重新进入出口。"); },
  "rt-toggleWit":()=>{ S.rt.witMode=!S.rt.witMode;
   fb("info",S.rt.witMode?"已切见证点模式：点图落见证点。":"已切落点模式：点图画第一条曲线。"); },
+ "rt-witExact":()=>{ const q=S.rt, k2=parseExact(q.k2), v=parseExact(q.witT);
+  if(v==null){ fb("bad","先填完：见证时刻要写（分数或小数）。"); return; }
+  if(isNaN(v)){ fb("bad","格式不对：见证时刻用分数或小数写，符号键盘里有 /。"); return; }
+  if(!(v>=1&&v<7)){ fb("bad","见证时刻须在 1 与 7 s 之间（7 不取），重新选。"); return; }
+  if(k2==null||isNaN(k2)||!(Number.isInteger(k2)&&k2>1&&k2%2===1)){
+   fb("bad","先填第二条的倍数 k（正奇数且不等于 1），再按分数时刻落见证点。"); return; }
+  const t=Math.round(v*10000)/10000;
+  q.witPt=[t,Math.round((2-4*Math.cos(k2*Math.PI*(t-1)/3))*10000)/10000];
+  onEdit("rt.witPt");
+  fb("info","见证点已落在第二条曲线上：t="+fmt(t,2)
+   +" s。看图判断见证时刻哪条更高，再选理由。"); },
  "rt-toggleFlag":()=>{ S.rt.flagMode=!S.rt.flagMode;
   fb("info",S.rt.flagMode?"已切插旗模式：点图插时段旗。":"已切落点模式：点图落曲线点。"); },
  "rt-clear0":()=>{ S.rt.pts=[]; onEdit("rt.pts"); },
@@ -1460,7 +1495,7 @@ const ACTS={
  "rt-clearFlags":()=>{ S.rt.flags=[]; onEdit("rt.flags"); },
  "rt-check0":()=>{ const q=S.rt;
   const err=waveErr(q.pts,hD1,{minPts:13,tolY:0.9,maxGap:1.6,segTol:1.4,
-   xmin:0,xmax:12,edgeTol:0.6});
+   xmin:0,xmax:12,edgeTol:0.6,leftExact:18,rightOpen:true});
   if(err){ fb("bad",err); return; }
   const e2=flagsErr(q.flags,[4,8],"h≤6 时段");
   if(e2){ fb("bad",e2); return; }
@@ -1496,10 +1531,10 @@ const ACTS={
   if(!q.witPt){ fb("bad","先落见证点：切到见证点模式，点图落一个两条高度不同的点。"); return; }
   const wt=q.witPt[0], h1=hD7(wt), h2=2-4*Math.cos(k2*Math.PI*(wt-1)/3);
   if(Math.abs(h2-h1)<=0.1){
-   fb("bad","这个见证点分不开两条：t="+fmt(wt,1)+" 时两条高度都是约 "
+   fb("bad","这个见证点分不开两条：t="+fmt(wt,2)+" 时两条高度都是约 "
     +fmt(h1)+" m，这张照片能淘汰谁？换一个时刻落点。"); return; }
   if(Math.abs(q.witPt[1]-h2)>0.6){
-   fb("bad","见证点不在第二条曲线上：t="+fmt(wt,1)+" 时第二条高度约 "
+   fb("bad","见证点不在第二条曲线上：t="+fmt(wt,2)+" 时第二条高度约 "
     +fmt(h2)+" m，你的点在 "+fmt(q.witPt[1])+" m。落到紫虚线上。"); return; }
   if(!q.witJudge||!q.witWhy){
    fb("bad","先选完：见证时刻哪条更高、原两点为何都过，都要选。"); return; }
@@ -1507,8 +1542,15 @@ const ACTS={
   if(q.witJudge!==wantJudge){
    fb("bad","高低判断不对：对照见证点与第一条曲线在该时刻的位置再判。"); return; }
   if(q.witWhy!=="phase"){
-   fb("bad","解释不对：中心相同或周期相同都保证不了过同两点，"
-    +"想想第二条在 t=1 与 t=4 的相位比第一条多转了多少。"); return; }
+   fb("bad","解释不对：分别想两条在 t=1 处在什么位置、到 t=4 各转了几个半圈，"
+    +"再判断为什么都在最高处。"); return; }
+  const turnsRaw=String(q.witTurns||"").trim();
+  if(!turnsRaw){ fb("bad","先填完：追问里第二条比第一条多转几圈要写。"); return; }
+  const turns=parseExact(turnsRaw.replace(/圈$/,"").replace(/弧度$/,"").replace(/pi/gi,"π"));
+  if(turns==null||isNaN(turns)){
+   fb("bad","格式不对：追问填圈数，或用 π 写弧度。"); return; }
+  if(!(Math.abs(turns-2)<=0.001||Math.abs(turns-4*Math.PI)<=0.01)){
+   fb("bad","多转圈数不对：分别数 k=5 时两条从 t=1 到 t=4 各转了几个半圈，再相减换成圈。"); return; }
   markDone("rt",1); q.stage=2;
   fb("good","复测通过：模型复原、时刻齐全，见证点把第二条曲线分开了。"); },
  "rt-abandon":()=>{ const st=S.rt.stage;
@@ -1687,8 +1729,11 @@ document.addEventListener("click",ev=>{
   const err=toggleFlag(tgt.flags,p[0],2);
   if(err) fb("bad",err);
   onEdit("rt.flags"); render(); return; }
+ if(tgt.kind==="witness"){ const raw=rawFor(g,sp[0],sp[1]);
+  const p=[Math.max(g.xmin,Math.min(g.xmax,Math.round(raw[0]*100)/100)),
+           Math.max(g.ymin,Math.min(g.ymax,Math.round(raw[1]/0.25)*0.25))];
+  S.rt.witPt=p; onEdit(tgt.path); render(); return; }
  const p=snapFor(g,sp[0],sp[1],0.5,tgt.stepY||0.5,tgt.crit);
- if(tgt.kind==="witness"){ S.rt.witPt=p; onEdit(tgt.path); render(); return; }
  togglePt(tgt.pts,p);
  onEdit(tgt.path);
  render(); });
@@ -1750,6 +1795,6 @@ render();
   window.__scrollKeep={snap:snap,restore:restore};
 })();
 </script>
-<div class="wrap" style="padding-top:0"><div class="sub">构建号 <span id="buildIdFoot">trig13-20261222-r3</span> · <a href="trig.html" id="dirLinkFoot">返回目录</a></div></div>
+<div class="wrap" style="padding-top:0"><div class="sub">构建号 <span id="buildIdFoot">trig13-20261222-r4</span> · <a href="trig.html" id="dirLinkFoot">返回目录</a></div></div>
 </body>
 </html>

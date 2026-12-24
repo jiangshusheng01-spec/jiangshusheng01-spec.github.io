@@ -48,7 +48,9 @@
   .graphbox{ background:var(--card); border:1px solid var(--line2); border-radius:var(--radius);
     box-shadow:var(--shadow); padding:8px; margin-bottom:12px; }
   .graphbox svg{ display:block; width:100%; height:auto; aspect-ratio:720/500; touch-action:none; }
-  @media (orientation:portrait){ .graphcol{ position:sticky; top:58px; z-index:20; }
+  @media (orientation:portrait){ .graphcol{ position:sticky; top:58px; z-index:10; }
+    /* 竖屏任务区独立成层盖过吸顶画布:滚动后撤销/清空/选项/提交的点击不落到 SVG 上 */
+    .panelcol{ position:relative; z-index:30; background:var(--bg); }
     .graphbox{ max-height:54vh; overflow-y:auto; overscroll-behavior:contain; }
     /* 竖屏限高改限宽:元素框恒与 viewBox 720x500 等比,不产生 letterbox 拉伸,
        点击映射=渲染映射=刻度,正负半轴同比例 */
@@ -108,7 +110,7 @@ html,body{overflow-anchor:none}
 </head>
 <body>
 <div class="topbar">
-  <span class="crumb" id="crumb">三角函数 · <b>第十一节 二倍角与合成</b></span><span class="crumb" id="buildId" title="构建号，可复制">trig11-20261222-r3</span>
+  <span class="crumb" id="crumb">三角函数 · <b>第十一节 二倍角与合成</b></span><span class="crumb" id="buildId" title="构建号，可复制">trig11-20261224-r4</span>
   <span class="spacer"></span>
   <a class="btn small" id="dirLink" href="trig.html">← 目录</a>
   <button class="btn small hidden" data-act="toggle-test" id="testBtn">测试模式</button>
@@ -122,7 +124,7 @@ html,body{overflow-anchor:none}
       <div class="graphbox"><div id="main"></div><div class="caption" id="caption"></div></div>
       <div class="card hidden" id="notesCard"><h2>实验手记</h2><div class="notebook" id="notes"></div></div>
     </div>
-    <div><div class="card" id="panel"></div></div>
+    <div class="panelcol"><div class="card" id="panel"></div></div>
   </div>
 </div>
 <script>
@@ -156,9 +158,9 @@ function fresh(){return{cur:"q1",test:false,testEverUsed:false,testUseCount:0,la
  hintMarks:{},notesOpen:false,hints:{},attempts:{},attemptSigs:{},
  rtDue1:null,rtDue7:null,done:{},stepsDone:{},legacyPending:false,
  q1:{pred:"",predLocked:false,theta:20,flags:[],flagsOk:false,arcPts:[],waveShown:false,frames:[],form:"",ampPer:""},
- q2:{theta:20,frames:[],form1:"",form2:"",form3:"",tanForm:"",tanEdge:"",tanEdge2:""},
+ q2:{theta:20,frames:[],form1:"",form2:"",form3:"",tanForm:"",tanLocked:false,tanEdge:"",tanEdge2:""},
  q3:{mid:"",peak:"",period:"",revealed:false,x:50,rel:"",valSq:"",valAbs:"",concl:"",periodDist:"",cosSq:""},
- q4:{pred:"",predLocked:false,x:0,frames:[],dirPick:"",maxV:"",cosV:"",sinV:"",rForm:"",phiForm:"",zeroCase:"",phasePick:"",altMaxV:"",altCosV:"",altSinV:"",phiCos:"",phiSin:"",specAmp:"",specPhi:""},
+ q4:{pred:"",predLocked:false,x:0,frames:[],dirPick:"",maxV:"",cosV:"",sinV:"",rForm:"",phiForm:"",zeroCase:"",phasePick:"",altMaxV:"",altCosV:"",altSinV:"",altDir:null,altDirOk:false,phiCos:"",phiSin:"",specAmp:"",specPhi:""},
  q5:{pred:"",predLocked:false,flags:[],flagsOk:false,intervalPick:"",spacing:"",center:"",why:""},
  q6:{stage:0,pts:[],eqPick:"",perPick:"",peakPick:"",ptsB:[],peakV:"",cosV:"",sinV:"",phasePick:""},
  rt:{stage:0,pts:[],ampV:"",perV:"",dirPick:"",x:0,frames:[],ang1:"",ang2:""}}; }
@@ -173,6 +175,30 @@ function clamp(v,a,b,d){return isNum(v)?Math.max(a,Math.min(b,v)):d;}
 function cleanFrames(a,kinds){return Array.isArray(a)?a.filter(fr=>fr&&isNum(fr.v)
  &&(!kinds||kinds.includes(fr.kind)))
  .map(fr=>({v:clamp(fr.v,-360,360,0),kind:cleanStr(fr.kind)})):[];}
+function arcErr(pts){ const bounds=[0,Math.PI/2,Math.PI,3*Math.PI/2,2*Math.PI];
+ const labs=["0","π/2","π","3π/2","2π"];
+ const sorted=[...pts].sort((a,b)=>a[0]-b[0]);
+ for(let i=1;i<sorted.length;i++)
+  if(Math.abs(sorted[i][0]-sorted[i-1][0])<1e-9&&Math.abs(sorted[i][1]-sorted[i-1][1])>0.1)
+   return "同一横坐标落了两个不同高度的预测点，自相矛盾：点多余的那个删掉，只保留你判断的高度。";
+ for(const pt of pts){ let seg=-1;
+  for(let i=0;i<4;i++) if(pt[0]>bounds[i]+0.05&&pt[0]<bounds[i+1]-0.05) seg=i;
+  if(seg<0) return "有一个预测点落在过零旗位置或弧外，判不出这一段的高低：点它删掉，移到相邻两面旗之间的弧内。";
+  const wantPos=(seg%2===0);
+  if(Math.abs(pt[1])<=0.05) return labs[seg]+" 到 "+labs[seg+1]
+   +" 这一段有一个预测点落在横轴上，判不出升到上方还是降到下方：点它删掉，按你的判断落到横轴一侧。";
+  if(wantPos?pt[1]<0:pt[1]>0) return labs[seg]+" 到 "+labs[seg+1]
+   +" 这一段里有一个预测点落在横轴另一侧，与这一段的其余预测矛盾：拖 θ 看快针在这一段的终点在横轴哪一侧，点这个错点删掉或改到正确一侧，其余点保留。"; }
+ for(let i=0;i<4;i++){ const inSeg=pts.filter(pt=>pt[0]>bounds[i]+0.05&&pt[0]<bounds[i+1]-0.05);
+  if(!inSeg.length) return "还差一段："+labs[i]+" 到 "+labs[i+1]
+   +" 之间还没有弧内预测点。在这一段落一点，预测它升到上方还是降到下方。";
+  const wantPos=(i%2===0);
+  if(!inSeg.some(pt=>wantPos?pt[1]>=0.3:pt[1]<=-0.3)) return labs[i]+" 到 "+labs[i+1]
+   +" 这一段的预测点高度还不够：落出你预测的大致峰或谷，改这一段的点。"; }
+ return ""; }
+function angleEquiv(v,target){ if(!isFinite(v)) return false;
+ const d=Math.atan2(Math.sin(v-target),Math.cos(v-target));
+ return Math.abs(d)<=0.001; }
 function normalizeState(p){
  const f=fresh(); if(!p||typeof p!=="object") return f;
  const s=Object.assign(f,p);
@@ -188,16 +214,20 @@ function normalizeState(p){
    s[e.id]=Object.assign(fresh()[e.id],src); });
  const q1=s.q1; q1.pred=cleanStr(q1.pred); q1.predLocked=!!q1.predLocked&&!!q1.pred;
  q1.theta=clamp(q1.theta,0,360,20); q1.flags=cleanFlags(q1.flags);
- q1.flagsOk=!!q1.flagsOk&&q1.flags.length>0; q1.arcPts=cleanWavePts(q1.arcPts); q1.waveShown=!!q1.waveShown&&q1.flagsOk&&q1.arcPts.length>=4; q1.frames=cleanFrames(q1.frames,["counter"]);
+ q1.flagsOk=!!q1.flagsOk&&q1.flags.length>0; q1.arcPts=cleanWavePts(q1.arcPts); q1.waveShown=!!q1.waveShown&&q1.flagsOk&&!arcErr(q1.arcPts); q1.frames=cleanFrames(q1.frames,["counter"]);
  q1.form=cleanStr(q1.form); q1.ampPer=cleanStr(q1.ampPer);
  const q2=s.q2; q2.theta=clamp(q2.theta,0,360,20);
  q2.frames=cleanFrames(q2.frames,["neg","zero"]);
  ["form1","form2","form3","tanForm","tanEdge","tanEdge2"].forEach(k=>q2[k]=cleanStr(q2[k]));
+ q2.tanLocked=!!q2.tanLocked&&!!q2.tanForm;
  const q3=s.q3; q3.x=clamp(q3.x,0,360,50); q3.revealed=!!q3.revealed;
  ["mid","peak","period","rel","valSq","valAbs","concl","periodDist","cosSq"].forEach(k=>q3[k]=cleanStr(q3[k]));
  const q4=s.q4; q4.pred=cleanStr(q4.pred); q4.predLocked=!!q4.predLocked&&!!q4.pred;
  q4.x=clamp(q4.x,0,360,0); q4.frames=cleanFrames(q4.frames,["peak","height"]).map(fr=>({v:fr.v,kind:"height"}));
  ["dirPick","maxV","cosV","sinV","rForm","phiForm","zeroCase","phasePick","altMaxV","altCosV","altSinV","phiCos","phiSin","specAmp","specPhi"].forEach(k=>q4[k]=cleanStr(q4[k]));
+ q4.altDir=isNum(q4.altDir)?clamp(q4.altDir,-180,180,null):null;
+ q4.altDirOk=!!q4.altDirOk&&q4.altDir!=null
+  &&Math.hypot(Math.cos(q4.altDir*Math.PI/180)+0.8,Math.sin(q4.altDir*Math.PI/180)-0.6)<=0.2;
  const q5=s.q5; q5.pred=cleanStr(q5.pred); q5.predLocked=!!q5.predLocked&&!!q5.pred; q5.flags=cleanFlags(q5.flags); q5.flagsOk=!!q5.flagsOk&&q5.flags.length>0;
  ["intervalPick","spacing","center","why"].forEach(k=>q5[k]=cleanStr(q5[k]));
  const q6=s.q6; q6.stage=[0,1,2].includes(q6.stage)?q6.stage:0;
@@ -210,10 +240,10 @@ function normalizeState(p){
  ["ampV","perV","dirPick","ang1","ang2"].forEach(k=>rt[k]=cleanStr(rt[k]));
  EXPS.forEach(e=>{ if(s.done[e.id]&&!e.steps.every((_,i)=>s.stepsDone[e.id+":"+i])){
    delete s.done[e.id]; s.legacyPending=true; } });
- if(s.done.q1&&!(q1.predLocked&&q1.flagsOk&&q1.waveShown&&q1.arcPts.length>=4&&q1.frames.length&&q1.form&&q1.ampPer)){delete s.done.q1;s.legacyPending=true;}
- if(s.done.q2&&!(q2.frames.some(fr=>fr.kind==="neg")&&q2.frames.some(fr=>fr.kind==="zero")&&q2.form1&&q2.form2&&q2.form3&&q2.tanForm&&q2.tanEdge&&q2.tanEdge2)){delete s.done.q2;s.legacyPending=true;}
+ if(s.done.q1&&!(q1.predLocked&&q1.flagsOk&&q1.waveShown&&!arcErr(q1.arcPts)&&q1.frames.length&&q1.form&&q1.ampPer)){delete s.done.q1;s.legacyPending=true;}
+ if(s.done.q2&&!(q2.frames.some(fr=>fr.kind==="neg")&&q2.frames.some(fr=>fr.kind==="zero")&&q2.form1&&q2.form2&&q2.form3&&q2.tanForm&&q2.tanLocked&&q2.tanEdge&&q2.tanEdge2)){delete s.done.q2;s.legacyPending=true;}
  if(s.done.q3&&!(q3.revealed&&q3.rel&&q3.valSq&&q3.valAbs&&q3.concl&&q3.periodDist&&q3.cosSq)){delete s.done.q3;s.legacyPending=true;}
- if(s.done.q4&&!(q4.predLocked&&q4.frames.length>=3&&q4.dirPick&&q4.maxV&&q4.rForm&&q4.altMaxV&&q4.phiCos&&q4.specPhi)){delete s.done.q4;s.legacyPending=true;}
+ if(s.done.q4&&!(q4.predLocked&&q4.frames.length>=3&&q4.dirPick&&q4.maxV&&q4.rForm&&q4.altDirOk&&q4.altMaxV&&q4.phiCos&&q4.specPhi)){delete s.done.q4;s.legacyPending=true;}
  if(s.done.q5&&!(q5.predLocked&&q5.flagsOk&&q5.flags.length&&q5.intervalPick&&q5.spacing&&q5.center&&q5.why)){delete s.done.q5;s.legacyPending=true;}
  if(s.done.q6&&!(q6.pts.length>=13&&q6.ptsB.length>=13)){delete s.done.q6;s.legacyPending=true;}
  if(s.done.rt&&!(rt.pts.length>=13&&rt.frames.some(fr=>fr.kind==="plus"&&((fr.v%360)+360)%360===45)&&rt.frames.some(fr=>fr.kind==="minus"&&((fr.v%360)+360)%360===135))){delete s.done.rt;s.legacyPending=true;}
@@ -439,7 +469,11 @@ function graphSVG(){ const id=S.cur;
     :"蓝：慢针 θ　橙：快针 2θ　右侧先插旗、再预测弧内高低",inner);
   s+=waveAxes(g,"",[-1,-0.5,0.5,1]);
   s+=curvePath(g,x=>Math.sin(x),"var(--orig)",3);
-  if(q.waveShown) s+=curvePath(g,x=>Math.sin(2*x),"var(--curve)",3.4);
+  if(q.waveShown){ s+=curvePath(g,x=>Math.sin(2*x),"var(--curve)",3.4);
+   /* 原预测点以独立紫色空心点保留对照,不与真波混连 */
+   s+=q.arcPts.map(pt=>'<circle cx="'+WX(g,pt[0]).toFixed(1)+'" cy="'+WY(g,pt[1]).toFixed(1)
+    +'" r="7" fill="none" style="stroke:var(--target)" stroke-width="2.6"/>').join("")
+    +'<text x="'+(g.x1-118)+'" y="'+(g.y0+16)+'" font-size="12.5" font-weight="700" style="fill:var(--target)">○ 你的原预测点</text>'; }
   else if(q.arcPts.length) s+=placedWave(g,q.arcPts);
   const th=rad(q.theta);
   s+='<line x1="'+WX(g,th).toFixed(1)+'" y1="'+g.y0+'" x2="'+WX(g,th).toFixed(1)+'" y2="'+g.y1
@@ -479,10 +513,24 @@ function graphSVG(){ const id=S.cur;
   return svgWrap(s,"把平方画成波"); }
  if(id==="q4"){ const q=S.q4, g=waveGeom("q4"), cx=178, cy=255, sc=128;
   const x=rad(q.x), u=[Math.cos(x),Math.sin(x)], vd=[0.8,0.6];
-  let inner=cArrow(cx,cy,sc,vd,"var(--target)",2.6)
+  const altStage=!!S.stepsDone["q4:3"]&&!q.altDirOk;
+  let inner="";
+  if(altStage){ /* 空圆:先自己点新峰方向,上一轮 (4,3) 方向与 u 都不叠 */
+   if(q.altDir!=null) inner+=cArrow(cx,cy,sc,unitPt(q.altDir),"var(--target)",3.6)
+    +'<text x="'+(cx+unitPt(q.altDir)[0]*sc+8)+'" y="'+(cy-unitPt(q.altDir)[1]*sc-6)
+    +'" font-size="13.5" font-weight="700" style="fill:var(--target)">你点的新峰方向</text>';
+   let s0=circleSVG(cx,cy,sc,"左：空圆，先点出 3sinx−4cosx 的峰方向　右：3sinx 与 −4cosx 两段高",inner);
+   s0+=waveAxes(g,"",[-5,-2.5,2.5,5]);
+   s0+=curvePath(g,t=>3*Math.sin(t),"var(--orig)",2.4);
+   s0+=curvePath(g,t=>-4*Math.cos(t),"var(--target)",2.4);
+   return svgWrap(s0,"同频波相加"); }
+  inner=cArrow(cx,cy,sc,vd,"var(--target)",2.6)
    +'<text x="'+(cx+vd[0]*sc+8)+'" y="'+(cy-vd[1]*sc-6)+'" font-size="13.5" font-weight="700" style="fill:var(--target)">(4, 3) 方向</text>'
    +cArrow(cx,cy,sc,u,"var(--curve)",3.6)
    +'<text x="'+(cx+u[0]*sc+8)+'" y="'+(cy-u[1]*sc+16)+'" font-size="13.5" font-weight="700" style="fill:var(--curve)">u=(cosx, sinx)</text>';
+  if(q.altDirOk&&q.altDir!=null) inner+=cArrow(cx,cy,sc,unitPt(q.altDir),"var(--good)",3)
+   +'<text x="'+(cx+unitPt(q.altDir)[0]*sc-96)+'" y="'+(cy-unitPt(q.altDir)[1]*sc-8)
+   +'" font-size="13" font-weight="700" style="fill:var(--good)">减号新峰方向</text>';
   if(q.frames.length>=3){ const proj=(4*u[0]+3*u[1])/5;
    inner+='<line x1="'+(cx+u[0]*sc).toFixed(1)+'" y1="'+(cy-u[1]*sc).toFixed(1)
     +'" x2="'+(cx+vd[0]*proj*sc).toFixed(1)+'" y2="'+(cy-vd[1]*proj*sc).toFixed(1)
@@ -681,18 +729,25 @@ function panelQ2(){ const q=S.q2, c=Math.cos(rad(q.theta)), sn=Math.sin(rad(q.th
   h+='<div class="sub">只用纵投影：cos2θ =</div>';
   h+=chipRow("q2.form3",q.form3,[
    ["b","1−2sin²θ"],["a","2sin²θ−1"],["c","1+2sin²θ"],["d","sin²θ−1"]]);
-  h+='<h3>再拼 tan2θ</h3><div class="sub">由 tan2θ = sin2θ/cos2θ，分子分母同除 cos²θ，'
-   +'tan2θ =</div>';
+  h+='<h3>再拼 tan2θ</h3><div class="sub">由 tan2θ = sin2θ/cos2θ 出发，'
+   +'分子分母同除同一个量，拼出只用 tanθ 的式子：tan2θ =</div>';
   h+=chipRow("q2.tanForm",q.tanForm,[
    ["a","2tanθ/(1+tan²θ)"],["b","2tanθ"],
-   ["c","tan²θ/(1−tan²θ)"],["d","2tanθ/(1−tan²θ)"]]);
-  h+='<div class="sub">θ = π/4 时，tan2θ 怎样？</div>';
-  h+=chipRow("q2.tanEdge",q.tanEdge,[
-   ["a","等于 2"],["b","等于 0"],["c","无定义（2θ = π/2）"]]);
-  h+='<div class="sub">θ = π/2 时，tan2θ 与右边 2tanθ/(1−tan²θ) 怎样？</div>';
-  h+=chipRow("q2.tanEdge2",q.tanEdge2,[
-   ["a","两边都无定义"],["b","左边 tanπ = 0，右边因 tanθ 无定义不能直接代"],
-   ["c","左边等于 1，右边也等于 1"]]);
+   ["c","tan²θ/(1−tan²θ)"],["d","2tanθ/(1−tan²θ)"]],q.tanLocked);
+  if(!q.tanLocked)
+   h+='<div class="inrow"><button class="btn" data-act="q2-lockTan">锁定 tan2θ 的拼法</button></div>'
+    +'<div class="sub">先选拼法并锁定，锁定后才显示边界问；锁定前先自己想：推导中哪一步不能除、公式在哪些 θ 不能用。</div>';
+  else {
+   h+='<div class="sub">拼法已锁定。可拖 θ 到 π/4、π/2 看读数，先分清是哪一步不能除，再答边界。</div>'
+    +'<div class="inrow"><button class="btn small" data-act="q2-relockTan">重新选拼法（边界问将撤下重答）</button></div>';
+   h+='<div class="sub">θ = π/4 时，tan2θ 与你构造的右式怎样？</div>';
+   h+=chipRow("q2.tanEdge",q.tanEdge,[
+    ["a","等于 2"],["b","等于 0"],["c","无定义：cos2θ = 0，分母为零"]]);
+   h+='<div class="sub">θ = π/2 时，tan2θ 与你构造的右式怎样？</div>';
+   h+=chipRow("q2.tanEdge2",q.tanEdge2,[
+    ["a","两边都无定义"],["b","左边 tanπ = 0；右边因 cosθ = 0、tanθ 无定义不能直接代"],
+    ["c","左边等于 1，右边也等于 1"]]);
+   h+='<div class="sub">公式成立的条件是 cosθ ≠ 0 且 cos2θ ≠ 0，两个不能除的原因不同。</div>'; }
  }
  if(S.done.q2) h+='<div class="feedback info show">结论：cos2θ = cos²θ−sin²θ '
   +'= 2cos²θ−1 = 1−2sin²θ，三种读法是同一横坐标；'
@@ -738,6 +793,7 @@ function panelQ3(){ const q=S.q3, x=rad(q.x);
   h+='<div class="sub">再分清：2π 对 sin²x 是什么？</div>';
   h+=chipRow("q3.periodDist",q.periodDist,[
    ["a","是最小正周期"],["b","不是周期"],["c","是周期，但不是最小正周期"]]);
+  h+='<div class="sub">可选自查：拖 x 到 30°、150° 等非零非峰处，在同一竖线上比较 sin²x 与 |sinx| 两个读数。</div>';
   h+='<div class="inrow"><button class="btn primary" data-act="q3-check2">提交叠合与对照（还差见上方进度）</button></div>';
  }
  if(S.done.q3) h+='<div class="feedback info show">结论：sin²x = (1−cos2x)/2、'
@@ -792,14 +848,14 @@ function panelQ4(){ const q=S.q4, x=rad(q.x);
    ["c","tanφ = a/b 就够了，不看符号"]]);
   h+='<div class="sub">峰点横坐标 x₀ 与相位 φ 是同一个角吗？</div>';
   h+=chipRow("q4.phasePick",q.phasePick,[
-   ["a","是，x₀ = φ"],["b","不是，峰在 x₀+φ = π/2 处"]]);
+   ["a","是，x₀ = φ"],["b","不是，峰在 x₀+φ = π/2+2kπ（k 为整数）处"]]);
   h+='<h3>把辅助角落到本例：3sinx+4cosx = 5sin(x+φ)</h3>'
    +'<div class="sub">填 cosφ 与 sinφ（注意与峰点 cosx、sinx 的顺序对照，可用分数）。</div>'
    +'<div class="prop-table">'
    +'<span class="cell-lab">cosφ =</span><span>'+txtInput("q4.phiCos",q.phiCos,120)+'</span>'
    +'<span class="cell-lab">sinφ =</span><span>'+txtInput("q4.phiSin",q.phiSin,120)+'</span></div>';
   h+='<h3>特殊值：sinx+cosx = R sin(x+φ)</h3>'
-   +'<div class="sub">填 R 与辅助角 φ（φ 可用 π 形式）。</div>'
+   +'<div class="sub">填 R 与辅助角 φ（φ 可用 π 形式，模 2π 等价的写法都可以，如跨一周的角）。</div>'
    +'<div class="prop-table">'
    +'<span class="cell-lab">R =</span><span>'+txtInput("q4.specAmp",q.specAmp,120)+'</span>'
    +'<span class="cell-lab">φ =</span><span>'+txtInput("q4.specPhi",q.specPhi,120)+'</span></div>';
@@ -807,12 +863,19 @@ function panelQ4(){ const q=S.q4, x=rad(q.x);
   h+='<div class="sub">a = b = 0 时，φ 怎样？</div>';
   h+=chipRow("q4.zeroCase",q.zeroCase,[
    ["b","合成波恒为 0，φ 不唯一"],["a","φ 只能取 0"]]);
-  h+='<h3>换一组系数验证：3sinx−4cosx</h3>'
-   +'<div class="sub">先自己判断哪一个方向分量要变号，再填它的最大值与峰点方向分量。</div>'
-   +'<div class="prop-table">'
-   +'<span class="cell-lab">最大值 =</span><span>'+txtInput("q4.altMaxV",q.altMaxV,120)+'</span>'
-   +'<span class="cell-lab">峰点 cosx =</span><span>'+txtInput("q4.altCosV",q.altCosV,120)+'</span>'
-   +'<span class="cell-lab">峰点 sinx =</span><span>'+txtInput("q4.altSinV",q.altSinV,120)+'</span></div>';
+  h+='<h3>换一组系数验证：3sinx−4cosx</h3>';
+  if(!q.altDirOk)
+   h+='<div class="sub">先在左侧空圆上点击，点出你判断的新峰方向（上一轮的方向先不叠），'
+    +'再提交；方向判对后才填最大值与峰点方向分量。'
+    +(q.altDir!=null?"已点方向约 "+fmt(q.altDir,0)+"°。":"还没有点方向。")+'</div>'
+    +'<div class="inrow"><button class="btn" data-act="q4-checkAltDir">提交新峰方向</button></div>';
+  else
+   h+='<div class="sub">新峰方向已点对，左侧已叠上上一轮 (4, 3) 方向对照：'
+    +'看哪一个分量变了号，再填最大值与峰点方向分量。</div>';
+  h+='<div class="prop-table">'
+   +'<span class="cell-lab">最大值 =</span><span>'+txtInput("q4.altMaxV",q.altMaxV,120,!q.altDirOk)+'</span>'
+   +'<span class="cell-lab">峰点 cosx =</span><span>'+txtInput("q4.altCosV",q.altCosV,120,!q.altDirOk)+'</span>'
+   +'<span class="cell-lab">峰点 sinx =</span><span>'+txtInput("q4.altSinV",q.altSinV,120,!q.altDirOk)+'</span></div>';
   h+=symBar();
   h+='<div class="inrow"><button class="btn primary" data-act="q4-checkGen">提交一般化与换系数验证（还差见上方进度）</button></div>';
  }
@@ -834,7 +897,7 @@ function panelQ5(){ const q=S.q5;
  h+='<div class="task"><p>条件：x 在 [0, 2π)，波先不画。'
  +'先预测 y = sinx+sin2x 像不像一条单一正弦波并锁定；锁定后才显示这条波，'
  +'再在横轴上点击插旗，亲手标出它的全部零点（点已插的旗可拔，旗的精确位置提交后才标）。'
- +'旗提交对后，你能找到两段长度不同的相邻零点间隔吗？亲选两段比较再下结论。</p></div>';
+ +'旗提交对后，再亲选两段相邻间隔比较，自己量长度再下结论。</p></div>';
  h+='<h3>预测：它像一条单一正弦波吗？</h3>';
  h+=predBlock("q5.pred",q.pred,q.predLocked,
    [["like","像，零点应当等距"],["unlike","不像"],["unsure","还说不准"]],"q5-lockPred");
@@ -989,7 +1052,7 @@ function onEdit(path){
   "q4.phasePick":["q4",[4]],"q4.altMaxV":["q4",[4]],
   "q4.altCosV":["q4",[4]],"q4.altSinV":["q4",[4]],
   "q4.phiCos":["q4",[4]],"q4.phiSin":["q4",[4]],
-  "q4.specAmp":["q4",[4]],"q4.specPhi":["q4",[4]],
+  "q4.specAmp":["q4",[4]],"q4.specPhi":["q4",[4]],"q4.altDir":["q4",[4]],
   "q5.pred":["q5",[0,1]],"q5.flags":["q5",[0,1]],
   "q5.intervalPick":["q5",[1]],"q5.spacing":["q5",[1]],
   "q5.center":["q5",[1]],"q5.why":["q5",[1]],
@@ -1003,6 +1066,7 @@ function onEdit(path){
   if(path==="q1.arcPts") S.q1.waveShown=false;
   if(["q3.mid","q3.peak","q3.period"].includes(path)) S.q3.revealed=false;
   if(path==="q5.flags") S.q5.flagsOk=false;
+  if(path==="q4.altDir") S.q4.altDirOk=false;
   return; }
  const top=path.split(".")[0];
  if(EXPS.some(e=>e.id===top)) revoke(top,0); }
@@ -1063,25 +1127,20 @@ const ACTS={
  "q1-clearArc":()=>{ S.q1.arcPts=[]; onEdit("q1.arcPts"); },
  "q1-checkArc":()=>{ const q=S.q1;
   if(!q.flagsOk){ fb("bad","先提交过零旗，再预测弧内高低。"); return; }
-  const bounds=[0,Math.PI/2,Math.PI,3*Math.PI/2,2*Math.PI];
-  for(let i=0;i<4;i++){
-   const inSeg=q.arcPts.filter(pt=>pt[0]>bounds[i]+0.05&&pt[0]<bounds[i+1]-0.05);
-   if(!inSeg.length){ fb("bad","还差一段："+piLabel(bounds[i])+" 到 "+piLabel(bounds[i+1])
-     +" 之间还没有弧内预测点。在这一段落一点，预测它升到上方还是降到下方。"); return; }
-   const wantPos=(i%2===0);
-   const good=inSeg.some(pt=>wantPos?pt[1]>=0.3:pt[1]<=-0.3);
-   if(!good){ fb("bad",piLabel(bounds[i])+" 到 "+piLabel(bounds[i+1])
-     +" 这一段的预测点与快针高低对不上：拖 θ 看快针在这一段的终点在横轴哪一侧，"
-     +"改这一段的点。"); return; } }
+  const err=arcErr(q.arcPts);
+  if(err){ fb("bad",err); return; }
   q.waveShown=true; markDone("q1",0);
-  fb("good","弧内预测对了，已补出快针的波与你的预测点对照：看它的峰高与重复长度，再拼式。"); },
+  fb("good","弧内预测对了，已补出快针的波，你的原预测点以紫色空心点保留对照：看它的峰高与重复长度，再拼式。"); },
  "q1-saveCounter":()=>{ const q=S.q1, th=rad(q.theta);
   const lhs=Math.sin(2*th), rhs=2*Math.sin(th);
   if(Math.abs(Math.sin(th))<0.3){
    fb("bad","这一帧慢针高度 sinθ = "+fmt(Math.sin(th))
     +" 太接近零，太退化。让慢针高度明显非零，再找两边不等的 θ。"); return; }
   if(Math.abs(lhs-rhs)<=0.5){
-   fb("bad","这一帧还反驳不了：sin2θ = "+fmt(lhs)+"，2sinθ = "+fmt(rhs)
+   fb("bad",(Math.abs(lhs-rhs)>0.01
+     ?"这一帧两边已经不相等，但差异不够明显："
+     :"这一帧两边几乎相等，差异不够明显：")
+    +"sin2θ = "+fmt(lhs)+"，2sinθ = "+fmt(rhs)
     +"，差的绝对值约 "+fmt(Math.abs(lhs-rhs))+"。继续拖 θ，让差明显变大再保存。"); return; }
   q.frames=q.frames.filter(fr=>fr.kind!=="counter");
   q.frames.push({v:q.theta,kind:"counter"});
@@ -1120,19 +1179,31 @@ const ACTS={
   if(q.frames.some(fr=>fr.kind==="neg")&&q.frames.some(fr=>fr.kind==="zero"))
    markDone("q2",0); },
  "q2-delFrame":arg=>{ delFrame(S.q2.frames,arg); revoke("q2",0); revoke("q2",1); },
+ "q2-lockTan":()=>{ const q=S.q2;
+  if(!q.tanForm){ fb("bad","先选完 tan2θ 的拼法，再锁定。"); return; }
+  q.tanLocked=true;
+  fb("info","拼法已锁定。现在拖 θ 到 π/4、π/2 看读数，分清是哪一步不能除，再答边界。"); },
+ "q2-relockTan":()=>{ const q=S.q2; q.tanLocked=false; q.tanEdge=""; q.tanEdge2="";
+  revoke("q2",1);
+  fb("info","边界问已撤下，重新选拼法并锁定后再答边界。"); },
  "q2-check":()=>{ const q=S.q2;
   if(!(q.frames.some(fr=>fr.kind==="neg")&&q.frames.some(fr=>fr.kind==="zero")))
    fb("bad","还差帧：cos2θ 为负与恰为零的边界各保存一帧，再拼三种读法。");
-  else if(!q.form1||!q.form2||!q.form3||!q.tanForm||!q.tanEdge||!q.tanEdge2)
-   fb("bad","先选完：三种读法、tan2θ 的拼法与两个边界都要选。");
+  else if(!q.form1||!q.form2||!q.form3||!q.tanForm)
+   fb("bad","先选完：三种读法与 tan2θ 的拼法都要选。");
+  else if(!q.tanLocked)
+   fb("bad","先锁定 tan2θ 的拼法，锁定后才显示边界问。");
+  else if(!q.tanEdge||!q.tanEdge2)
+   fb("bad","先选完：两个边界都要选，分清 cos2θ = 0 与 cosθ = 0。");
   else if(q.form1!=="c"||q.form2!=="d"||q.form3!=="b"){
    const c=Math.cos(rad(q.theta)), sn=Math.sin(rad(q.theta));
    fb("bad","有一种读法与快针横坐标对不上：当前 cos2θ = "+fmt(Math.cos(rad(2*q.theta)))
     +"，cos²θ = "+fmt(c*c)+"，sin²θ = "+fmt(sn*sn)
     +"。逐种代入核对，只用一种投影时用 cos²θ+sin²θ = 1 换掉另一块。"); }
   else if(q.tanForm!=="d"||q.tanEdge!=="c"||q.tanEdge2!=="b")
-   fb("bad","tan2θ 这一组对不上：先写 sin2θ/cos2θ 再同除 cos²θ；"
-    +"边界处先看 2θ 落在哪，再看 tanθ 本身有没有定义。重新选。");
+   fb("bad","tan2θ 这一组对不上：拼法由 sin2θ/cos2θ 同除同一个量得到；"
+    +"边界要分清：θ = π/4 是 cos2θ = 0，θ = π/2 是 cosθ = 0、tanθ 无定义。"
+    +"拼法选错可点「重新选拼法」撤下边界重答。");
   else { markDone("q2",0); markDone("q2",1);
    fb("good","对：三种读法拼的是同一横坐标，平方非负而差可为负也亲手验过了；"
     +"tan2θ 的拼法与两个边界也判对了。"); } },
@@ -1188,14 +1259,34 @@ const ACTS={
   else if(q.dirPick!=="c")
    fb("bad","方向关系与你保存的帧对不上：比较和最大的帧与较低的帧，"
     +"看 u 的两个分量与 (4, 3) 的比例。重新判断。");
-  else { const err=exactErr(
-     [parseExact(q.maxV),parseExact(q.cosV),parseExact(q.sinV)],
+  else { const cv=parseExact(q.cosV), sv=parseExact(q.sinV);
+   const nearFr=q.frames.map(fr=>({c:Math.cos(rad(fr.v)),s:Math.sin(rad(fr.v)),
+     v:3*Math.sin(rad(fr.v))+4*Math.cos(rad(fr.v))}))
+    .sort((a,b)=>b.v-a.v)[0];
+   if(cv!=null&&sv!=null&&isFinite(cv)&&isFinite(sv)&&nearFr
+     &&Math.abs(cv-nearFr.c)<=0.01&&Math.abs(sv-nearFr.s)<=0.01
+     &&(Math.abs(cv-0.8)>0.0005||Math.abs(sv-0.6)>0.0005)){
+    /* 近峰帧读数照抄:给方向性提醒并记为用过帮助 */
+    if(!S.hintMarks) S.hintMarks={};
+    S.hintMarks.q4a=Math.max(S.hintMarks.q4a||0,1);
+    S.hints.q4a=Math.max(S.hints.q4a||0,1);
+    fb("bad","这一帧还没到峰顶，请把固定向量缩到单位长度再比较："
+     +"你填的是近峰帧的方向读数，不是峰点分量。此提醒记为用过帮助。"); return; }
+   const err=exactErr(
+     [parseExact(q.maxV),cv,sv],
      [5,0.8,0.6],["最大值 ","峰点 cosx ","峰点 sinx "]);
    if(err) fb("bad",err);
    else { markDone("q4",0); markDone("q4",1); markDone("q4",2); markDone("q4",3);
     fb("good",q.pred==="below"
      ?"对：你保存的帧、方向关系与峰值都对上了，达不到 7。进入一般化与换系数验证。"
      :"对：你保存的帧、方向关系与峰值都对上了。你锁定的预测被帧证据推翻。进入一般化与换系数验证。"); } } },
+ "q4-checkAltDir":()=>{ const q=S.q4;
+  if(q.altDir==null){ fb("bad","先在左侧空圆上点击，点出你判断的新峰方向，再提交。"); return; }
+  const d=Math.hypot(Math.cos(rad(q.altDir))+0.8,Math.sin(rad(q.altDir))-0.6);
+  if(d>0.2){ fb("bad","你点的新峰方向与换系数后的峰对不上：减号只改变一个系数分量的符号，"
+    +"想清峰方向的两个分量符号，再在空圆上重新点。"); return; }
+  q.altDirOk=true;
+  fb("good","新峰方向点对了，左侧已叠上上一轮 (4, 3) 方向对照：看哪一个分量变了号，再填分量。"); },
  "q4-checkGen":()=>{ const q=S.q4;
   if(!S.stepsDone["q4:3"]) fb("bad","先提交方向关系与峰值，再一般化。");
   else if(!q.rForm||!q.phiForm||!q.zeroCase||!q.phasePick)
@@ -1203,14 +1294,24 @@ const ACTS={
   else if(q.rForm!=="b"||q.phiForm!=="b"||q.zeroCase!=="b"||q.phasePick!=="b")
    fb("bad","一般化与 3、4 的例子对不上：把 a = 3、b = 4 代回你选的关系，"
     +"看 R、峰方向与峰点位置是否回到刚保存的帧。重新选。");
-  else { const err=exactErr(
-     [parseExact(q.phiCos),parseExact(q.phiSin),
-      parseExact(q.specAmp),parseExact(q.specPhi),
-      parseExact(q.altMaxV),parseExact(q.altCosV),parseExact(q.altSinV)],
-     [0.6,0.8,Math.SQRT2,Math.PI/4,5,-0.8,0.6],
-     ["cosφ ","sinφ ","sinx+cosx 的 R ","sinx+cosx 的辅助角 φ ",
-      "换系数最大值 ","换系数峰点 cosx ","换系数峰点 sinx "]);
+  else if(!q.altDirOk)
+   fb("bad","先在左侧空圆上点出 3sinx−4cosx 的新峰方向并提交，再填换系数分量。");
+  else { const phiV=parseExact(q.specPhi);
+   const err=exactErr(
+     [parseExact(q.phiCos),parseExact(q.phiSin),parseExact(q.specAmp)],
+     [0.6,0.8,Math.SQRT2],
+     ["cosφ ","sinφ ","sinx+cosx 的 R "]);
+   const errAlt=exactErr(
+     [parseExact(q.altMaxV),parseExact(q.altCosV),parseExact(q.altSinV)],
+     [5,-0.8,0.6],
+     ["换系数最大值 ","换系数峰点 cosx ","换系数峰点 sinx "]);
    if(err) fb("bad",err);
+   else if(phiV==null) fb("bad","先填完：sinx+cosx 的辅助角 φ 要写。");
+   else if(isNaN(phiV)) fb("bad","格式不对：辅助角 φ 用 π 形式或高精度小数写，符号键盘里有 π、−、/。");
+   else if(!angleEquiv(phiV,Math.PI/4))
+    fb("bad","sinx+cosx 的辅助角 φ 这一格数值不对：φ 的正弦与余弦须同时对上"
+     +"（模 2π 等价的写法可以，差 π 的不行），对照 cosφ、sinφ 的符号重新算，只改这一格。");
+   else if(errAlt) fb("bad",errAlt);
    else { markDone("q4",4);
     fb("good","对：R = √(a²+b²)，Rcosφ = a，Rsinφ = b，本例 cosφ = 3/5、"
      +"sinφ = 4/5 与峰点分量顺序互换；sinx+cosx = √2sin(x+π/4)；"
@@ -1331,11 +1432,12 @@ const ACTS={
    else if(Math.abs(norm(a2)-frameRad(minus))>0.001)
     fb("bad","减号最大方向这一格与你保存的减号帧对不上：帧在 x = "
      +angleText(minus.v)+"，填的角度须与帧的方向一致（模 2π）。");
-   else { const err=exactErr([norm(a1),norm(a2)],
-     [Math.PI/4,3*Math.PI/4],["加号最大方向 ","减号最大方向 "],0.001);
-   if(err) fb("bad",err);
+   else if(!angleEquiv(a1,Math.PI/4))
+    fb("bad","加号最大方向这一格数值不对：与保存帧方向模 2π 一致才算。");
+   else if(!angleEquiv(a2,3*Math.PI/4))
+    fb("bad","减号最大方向这一格数值不对：与保存帧方向模 2π 一致才算。");
    else { markDone("rt",1); q.stage=2;
-    fb("good","复测通过：两帧与填的角度一致，两个最大方向都找对了，换减号后重判了方向。"); } } } }
+    fb("good","复测通过：两帧与填的角度一致，两个最大方向都找对了，换减号后重判了方向。"); } } }
 };
 /* ---------- 落点 ---------- */
 function svgPoint(ev,svg){ const r=svg.getBoundingClientRect();
@@ -1357,6 +1459,8 @@ function curveTarget(){ const id=S.cur;
   return {kind:"flags",flags:S.q1.flags,path:"q1.flags",geom:waveGeom("q1")};
  if(id==="q1"&&S.q1.flagsOk&&!S.q1.waveShown)
   return {kind:"wave",pts:S.q1.arcPts,path:"q1.arcPts",geom:waveGeom("q1")};
+ if(id==="q4"&&S.stepsDone["q4:3"]&&!S.q4.altDirOk)
+  return {kind:"dir",path:"q4.altDir"};
  if(id==="q5"&&S.q5.predLocked&&!S.q5.flagsOk)
   return {kind:"flags",flags:S.q5.flags,path:"q5.flags",geom:waveGeom("q5")};
  if(id==="q6"&&S.q6.stage===0) return {kind:"wave",pts:S.q6.pts,path:"q6.pts",geom:waveGeom("q6")};
@@ -1397,11 +1501,16 @@ document.addEventListener("click",ev=>{
    if(rtActionBlocked(act.dataset.act)){ fb("bad","延迟复测还没到期，到期后才能提交。"); render(); return; }
    fn(act.dataset.arg); recordAttempt(act.dataset.act,preKeys,preSig,FB.txt,preEmpty); render(); }
   return; }
+ if(ev.target.closest("button,input,a")) return;
  const svg=ev.target.closest("#gridSvg");
  if(!svg) return;
  if(suppressClickAt&&Date.now()-suppressClickAt<1000){ suppressClickAt=0; return; }
  const sp=svgPoint(ev,svg); if(!sp) return;
  const tgt=curveTarget(); if(!tgt) return;
+ if(tgt.kind==="dir"){ const dx=(sp[0]-178)/128, dy=(255-sp[1])/128;
+  if(Math.hypot(dx,dy)<0.3||Math.hypot(dx,dy)>1.35) return;
+  S.q4.altDir=Math.round(Math.atan2(dy,dx)*180/Math.PI);
+  onEdit("q4.altDir"); render(); return; }
  if(sp[0]<tgt.geom.x0-14||sp[0]>tgt.geom.x1+14) return;
  const p=snapWave(tgt.geom,sp[0],sp[1]);
  if(tgt.kind==="flags") toggleFlag(tgt.flags,p[0]);
@@ -1443,7 +1552,7 @@ function validateWaveEvidence(){
   S.rt.stage=0; S.legacyPending=true; } }
 validateWaveEvidence();
 window.__trig11={state:()=>S,render,setCur:id=>{S.cur=id;render();},
- notesHTML,normalizeState,parseExact,svgPoint,waveErr,flagsErr,
+ notesHTML,normalizeState,parseExact,svgPoint,waveErr,flagsErr,arcErr,angleEquiv,
  piFracDeg,angleText,q4FramesOk,validateWaveEvidence};
 render();
 </script>
@@ -1470,6 +1579,6 @@ render();
   window.__scrollKeep={snap:snap,restore:restore};
 })();
 </script>
-<div class="wrap" style="padding-top:0"><div class="sub">构建号 <span id="buildIdFoot">trig11-20261222-r3</span> · <a href="trig.html" id="dirLinkFoot">返回目录</a></div></div>
+<div class="wrap" style="padding-top:0"><div class="sub">构建号 <span id="buildIdFoot">trig11-20261224-r4</span> · <a href="trig.html" id="dirLinkFoot">返回目录</a></div></div>
 </body>
 </html>

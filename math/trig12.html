@@ -106,12 +106,13 @@ html,body{overflow-anchor:none}
 </head>
 <body>
 <div class="topbar">
-  <span class="crumb" id="crumb">三角函数 · <b>第十二节 动窗口与交点</b></span><span class="crumb" id="buildId" title="构建号，可复制">trig12-20261224-r4</span>
+  <span class="crumb" id="crumb">三角函数 · <b>第十二节 动窗口与交点</b></span><span class="crumb" id="buildId" title="构建号，可复制">trig12-20261225-r5</span>
   <span class="spacer"></span>
   <a class="btn small" id="dirLink" href="trig.html">← 目录</a>
   <button class="btn small hidden" data-act="toggle-test" id="testBtn">测试模式</button>
   <button class="btn small" data-act="toggle-notes" id="notesBtn">实验手记</button>
   <button class="btn small" data-act="export" id="exportBtn">导出记录</button>
+  <button class="btn small" data-act="reset-all" id="resetBtn">重置重做</button>
 </div>
 <div class="wrap">
   <div class="nav" id="nav"></div>
@@ -152,7 +153,7 @@ const EXPS=[
  {id:"q5",name:"实验五 深挖复合",steps:["保存各情形的帧","写 x 解数分类"]},
  {id:"q6",name:"实验六 出口",steps:["A 复画并分类","B 换余弦独立分类"]},
  {id:"rt",name:"延迟复测",steps:["隔日先猜后验","隔周先猜后验"]}];
-function fresh(){return{cur:"q1",test:false,testUsed:false,testSessions:0,notesOpen:false,hints:{},attempts:{},attemptSigs:{},
+function fresh(){return{cur:"q1",test:false,testUsed:false,testSessions:0,notesOpen:false,hints:{},attempts:{},attemptSigs:{},hintMarks:{},
  rtDue1:null,rtDue7:null,done:{},stepsDone:{},legacyPending:false,
  q1:{m:0.37,pred:"",frames:[],cOut:"",cPeak:"",cGen:"",cZero:"",cValley:"",zeroMissed:false,flags:[],flagsOk:false},
  q2:{phase:0,delA:[],delB:[],m:0,pred:"",frames:[],geBr:"",geL:"",geR:"",gtBr:"",gtL:"",gtR:""},
@@ -169,7 +170,7 @@ function fresh(){return{cur:"q1",test:false,testUsed:false,testSessions:0,notesO
      p:0.37,frames7:[],rangeV:"",condV:"",expl:"",
      g0:[],guess0Submitted:false,guess0Set:"",guess0Ok:false,
      g7:[],guess7Submitted:false,guess7Cond:"",guess7Ok:false,predChange:"",predOk:false,fixPoint:"",fixRange:""}}; }
-let S=fresh(); let snapshot=null;
+let S=fresh(); let snapshot=null; let resetting=false;
 function isNum(v){return typeof v==="number"&&isFinite(v);}
 function cleanStr(v){return typeof v==="string"?v:"";}
 function clamp(v,a,b,d){return isNum(v)?Math.max(a,Math.min(b,v)):d;}
@@ -203,7 +204,7 @@ function normalizeState(p){
  s.cur=EXPS.some(e=>e.id===p.cur)?p.cur:"q1"; s.test=false;
  s.testUsed=!!p.testUsed; s.testSessions=isNum(p.testSessions)?Math.max(0,Math.floor(p.testSessions)):0;
  s.notesOpen=!!p.notesOpen; s.legacyPending=!!p.legacyPending;
- ["hints","attempts","attemptSigs","done","stepsDone"].forEach(k=>{
+ ["hints","attempts","attemptSigs","hintMarks","done","stepsDone"].forEach(k=>{
    s[k]=(p[k]&&typeof p[k]==="object"&&!Array.isArray(p[k]))?p[k]:{};});
  s.rtDue1=isNum(p.rtDue1)?p.rtDue1:null; s.rtDue7=isNum(p.rtDue7)?p.rtDue7:null;
  EXPS.forEach(e=>{ const src=(p[e.id]&&typeof p[e.id]==="object")?p[e.id]:{};
@@ -300,7 +301,7 @@ try{const raw=localStorage.getItem("trig12-v1"); if(raw) S=normalizeState(JSON.p
  if(localStorage.getItem("trig12-test-used")) S.testUsed=true;
  S.testSessions=Math.max(S.testSessions||0,testLogCount());
  if(S.testSessions>0) S.testUsed=true;}catch(e){}
-function save(){ if(!S.test){try{localStorage.setItem("trig12-v1",JSON.stringify(S));}catch(e){}} }
+function save(){ if(!S.test&&!resetting){try{localStorage.setItem("trig12-v1",JSON.stringify(S));}catch(e){}} }
 function esc(s){return String(s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;");}
 function fmt(n,d){ const p=Math.pow(10,d==null?2:d);
  const r=Math.round(n*p)/p;
@@ -318,14 +319,58 @@ function unlocked(i){ if(S.test) return true; if(i===0) return true;
  return !!S.done[EXPS[i-1].id]||!!S.done[EXPS[i].id]; }
 const parentEntry=/[?&]parent=1(?:&|$)/.test(location.search);
 let parentRevealed=false;
+let snapshotFormal=null;
+function formalEntitlement(){ const now=Date.now();
+ const q6Stage=S.done.q6?2:(S.stepsDone["q6:0"]?1:(S.done.q5?0:-1));
+ let rtStage=-1;
+ if(S.done.rt) rtStage=2;
+ else if(S.stepsDone["rt:0"]&&S.rtDue7!=null&&now>=S.rtDue7) rtStage=1;
+ else if(S.done.q6&&S.rtDue1!=null&&now>=S.rtDue1) rtStage=0;
+ return {q6Stage:q6Stage,rtStage:rtStage}; }
+function testMasked(kind){ if(!S.test) return false;
+ if(kind!=="q6"&&kind!=="rt") return false;
+ if(!snapshotFormal) return true;
+ return kind==="q6"?S.q6.stage>snapshotFormal.q6Stage
+  :S.rt.stage>snapshotFormal.rtStage; }
+function maskedPanel(kind){ const name=kind==="rt"?"延迟复测":"出口";
+ let dueTxt="";
+ if(kind==="rt"){ const due=S.rt.stage>=1?S.rtDue7:S.rtDue1;
+  dueTxt=due?"正式到期时间："+new Date(due).toLocaleString()+"。"
+   :"正式到期时间：出口完成后起算，隔日一次、隔周一次。"; }
+ return '<h2>'+name+'</h2><div class="task"><p><b>测试模式：正式'+name
+  +'题面已遮蔽，不计正式。</b></p><p>正式解锁'+(kind==="rt"?"并到期":"")
+  +'后，题面才会在正式记录中显示；测试模式不能预看、不能练题。'+dueTxt+'</p></div>'
+  +'<div class="inrow"><button class="btn small" data-act="masked-back">返回学习</button></div>'
+  +fbHTML(); }
+function maskedSVG(){ return '<svg id="gridSvg" viewBox="0 0 720 500" preserveAspectRatio="xMidYMid meet" role="img" aria-label="遮蔽画布">'
+ +'<rect x="0" y="0" width="720" height="500" style="fill:var(--card2)"/>'
+ +'<text x="360" y="255" text-anchor="middle" font-size="20" font-weight="700" style="fill:var(--muted)">测试模式：正式题面已遮蔽</text></svg>'; }
+function maskedActionBlocked(act,arg){ if(!S.test) return false;
+ if(/^q6-/.test(act)&&testMasked("q6")) return true;
+ if(/^rt-/.test(act)&&testMasked("rt")) return true;
+ if(act==="hint"&&((/^q6/.test(arg||"")&&testMasked("q6"))
+  ||(/^rt/.test(arg||"")&&testMasked("rt")))) return true;
+ return false; }
+function maskedPathBlocked(path){ if(!S.test||!path) return false;
+ if(path.startsWith("q6.")&&testMasked("q6")) return true;
+ if(path.startsWith("rt.")&&testMasked("rt")) return true;
+ return false; }
+function exportPayload(){ const p=JSON.parse(JSON.stringify(S));
+ p.testUsed=TESTUSED_EXPORT();
+ p.hintMarks=S.hintMarks||{};
+ if(S.test){ p.test=true;
+  if(testMasked("q6")) p.q6={masked:true};
+  if(testMasked("rt")) p.rt={masked:true}; }
+ return p; }
+function TESTUSED_EXPORT(){ return {used:!!S.testUsed,count:S.testSessions||0}; }
 function hintCap(key){ return (/^q6/.test(key)||/^rt/.test(key))?1:3; }
 function rtStageGate(){ return S.rt.stage>=1?1:0; }
 function rtDueAt(stage){ return stage===0?S.rtDue1:S.rtDue7; }
-function rtDueNow(){ if(S.test) return true;
+function rtDueNow(){
  const due=rtDueAt(rtStageGate()); return due!=null&&Date.now()>=due; }
 function exitLocked(){
- if(S.cur==="q6") return !S.done.q6;
- if(S.cur==="rt") return !S.done.rt&&rtDueNow();
+ if(S.cur==="q6") return !S.done.q6&&!testMasked("q6");
+ if(S.cur==="rt") return !S.done.rt&&rtDueNow()&&!testMasked("rt");
  return false; }
 function abandonHTML(kind){ if(!exitLocked()) return "";
  return '<div class="task"><p><b>导航已锁定：</b>'+(kind==="rt"?"延迟复测":"出口")+'进行中不能切换实验、手记与导出也锁定。完成本页，或点下面「放弃本次'+(kind==="rt"?"复测":"挑战")+'，返回学习」即可离开。</p></div>'
@@ -372,7 +417,7 @@ function hintGate(key){ const n=S.hints[key]||0, cap=hintCap(key);
  if((S.attempts[key]||0)<=n)
   return "提示还没解锁：先自己提交一次可判的答案（空交、同一内容重复交不算），再来要提示。每多一级提示，要再提交一次。";
  return ""; }
-function rtActionBlocked(act){ return !S.test&&!S.done.rt&&!rtDueNow()
+function rtActionBlocked(act){ return !S.done.rt&&!rtDueNow()
  &&/^rt-/.test(act)&&!/clear|abandon/.test(act); }
 const HINTS={
  q1a:["把水平线从最下方慢慢扫到最上方，交点数每次变化时停下来保存一帧。",
@@ -630,6 +675,10 @@ function geomFor(id){
 function WX(g,x){ return g.x0+(x/g.xmax)*(g.x1-g.x0); }
 function WY(g,y){ return g.y1-((y-g.ymin)/(g.ymax-g.ymin))*(g.y1-g.y0); }
 function waveAxes(g,title,yticks){ let s="";
+ for(let k=1;k<Math.round(g.xmax/(Math.PI/12));k++){ const x=k*Math.PI/12;
+  s+='<line x1="'+WX(g,x).toFixed(1)+'" y1="'+g.y0+'" x2="'+WX(g,x).toFixed(1)+'" y2="'+g.y1+'" style="stroke:var(--line2)" stroke-width="0.6" opacity="0.55"/>'; }
+ for(let y=Math.ceil(g.ymin/0.25)*0.25;y<g.ymax;y+=0.25){
+  s+='<line x1="'+g.x0+'" y1="'+WY(g,y).toFixed(1)+'" x2="'+g.x1+'" y2="'+WY(g,y).toFixed(1)+'" style="stroke:var(--line2)" stroke-width="0.6" opacity="0.55"/>'; }
  s+='<text x="24" y="25" font-size="15.5" font-weight="600" style="fill:var(--orig);stroke:var(--card);stroke-width:4;paint-order:stroke">'+title+'</text>';
  g.xticks.forEach(tk=>{
   s+='<line x1="'+WX(g,tk[0]).toFixed(1)+'" y1="'+g.y0+'" x2="'+WX(g,tk[0]).toFixed(1)+'" y2="'+g.y1+'" style="stroke:var(--line2)" stroke-width="1"/>';
@@ -662,7 +711,7 @@ function placedWave(g,pts){ if(!pts.length) return "";
  s+='<text x="'+(WX(g,last[0])+(labEnd?-9:9)).toFixed(1)+'" y="'+(WY(g,last[1])-9).toFixed(1)
   +'" text-anchor="'+(labEnd?"end":"start")
   +'" font-size="13" font-weight="700" style="fill:var(--curve);stroke:var(--card);stroke-width:3.5;paint-order:stroke">('
-  +piLabel(last[0])+", "+fmt(last[1])+")</text>";
+  +"x="+fmt(last[0])+", "+fmt(last[1])+")</text>";
  return s; }
 function svgWrap(inner,label){ return '<svg id="gridSvg" viewBox="0 0 '+W+' '+H+'" role="img" aria-label="'+label+'">'+inner+"</svg>"; }
 function paramAxis(frames){ const x0=90,x1=660,y=458, lo=-1.6,hi=1.6;
@@ -763,7 +812,8 @@ function graphQ5(){ const q=S.q5, m=q.m;
  if(q.selZ!=null) (q.foundX||[]).forEach(x=>{ s+=dot(g,x,Math.sin(x),"var(--curve)",7); });
  return svgWrap(s,"深挖复合"); }
 function graphSVG(){ const id=S.cur;
- if(id==="rt"&&!S.test&&!S.done.rt&&!rtDueNow())
+ if(testMasked(id)) return maskedSVG();
+ if(id==="rt"&&!S.done.rt&&!rtDueNow())
   return '<svg viewBox="0 0 '+W+' '+H+'" role="img" aria-label="复测未到期"><text x="60" y="120" font-size="20" font-weight="700" style="fill:var(--muted)">延迟复测还没到期，到期后题目才显示。</text></svg>';
  if(id==="q1"){ const q=S.q1,g=geomFor("q1");
   let s=waveAxes(g,"蓝：y = sin x，x 在 [0, 2π]　橙线：y = m（可拖）",[-1,-0.5,0.5,1]);
@@ -1145,7 +1195,7 @@ function panelQ5(){ const q=S.q5;
  h+='<div class="inrow"><button class="btn primary" data-act="q5-check">提交检验（还差见上方进度）</button></div>';
  h+=fbHTML()+hintHTML(q.compOk?"q5b":q.flagsOk?"q5c":"q5a");
  return h; }
-function panelQ6(){ const q=S.q6;
+function panelQ6(){ if(testMasked("q6")) return maskedPanel("q6"); const q=S.q6;
  let h=abandonHTML("q6")+'<h2>实验六 出口</h2>'+progressHTML("q6");
  if(q.stage===0){
   h+='<div class="task"><p>A：空图逐点复画 y = sin x（x 在 [0, 2π]），'
@@ -1190,8 +1240,8 @@ function panelQ6(){ const q=S.q6;
  h+=fbHTML();
  if(q.stage===0) h+=hintHTML("q6a"); else if(q.stage===1) h+=hintHTML("q6b");
  return h; }
-function panelRT(){ const q=S.rt;
- if(!S.test&&!S.done.rt&&!rtDueNow()) return rtGateHTML()+fbHTML();
+function panelRT(){ if(testMasked("rt")) return maskedPanel("rt"); const q=S.rt;
+ if(!S.done.rt&&!rtDueNow()) return rtGateHTML()+fbHTML();
  let h=abandonHTML("rt")+'<h2>延迟复测</h2>'+progressHTML("rt");
  if(q.stage===0&&!q.guess0Submitted){
   h+='<div class="task"><p>隔日：y = sin x，x 在 [0, π)，水平线 y = m。'
@@ -1289,14 +1339,18 @@ function panelRT(){ const q=S.rt;
  return h; }
 const PANELS={q1:panelQ1,q2:panelQ2,q3:panelQ3,q4:panelQ4,q5:panelQ5,q6:panelQ6,rt:panelRT};
 function notesHTML(){
+ if(exitLocked()) return "<p>出口/复测进行中，手记锁定，独立完成后再看。</p>";
+ const dn=id=>!!S.done[id]&&EXPS.find(e=>e.id===id).steps.every((_,k)=>S.stepsDone[id+":"+k]);
  const lines={
-  q1:S.done.q1?"实验一：交点数随 m 分段，特殊高度单列。":"实验一：待完成",
-  q2:S.done.q2?"实验二：开一端删端点交点，不等式解集看投影。":"实验二：待完成",
-  q3:S.done.q3?"实验三：窗最大值分段，贡献者换人处是分界。":"实验三：待完成",
-  q4:S.done.q4?"实验四：量词三问范围不同，严格大于重判端点。":"实验四：待完成",
-  q5:S.done.q5?"实验五：先数 z 再数 x，临界单独数。":"实验五：待完成",
-  q6:S.done.q6?"实验六：空图复画分类，换余弦开左端重判。":"实验六：待完成",
-  rt:S.done.rt?"复测：半开单交点集，开端值域与恒成立。":"复测：待完成"};
+  q1:dn("q1")?"实验一：交点数随 m 分段，特殊高度单列。":"实验一：待完成",
+  q2:dn("q2")?"实验二：开一端删端点交点，不等式解集看投影。":"实验二：待完成",
+  q3:dn("q3")?"实验三：窗最大值分段，贡献者换人处是分界。":"实验三：待完成",
+  q4:dn("q4")?"实验四：量词三问范围不同，严格大于重判端点。":"实验四：待完成",
+  q5:dn("q5")?"实验五：先数 z 再数 x，临界单独数。":"实验五：待完成",
+  q6:dn("q6")?"实验六：空图复画分类，换余弦开左端重判。":"实验六：待完成",
+  rt:dn("rt")?"复测：半开单交点集，开端值域与恒成立。":"复测：待完成"};
+ if(testMasked("q6")) lines.q6="实验六：测试模式遮蔽正式题面，不计正式";
+ if(testMasked("rt")) lines.rt="复测：测试模式遮蔽正式题面，不计正式";
  return EXPS.map(e=>"<p>"+esc(lines[e.id])+"</p>").join("")
   +(S.legacyPending?"<p>旧记录缺少逐步证据，待补验。</p>":"")
   +(S.testUsed?"<p>曾进入测试模式（家长）"+(S.testSessions?"，共 "+S.testSessions+" 次":"")+"。</p>":""); }
@@ -1307,7 +1361,7 @@ function render(){
  $("#nav").innerHTML=EXPS.map((e,i)=>'<button data-nav="'+e.id+'"'+(unlocked(i)?(exitLocked()&&e.id!==S.cur?' aria-disabled="true" title="出口/复测进行中，导航已锁定"':""):" disabled")+
   ' class="'+(S.cur===e.id?"cur":"")+'">'+e.name+(S.done[e.id]?' <span class="st">✓</span>':"")+"</button>").join("");
  $("#main").innerHTML=graphSVG();
- $("#caption").textContent=CAPTIONS[S.cur];
+ $("#caption").textContent=testMasked(S.cur)?"测试模式：正式题面已遮蔽，不计正式。":CAPTIONS[S.cur];
  $("#panel").innerHTML=PANELS[S.cur]();
  $("#notesCard").classList.toggle("hidden",!S.notesOpen||exitLocked());
  $("#notes").innerHTML=notesHTML();
@@ -1373,24 +1427,31 @@ const RANGES={"q1.m":[-1.5,1.5],"q2.m":[-1.5,1.5],"q3.t":[0,360],
  "rt.m":[-1.5,1.5],"rt.p":[-0.5,1.5]};
 const ACTS={
  "toggle-test":()=>{ if(!S.test){ if(!(parentEntry||parentRevealed)) return;
-    snapshot=JSON.stringify(S); S.test=true; S.testUsed=true;
+    snapshot=JSON.stringify(S); snapshotFormal=formalEntitlement(); S.test=true; S.testUsed=true;
     const n=Math.max(testLogCount(),S.testSessions||0)+1;
     try{localStorage.setItem("trig12-test-used","1");
      localStorage.setItem("trig12-test-log",String(n));}catch(e){}
     S.testSessions=n;
-    fb("info","测试模式（家长）：进度不保存，退出后恢复进入前的页面与进度，按钮重新隐藏。"); }
-   else { if(snapshot) S=normalizeState(JSON.parse(snapshot)); snapshot=null; S.test=false; parentRevealed=false;
+    fb("info","测试模式（家长）：正式出口与未到期延迟题面遮蔽、不能预看，进度不保存，退出后恢复进入前的页面与进度，按钮重新隐藏。"); }
+   else { if(snapshot) S=normalizeState(JSON.parse(snapshot)); snapshot=null; snapshotFormal=null; S.test=false; parentRevealed=false;
     S.testUsed=true; S.testSessions=Math.max(S.testSessions||0,testLogCount());
     fb("info","已退出测试模式，恢复正式进度与进入前页面。"); } },
+ "masked-back":()=>{ S.cur="q1"; S.notesOpen=false;
+   fb("info","已返回学习；正式出口/延迟题面在正式解锁或到期后才显示。"); },
+ "reset-all":()=>{ if(typeof confirm==="function"
+    &&!confirm("重置重做会清掉本页全部记录（包括正式进度与测试留痕），确定吗？")) return;
+   resetting=true; try{["trig12-v1","trig12-test-used","trig12-test-log"].forEach(k=>localStorage.removeItem(k));}catch(e){}
+   location.reload(); },
  "toggle-notes":()=>{ if(exitLocked()){ S.notesOpen=false;
    fb("info","出口与复测期间手记锁定，独立完成。"); }
   else S.notesOpen=!S.notesOpen; },
  "export":()=>{ if(exitLocked()){ fb("bad","出口/复测进行中，导出已锁定；完成后再导出。"); return; }
-  const blob=new Blob([JSON.stringify(S,null,2)],{type:"application/json"});
+  const blob=new Blob([JSON.stringify(exportPayload(),null,2)],{type:"application/json"});
   const a=document.createElement("a"); a.href=URL.createObjectURL(blob);
   a.download="trig12-record.json"; a.click(); },
  "hint":id=>{ const g=hintGate(id); if(g){ fb("bad",g); return; }
-  S.hints[id]=Math.min(hintCap(id),(S.hints[id]||0)+1); },
+  S.hints[id]=Math.min(hintCap(id),(S.hints[id]||0)+1);
+  if(!S.hintMarks) S.hintMarks={}; S.hintMarks[id]=S.attempts[id]||0; },
  "fine":arg=>{ const i=arg.lastIndexOf(":"), path=arg.slice(0,i),
    d=parseFloat(arg.slice(i+1)), rg=RANGES[path]; if(!rg) return;
   const step=Math.abs(d), cur=getPath(path);
@@ -1783,6 +1844,8 @@ const ACTS={
    else { markDone("q6",1); q.stage=2;
     fb("good","出口完成：余弦复画贴合，分类按新定义域重判对了。"); } } },
  "q6-abandon":()=>{ S.q6=fresh().q6; revoke("q6",0); revoke("q6",1); S.cur="q5";
+  ["q6a","q6b"].forEach(k=>{ delete S.hints[k]; if(S.hintMarks) delete S.hintMarks[k];
+   delete S.attempts[k]; delete S.attemptSigs[k]; });
   fb("info","已放弃本次出口，出口作品已清空。准备好后可重新进入出口。"); },
  "rt-guessSave0":()=>{ const q=S.rt;
   if(!saveFrame(q.g0,q.m,"guess")){
@@ -1892,6 +1955,8 @@ const ACTS={
    +"定义域改成 [0, π/2] 后 p=0 由成立变不成立，因为右端点 cos(π/2)=0 被取到"
    +(q.predOk?"，你的预判对了。":"，你已亲手订正：闭窗范围修正为 p<0。")); },
  "rt-abandon":()=>{ const st=S.rt.stage;
+  (st===0?["rt0"]:["rt1"]).forEach(k=>{ delete S.hints[k];
+   if(S.hintMarks) delete S.hintMarks[k]; delete S.attempts[k]; delete S.attemptSigs[k]; });
   if(st===0) S.rt=fresh().rt;
   else { const keep={stage:1,frames:S.rt.frames,setV:S.rt.setV,
     reason0:S.rt.reason0,reason1:S.rt.reason1,g0:S.rt.g0,
@@ -1912,9 +1977,9 @@ function svgPoint(ev,svg){ const r=svg.getBoundingClientRect();
  return [vx,vy]; }
 function snapWave(g,vx,vy){
  const xRaw=((vx-g.x0)/(g.x1-g.x0))*g.xmax;
- const x=Math.round(xRaw/(Math.PI/12))*(Math.PI/12);
+ const x=Math.round(xRaw/(Math.PI/60))*(Math.PI/60);
  const yRaw=g.ymin+((g.y1-vy)/(g.y1-g.y0))*(g.ymax-g.ymin);
- const y=Math.round(yRaw/0.05)*0.05;
+ const y=Math.round(yRaw/0.01)*0.01;
  return [Math.max(0,Math.min(g.xmax,Math.round(x*10000)/10000)),
          Math.max(g.ymin,Math.min(g.ymax,Math.round(y*100)/100))]; }
 function curveTarget(){ const id=S.cur;
@@ -1928,8 +1993,9 @@ function curveTarget(){ const id=S.cur;
  if(id==="q6"&&S.q6.stage===0) return {kind:"wave",pts:S.q6.pts,path:"q6.pts",geom:geomFor("q6")};
  if(id==="q6"&&S.q6.stage===1) return {kind:"wave",pts:S.q6.ptsB,path:"q6.ptsB",geom:geomFor("q6")};
  return null; }
-function togglePt(pts,p){ const i=pts.findIndex(x=>near(x[0],p[0],1e-9)&&near(x[1],p[1],1e-9));
- if(i>=0) pts.splice(i,1); else pts.push(p); }
+function togglePt(pts,p){ let bi=-1,bd=1e9;
+ pts.forEach((x,i)=>{ const d=Math.hypot(x[0]-p[0],x[1]-p[1]); if(d<bd){bd=d;bi=i;} });
+ if(bi>=0&&bd<=0.09) pts.splice(bi,1); else pts.push(p); }
 let lastInputPath=null, suppressClickAt=0;
 document.addEventListener("focusin",ev=>{
  if(ev.target.dataset&&ev.target.dataset.input) lastInputPath=ev.target.dataset.input; });
@@ -1950,16 +2016,19 @@ document.addEventListener("click",ev=>{
  const chipEl=ev.target.closest("[data-chip]");
  if(chipEl){ if(chipEl.disabled) return;
   const [path,valv]=chipEl.dataset.chip.split(":");
+  if(maskedPathBlocked(path)){ fb("bad","测试模式：正式题面已遮蔽，不能预看或作答。"); render(); return; }
   setPath(path,valv); onEdit(path);
   render(); return; }
  const act=ev.target.closest("[data-act]");
  if(act){ const fn=ACTS[act.dataset.act];
   if(fn){ const preSig=stateSig(), preEmpty=panelEmpty(), preKeys=attemptKeysFor(act.dataset.act);
+   if(maskedActionBlocked(act.dataset.act,act.dataset.arg)){ fb("bad","测试模式：正式题面已遮蔽，不能预看或作答。"); render(); return; }
    if(rtActionBlocked(act.dataset.act)){ fb("bad","延迟复测还没到期，到期后才能提交。"); render(); return; }
    fn(act.dataset.arg); recordAttempt(act.dataset.act,preKeys,preSig,FB.txt,preEmpty); render(); }
   return; }
  const svg=ev.target.closest("#gridSvg");
  if(!svg) return;
+ if(testMasked(S.cur)){ fb("bad","测试模式：正式题面已遮蔽，不能落点预看。"); render(); return; }
  if(suppressClickAt&&Date.now()-suppressClickAt<1000){ suppressClickAt=0; return; }
  const sp=svgPoint(ev,svg); if(!sp) return;
  const tgt=curveTarget(); if(!tgt) return;
@@ -2006,6 +2075,7 @@ document.addEventListener("input",ev=>{
  const txt=ev.target.closest&&ev.target.closest("[data-input]");
  if(txt){ if(txt.disabled) return;
   const path=txt.dataset.input, at=txt.selectionStart;
+  if(maskedPathBlocked(path)) return;
   setPath(path,txt.value); onEdit(path); render();
   const el=document.querySelector('[data-input="'+path+'"]');
   if(el){ try{el.focus({preventScroll:true});}catch(e){el.focus();} if(at!=null) el.setSelectionRange(at,at); }
@@ -2013,6 +2083,7 @@ document.addEventListener("input",ev=>{
  const rangeEl=ev.target.closest("[data-range]");
  if(rangeEl){ if(rangeEl.disabled) return;
   const rp=rangeEl.dataset.range;
+  if(maskedPathBlocked(rp)) return;
   const step=parseFloat(rangeEl.step)||1;
   let val=Math.round(Number(rangeEl.value)/step)*step;
   const crit=SNAP_CRIT[rp]||[];
@@ -2028,7 +2099,7 @@ document.addEventListener("input",ev=>{
    fb("info","家长入口：测试模式按钮已临时显示。"); render(); },2000); });
  ["pointerup","pointerleave","pointercancel"].forEach(ev=>c.addEventListener(ev,clear)); })();
 migrateRtDue();
-window.__trig12={state:()=>S,render,setCur:id=>{S.cur=id;render();},
+window.__trig12={state:()=>S,render,testMasked,formalEntitlement,exportPayload,setCur:id=>{S.cur=id;render();},
  notesHTML,normalizeState,parseExact,parsePRange,svgPoint,waveErr,
  countSinClosed,sinRootsDom,cosRootsDom,winMax,winContributors,trajMax,trajMax3,q5XCount,
  piFracDeg,counterValidDeg};
@@ -2066,6 +2137,6 @@ render();
   window.__scrollKeep={snap:snap,restore:restore,resetTask:resetTask,expKey:expKey};
 })();
 </script>
-<div class="wrap" style="padding-top:0"><div class="sub">构建号 <span id="buildIdFoot">trig12-20261224-r4</span> · <a href="trig.html" id="dirLinkFoot">返回目录</a></div></div>
+<div class="wrap" style="padding-top:0"><div class="sub">构建号 <span id="buildIdFoot">trig12-20261225-r5</span> · <a href="trig.html" id="dirLinkFoot">返回目录</a></div></div>
 </body>
 </html>

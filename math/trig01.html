@@ -98,6 +98,7 @@ html,body{overflow-anchor:none}
   <button class="btn small hidden" data-act="toggle-test" id="testBtn">测试模式</button>
   <button class="btn small" data-act="toggle-notes" id="notesBtn">实验手记</button>
   <button class="btn small" data-act="export" id="exportBtn">导出记录</button>
+  <button class="btn small" data-act="reset-all" id="resetBtn">重置重做</button>
 </div>
 <div class="wrap">
   <div class="nav" id="nav"></div>
@@ -130,7 +131,7 @@ const EXPS=[
  {id:"q5",name:"实验五 同长围栏",steps:["同角对比存帧","严格反例","判断三句话与同长对照","同长围栏面积"]},
  {id:"q6",name:"实验六 出口 复画与换角",steps:["画圆弧","画关系图","换角重画"]},
  {id:"rt",name:"延迟复测",steps:["隔日复画","隔日反求","隔周反求与负角"]}];
-function fresh(){return{cur:"q1",test:false,notesOpen:false,hints:{},attempts:{},attemptSigs:{},rtDue1:null,rtDue7:null,done:{},histDone:{},evidenceVer:3,stepsDone:{},
+function fresh(){return{cur:"q1",test:false,testUsed:false,testUsedCount:0,lastTestAt:null,hintMarks:{},notesOpen:false,hints:{},attempts:{},attemptSigs:{},rtDue1:null,rtDue7:null,done:{},histDone:{},evidenceVer:3,stepsDone:{},
  q1:{r:1,pred:"",locked:false,firstPred:"",frames:[],ratio:"",pattern:"",patternDone:false,kDone:false,newRatio:"",newAngleDone:false,concl:"",kExplain:"",tf1:{phase:0,th:0.3,firstTh:null,th3:0.3,firstTh3:null,arc4:null,arc3:null,moved:false,moved3:false}},
  q2:{th:0.6,frames:[],l1:"",l2:"",formula:"",tf2:{bendA:0,bendB:0,guess:"",guessLocked:false,concl:"",chordTh:0.7,chordLocked:false,chordConcl:"",chordJudged:false}},
  q3:{a:0.3,frames:[],deg:["","",""],concl:"",tf3:{estHalf:"",estFull:"",estLocked:false,paved:0,full:"",remExpr:"",halfCount:"",fullCount:"",why:"",degConcl:"",halfRel:"",remJudge:"",remMark:0,remMarked:false}},
@@ -138,7 +139,7 @@ function fresh(){return{cur:"q1",test:false,notesOpen:false,hints:{},attempts:{}
  q5:{counterNote:"",mode:"same",sameTheta:"1.2",sameLocked:false,sameRa:"1",sameRb:"1.5",sameFrames:[],sameConcl:"",r1:"",l1:"",r2:"",l2:"",judge:["","",""],sameLen:{l:"6",locked:false,ra:"2",rb:"2",frame:null,concl:"",done:false},tf5:{guess:"",guessLocked:false,n:2,maxN:2,selR:"2",viewing:false,s2:"",s3:"",formula:"",arcRatio:"",areaRatio:"",seen2:false,seen3:false,visited2:false,visited3:false,estBase:0,estH2:0,estH3:0,estTouched:{base:false,h2:false,h3:false},estLocked:false,sparseVisited:false,denseVisited:false,obsEdge:"",obsReason:"",obsSubmitted:false,obsDone:false}},
  q6:{stage:0,pts:[],arcA:"",ratioA:"",ptsB:[],kB:"",degB:"",tfA:{pts:[],cursor:20,flat:0,rel:"",quad:""},dict:{one:"",num:"",den:"",deg:"",coef:"",done:false}},
  rt:{stage:0,k:"",deg:"",k2:"",deg2:"",neg:"",tfD1:{pts:[],cursor:20,kAng:"",kArc:""},wk:{ptsPos:[],ptsNeg:[],cursor:30,extra:0}}};}
-let S=fresh(); let snapshot=null;
+let S=fresh(); let snapshot=null; let snapshotFormal=null; let resetting=false;
 try{const raw=localStorage.getItem("trig01-v1"); if(raw){const p=JSON.parse(raw);
  if(p&&p.q1){ const hadMode=p.q5&&p.q5.mode; const f=fresh(); S=Object.assign(f,p);
   ["q1","q2","q3","q4","q5","q6","rt"].forEach(k=>{ S[k]=Object.assign(fresh()[k],p[k]||{}); });
@@ -173,7 +174,7 @@ try{const raw=localStorage.getItem("trig01-v1"); if(raw){const p=JSON.parse(raw)
    if(S.stepsDone["q5:1"]) S.stepsDone["q5:2"]=true;
    if(S.stepsDone["q5:0"]) S.stepsDone["q5:1"]=true;
    delete S.stepsDone["q5:0"]; delete S.done.q5; } }}}catch(e){}
-function save(){ if(!S.test){try{localStorage.setItem("trig01-v1",JSON.stringify(S));}catch(e){}} }
+function save(){ if(!S.test&&!resetting){try{localStorage.setItem("trig01-v1",JSON.stringify(S));}catch(e){}} }
 function esc(s){return String(s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;");}
 function num(v){ if(v===""||v==null) return NaN;
  const t=String(v).trim().replace(/−/g,"-").replace(/\s+/g,"");
@@ -315,19 +316,74 @@ function hintUsed(id){ return (S.hints[id]||0)>0; }
    测试模式对学生不可见：家长用 ?parent=1 打开，或长按标题 2 秒临时显示，
    退出测试模式后按钮重新隐藏。出口/复测进行中锁导航+手记+导出，完成解锁；
    复测未到期不锁导航（不能把学生困在未到期页）。延迟复测到期才显示题目，
-   测试模式可绕日期门控。提示：先提交一次可判答案解锁一级，级间要新提交
+   测试模式内出口与未到期延迟题遮蔽、不绕日期门控。提示：先提交一次可判答案解锁一级，级间要新提交
    （空交/格式错/同内容重复交不算），出口与复测最多一级。 */
 const parentEntry=/[?&]parent=1(?:&|$)/.test(location.search);
 let parentRevealed=false;
 function hintCap(key){ return (/^q6/.test(key)||/^rt/.test(key))?1:3; }
 function rtStageGate(){ return (!tfDone("rt")||S.rt.stage===0)?0:1; }
 function rtDueAt(stage){ return stage===0?S.rtDue1:S.rtDue7; }
-function rtDueNow(){ if(S.test) return true;
+function rtDueNow(){ /* 测试模式不绕日期门控：未到期延迟题遮蔽 */
  const due=rtDueAt(rtStageGate()); return due!=null&&Date.now()>=due; }
-function exitLocked(){ /* 家长仿真只豁免时间，出口/复测三锁照常 */
+function exitLocked(){ /* 测试模式遮蔽出口/未到期复测，正式出口/复测三锁照常 */
+ if(maskedCur()) return false;
  if(S.cur==="q6") return !S.done.q6;
  if(S.cur==="rt") return !S.done.rt&&rtDueNow();
  return false; }
+/* 家长入口四条硬条件：①测试模式内出口与未到期延迟题遮蔽、不预看预练
+   ②进入测试留痕（testUsed/计数/hintMarks，手记与导出可见，刷新不丢）
+   ③测试作答与正式档隔离（快照恢复，只合并留痕字段）
+   ④退出后恢复正式进度与延迟日期门控。长按标题/?parent=1 入口保持、不加密码。 */
+function rtDueFormal(){ const src=(S.test&&snapshotFormal)?snapshotFormal:S;
+ const stage=(S.test&&snapshotFormal)?snapshotFormal.rtStage:rtStageGate();
+ const due=stage===0?src.rtDue1:src.rtDue7;
+ return due!=null&&Date.now()>=due; }
+function testMasked(kind){ if(!S.test) return false;
+ if(kind==="q6") return true;
+ if(kind==="rt") return !(snapshotFormal&&snapshotFormal.doneRt)&&!rtDueFormal();
+ return false; }
+function maskedCur(){ return (S.cur==="q6"&&testMasked("q6"))||(S.cur==="rt"&&testMasked("rt")); }
+function maskedActionBlocked(act){
+ return (testMasked("q6")&&/^(q6-|tfA-)/.test(act))
+  ||(testMasked("rt")&&/^(rt-|tfD1-)/.test(act)); }
+function maskedPanel(kind){ const name=kind==="rt"?"延迟复测":"出口";
+ return '<h2>'+name+'</h2><div class="task"><p><b>测试模式：正式'+name
+  +'题面已遮蔽，不能预看或预练。</b></p><p>正式解锁'+(kind==="rt"?"并到期":"")
+  +'后，题面才会在正式记录中显示；测试模式里的作答只留痕并与正式档隔离。</p></div>'
+  +'<div class="inrow"><button class="btn small" data-act="abandon">返回学习</button></div>'
+  +fbHTML(); }
+function maskedSVG(){ return '<svg viewBox="0 0 720 500" preserveAspectRatio="xMidYMid meet" role="img" aria-label="遮蔽画布">'
+ +'<rect x="0" y="0" width="720" height="500" style="fill:var(--card)"/>'
+ +'<text x="360" y="250" text-anchor="middle" font-size="20" font-weight="700" style="fill:var(--muted)">测试模式：正式题面已遮蔽</text></svg>'; }
+function mergeHintMarks(dst,src){ dst=(dst&&typeof dst==="object"&&!Array.isArray(dst))?dst:{};
+ if(src&&typeof src==="object") for(const k in src)
+  if(isFinite(src[k])) dst[k]=Math.max(dst[k]||0,src[k]);
+ return dst; }
+function traceLineHTML(){ if(!S.testUsed) return "";
+ const hm=Object.keys(S.hintMarks||{}).filter(k=>(S.hintMarks[k]||0)>0)
+  .map(k=>k+" 提示"+S.hintMarks[k]+"级").join("、");
+ return "<p><b>测试模式留痕：</b>曾用 "+(S.testUsedCount||1)+" 次"
+  +(S.lastTestAt?"（最近 "+new Date(S.lastTestAt).toLocaleString()+"）":"")
+  +(hm?"；提示痕迹："+hm:"；无提示痕迹")+"。测试作答不计正式进度。</p>"; }
+function persistTestTrace(){ if(!S.test||!snapshot) return;
+ try{ const f=JSON.parse(snapshot); f.testUsed=true;
+  f.testUsedCount=S.testUsedCount||1; f.lastTestAt=S.lastTestAt||null;
+  f.hintMarks=mergeHintMarks(f.hintMarks,S.hintMarks);
+  localStorage.setItem("trig01-v1",JSON.stringify(f)); }catch(e){} }
+function enterTestTrace(){ snapshotFormal={rtDue1:S.rtDue1,rtDue7:S.rtDue7,
+  rtStage:rtStageGate(),doneRt:!!(S.done&&S.done.rt),doneQ6:!!(S.done&&S.done.q6)};
+ S.testUsed=true; S.testUsedCount=(S.testUsedCount||0)+1; S.lastTestAt=Date.now();
+ if(!S.hintMarks||typeof S.hintMarks!=="object") S.hintMarks={};
+ persistTestTrace(); }
+function captureTestTrace(){ return {testUsed:true,
+  testUsedCount:S.testUsedCount||1,lastTestAt:S.lastTestAt||null,
+  hintMarks:Object.assign({},S.hintMarks||{})}; }
+function applyTestTrace(tr){ S.testUsed=true; S.testUsedCount=tr.testUsedCount;
+ S.lastTestAt=tr.lastTestAt; S.hintMarks=mergeHintMarks(S.hintMarks,tr.hintMarks); }
+function resetAllAct(){ if(!confirm("确定要重置重做吗？本节正式进度、延迟到期时间与记录将全部清空，重新开始。")) return;
+ resetting=true; /* reload 前的 render 不得把旧档写回 */
+ try{ localStorage.removeItem("trig01-v1"); }catch(e){}
+ try{ location.reload(); }catch(e){} }
 function abandonHTML(kind){ const locked=exitLocked();
  return (locked?'<div class="task"><p><b>导航已锁定：</b>'+(kind==="rt"?"延迟复测":"出口")+'进行中不能切换实验、手记与导出也锁定。完成本页，或点下面「放弃本次'+(kind==="rt"?"复测":"挑战")+'，返回学习」即可离开。</p></div>':"")
   +'<div class="inrow"><button class="btn small" data-act="abandon">放弃本次'+(kind==="rt"?"复测":"挑战")+'，返回学习</button></div>'; }
@@ -362,7 +418,7 @@ function attemptKeysFor(act){
  const q=act.match(/^(q[1-57])-/); if(q) return [q[1]];
  return []; }
 function stateSig(){ const raw=JSON.stringify(S,(k,v)=>
-  ["attempts","attemptSigs","hints","fb","notesOpen"].includes(k)?undefined:v);
+  ["attempts","attemptSigs","hints","testUsed","testUsedCount","lastTestAt","hintMarks","fb","notesOpen"].includes(k)?undefined:v);
  let h=5381; for(let i=0;i<raw.length;i++) h=((h<<5)+h+raw.charCodeAt(i))>>>0;
  return h.toString(36)+":"+raw.length; }
 function panelEmpty(){ const nums=[...document.querySelectorAll("#panel input[data-num],#panel input[data-bind]")]
@@ -381,7 +437,7 @@ function hintGate(key){ const n=S.hints[key]||0, cap=hintCap(key);
  if((S.attempts[key]||0)<=n)
   return "提示还没解锁：先自己提交一次可判的答案（空交、格式错、同一内容重复交不算），再来要提示。每多一级提示，要再提交一次。";
  return ""; }
-function rtActionBlocked(act){ return !S.test&&!S.done.rt&&!rtDueNow()
+function rtActionBlocked(act){ return !S.done.rt&&!rtDueNow()
  &&(/^(rt-|tfD1-)/.test(act)&&!/clear|undo/.test(act)); }
 
 const HINTS={
@@ -525,7 +581,8 @@ function gridSVG(pts,labelText){ let s='<svg viewBox="0 0 '+W+' '+H+'" role="img
  (pts||[]).forEach(pt=>{ s+='<circle cx="'+gpx(pt[0])+'" cy="'+gpy(pt[1])+'" r="7" style="fill:var(--target);stroke:var(--target)" stroke-width="2.6"/>'; });
  return s+"</svg>"; }
 function graphSVG(){ const id=S.cur;
- if(S.cur==="rt"&&!S.test&&!S.done.rt&&!rtDueNow()) return '<svg viewBox="0 0 '+W+' '+H+'" role="img" aria-label="复测未到期"><text x="60" y="120" font-size="20" font-weight="700" style="fill:var(--muted)">延迟复测还没到期，到期后题目才显示。</text></svg>';
+ if(maskedCur()) return maskedSVG();
+ if(S.cur==="rt"&&!S.done.rt&&!rtDueNow()) return '<svg viewBox="0 0 '+W+' '+H+'" role="img" aria-label="复测未到期"><text x="60" y="120" font-size="20" font-weight="700" style="fill:var(--muted)">延迟复测还没到期，到期后题目才显示。</text></svg>';
  if(id==="q5"&&S.q5.tf5.viewing&&S.q5.tf5.guessLocked) return tf5SVG();
  if(TF_SVG[id]&&!tfDone(id)) return TF_SVG[id]();
  if(id==="q6"&&S.q6.stage<2)
@@ -735,7 +792,7 @@ function arcPtsCheck(pts,target,maxA){ if(!pts.length)
  if(!distinct.some(a=>a>0.15&&a<target*0.5)||!distinct.some(a=>a>=target*0.5&&a<target-0.2))
   return "弧的中间缺落点：从起始线逆时针逐点补齐整段弧。";
  if(Math.abs(end-target)>0.18)
-  return "终边位置不对：用弧长与半径的比估计终边，再逐点修正。";
+  return "终边位置不对：你画到的终边约 "+fmt(end)+" rad，"+(end<target?"还没转够":"转过头了")+"；用弧长与半径的比估计终边，再逐点修正。";
  return ""; }
 function blankCircleSVG(pts,cursor,label){ const cx=360,cy=215,R=150; let s="";
  s+='<text x="360" y="34" text-anchor="middle" font-size="18" font-weight="700" style="fill:var(--ink)">'+label+'</text>';
@@ -1184,7 +1241,7 @@ function panelQ5(){ const q=S.q5;
   h+='<div class="inrow"><button class="btn primary" data-act="q5-check">提交判断</button></div>';
  }
  return h+fbHTML()+hintHTML(q.mode==="same"?"q5same":q.mode==="samelength"?"q5samelength":"q5counter"); }
-function panelQ6(){ const q=S.q6;
+function panelQ6(){ if(testMasked("q6")) return maskedPanel("q6"); const q=S.q6;
  let h=abandonHTML("q6")+panelTFA();
  if(!tfDone("q6")) return h+lockedOldHTML("q6")+fbHTML()+hintHTML("q6tf");
  h+='<h2>实验六 出口 换角换半径</h2>';
@@ -1222,8 +1279,8 @@ function panelQ6(){ const q=S.q6;
   h+='<div class="inrow"><span>弧度 = 度 ×</span>'+numInput("q6.dict.coef",d.coef,"",true)+'<span>/ 180（点 π 键填符号）</span></div>';
   h+='<div class="inrow"><button class="btn primary" data-act="q6-dict-check">提交默写</button></div>'; }
  return h+fbHTML()+hintHTML(q.stage===0?"q6a":q.stage===1?"q6b":"q6dict"); }
-function panelRT(){ const q=S.rt;
- if(!S.test&&!S.done.rt&&!rtDueNow()) return rtGateHTML()+fbHTML();
+function panelRT(){ if(testMasked("rt")) return maskedPanel("rt"); const q=S.rt;
+ if(!S.done.rt&&!rtDueNow()) return rtGateHTML()+fbHTML();
  let h=abandonHTML("rt")+panelTFD1();
  if(!tfDone("rt")) return h+lockedOldHTML("rt")+fbHTML()+hintHTML("rtD1");
  h+='<h2>延迟复测</h2>';
@@ -1260,7 +1317,7 @@ function notesHTML(){ const lines={
  rt:"隔日：r=5 弧长 5π/3 是 π/3，换 r=2 新弧长 2π/3；由弧长反求角用 θ=l/r，终边相同的角相差整圈。"};
  const extra={q1:(S.q1.tf1.firstTh!=null?" 首猜转角 "+fmt(S.q1.tf1.firstTh)+" rad，修正到与左圆重合；比值首预测「"+({bigger:"变大",same:"不变",smaller:"变小"}[S.q1.firstPred]||"未填")+"」。":""),
   q5:(S.q5.tf5.guess?" 面积首猜「"+({r2:"r=2 大",same:"相同",r3:"r=3 大"}[S.q5.tf5.guess])+"」，实际 r=3 大。":"")};
- return EXPS.map(e=>{ const done=currentComplete(e.id);
+ return traceLineHTML()+EXPS.map(e=>{ if(S.test&&(e.id==="q6"||e.id==="rt")) return "<p><b>"+e.name+"</b>：测试模式遮蔽正式题面，不计正式</p>"; const done=currentComplete(e.id);
   const pending=!done&&histDoneOf(e.id);
   const miss=(pending?missingItems(e.id):missingEvidence(e.id).map(ev=>ev.label)).join("、");
   return "<p><b>"+e.name+"</b>"+(done?"："+esc(lines[e.id]+(extra[e.id]||""))+(Object.keys(S.hints||{}).some(k=>k.startsWith(e.id)&&(S.hints[k]||0)>0)?"（用过提示，不记独立完成）":""):pending?"：上次通过，当前待重新核对"+(miss?"，待补验："+miss:"")+"（历史记录保留）":"：待完成")+"</p>"; }).join(""); }
@@ -1268,7 +1325,7 @@ function render(){ $("#nav").innerHTML=EXPS.map((e,i)=>
   '<button data-nav="'+e.id+'" class="'+(S.cur===e.id?"cur":"")+'" '+(unlocked(i)?(exitLocked()&&e.id!==S.cur?'aria-disabled="true" title="出口/复测进行中，导航已锁定"':""):"disabled")+'>'+
   e.name+(currentComplete(e.id)?' <span class="st">✓</span>':histDoneOf(e.id)?' <span class="st">待补验</span>':"")+'</button>').join("");
  $("#main").innerHTML=graphSVG();
- $("#caption").textContent=(S.cur==="q5"&&S.q5.tf5.viewing&&S.q5.tf5.guessLocked)?TF_CAPTION.q5
+ $("#caption").textContent=maskedCur()?"测试模式：正式题面已遮蔽，不计正式。":(S.cur==="q5"&&S.q5.tf5.viewing&&S.q5.tf5.guessLocked)?TF_CAPTION.q5
   :(S.cur==="q1"&&tfDone("q1")&&S.q1.kDone)?"换一组角：记录半径与弧长，算出比值，再与首猜、观察并排对照。"
   :(TF_SVG[S.cur]&&!tfDone(S.cur))?TF_CAPTION[S.cur]:CAPTIONS[S.cur];
  $("#panel").innerHTML=PANELS[S.cur]();
@@ -1321,7 +1378,8 @@ function ptsCheck(pts,slope){ /* l=slope*r, r∈[0,3]；失败反馈报实际落
  if(!pts.length) return "还没有画图：先在空白网格落点亲手画图，只填数字不算复画。";
  const list="你现在的落点是 "+pts.map(pt=>"("+fmt(pt[0])+", "+fmt(pt[1])+")").join("、")+"。";
  const on=pt=>pt[0]>=-0.01&&pt[0]<=3.01&&Math.abs(pt[1]-slope*pt[0])<=0.26;
- if(pts.some(pt=>!on(pt))) return "有落点不在这条直线上。"+list+"逐个代回 l=θr 核对后删掉或改对。";
+ const off=pts.filter(pt=>!on(pt));
+ if(off.length) return "有落点不在这条直线上："+off.map(pt=>"("+fmt(pt[0])+", "+fmt(pt[1])+") 在直线"+(pt[1]>slope*pt[0]?"上方（l 偏大）":"下方（l 偏小）")).join("、")+"。"+list+"逐个代回 l=θr 核对后删掉或改对。";
  const conflict=pts.some((a,i)=>pts.some((b,j)=>j>i&&a[0]===b[0]&&Math.abs(a[1]-b[1])>0.26));
  if(conflict) return "同一横坐标落了互相矛盾的点。"+list+"检查哪一个在直线上。";
  const hasOrigin=pts.some(pt=>Math.abs(pt[0])<=0.01&&Math.abs(pt[1])<=0.26);
@@ -1453,17 +1511,21 @@ const ACTIONS={
    else if(!near(num(t.kArc),2/3)) fb("bad","新弧长系数不对：新半径乘同一个角。");
    else { markDone("rt",0);
      fb("good","隔日复画对：角是 π/3，换 r=2 后新弧长 2π/3。"); } },
+ "reset-all":()=>{ resetAllAct(); },
  "toggle-test":()=>{ if(!S.test){ if(!(parentEntry||parentRevealed)) return;
-    snapshot=JSON.stringify(S); S.test=true;
-    fb("info","家长仿真：只豁免复测到期时间，出口/复测三锁与提示门控照常；进度不保存，退出后恢复。"); }
-   else { if(snapshot) S=JSON.parse(snapshot); snapshot=null; S.test=false; parentRevealed=false;
-    fb("info","已退出测试模式，恢复正式进度与进入前页面。"); } },
+    snapshot=JSON.stringify(S); S.test=true; enterTestTrace();
+    fb("info","测试模式（家长）：出口与未到期延迟题面遮蔽、不能预看预练；进入已留痕，作答与正式档隔离，退出后恢复正式进度与延迟门控。"); }
+   else { const tr=captureTestTrace();
+    if(snapshot) S=JSON.parse(snapshot); snapshot=null; snapshotFormal=null;
+    S.test=false; parentRevealed=false; applyTestTrace(tr);
+    fb("info","已退出测试模式，恢复正式进度、进入前页面与延迟门控；测试留痕已保留。"); } },
  "toggle-notes":()=>{ if(exitLocked()){ S.notesOpen=false;
      fb("bad","出口与复测期间手记锁定，独立完成后再看。"); }
    else S.notesOpen=!S.notesOpen; },
- "export":()=>{ if(exitLocked()){ fb("bad","出口/复测进行中，导出已锁定；完成后再导出。"); return; } const blob=new Blob([JSON.stringify(S,null,2)],{type:"application/json"});
+ "export":()=>{ if(exitLocked()){ fb("bad","出口/复测进行中，导出已锁定；完成后再导出。"); return; } const data=Object.assign({},S,{testUsed:!!S.testUsed,testUsedCount:S.testUsedCount||0,lastTestAt:S.lastTestAt||null,hintMarks:S.hintMarks||{}}); if(S.test) data.test=true;
+  const blob=new Blob([JSON.stringify(data,null,2)],{type:"application/json"});
    const a=document.createElement("a"); a.href=URL.createObjectURL(blob); a.download="trig01-record.json"; a.click(); },
- "hint":id=>{ const g=hintGate(id); if(g){ fb("bad",g); return; } S.hints[id]=Math.min(hintCap(id),(S.hints[id]||0)+1); },
+ "hint":id=>{ const g=hintGate(id); if(g){ fb("bad",g); return; } S.hints[id]=Math.min(hintCap(id),(S.hints[id]||0)+1); if(!S.hintMarks||typeof S.hintMarks!=="object") S.hintMarks={}; S.hintMarks[id]=Math.max(S.hintMarks[id]||0,S.hints[id]); persistTestTrace(); },
  "sign":path=>{ const v=String(getPath(path)||"");
    setPath(path,v.startsWith("-")||v.startsWith("−")?v.slice(1):"-"+v); revokeForPath(path); },
  "pi":path=>{ const v=String(getPath(path)||"");
@@ -1711,6 +1773,7 @@ function svgAngle(ev,svg,cx,cy,vw,vh){ const pt=svgPoint(ev,svg,vw,vh);
  return Math.atan2(cy-pt[1],pt[0]-cx); }
 document.addEventListener("click",ev=>{
  const svg=ev.target.closest("#main svg");
+ if(svg&&(maskedCur()||(S.cur==="rt"&&!S.done.rt&&!rtDueNow()))) return;
  if(svg&&TF_SVG[S.cur]&&!tfDone(S.cur)){
   if(S.cur==="q1"){ const t=S.q1.tf1;
    const cx=(t.phase===0||t.phase===2)?505:360;
@@ -1736,12 +1799,14 @@ document.addEventListener("click",ev=>{
  const chipEl=ev.target.closest("[data-chip]");
  if(chipEl){ const i=chipEl.dataset.chip.lastIndexOf(":");
    const path=chipEl.dataset.chip.slice(0,i), val=chipEl.dataset.chip.slice(i+1);
+   if((path.startsWith("q6.")&&testMasked("q6"))||(path.startsWith("rt.")&&testMasked("rt"))) return;
    setPath(path,val);
    if(path==="q5.tf5.selR"){ S.q5.tf5.viewing=true; tf5Visit(); }
    if(path==="q5.mode"){ S.q5.tf5.viewing=false; FB={cls:"",txt:""}; }
    revokeForPath(path); render(); return; }
  const act=ev.target.closest("[data-act]");
  if(act&&ACTIONS[act.dataset.act]){ const preSig=stateSig(), preEmpty=panelEmpty();
+  if(maskedActionBlocked(act.dataset.act)){ fb("bad","测试模式：正式题面已遮蔽，不能预看或预练。"); render(); return; }
   if(rtActionBlocked(act.dataset.act)){ fb("bad","延迟复测还没到期，到期后才能提交。"); render(); return; }
   const preKeys=attemptKeysFor(act.dataset.act);
   ACTIONS[act.dataset.act](act.dataset.arg); recordAttempt(act.dataset.act,preSig,FB.txt,preEmpty,preKeys); render();
@@ -1760,12 +1825,14 @@ document.addEventListener("pointermove",ev=>{ if(!tfDrag) return;
   if(t.phase===0||t.phase===1){ t.th=v; t.moved=true; } else { t.th3=v; t.moved3=true; } render(); } });
 document.addEventListener("input",ev=>{
  const n=ev.target.closest("[data-num]");
+ if(n&&((n.dataset.num.startsWith("q6.")&&testMasked("q6"))||(n.dataset.num.startsWith("rt.")&&testMasked("rt")))) return;
  if(n){ const old=getPath(n.dataset.num); setPath(n.dataset.num,n.value);
    if(String(old)!==n.value){ revokeForPath(n.dataset.num); render();
      const el=document.querySelector('[data-num="'+n.dataset.num+'"]');
      if(el){ try{el.focus({preventScroll:true});}catch(e){el.focus();} el.setSelectionRange(el.value.length,el.value.length); } }
    save(); return; }
  const r=ev.target.closest("[data-range]");
+ if(r&&((r.dataset.range.startsWith("q6.")&&testMasked("q6"))||(r.dataset.range.startsWith("rt.")&&testMasked("rt")))) return;
  if(r){ setPath(r.dataset.range,Number(r.value));
    if(r.dataset.range==="q5.tf5.n"){ S.q5.tf5.maxN=Math.max(S.q5.tf5.maxN,Number(r.value));
      S.q5.tf5.viewing=true; tf5Visit(); }
@@ -1791,7 +1858,7 @@ migrateRtDue();
 if(!parentEntry&&!S.test){ const ci=EXPS.findIndex(e=>e.id===S.cur);
  if(ci>0&&!unlocked(ci)){ const first=EXPS.findIndex((e,i)=>unlocked(i)&&!currentComplete(e.id));
    S.cur=EXPS[first>=0?first:0].id; } }
-window.__trig01={state:()=>S,render,notesHTML,num,angleDeg,piNum,tfDone,arcPtsCheck,tf5Geom,missingItems,progressHTML,
+window.__trig01={state:()=>S,render,notesHTML,testMasked,svgPoint,num,angleDeg,piNum,tfDone,arcPtsCheck,tf5Geom,missingItems,progressHTML,
  addPt:(x,y)=>{(S.q6.stage===0?S.q6.pts:S.q6.ptsB).push([x,y]);render();},
  addExitPt:deg=>{S.q6.tfA.pts.push(deg*Math.PI/180);render();},
  addD1Pt:deg=>{S.rt.tfD1.pts.push(deg*Math.PI/180);render();},

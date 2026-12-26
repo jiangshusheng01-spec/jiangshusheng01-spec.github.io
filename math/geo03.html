@@ -88,7 +88,7 @@
 <body>
 <div class="topbar">
   <span class="crumb" id="crumb" title="几何探究">几何探究 · <b>两组等长的边，能控制远处的两条线吗？</b></span>
-  <span class="sub" id="buildTag">构建 geo03-20261226-r1</span><span class="spacer"></span>
+  <span class="sub" id="buildTag">构建 geo03-20261226-r2</span><span class="spacer"></span>
   <button class="btn small hidden" data-act="toggle-test" id="testBtn">测试模式</button>
   <button class="btn small" data-act="toggle-notes" id="notesBtn">实验手记</button>
   <button class="btn small" data-act="export" id="exportBtn">导出记录</button>
@@ -110,9 +110,9 @@ const $=s=>document.querySelector(s);
 /*CORE-BEGIN*/
 /* 数学验算（判分认几何条件，不认作法顺序与预设数值）：
    以 O 为中心、逆时针 θ 的旋转把 A 送到 B（OA=OB），同向同角把 C 送到 D
-   （OC=OD），则线段 AC 的像是 BD，故 AC=BD；两直线夹角的锐角为
-   min(θ mod 180, 180−θ mod 180)：θ=90 时垂直，θ=60 时锐夹角 60°，
-   θ=120 时有向转角 120° 而直线锐夹角 60°，两者须区分。
+   （OC=OD），则线段 AC 的像是 BD，故 AC=BD；两直线所成的较小角为
+   min(θ mod 180, 180−θ mod 180)：θ=90 时垂直，θ=60 时较小角 60°，
+   θ=120 时有向转角 120° 而直线所成的较小角 60°，两者须区分。
    只反向第二次旋转（C→D 顺时针 90°，A→B 仍逆时针 90°）：
    AC²=r1²+r2²−2r1r2cosδ，BD²=r1²+r2²+2r1r2cosδ（δ 为 OA 到 OC 的角），
    δ=90° 时偶然等长（如 O=(0,0),A=(2,0),C=(0,1)：AC=BD=√5，
@@ -121,7 +121,7 @@ const $=s=>document.querySelector(s);
    A=C 时线段退化为一点，不标直线夹角。
    出口 B：等边三角形 OAB（A→B 逆时针 60°）、OCD 方向反过来
    （C→D 顺时针 60°），则逆时针 60° 旋转把 A 送到 B、把 D 送到 C，
-   AD 的像是 BC，故 AD=BC，锐夹角 60°。
+   AD 的像是 BC，故 AD=BC，较小角 60°。
    D+1：旋转中心在 AB 与 CD 的垂直平分线上，两线唯一相交时定出中心。
    D+7：OD=2·OC 时旋转把 C 送到距 O 为 OC 的点，不是 D，
    AC 与 BD 一般不相等，可构造反例。
@@ -144,7 +144,7 @@ function pointsFromCfg(cfg){ /* cfg:{r1,a1,r2,a2,theta,dir2,scaleD}，O 为原�
     cfg.scaleD==null?1:cfg.scaleD);
   return {O:[0,0],A,B,C,D};
 }
-function lineAngleDeg(P,Q,R,S){ /* 两直线锐夹角；任一线段退化时返回 null，不标夹角 */
+function lineAngleDeg(P,Q,R,S){ /* 两直线所成的较小角；任一线段退化时返回 null，不标夹角 */
   const u=V.sub(Q,P), v=V.sub(S,R);
   if(V.len(u)<1e-9||V.len(v)<1e-9) return null;
   const c=Math.abs(V.dot(V.unit(u),V.unit(v)));
@@ -159,38 +159,50 @@ function pairJudge(segs,expected){ /* expected 如 [["A","C"],["B","D"]]，顺�
   const got=segs.map(normSeg).sort(), want=expected.map(normSeg).sort();
   return {ok:got.every((x,i)=>x===want[i]),got,want};
 }
-function segMeasure(pts,segs){ /* 学生所连两条线段的长度与锐夹角读数 */
+function segMeasure(pts,segs){ /* 学生所连两条线段的长度与较小角读数 */
   if(!segs||segs.length!==2) return null;
   const [s1,s2]=segs;
   const l1=V.dist(pts[s1[0]],pts[s1[1]]), l2=V.dist(pts[s2[0]],pts[s2[1]]);
   const angle=lineAngleDeg(pts[s1[0]],pts[s1[1]],pts[s2[0]],pts[s2[1]]);
   return {l1,l2,diff:l1-l2,angle,degenerate:angle===null};
 }
-function judgeSameDir(cfg,segs){ /* 同向同角：正确配对 + 等长 + 锐夹角=acute(theta) */
+function pointOnSegment(P,A,B){ const u=V.sub(B,A), v=V.sub(P,A);
+  if(V.len(u)<1e-9) return V.dist(P,A)<1e-9;
+  const t=V.dot(v,u)/(V.len(u)*V.len(u));
+  return Math.abs(V.cross(u,v))<=1e-7*Math.max(1,V.len(u))&&t>=-1e-9&&t<=1+1e-9; }
+function segThroughO(pts,segs){ return !!segs&&segs.some(seg=>pointOnSegment(pts.O,pts[seg[0]],pts[seg[1]])); }
+function fmtLen(v){ if(v==null||!isFinite(v)) return "—";
+  if(v>1e-9&&v<0.01) return "小于 0.01"; return v.toFixed(2); }
+function angleLabel(angle){ if(angle==null) return "退化为一点，不标直线夹角";
+  if(angle<0.05) return "所在直线重合（两直线所成的较小角 0.0°）";
+  if(Math.abs(angle-90)<0.05) return "直角，两直线垂直（两直线所成的较小角 90.0°）";
+  return "两直线所成的较小角 = "+angle.toFixed(1)+"°"; }
+function judgeSameDir(cfg,segs){ /* 同向同角：正确配对 + 不经过 O + 等长 + 较小角=acute(theta) */
   const pts=pointsFromCfg(cfg), m=segMeasure(pts,segs);
   const pair=pairJudge(segs,[["A","C"],["B","D"]]);
   if(!m) return {ok:false,pair:pair.ok};
-  return {ok:pair.ok&&Math.abs(m.diff)<=1e-6&&m.angle!==null&&
+  const through=segThroughO(pts,segs);
+  return {ok:pair.ok&&!through&&Math.abs(m.diff)<=1e-6&&m.angle!==null&&
       Math.abs(m.angle-acuteFromTheta(cfg.theta))<=1e-6,
-    pair:pair.ok,equal:Math.abs(m.diff)<=1e-6,angle:m.angle,
+    pair:pair.ok,throughO:through,equal:Math.abs(m.diff)<=1e-6,angle:m.angle,
     degenerate:m.degenerate,l1:m.l1,l2:m.l2};
 }
 function frameOf(cfg,segs){ const pts=pointsFromCfg(cfg), m=segMeasure(pts,segs);
   return {cfg:JSON.parse(JSON.stringify(cfg)),segs:JSON.parse(JSON.stringify(segs||[])),
     l1:m?m.l1:null,l2:m?m.l2:null,diff:m?m.diff:null,angle:m?m.angle:null,
-    degenerate:m?m.degenerate:true,
+    degenerate:m?m.degenerate:true,throughO:segThroughO(pts,segs||[]),
     pairACBD:pairJudge(segs||[],[["A","C"],["B","D"]]).ok}; }
 function cfgDistinct(a,b){ return Math.abs(a.r1-b.r1)>0.15||Math.abs(a.r2-b.r2)>0.15||
   Math.abs(((a.a1-b.a1)%360+540)%360-180)>8||Math.abs(((a.a2-b.a2)%360+540)%360-180)>8; }
-function s1Evidence(frames){ const fs=(frames||[]).filter(f=>f.pairACBD&&!f.degenerate);
+function s1Evidence(frames){ const fs=(frames||[]).filter(f=>f.pairACBD&&!f.degenerate&&!f.throughO);
   for(let i=0;i<fs.length;i++)for(let j=i+1;j<fs.length;j++)
     if(cfgDistinct(fs[i].cfg,fs[j].cfg)) return {ok:true,count:fs.length};
   return {ok:false,count:fs.length}; }
-function s3Evidence(frames){ const fs=(frames||[]).filter(f=>f.pairACBD&&!f.degenerate);
+function s3Evidence(frames){ const fs=(frames||[]).filter(f=>f.pairACBD&&!f.degenerate&&!f.throughO);
   return {equal:fs.some(f=>Math.abs(f.diff)<=0.05),
     unequal:fs.some(f=>Math.abs(f.diff)>=0.3),
     ok:fs.some(f=>Math.abs(f.diff)<=0.05)&&fs.some(f=>Math.abs(f.diff)>=0.3)}; }
-function d7Evidence(frames){ const fs=(frames||[]).filter(f=>f.pairACBD&&!f.degenerate&&
+function d7Evidence(frames){ const fs=(frames||[]).filter(f=>f.pairACBD&&!f.degenerate&&!f.throughO&&
     Math.abs(f.diff)>=0.25);
   for(let i=0;i<fs.length;i++)for(let j=i+1;j<fs.length;j++)
     if(cfgDistinct(fs[i].cfg,fs[j].cfg)) return {ok:true,count:fs.length};
@@ -216,17 +228,17 @@ function seedShuffle(n,seed){ const idx=[...Array(n).keys()]; let s=seed>>>0;
   return idx; }
 const QUESTIONS={
   s1len:{seed:17,opts:["第一条总比第二条长","两条线段长度相等","第二条总比第一条长","长度关系随拖动改变，没有固定关系"],correct:1},
-  s1angle:{seed:29,opts:["两直线平行","锐夹角随拖动改变","两直线互相垂直","锐夹角恒为 45°"],correct:2},
+  s1angle:{seed:29,opts:["两直线平行","较小角随拖动改变","两直线互相垂直","较小角恒为 45°"],correct:2},
   q60len:{seed:41,opts:["两条线段仍等长","两条线段不再等长","只在两臂等长时才等长","只在某一个位置等长"],correct:0},
-  q60angle:{seed:8,opts:["锐夹角为 30°","锐夹角为 90°","锐夹角随拖动改变","锐夹角为 60°"],correct:3},
-  q120:{seed:67,opts:["有向转角 120°，两直线锐夹角也是 120°","有向转角 120°，两直线锐夹角为 60°",
-    "有向转角 60°，两直线锐夹角为 120°","有向转角与锐夹角都随拖动改变"],correct:1},
+  q60angle:{seed:8,opts:["较小角为 30°","较小角为 90°","较小角随拖动改变","较小角为 60°"],correct:3},
+  q120:{seed:67,opts:["有向转角 120°，两直线所成的较小角也是 120°","有向转角 120°，两直线所成的较小角为 60°",
+    "有向转角 60°，两直线所成的较小角为 120°","有向转角与较小角都随拖动改变"],correct:1},
   qReverse:{seed:79,opts:["原关系恒成立，两条线段恒等长","两条线段恒不相等",
     "不能断言恒等长，也不能断言恒不相等：有位置等长，也有位置不等长","只看两臂长度就能断定恒等长"],correct:2},
   exitAlen:{seed:42,opts:["两条线段长度相等","第一条总比第二条长","长度关系无法由已知条件确定","第二条总比第一条长"],correct:0},
-  exitAangle:{seed:89,opts:["锐夹角恒为 45°","两直线平行","两直线互相垂直","锐夹角随位置改变"],correct:2},
+  exitAangle:{seed:89,opts:["较小角恒为 45°","两直线平行","两直线互相垂直","较小角随位置改变"],correct:2},
   exitBlen:{seed:97,opts:["两条线段恒不相等","两条线段长度相等","只在两三角形边长相等时才等长","长度关系无法确定"],correct:1},
-  exitBangle:{seed:103,opts:["锐夹角为 60°","锐夹角为 90°","两直线平行","锐夹角为 120°（锐夹角可大于 90°）"],correct:0},
+  exitBangle:{seed:103,opts:["较小角为 60°","较小角为 90°","两直线平行","较小角为 120°（较小角可大于 90°）"],correct:0},
   exitBdir:{seed:109,opts:["以 O 为中心顺时针 60°，把 A 送到 B、把 D 送到 C",
     "以 O 为中心逆时针 60°，把 A 送到 B、把 C 送到 D",
     "以 O 为中心逆时针 60°，把 A 送到 B、把 D 送到 C",
@@ -267,18 +279,30 @@ const PROOF_ROUTES={
   rot:{label:"旋转路线",correct:["r1","r2","r3"],frags:[
     {id:"r2",text:"同一次旋转把 C 送到 D"},
     {id:"x1",text:"因为 AC 与 BD 不经过 O，所以它们等长"},
-    {id:"r3",text:"线段 AC 的像是 BD，所以 AC = BD，且所在直线夹角等于转角的锐角"},
+    {id:"r3",text:"同一次旋转保持长度，并把 AC 的方向旋转了 90°，所以 AC = BD，且 AC ⊥ BD"},
     {id:"r1",text:"以 O 为中心逆时针 90° 旋转，把 A 送到 B"},
     {id:"x2",text:"OA = OB 且 OC = OD，所以 A 与 C、 B 与 D 分别重合"}]},
-  cong:{label:"全等路线 △OAC 与 △OBD",correct:["c1","c2","c3"],frags:[
-    {id:"c2",text:"OA = OB，∠AOC = ∠BOD，OC = OD，所以 △OAC ≌ △OBD"},
-    {id:"y1",text:"OA = OB 且 OC = OD，所以 △OAC 与 △OBD 的三边分别相等"},
-    {id:"c3",text:"由全等得对应边 AC = BD，再由对应角推出两直线互相垂直"},
-    {id:"c1",text:"∠AOB = ∠COD = 90°，同加 ∠BOC 得 ∠AOC = ∠BOD"},
-    {id:"y2",text:"AC 与 BD 相交，所以它们互相垂直"}]}
+  cong:{label:"全等路线（自己选两个三角形）",correct:["c1add","c2","c3","c4"],frags:[
+    {id:"c2",text:"所选两三角形中，两边及其夹角分别相等，所以它们全等（SAS）"},
+    {id:"y1",text:"两组边分别相等，所以所选两三角形的三边分别相等"},
+    {id:"c4",text:"OA 转到 OB 时方向转了 90°，对应线段 AC 转到 BD，所以 AC ⊥ BD（等长本身不是垂直的依据）"},
+    {id:"c1sub",text:"∠AOB = ∠COD = 90°，按当前点序同减公共角，得 ∠AOC = ∠BOD"},
+    {id:"c3",text:"由全等得对应边 AC = BD，并标出一对对应角"},
+    {id:"c1add",text:"∠AOB = ∠COD = 90°，按当前点序同加 ∠BOC，得 ∠AOC = ∠BOD"},
+    {id:"y2",text:"AC = BD，所以 AC 与 BD 互相垂直"}]}
 };
-function routeProofJudge(route,seq){ const r=PROOF_ROUTES[route];
-  return !!r&&proofJudge(seq,r.correct); }
+function routeProofJudge(route,seq){ const r=PROOF_ROUTES[route]; if(!r) return false;
+  if(route==="cong") return Array.isArray(seq)&&seq.length===4&&
+    (seq[0]==="c1add"||seq[0]==="c1sub")&&seq[1]==="c2"&&seq[2]==="c3"&&seq[3]==="c4";
+  return proofJudge(seq,r.correct); }
+function triJudge(tri1,tri2){ /* 自己点两组三点；位置对应 O→O、A↔B、C↔D，允许两组交换/同时倒序 */
+  const map={O:"O",A:"B",B:"A",C:"D",D:"C"};
+  if(!Array.isArray(tri1)||!Array.isArray(tri2)||tri1.length!==3||tri2.length!==3) return false;
+  if(new Set(tri1).size!==3||new Set(tri2).size!==3) return false;
+  const setEq=(a,b)=>a.slice().sort().join("")===b.slice().sort().join("");
+  const groups=(setEq(tri1,["O","A","C"])&&setEq(tri2,["O","B","D"]))||
+    (setEq(tri1,["O","B","D"])&&setEq(tri2,["O","A","C"]));
+  return groups&&tri1.every((k,i)=>map[k]===tri2[i]); }
 function hintGate(attemptsSinceHint,level,maxLevel){
   if(level>=maxLevel) return {ok:false,reason:"提示已到本阶段上限"};
   if(attemptsSinceHint<1) return {ok:false,reason:"先真诚提交一次自己的判断（选完并提交；空交、格式错、同内容重复提交不计数），再看提示"};
@@ -288,19 +312,21 @@ function hintGate(attemptsSinceHint,level,maxLevel){
 const STAGES=[
  {id:"s1",name:"一 自己连线",steps:["选端点连出两条线段","拖动后保存两帧对照","提交长度与夹角判断"]},
  {id:"s2",name:"二 换转角",steps:["60° 保存一帧并判断","120° 保存一帧并区分两种角"]},
- {id:"s3",name:"三 只反向一次",steps:["保存长度相同的一帧","保存长度不同的一帧","提交判断"]},
+ {id:"s3",name:"三 只反向一次",steps:["锁定首猜","保存一帧并追问","不看读数构造并预测","提交判断"]},
  {id:"s4",name:"四 说明理由",steps:["选一条路线","按顺序拼出依据"]},
  {id:"exitA",name:"出口 A 新图重建",steps:["自己连线","判断长度与夹角"],exit:true},
  {id:"exitB",name:"出口 B 两等边三角形",steps:["自己连线","判断长度、夹角与旋转方向"],exit:true},
  {id:"rt",name:"延迟复测",steps:["D+1 逆找旋转中心","D+7 构造反例"],exit:true}
 ];
-const BUILD="geo03-20261226-r1";
+const BUILD="geo03-20261226-r2";
 const SANDBOX=/[?&]archive=sandbox(&|$)/.test(location.search);
 const KEY=SANDBOX?"geo03-v1-sandbox":"geo03-v1";
 const LOGKEY=SANDBOX?"geo03-test-log-v1-sandbox":"geo03-test-log-v1";
 function stageState(cfg){ return {cfg:cfg,tool:"connect",sel:[],segs:[],frames:[],ans:{},
-  route:"",proof:[],demo:false}; }
-function fresh(){ return {cur:"s1",test:false,notesOpen:false,done:{},hints:{},
+  route:"",proof:[],demo:false,tri1:[],tri2:[],corrAngle:"",imageSeg:"",
+  guess:"",guessLocked:false,support:"",vertAns:"",hideReadout:false,dirLocked:false,
+  predict:"",predictLocked:false,predictOk:false}; }
+function fresh(){ return {cur:"s1",test:false,sim:false,notesOpen:false,done:{},stale:{},hints:{},
   hintAttemptBase:{},attempts:{},attemptSigs:{},assisted:{},
   rtDue1:null,rtDue7:null,exitDoneDate:null,
   s1:stageState({r1:3.4,a1:20,r2:2.2,a2:160,theta:90,dir2:1}),
@@ -318,7 +344,14 @@ try{ const raw=localStorage.getItem(KEY);
     ["s1","s2","s3","s4","exitA","exitB","rt"].forEach(k=>{
       S[k]=Object.assign(fresh()[k],p[k]||{});
       S[k].cfg=Object.assign(fresh()[k].cfg,(p[k]||{}).cfg||{}); });
-    S.done=p.done||{}; S.hints=p.hints||{}; } } }catch(e){}
+    S.done=p.done||{}; S.stale=p.stale||{}; S.hints=p.hints||{};
+    ["s1","s2","s3","s4","exitA","exitB","rt"].forEach(k=>{
+      (S[k].frames||[]).forEach(f=>{ if(f.cfg&&f.segs)
+        f.throughO=segThroughO(pointsFromCfg(f.cfg),f.segs); }); });
+    if(S.done.s1&&!s1Evidence(S.s1.frames).ok)S.stale.s1=true;
+    if(S.done.s3&&!S.s3.predictOk)S.stale.s3=true;
+    if(S.done.s4&&S.s4.route==="cong"&&!triJudge(S.s4.tri1,S.s4.tri2))S.stale.s4=true;
+    } } }catch(e){}
 function save(){ if(!S.test){ try{localStorage.setItem(KEY,JSON.stringify(S));}catch(e){} } }
 function testLog(act){ try{ const arr=JSON.parse(localStorage.getItem(LOGKEY)||"[]");
   arr.push({t:new Date().toISOString(),act:act,stage:S.cur});
@@ -330,10 +363,18 @@ function todayStr(){ const d=new Date(),p=x=>String(x).padStart(2,"0");
   return d.getFullYear()+"-"+p(d.getMonth()+1)+"-"+p(d.getDate()); }
 function labels(id){ return id==="exitA"?{A:"P",B:"R",C:"Q",D:"S"}:{A:"A",B:"B",C:"C",D:"D"}; }
 function expectedSegs(id){ return id==="exitB"?[["A","D"],["B","C"]]:[["A","C"],["B","D"]]; }
+function effectiveDone(id){ return !!S.done[id]&&!S.stale[id]; }
+function markStale(id){ if(!S.done[id]&&!S.stale[id]) return;
+  const idx=STAGES.findIndex(s=>s.id===id);
+  STAGES.forEach((st,i)=>{ if(i>=idx&&S.done[st.id]) S.stale[st.id]=true; }); }
 function rtPhase(){ return S.rt.d1Done?"d7":"d1"; }
 const D1={O:[0.4,0.3]};
 D1.A=V.add(D1.O,[-3,1.2]); D1.B=V.add(D1.O,rotPt([-3,1.2],90));
 D1.C=V.add(D1.O,[2.4,1.8]); D1.D=V.add(D1.O,rotPt([2.4,1.8],90));
+const SIM_D1={O:[-0.6,-0.4]};
+SIM_D1.A=V.add(SIM_D1.O,[2.8,0.6]); SIM_D1.B=V.add(SIM_D1.O,rotPt([2.8,0.6],90));
+SIM_D1.C=V.add(SIM_D1.O,[-1.4,2.6]); SIM_D1.D=V.add(SIM_D1.O,rotPt([-1.4,2.6],90));
+function d1Points(){ return (S.test&&S.sim)?SIM_D1:D1; }
 function setFb(kind,text){ feedback={kind,text}; }
 function recordAttempt(stage,sig){ /* 同内容重复提交不计数 */
   if(S.attemptSigs[stage]!==sig){ S.attemptSigs[stage]=sig;
@@ -343,7 +384,7 @@ const HINTS={
       "先选一个固定不动的点，再想哪两个点到它的距离分别相等。",
       "图上只演示了一条臂的像（虚线弧），另一条臂由你自己判断，不再往下演示。"],
   s2:["转角换了，哪两对点仍可由同一次操作得到？",
-      "先选一个固定不动的点；再分清：说的是有向转角，还是两直线的锐夹角？",
+      "先选一个固定不动的点；再分清：说的是有向转角，还是两直线的较小角？",
       "图上只演示了一条臂的像，另一条臂与两种角的区别由你自己判断。"],
   s3:["两次操作的方向还相同吗？哪一步变了？",
       "先选一个固定不动的点，拖动时盯住两条线段长度读数的差何时为零、何时不为零。",
@@ -360,32 +401,44 @@ const HINTS={
 function missing(id){
   const m=[], st=S[id];
   if(id==="s1"){ if(st.segs.length<2)m.push("连出两条线段");
-    if(!s1Evidence(st.frames).ok)m.push("保存两帧不同位置的对照（用你连的两条线段）");
-    if(!S.done.s1)m.push("提交长度与夹角判断"); }
-  if(id==="s2"){ const f60=st.frames.some(f=>f.pairACBD&&!f.degenerate&&f.cfg.theta===60);
-    const f120=st.frames.some(f=>f.pairACBD&&!f.degenerate&&f.cfg.theta===120);
+    if(!s1Evidence(st.frames).ok)m.push(st.frames.length?
+      "当前已存帧不支持目标（线段不对或经过 O），换一组再保存对照":
+      "保存两帧不同位置的对照（用你连的两条线段）");
+    if(!effectiveDone("s1"))m.push("提交长度与夹角判断"); }
+  if(id==="s2"){ const f60=st.frames.some(f=>f.pairACBD&&!f.degenerate&&!f.throughO&&f.cfg.theta===60);
+    const f120=st.frames.some(f=>f.pairACBD&&!f.degenerate&&!f.throughO&&f.cfg.theta===120);
     if(st.segs.length<2)m.push("连出两条线段");
     if(!f60)m.push("60° 时保存一帧"); if(!f120)m.push("120° 时保存一帧");
-    if(!S.done.s2)m.push("提交判断"); }
+    if(!effectiveDone("s2"))m.push("提交判断"); }
   if(id==="s3"){ const ev=s3Evidence(st.frames);
-    if(st.segs.length<2)m.push("连出两条线段");
-    if(!ev.equal)m.push("保存长度相同的一帧");
-    if(!ev.unequal)m.push("保存长度不同的一帧");
-    if(!S.done.s3)m.push("提交判断"); }
+    if(!st.guessLocked)m.push("锁定首猜");
+    else if(st.segs.length<2)m.push("连出两条线段");
+    else if(!st.frames.some(f=>f.pairACBD&&!f.degenerate&&!f.throughO))m.push("保存任意一帧");
+    else if(!st.support)m.push("回答这张图能否支持“总是”");
+    else { if(!ev.equal)m.push("保存长度相同的一帧");
+      if(!ev.unequal)m.push("保存长度不同的一帧");
+      if(ev.ok&&!st.vertAns)m.push("回答长度回来时垂直是否回来");
+      if(ev.ok&&st.vertAns&&!st.predictOk)m.push("不看读数构造并预测");
+      if(ev.ok&&st.predictOk&&!effectiveDone("s3"))m.push("提交判断"); } }
   if(id==="s4"){ if(!st.route)m.push("选一条路线");
-    if((st.proof||[]).length<3)m.push("拼满 3 步依据");
-    if(!S.done.s4)m.push("提交理由"); }
+    else if(st.route==="cong"){ if(!triJudge(st.tri1,st.tri2))m.push("自己依次点出两个三角形的三点并对齐对应关系");
+      if(!st.corrAngle)m.push("标出一对对应角");
+      if(!st.imageSeg)m.push("指出 OA 转到 OB 时 AC 转到哪条线");
+      if((st.proof||[]).length<4)m.push("拼满 4 步依据"); }
+    else if((st.proof||[]).length<3)m.push("拼满 3 步依据");
+    if(!effectiveDone("s4"))m.push("提交理由"); }
   if(id==="exitA"||id==="exitB"){ if(st.segs.length<2)m.push("自己连出两条线段");
-    if(!S.done[id])m.push("提交判断"); }
+    if(!effectiveDone(id))m.push("提交判断"); }
   if(id==="rt"){ if(!S.rt.d1Done)m.push("D+1 逆找旋转中心");
-    else if(!S.done.rt){ if(!d7Evidence(st.frames).ok)m.push("D+7 保存两帧不同位置");
+    else if(!effectiveDone("rt")){ if(!d7Evidence(st.frames).ok)m.push("D+7 保存两帧不同位置");
       m.push("提交 D+7 判断"); } }
+  if(S.stale[id]&&!m.length)m.push("当前作品待核验：重新提交");
   return m;
 }
 function exitLocked(){
   const cur=STAGES.find(s=>s.id===S.cur);
-  if(!cur||!cur.exit||S.done[S.cur]) return false;
-  if(S.cur==="rt") return !S.done.rt&&((dateGate(S.rtDue1,todayStr()).open&&!S.rt.d1Done)||
+  if(!cur||!cur.exit||effectiveDone(S.cur)) return false;
+  if(S.cur==="rt") return !effectiveDone("rt")&&((dateGate(S.rtDue1,todayStr()).open&&!S.rt.d1Done)||
     (S.rt.d1Done&&dateGate(S.rtDue7,todayStr()).open));
   return true;
 }
@@ -394,9 +447,9 @@ function stageLocked(id){
     "进行中不能切换实验，手记与导出也锁定。完成本页，或点面板顶部「放弃本次，返回学习」离开。";
   if(S.test) return null;
   const idx=STAGES.findIndex(s=>s.id===id);
-  for(let i=0;i<idx;i++){ if(!S.done[STAGES[i].id])
+  for(let i=0;i<idx;i++){ if(!effectiveDone(STAGES[i].id))
     return "先完成「"+STAGES[i].name+"」，再进入这一阶段。"; }
-  if(id==="rt"&&!S.done.rt){ const g1=dateGate(S.rtDue1,todayStr()), g7=dateGate(S.rtDue7,todayStr());
+  if(id==="rt"&&!effectiveDone("rt")){ const g1=dateGate(S.rtDue1,todayStr()), g7=dateGate(S.rtDue7,todayStr());
     if(!S.rt.d1Done&&!g1.open) return "延迟复测未到期："+g1.reason+"（D+1）。";
     if(S.rt.d1Done&&!g7.open) return "D+1 已完成；D+7 未到期："+g7.reason+"。"; }
   return null;
@@ -412,10 +465,11 @@ function qHtml(stage,qid,label){
 function qCorrect(stage,qid){ const ans=(S[stage].ans||{})[qid];
   return ans!=null&&shuffledOpts(qid)[ans].orig===QUESTIONS[qid].correct; }
 function progressHtml(id){
-  const st=STAGES.find(s=>s.id===id), doneN=STAGES.filter(s=>S.done[s.id]).length;
+  const st=STAGES.find(s=>s.id===id), doneN=STAGES.filter(s=>effectiveDone(s.id)).length;
   const miss=missing(id);
   return '<div class="progress"><b>'+st.name+"</b>　全节进度 "+doneN+" / "+STAGES.length+
-    (S.done[id]?'　<span style="color:var(--good);font-weight:700">✓ 本阶段已完成</span>':"")+
+    (S.stale[id]?'　<span style="color:var(--warn);font-weight:700">◐ 曾通过，当前待核验</span>':
+     S.done[id]?'　<span style="color:var(--good);font-weight:700">✓ 本阶段已完成</span>':"")+
     '<div class="progressbar"><i style="width:'+Math.round(doneN/STAGES.length*100)+'%"></i></div>'+
     "本阶段步骤："+st.steps.join(" → ")+"<br>"+
     (miss.length?("还差："+miss.join("；")):"本阶段证据已齐。")+
@@ -439,16 +493,16 @@ function svgOpen(label){ return '<svg id="cv" viewBox="'+VB.join(" ")+
   '" preserveAspectRatio="xMidYMid meet" role="img" aria-label="'+label+'">'; }
 function svgHtml(id){
   const stg=STAGES.find(s=>s.id===id);
-  if(S.test&&stg&&stg.exit) return svgOpen("已遮蔽")+
+  if(S.test&&!S.sim&&stg&&stg.exit) return svgOpen("已遮蔽")+
     '<text x="-5.6" y="-0.4" font-size="0.62" style="fill:var(--muted)">测试模式：正式出口 / 延迟题面已遮蔽</text></svg>';
   if(id==="rt"&&rtPhase()==="d1"){
     if(!dateGate(S.rtDue1,todayStr()).open&&!S.test) return svgOpen("复测图形")+
       '<text x="-5.6" y="-0.4" font-size="0.62" style="fill:var(--muted)">D+1 图形到期后显示</text></svg>';
     let s=svgOpen("复测图形");
-    s+=line(D1.A,D1.C,"stroke:var(--orig);stroke-width:0.09");
-    s+=line(D1.B,D1.D,"stroke:var(--curve);stroke-width:0.09");
-    s+=pt(D1.A,"A","var(--orig)",false)+pt(D1.B,"B","var(--orig)",false)+
-       pt(D1.C,"C","var(--orig)",false)+pt(D1.D,"D","var(--orig)",false);
+    s+=line(d1Points().A,d1Points().C,"stroke:var(--orig);stroke-width:0.09");
+    s+=line(d1Points().B,d1Points().D,"stroke:var(--curve);stroke-width:0.09");
+    s+=pt(d1Points().A,"A","var(--orig)",false)+pt(d1Points().B,"B","var(--orig)",false)+
+       pt(d1Points().C,"C","var(--orig)",false)+pt(d1Points().D,"D","var(--orig)",false);
     s+=pt(S.rt.X,"X","var(--target)",true);
     return s+"</svg>";
   }
@@ -486,14 +540,16 @@ function readoutHtml(id){
     "，O"+lab.B+" = "+V.dist(pts.O,pts.B).toFixed(2)+
     "，O"+lab.C+" = "+V.dist(pts.O,pts.C).toFixed(2)+
     "，O"+lab.D+" = "+V.dist(pts.O,pts.D).toFixed(2);
+  if(id==="s3"&&st.hideReadout) return h+"<br>不看读数构造中：长度与夹角读数已隐藏，方向已锁住，只能改变臂长。</div>";
   const m=segMeasure(pts,st.segs);
   if(m){ const n1=st.segs[0].map(k=>lab[k]).join(""), n2=st.segs[1].map(k=>lab[k]).join("");
-    h+="<br>你连的 "+n1+" = "+m.l1.toFixed(2)+"，"+n2+" = "+m.l2.toFixed(2);
+    h+="<br>你连的 "+n1+" = "+fmtLen(m.l1)+"，"+n2+" = "+fmtLen(m.l2);
     h+=m.degenerate?"<br>有线段端点重合，退化为一点，不标直线夹角。":
-      "<br>两直线锐夹角读数 = "+m.angle.toFixed(1)+"°。"; }
+      "<br>"+angleLabel(m.angle)+"。";
+    if(segThroughO(pts,st.segs))h+="<br>注意：你连的线段经过了题目要求避开的点 O。"; }
   else if(st.segs.length===1){ const seg=st.segs[0];
     h+="<br>已连一条："+seg.map(k=>lab[k]).join("")+" = "+
-      V.dist(pts[seg[0]],pts[seg[1]]).toFixed(2)+"。再连一条。"; }
+      fmtLen(V.dist(pts[seg[0]],pts[seg[1]]))+"。再连一条。"; }
   return h+"</div>";
 }
 function toolHtml(id){
@@ -519,10 +575,10 @@ function frameHtml(id){
     '<button class="btn" data-act="frame-del" data-stage="'+id+'"'+(st.frames.length?"":" disabled")+
     '>删除最后一帧</button><button class="btn" data-act="frame-clear" data-stage="'+id+'"'+
     (st.frames.length?"":" disabled")+">清空已存帧（共 "+st.frames.length+" 帧）</button></div>";
-  if(st.frames.length) h+='<div class="readout">已存帧：'+st.frames.map(f=>
-    "转角 "+f.cfg.theta+"°、两段 "+(f.l1==null?"—":f.l1.toFixed(2))+" / "+
-    (f.l2==null?"—":f.l2.toFixed(2))+(f.degenerate?"（退化）":
-    "、锐夹角 "+f.angle.toFixed(1)+"°")).join("；")+"</div>";
+  if(st.frames.length) h+='<div class="readout">已存帧：'+st.frames.map(f=>{
+    const lab=labels(id), nm=(f.segs||[]).map(seg=>seg.map(k=>lab[k]).join("")).join(" 与 ");
+    return (nm||"未命名线段")+"、转角 "+f.cfg.theta+"°、两段 "+fmtLen(f.l1)+" / "+fmtLen(f.l2)+
+      (f.degenerate?"（退化）":"、"+angleLabel(f.angle))+(f.throughO?"（经过 O，不作证据）":""); }).join("；")+"</div>";
   return h;
 }
 function sliderHtml(id){
@@ -535,6 +591,17 @@ function proofHtml(id){
   let h='<h3>选一条路线（两条都可）</h3><div class="inrow">'+
     Object.keys(PROOF_ROUTES).map(r=>'<button class="chip'+(st.route===r?" sel":"")+
       '" data-act="route" data-stage="'+id+'" data-val="'+r+'">'+PROOF_ROUTES[r].label+"</button>").join("")+"</div>";
+  if(st.route==="cong"){
+    h+="<h3>自己依次点两个三角形的三点（先点满第一个，再点第二个；位置要对应）</h3>";
+    h+='<div class="inrow">'+["O","A","B","C","D"].map(k=>'<button class="chip" data-act="tri-pick" data-stage="'+id+'" data-val="'+k+'">'+k+"</button>").join("")+"</div>";
+    h+='<div class="readout">第一个三角形：'+(st.tri1.join(" → ")||"未选")+"<br>第二个三角形："+(st.tri2.join(" → ")||"未选")+"</div>";
+    h+='<div class="inrow"><button class="btn" data-act="tri-clear" data-stage="'+id+'">清空三角形选择</button></div>';
+    h+='<h3>标出一对对应角</h3><div class="inrow">'+
+      [["oac","∠OAC = ∠OBD"],["oca","∠OCA = ∠ODB"],["bad","∠OAC = ∠ODB"]].map(([v,t])=>
+      '<button class="chip'+(st.corrAngle===v?" sel":"")+'" data-act="corr-angle" data-stage="'+id+'" data-val="'+v+'">'+t+"</button>").join("")+"</div>";
+    h+='<h3>OA 转到 OB 时，AC 转到哪条线？</h3><div class="inrow">'+
+      ["BD","AB","CD","OC"].map(v=>'<button class="chip'+(st.imageSeg===v?" sel":"")+'" data-act="image-seg" data-stage="'+id+'" data-val="'+v+'">'+v+"</button>").join("")+"</div>";
+  }
   if(st.route){ const seq=st.proof||[];
     h+="<h3>点选片段，按证明顺序排列（再点一次可取消）</h3>";
     PROOF_ROUTES[st.route].frags.forEach(f=>{ const i=seq.indexOf(f.id);
@@ -550,15 +617,18 @@ function panelHtml(id){
     '<div class="inrow"><button class="btn small danger" data-act="abandon">放弃本次，返回学习</button></div>'):"";
   h+=progressHtml(id);
   const stg=STAGES.find(s=>s.id===id);
-  if(S.test&&stg&&stg.exit){
+  if(S.test&&S.sim&&stg&&stg.exit)
+    h+='<div class="task"><p><b>家长同构异图仿真：</b>图形与正式题不同，只验判分与流程，不计正式成绩，日志与正式档隔离。</p></div>';
+  if(S.test&&!S.sim&&stg&&stg.exit){
     h+='<div class="task"><p><b>测试模式：独立命名空间。</b>正式出口与延迟复测的题面已遮蔽，'+
        '不能预看、不能练题，也不计正式成绩；测试作答只记入测试日志，与正式档隔离，退出后恢复正式记录。</p></div>';
+    h+='<div class="inrow"><button class="btn" data-act="sim-enter">家长同构异图仿真（非正式题）</button></div>';
     if(feedback) h+='<div class="feedback show '+feedback.kind+'">'+feedback.text+"</div>";
     return h;
   }
   if(id==="s1"){
     h+='<div class="task"><p>已知 OA = OB，OC = OD。从 OA 到 OB、从 OC 到 OD 的有向转角同为逆时针 90°，且 A ≠ C。图上只画了四条臂。</p>'+
-       "<p>试找出一对不经过 O 的线段，研究它们的长度关系与所在直线的夹角。连哪两条、拖到哪里，由你决定。</p></div>";
+       "<p>能找到两条不经过 O、无论怎样改变两组臂长和方向都一样长的线段吗？它们的方向有什么关系？连哪两条、拖到哪里，由你决定。</p></div>";
     h+=toolHtml(id)+sliderHtml(id)+readoutHtml(id)+frameHtml(id);
     h+=qHtml("s1","s1len","你连的两条线段，长度关系是？");
     h+=qHtml("s1","s1angle","它们所在直线的夹角是？");
@@ -566,20 +636,47 @@ function panelHtml(id){
   }
   if(id==="s2"){
     h+='<div class="task"><p>其余条件不变，只把两次有向转角一起换掉：先换成同向 60° 保存一帧，再换成同向 120° 保存一帧。</p>'+
-       "<p>每种情形下，你连的两条线段长度与所在直线夹角怎样？注意区分有向转角与两直线的锐夹角。</p></div>";
+       "<p>每种情形下，你连的两条线段长度与所在直线夹角怎样？注意区分有向转角与两直线所成的较小角。</p></div>";
     h+='<h3>有向转角</h3><div class="inrow">'+[60,120].map(t=>
       '<button class="chip'+(S.s2.cfg.theta===t?" sel":"")+'" data-act="theta" data-stage="s2" data-val="'+t+'">'+t+"°</button>").join("")+"</div>";
     h+=toolHtml(id)+readoutHtml(id)+frameHtml(id);
     h+=qHtml("s2","q60len","60° 时，两条线段的长度关系是？");
-    h+=qHtml("s2","q60angle","60° 时，两直线锐夹角是？");
+    h+=qHtml("s2","q60angle","60° 时，两直线所成的较小角是？");
     h+=qHtml("s2","q120","120° 时，两种角分别是？");
     h+='<div class="inrow"><button class="btn primary" data-act="submit-s2">提交判断</button></div>';
   }
   if(id==="s3"){
+    const st=S.s3, ev=s3Evidence(st.frames);
     h+='<div class="task"><p>只改一处：从 OA 到 OB 仍为逆时针 90°，从 OC 到 OD 改为顺时针 90°。其余条件不变。</p>'+
-       "<p>拖动改变位置，分别保存两条线段长度相同的一帧与长度不同的一帧，再判断原关系还能不能断言。</p></div>";
-    h+=toolHtml(id)+sliderHtml(id)+readoutHtml(id)+frameHtml(id);
-    h+=qHtml("s3","qReverse","反向之后，能断言什么？");
+       "<p>只让第二组反着转，你觉得刚才的发现还能保留多少？先锁定首猜，再动手。</p></div>";
+    h+="<h3>首猜（锁定后不能改）</h3><div class=\"inrow\">"+
+      [["all","全部保留"],["part","一部分保留"],["none","完全不保留"]].map(([v,t])=>
+      '<button class="chip'+(st.guess===v?" sel":"")+'" data-act="s3-guess" data-val="'+v+'"'+(st.guessLocked?" disabled":"")+">"+t+"</button>").join("")+
+      '<button class="btn" data-act="s3-guess-lock"'+(st.guessLocked||!st.guess?" disabled":"")+">锁定首猜</button></div>";
+    if(st.guessLocked){
+      h+=toolHtml(id)+sliderHtml(id)+readoutHtml(id)+frameHtml(id);
+      if(st.frames.some(f=>f.pairACBD&&!f.degenerate&&!f.throughO)){
+        h+="<h3>这张图能否支持你说的“总是”？</h3><div class=\"inrow\">"+
+          [["yes","能，一张图就够"],["no","不能，还要换位置试"]].map(([v,t])=>
+          '<button class="chip'+(st.support===v?" sel":"")+'" data-act="s3-support" data-val="'+v+'">'+t+"</button>").join("")+"</div>";
+      }
+      if(st.support&&ev.ok){
+        const eq=st.frames.find(f=>f.pairACBD&&!f.throughO&&Math.abs(f.diff)<=0.05);
+        h+="<h3>长度回来了，垂直也回来了吗？（看等长那一帧的夹角）</h3><div class=\"inrow\">"+
+          [["yes","回来了"],["no","没有回来"]].map(([v,t])=>
+          '<button class="chip'+(st.vertAns===v?" sel":"")+'" data-act="s3-vert" data-val="'+v+'">'+t+"</button>").join("")+"</div>";
+        if(st.vertAns&&!st.predictOk){
+          if(!st.hideReadout)h+='<div class="inrow"><button class="btn" data-act="s3-noread">开始不看读数构造（锁方向、改臂长）</button></div>';
+          else{
+            h+="<h3>方向已锁住。改变臂长后，等长还能保住吗？先预测，再保存一帧揭晓。</h3><div class=\"inrow\">"+
+              [["equal","能保住等长"],["unequal","保不住，会不等"]].map(([v,t])=>
+              '<button class="chip'+(st.predict===v?" sel":"")+'" data-act="s3-predict" data-val="'+v+'"'+(st.predictLocked?" disabled":"")+">"+t+"</button>").join("")+
+              '<button class="btn" data-act="s3-predict-lock"'+(st.predictLocked||!st.predict?" disabled":"")+">锁定预测</button></div>";
+          }
+        }
+        if(st.predictOk)h+=qHtml("s3","qReverse","反向之后，能断言什么？");
+      }
+    }
     h+='<div class="inrow"><button class="btn primary" data-act="submit-s3">提交判断</button></div>';
   }
   if(id==="s4"){
@@ -600,7 +697,7 @@ function panelHtml(id){
        "<p>重新匹配：自己决定连哪两条不经过 O 的线段，并判断长度、夹角，以及能说明它们的旋转方向。</p></div>";
     h+=toolHtml(id)+readoutHtml(id);
     h+=qHtml("exitB","exitBlen","你连的两条线段，长度关系是？");
-    h+=qHtml("exitB","exitBangle","它们所在直线的锐夹角是？");
+    h+=qHtml("exitB","exitBangle","它们所在直线所成的较小角是？");
     h+=qHtml("exitB","exitBdir","能说明这对线段的旋转是？");
     h+='<div class="inrow"><button class="btn primary" data-act="submit-exitB">提交出口 B</button></div>';
   }
@@ -629,7 +726,7 @@ function panelHtml(id){
 }
 function notesHtml(){
   const lines=[];
-  STAGES.forEach(st=>lines.push(st.name+"："+(S.done[st.id]?"✓ 已完成":"未完成")+
+  STAGES.forEach(st=>lines.push(st.name+"："+(S.stale[st.id]?"◐ 曾通过，当前待核验":S.done[st.id]?"✓ 已完成":"未完成")+
     ((S.hints[st.id]||0)>0?"（提示 "+S.hints[st.id]+" 级）":"")));
   if(S.rtDue1) lines.push("复测到期：D+1 "+S.rtDue1+"，D+7 "+S.rtDue7);
   lines.push("测试模式进入次数 testUsed = "+testUsedCount());
@@ -639,7 +736,7 @@ function notesHtml(){
 function renderGraph(){
   const cur=STAGES.find(s=>s.id===S.cur);
   $("#main").innerHTML=svgHtml(S.cur);
-  $("#caption").textContent=(S.test&&cur&&cur.exit)?"测试模式：正式题面已遮蔽。":
+  $("#caption").textContent=(S.test&&!S.sim&&cur&&cur.exit)?"测试模式：正式题面已遮蔽。":
     S.cur==="rt"&&rtPhase()==="d1"?"拖 X，或点按图面任意位置把 X 移到那里。":
     "连线模式点选两个端点成一条线段；拖动模式拖 A、B、C、D，约束自动保持。";
   bindDrag();
@@ -653,7 +750,7 @@ function render(keepScroll){
     const locked=stageLocked(st.id);
     return '<button data-act="nav" data-id="'+st.id+'" class="'+(st.id===S.cur?"cur":"")+
       (locked?" locked":"")+'" aria-disabled="'+(!!locked)+'">'+st.name+
-      (S.done[st.id]?' <span class="st">✓</span>':"")+"</button>"; }).join("");
+      (S.stale[st.id]?' <span class="st">◐</span>':S.done[st.id]?' <span class="st">✓</span>':"")+"</button>"; }).join("");
   renderGraph();
   $("#panel").innerHTML=panelHtml(S.cur);
   $("#notesCard").classList.toggle("hidden",!S.notesOpen||exitLocked());
@@ -688,7 +785,7 @@ function pickPoint(id,k){
     const seg=st.sel.slice(); st.sel=[];
     if(st.segs.some(s=>normSeg(s)===normSeg(seg))){
       setFb("info","这条线段已经连过了，换一对端点。"); }
-    else { st.segs.push(seg);
+    else { st.segs.push(seg); markStale(id);
       setFb("info","已连 "+seg.map(x=>labels(id)[x]).join("")+"（第 "+st.segs.length+" 条）。"); }
   }
   save(); render(true);
@@ -700,6 +797,7 @@ function dragTo(p){
     st.X=[Math.max(-6.8,Math.min(6.8,p[0])),Math.max(-6.8,Math.min(6.8,p[1]))];
     save(); renderGraph(); return; }
   if(!dragState) return;
+  if(id==="s3"&&st.dirLocked) return;
   const cfg=st.cfg, r=Math.max(0.8,Math.min(4.6,V.len(p)));
   const ang=Math.round(Math.atan2(p[1],p[0])*180/Math.PI);
   if(dragState==="A"){ cfg.r1=r; cfg.a1=ang; }
@@ -741,11 +839,16 @@ function submitJudge(id,qids,evidenceOk,successText){
     st.frames.length,Math.round(st.cfg.a1),Math.round(st.cfg.a2)]));
   const pairOk=pairJudge(st.segs,expectedSegs(id)).ok;
   const qOk=qids.every(q=>qCorrect(id,q));
-  if(!pairOk||!qOk||!evidenceOk){
-    setFb("bad","判断尚未成立。"+(evidenceOk?"":"证据还差："+missing(id).join("；")+"。")+
+  const through=segThroughO(pointsFromCfg(st.cfg),st.segs);
+  if(!pairOk||!qOk||!evidenceOk||through){
+    markStale(id);
+    setFb("bad",through?"判断尚未成立：这两条线段是否经过了题目要求避开的点？先把位置挪开再试。":
+      "判断尚未成立。"+(evidenceOk?"":"证据还差："+missing(id).join("；")+"。")+
       "回到图上换一对端点、换个位置再试，或看提示——不直接给出正确选项。");
-    render(true); return; }
-  S.done[id]=true; setFb("good",successText); save(); render(true);
+    save(); render(true); return; }
+  S.done[id]=true; S.stale[id]=false;
+  setFb("good",successText+((S.test&&S.sim)?"（家长同构异图仿真，不计正式）":""));
+  save(); render(true);
 }
 document.addEventListener("click",e=>{
   const b=e.target.closest("[data-act]"); if(!b) return;
@@ -754,10 +857,10 @@ document.addEventListener("click",e=>{
   if(S.test&&act!=="toggle-test") testLog(act);
   if(act==="nav"){ const id=b.dataset.id, locked=stageLocked(id);
     if(locked){ setFb("info",locked); render(true); return; }
-    S.cur=id; save(); render(false); window.scrollTo(0,0); return; }
+    S.cur=id; S.sim=false; save(); render(false); window.scrollTo(0,0); return; }
   if(act==="abandon"){ const id=S.cur, st=S[id];
     if(st){ st.segs=[]; st.sel=[]; st.ans={}; st.proof=[]; st.route=""; }
-    S.cur="s4"; setFb("info","已放弃本次出口/复测，草稿已清除，返回学习。");
+    S.cur="s4"; S.sim=false; setFb("info","已放弃本次出口/复测，草稿已清除，返回学习。");
     save(); render(false); return; }
   if(act==="reset"){
     if(confirm("重置重做？将清除本页存档（"+KEY+"），从头开始。")){
@@ -773,34 +876,71 @@ document.addEventListener("click",e=>{
     setTimeout(()=>URL.revokeObjectURL(a.href),2000); return; }
   if(act==="toggle-test"){
     if(!S.test){ snapshot=JSON.stringify(S); const keep=S.cur; S=fresh();
-      S.test=true; S.cur=keep; testLog("enter-test");
+      S.test=true; S.sim=false; S.cur=keep;
+      S.exitA.cfg={r1:2.7,a1:140,r2:3.1,a2:20,theta:90,dir2:1};
+      S.exitB.cfg={r1:2.6,a1:150,r2:3.2,a2:40,theta:60,dir2:-1};
+      S.rt.cfg={r1:2.4,a1:120,r2:1.9,a2:30,theta:90,dir2:1,scaleD:2};
+      S.rt.X=[-3,3];
+      testLog("enter-test");
       setFb("info","测试模式：独立命名空间，可直达学习阶段；正式出口与延迟题面遮蔽、不预看不练题，测试作答只记测试日志；退出后恢复正式记录。"); }
     else{ testLog("exit-test"); S=JSON.parse(snapshot); snapshot=null;
       setFb("info","已退出测试模式，正式记录已恢复，正式延迟门控不变。"); }
     render(true); return; }
-  if(act==="opt"){ S[stage].ans[b.dataset.q]=Number(b.dataset.i); save(); render(true); return; }
+  if(act==="sim-enter"){ S.sim=true; testLog("sim-enter");
+    if(S.cur==="rt"){ S.rtDue1=todayStr(); S.rtDue7=todayStr(); }
+    setFb("info","家长同构异图仿真已开启：图形与正式题不同，不计正式。"); render(true); return; }
+  if(act==="opt"){ const nv=Number(b.dataset.i);
+    if(S[stage].ans[b.dataset.q]!==nv)markStale(stage);
+    S[stage].ans[b.dataset.q]=nv; save(); render(true); return; }
   if(act==="tool"){ S[stage].tool=b.dataset.val; save(); render(true); return; }
   if(act==="pick"){ pickPoint(stage,b.dataset.val); return; }
-  if(act==="seg-undo"){ S[stage].segs.pop(); S[stage].sel=[];
+  if(act==="seg-undo"){ markStale(stage); S[stage].segs.pop(); S[stage].sel=[];
     setFb("info","已撤销一条线段，还剩 "+S[stage].segs.length+" 条。"); save(); render(true); return; }
-  if(act==="seg-clear"){ S[stage].segs=[]; S[stage].sel=[];
+  if(act==="seg-clear"){ markStale(stage); S[stage].segs=[]; S[stage].sel=[];
     setFb("info","所连线段已清除，可重新选端点。"); save(); render(true); return; }
   if(act==="theta"){ S[stage].cfg.theta=Number(b.dataset.val); save(); render(true); return; }
-  if(act==="route"){ S[stage].route=b.dataset.val; S[stage].proof=[]; save(); render(true); return; }
-  if(act==="proof"){ const seq=S[stage].proof||(S[stage].proof=[]), v=b.dataset.val;
-    const i=seq.indexOf(v); if(i>=0) seq.splice(i,1); else if(seq.length<3) seq.push(v);
+  if(act==="route"){ markStale(stage); S[stage].route=b.dataset.val; S[stage].proof=[]; save(); render(true); return; }
+  if(act==="proof"){ markStale(stage); const seq=S[stage].proof||(S[stage].proof=[]), v=b.dataset.val;
+    const max=PROOF_ROUTES[S[stage].route].correct.length;
+    const i=seq.indexOf(v); if(i>=0) seq.splice(i,1); else if(seq.length<max) seq.push(v);
     save(); render(true); return; }
-  if(act==="proof-clear"){ S[stage].proof=[]; save(); render(true); return; }
+  if(act==="proof-clear"){ markStale(stage); S[stage].proof=[]; save(); render(true); return; }
+  if(act==="tri-pick"){ const st=S[stage]; markStale(stage);
+    if(st.tri1.length<3)st.tri1.push(b.dataset.val);
+    else if(st.tri2.length<3)st.tri2.push(b.dataset.val);
+    save(); render(true); return; }
+  if(act==="tri-clear"){ markStale(stage); S[stage].tri1=[]; S[stage].tri2=[];
+    save(); render(true); return; }
+  if(act==="corr-angle"){ markStale(stage); S[stage].corrAngle=b.dataset.val; save(); render(true); return; }
+  if(act==="image-seg"){ markStale(stage); S[stage].imageSeg=b.dataset.val; save(); render(true); return; }
+  if(act==="s3-guess"){ S.s3.guess=b.dataset.val; save(); render(true); return; }
+  if(act==="s3-guess-lock"){ if(S.s3.guess)S.s3.guessLocked=true; save(); render(true); return; }
+  if(act==="s3-support"){ markStale("s3"); S.s3.support=b.dataset.val; save(); render(true); return; }
+  if(act==="s3-vert"){ markStale("s3"); S.s3.vertAns=b.dataset.val; save(); render(true); return; }
+  if(act==="s3-noread"){ S.s3.hideReadout=true; S.s3.dirLocked=true;
+    S.s3.predict=""; S.s3.predictLocked=false; save(); render(true); return; }
+  if(act==="s3-predict"){ S.s3.predict=b.dataset.val; save(); render(true); return; }
+  if(act==="s3-predict-lock"){ if(S.s3.predict)S.s3.predictLocked=true; save(); render(true); return; }
   if(act==="frame"){ const st=S[stage];
     if(st.segs.length<2){ setFb("bad","还差：先连出两条线段，再保存一帧。"); render(true); return; }
     const f=frameOf(st.cfg,st.segs); st.frames.push(f);
-    setFb(f.degenerate?"info":"good",f.degenerate?
+    if(stage==="s3"&&st.hideReadout){
+      if(!st.predictLocked){ st.frames.pop();
+        setFb("bad","还差：先锁定预测，再保存一帧揭晓。"); render(true); return; }
+      const actualEqual=Math.abs(f.diff)<=0.05;
+      st.predictOk=(st.predict==="equal")===actualEqual&&!f.throughO&&!f.degenerate;
+      st.hideReadout=false; st.dirLocked=false;
+      setFb(st.predictOk?"good":"info","揭晓：两段 "+fmtLen(f.l1)+" / "+fmtLen(f.l2)+"，"+angleLabel(f.angle)+"。"+
+        (st.predictOk?"预测与结果一致。":"预测与结果不一致，换个方向再试一次不看读数构造。"));
+      save(); render(true); return; }
+    setFb(f.degenerate||f.throughO?"info":"good",f.degenerate?
       "已存帧，但有线段端点重合、退化为一点，不标直线夹角，这一帧不算对照证据。":
-      "已存帧：两段 "+f.l1.toFixed(2)+" / "+f.l2.toFixed(2)+"，锐夹角 "+f.angle.toFixed(1)+"°。");
+      f.throughO?"已存为观察帧，但线段经过 O，不记为有效任务证据。这两条线段是否经过了题目要求避开的点？":
+      "已存帧：两段 "+fmtLen(f.l1)+" / "+fmtLen(f.l2)+"，"+angleLabel(f.angle)+"。");
     save(); render(true); return; }
-  if(act==="frame-del"){ S[stage].frames.pop();
+  if(act==="frame-del"){ markStale(stage); S[stage].frames.pop();
     setFb("info","已删除最后一帧，还剩 "+S[stage].frames.length+" 帧。"); save(); render(true); return; }
-  if(act==="frame-clear"){ S[stage].frames=[];
+  if(act==="frame-clear"){ markStale(stage); S[stage].frames=[];
     setFb("info","已清空本阶段存帧，可重新存帧。"); save(); render(true); return; }
   if(act==="hint"){ const id=stage, lv=S.hints[id]||0;
     const since=(S.attempts[id]||0)-(S.hintAttemptBase[id]||0);
@@ -810,56 +950,77 @@ document.addEventListener("click",e=>{
     if(gate.level>=3&&S[id]) S[id].demo=true;
     if(STAGES.find(s=>s.id===id).exit) S.assisted[id]=true;
     save(); render(true); return; }
-  if(act==="submit-s1"){ submitJudge("s1",["s1len","s1angle"],
+  if(act==="submit-s1"){
+    const st=S.s1;
+    if(st.segs.length===2&&!pairJudge(st.segs,expectedSegs("s1")).ok&&
+        st.ans.s1len!=null&&st.ans.s1angle!=null&&
+        shuffledOpts("s1len")[st.ans.s1len].orig===3&&
+        shuffledOpts("s1angle")[st.ans.s1angle].orig===1){
+      recordAttempt("s1",JSON.stringify(["excluded",st.segs,st.frames.length]));
+      const hasCounter=st.frames.some(f=>pairJudge(f.segs,st.segs).ok&&Math.abs(f.diff)>=0.25);
+      setFb("info","你已排除这一组。"+(hasCounter?"保留其中一张能推翻恒等长的图，再试另一组。":
+        "先保留其中一张能推翻恒等长的图（保存一帧），再试另一组。"));
+      save(); render(true); return; }
+    submitJudge("s1",["s1len","s1angle"],
     s1Evidence(S.s1.frames).ok,
     "判断成立：同一旋转把 A、C 分别送到 B、D，所以 AC = BD 且所在直线互相垂直。下一步换转角再验。");
     return; }
   if(act==="submit-s2"){
-    const ev=S.s2.frames.some(f=>f.pairACBD&&!f.degenerate&&f.cfg.theta===60)&&
-             S.s2.frames.some(f=>f.pairACBD&&!f.degenerate&&f.cfg.theta===120);
+    const ev=S.s2.frames.some(f=>f.pairACBD&&!f.degenerate&&!f.throughO&&f.cfg.theta===60)&&
+             S.s2.frames.some(f=>f.pairACBD&&!f.degenerate&&!f.throughO&&f.cfg.theta===120);
     submitJudge("s2",["q60len","q60angle","q120"],ev,
-      "判断成立：60° 同向仍等长、锐夹角 60°；120° 时有向转角 120°，两直线锐夹角为 60°，两种角不能混。");
+      "判断成立：60° 同向仍等长、较小角 60°；120° 时有向转角 120°，两直线所成的较小角为 60°，两种角不能混。");
     return; }
-  if(act==="submit-s3"){ submitJudge("s3",["qReverse"],s3Evidence(S.s3.frames).ok,
+  if(act==="submit-s3"){
+    const st=S.s3, eq=st.frames.find(f=>f.pairACBD&&!f.throughO&&Math.abs(f.diff)<=0.05);
+    const vertOk=!!eq&&st.vertAns===(Math.abs(eq.angle-90)<=2?"yes":"no");
+    submitJudge("s3",["qReverse"],s3Evidence(st.frames).ok&&st.guessLocked&&
+      st.support==="no"&&vertOk&&st.predictOk,
     "判断成立：只反向第二次旋转后，原关系不恒成立；但有位置偶然等长，也有位置不等长，不能一律判不相等。");
     return; }
   if(act==="submit-s4"){ const st=S.s4;
-    if(!st.route||(st.proof||[]).length<3){
+    const need=st.route==="cong"?4:3;
+    if(!st.route||(st.proof||[]).length<need){
       setFb("bad","还差："+missing("s4").join("；")+"。空交不计数。"); render(true); return; }
-    recordAttempt("s4",JSON.stringify([st.route,st.proof]));
-    if(!routeProofJudge(st.route,st.proof)){
-      setFb("bad","理由链尚未成立。检查每一步的依据与先后，再改。"); render(true); return; }
-    S.done.s4=true;
-    setFb("good",st.route==="rot"?"理由完整：同一旋转把 A、C 送到 B、D，AC 的像是 BD。":
-      "理由完整：△OAC ≌ △OBD，对应边与对应角给出结论。");
+    recordAttempt("s4",JSON.stringify([st.route,st.proof,st.tri1,st.tri2,st.corrAngle,st.imageSeg]));
+    const congOk=st.route!=="cong"||(triJudge(st.tri1,st.tri2)&&
+      (st.corrAngle==="oac"||st.corrAngle==="oca")&&st.imageSeg==="BD");
+    if(!routeProofJudge(st.route,st.proof)||!congOk){
+      markStale("s4");
+      setFb("bad","理由链尚未成立。检查三角形对应关系、对应角、AC 的像与每一步依据，再改。");
+      save(); render(true); return; }
+    S.done.s4=true; S.stale.s4=false;
+    setFb("good",st.route==="rot"?"理由完整：同一次旋转保持长度，并把 AC 的方向旋转了 90°，所以 AC = BD，且 AC ⊥ BD。":
+      "理由完整：你选的两个三角形全等，对应边等长；方向转了 90°，所以两直线垂直。");
     save(); render(true); return; }
   if(act==="submit-exitA"){
-    if(S.test){ setFb("info","测试模式：正式出口题面已遮蔽，不计正式。"); render(true); return; }
+    if(S.test&&!S.sim){ setFb("info","测试模式：正式出口题面已遮蔽，不计正式。"); render(true); return; }
     submitJudge("exitA",["exitAlen","exitAangle"],true,
       "出口 A 通过：你自己配对连出的两条线段等长且所在直线互相垂直。");
     return; }
   if(act==="submit-exitB"){
-    if(S.test){ setFb("info","测试模式：正式出口题面已遮蔽，不计正式。"); render(true); return; }
-    const wasDone=S.done.exitB;
+    if(S.test&&!S.sim){ setFb("info","测试模式：正式出口题面已遮蔽，不计正式。"); render(true); return; }
+    const wasDone=effectiveDone("exitB");
     submitJudge("exitB",["exitBlen","exitBangle","exitBdir"],true,
-      "出口 B 通过：AD = BC，锐夹角 60°；逆时针 60° 旋转把 A 送到 B、把 D 送到 C。");
+      "出口 B 通过：AD = BC，较小角 60°；逆时针 60° 旋转把 A 送到 B、把 D 送到 C。");
     if(S.done.exitB&&!wasDone&&!S.exitDoneDate){ S.exitDoneDate=todayStr();
       S.rtDue1=addDaysStr(S.exitDoneDate,1); S.rtDue7=addDaysStr(S.exitDoneDate,7);
-      setFb("good","出口 B 通过：AD = BC，锐夹角 60°。复测已排定：D+1 "+S.rtDue1+"，D+7 "+S.rtDue7+"，未到期不能提前提交。");
+      setFb("good","出口 B 通过：AD = BC，较小角 60°。"+(S.test&&S.sim?"（仿真，不计正式）":"")+"复测已排定：D+1 "+S.rtDue1+"，D+7 "+S.rtDue7+"，未到期不能提前提交。");
       save(); render(true); }
     return; }
   if(act==="submit-rt"){
-    if(S.test){ setFb("info","测试模式：正式延迟题面已遮蔽，不计正式，也不能同日交正式延迟。"); render(true); return; }
+    if(S.test&&!S.sim){ setFb("info","测试模式：正式延迟题面已遮蔽，不计正式，也不能同日交正式延迟。"); render(true); return; }
     const g1=dateGate(S.rtDue1,todayStr()), g7=dateGate(S.rtDue7,todayStr());
     if(rtPhase()==="d1"){
       if(!g1.open){ setFb("info","延迟复测未到期，不能提前提交：D+1 "+(S.rtDue1||"未排定")+"。");
         render(true); return; }
       if(S.rt.ans.qD1==null){ setFb("bad","还差：选完判断再提交，空交不计数。"); render(true); return; }
       recordAttempt("rt",JSON.stringify(["d1",S.rt.X.map(x=>x.toFixed(2)),S.rt.ans.qD1]));
-      const jc=judgeCenter(D1.A,D1.B,D1.C,D1.D,S.rt.X);
+      const jc=judgeCenter(d1Points().A,d1Points().B,d1Points().C,d1Points().D,S.rt.X);
       if(!jc.ok||!qCorrect("rt","qD1")){
+        markStale("rt");
         setFb("bad","D+1 尚未成立。中心到每对对应点的距离应相等，挪动 X 再试。");
-        render(true); return; }
+        save(); render(true); return; }
       S.rt.d1Done=true;
       setFb("good","D+1 通过：中心是 AB 与 CD 两条垂直平分线的交点。D+7 到 "+S.rtDue7+" 再做，未到期不能提前提交。");
       save(); render(true); return; }
@@ -870,10 +1031,11 @@ document.addEventListener("click",e=>{
       setFb("bad","还差："+missing("rt").join("；")+"。空交不计数。"); render(true); return; }
     recordAttempt("rt",JSON.stringify(["d7",st.segs,st.ans.qD7,st.frames.length]));
     if(!pairJudge(st.segs,expectedSegs("rt")).ok||!qCorrect("rt","qD7")||
-        !d7Evidence(st.frames).ok){
+        !d7Evidence(st.frames).ok||segThroughO(pointsFromCfg(st.cfg),st.segs)){
+      markStale("rt");
       setFb("bad","D+7 尚未成立。证据还差："+missing("rt").join("；")+"。回到图上再构造。");
-      render(true); return; }
-    S.done.rt=true;
+      save(); render(true); return; }
+    S.done.rt=true; S.stale.rt=false;
     setFb("good","复测通过：OD = 2·OC 时旋转把 C 送到距 O 为 OC 的点、不是 D，你构造的两帧都显示 AC ≠ BD。");
     save(); render(true); return; }
 });
@@ -884,7 +1046,7 @@ document.addEventListener("click",e=>{
   el.addEventListener("pointerdown",start);
   ["pointerup","pointerleave","pointercancel"].forEach(ev=>el.addEventListener(ev,stop));
 })();
-window.__geo03={V,pointsFromCfg,lineAngleDeg,judgeSameDir,pairJudge,segMeasure,
+window.__geo03={V,pointsFromCfg,lineAngleDeg,pointOnSegment,segThroughO,fmtLen,angleLabel,triJudge,judgeSameDir,pairJudge,segMeasure,
   frameOf,s1Evidence,s3Evidence,d7Evidence,centerFromCorrespondence,judgeCenter,
   QUESTIONS,shuffledOpts,correctPos,dateGate,addDaysStr,hintGate,sincereSubmit,
   parseNum,valueJudge,proofJudge,routeProofJudge,PROOF_ROUTES,BUILD:BUILD,

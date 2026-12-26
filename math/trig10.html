@@ -129,6 +129,35 @@ html,body{overflow-anchor:none}
 <script>
 "use strict";
 const $=s=>document.querySelector(s);
+/* ===== 隔离档案（沙盒）：仅以 URL 参数 ?archive=sandbox 进入，学生正常进入不受影响 =====
+   正式档案的存档键与行为完全不变；隔离档案使用独立存档键（正式键加 -sandbox 后缀），
+   全新空白起步，延迟复测到期时间按隔离档案自己的完成时间计算。隔离档案内重置只清
+   隔离键；测试模式在隔离档案内开启时留痕也只写隔离键，与正式档案互不污染。 */
+const ARCHIVE_SANDBOX=/[?&]archive=sandbox(?:&|$)/.test(location.search);
+const STORE_KEY="trig10-v1"+(ARCHIVE_SANDBOX?"-sandbox":"");
+if(ARCHIVE_SANDBOX){ (function(){
+ const bar=document.createElement("div"); bar.id="archiveSandboxBar"; bar.setAttribute("role","note");
+ bar.style.cssText="display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:8px 14px;background:#fff3d6;border-bottom:2px solid #d9a441;color:#5b4300;font-size:14px;line-height:1.5";
+ const label=document.createElement("span");
+ label.innerHTML="<b>隔离档案（沙盒）</b>：本页记录只写入隔离档案，不影响正式记录；延迟复测到期时间按隔离档案自己的完成时间计算。";
+ const exitBtn=document.createElement("button"); exitBtn.className="btn small";
+ exitBtn.textContent="退出隔离档案，返回正式记录";
+ exitBtn.onclick=function(){ const u=new URL(location.href); u.searchParams.delete("archive"); location.href=u.toString(); };
+ const resetBtn=document.createElement("button"); resetBtn.className="btn small";
+ resetBtn.textContent="重置隔离档案";
+ resetBtn.onclick=function(){ if(!confirm("重置隔离档案（沙盒）？只清空隔离档案记录，正式记录不受影响。")) return;
+  try{ localStorage.removeItem(STORE_KEY); }catch(e){}
+  location.reload(); };
+ bar.appendChild(label); bar.appendChild(exitBtn); bar.appendChild(resetBtn);
+ const top=document.querySelector(".topbar");
+ if(top&&top.parentNode) top.parentNode.insertBefore(bar,top.nextSibling);
+ else if(document.body) document.body.insertBefore(bar,document.body.firstChild);
+ const crumb=document.getElementById("crumb");
+ if(crumb) crumb.insertAdjacentHTML("beforeend"," · <b>隔离档案（沙盒）</b>");
+ const rb=document.getElementById("resetBtn");
+ if(rb){ rb.textContent="重置隔离档案"; rb.title="只清空隔离档案记录，正式记录不受影响"; }
+ document.title=document.title+" · 隔离档案（沙盒）";
+})(); }
 /* 开工前三行：①蒙混——把 sin(α+β) 当 sinα+sinβ 直接相加、只在锐角情形拼投影
    就当公式成立、横投影照抄纵投影的加号、拆角只背一种拼法、tan 右式不能用就说
    公式错误、出口只改式子不改箭头；②非想不可——先锁预测再亲手拖两角找失败例与
@@ -305,8 +334,8 @@ function normalizeState(p){
  if(s.done.rt&&!(rt.pts.length&&rt.pts7.length&&rt.dirPick==="ccw")) legacy("rt");
  if(EXPS.every(e=>s.done[e.id])) s.legacyPending=false;
  return s; }
-try{const raw=localStorage.getItem("trig10-v1"); if(raw) S=normalizeState(JSON.parse(raw));}catch(e){}
-function save(){ if(!S.test&&!resetting){try{localStorage.setItem("trig10-v1",JSON.stringify(S));}catch(e){}} }
+try{const raw=localStorage.getItem(STORE_KEY); if(raw) S=normalizeState(JSON.parse(raw));}catch(e){}
+function save(){ if(!S.test&&!resetting){try{localStorage.setItem(STORE_KEY,JSON.stringify(S));}catch(e){}} }
 function esc(s){return String(s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;");}
 function fmt(n,d){ const p=Math.pow(10,d==null?2:d);
  const r=Math.round(n*p)/p;
@@ -332,15 +361,22 @@ function formalEntitlement(){ const now=Date.now();
  if(S.done.rt) rtStage=2;
  else if(S.stepsDone["rt:0"]&&S.rtDue7!=null&&now>=S.rtDue7) rtStage=1;
  else if(S.done.q6&&S.rtDue1!=null&&now>=S.rtDue1) rtStage=0;
- return {q6Stage:q6Stage,rtStage:rtStage}; }
+ return {q6Stage:q6Stage,rtStage:rtStage,rtDue1:S.rtDue1,rtDue7:S.rtDue7,
+  rtStageGate:rtStageGate(),doneRt:!!(S.done&&S.done.rt),doneQ6:!!(S.done&&S.done.q6)}; }
+/* 遮蔽口径与 trig01/trig03 一致：测试模式内出口恒遮蔽（正式已解锁/已完成也不预看预练），
+   延迟复测未到期且未正式完成时遮蔽；到期或正式完成才显示。判定只认进入测试时的正式快照，
+   测试中改 stage/due 不得解蔽。 */
+function rtDueFormal(){ const src=(S.test&&snapshotFormal)?snapshotFormal:S;
+ const stage=(S.test&&snapshotFormal)?snapshotFormal.rtStageGate:rtStageGate();
+ const due=stage===0?src.rtDue1:src.rtDue7;
+ return due!=null&&Date.now()>=due; }
 function testMasked(kind){ if(!S.test) return false;
- if(kind!=="q6"&&kind!=="rt") return false;
- if(!snapshotFormal) return true;
- return kind==="q6"?S.q6.stage>snapshotFormal.q6Stage
-  :S.rt.stage>snapshotFormal.rtStage; }
+ if(kind==="q6") return true;
+ if(kind==="rt") return !(snapshotFormal&&snapshotFormal.doneRt)&&!rtDueFormal();
+ return false; }
 function maskedPanel(kind){ const name=kind==="rt"?"延迟复测":"出口";
  let dueTxt="";
- if(kind==="rt"){ const due=S.rt.stage>=1?S.rtDue7:S.rtDue1;
+ if(kind==="rt"){ const due=((snapshotFormal?snapshotFormal.rtStageGate:S.rt.stage)>=1)?(snapshotFormal?snapshotFormal.rtDue7:S.rtDue7):(snapshotFormal?snapshotFormal.rtDue1:S.rtDue1);
   dueTxt=due?"正式到期时间："+new Date(due).toLocaleString()+"。"
    :"正式到期时间：出口完成后起算，隔日一次、隔周一次。"; }
  return '<h2>'+name+'</h2><div class="task"><p><b>测试模式：正式'+name
@@ -1184,7 +1220,7 @@ const ACTS={
     snapshot=JSON.stringify(S); snapshotFormal=formalEntitlement(); S.test=true; S.testUsed=true; S.testUsedAt=Date.now(); S.testUseCount=(S.testUseCount||0)+1;
     try{ const formal=JSON.parse(snapshot); formal.test=false;
      formal.testUsed=true; formal.testUsedAt=S.testUsedAt; formal.testUseCount=S.testUseCount;
-     localStorage.setItem("trig10-v1",JSON.stringify(formal)); }catch(e){}
+     localStorage.setItem(STORE_KEY,JSON.stringify(formal)); }catch(e){}
     fb("info","测试模式（家长）：正式出口与未到期延迟题面遮蔽、不能预看，进度不保存，退出后恢复进入前的页面与进度，按钮重新隐藏；"
      +"曾用测试模式会在记录中留痕。"); }
    else { const usedAt=S.testUsedAt, usedCount=S.testUseCount;
@@ -1194,8 +1230,8 @@ const ACTS={
  "masked-back":()=>{ S.cur="q1"; S.notesOpen=false;
    fb("info","已返回学习；正式出口/延迟题面在正式解锁或到期后才显示。"); },
  "reset-all":()=>{ if(typeof confirm==="function"
-    &&!confirm("重置重做会清掉本页全部记录（包括正式进度与测试留痕），确定吗？")) return;
-   resetting=true; try{["trig10-v1"].forEach(k=>localStorage.removeItem(k));}catch(e){}
+    &&!confirm(ARCHIVE_SANDBOX?"重置隔离档案（沙盒）？只清空隔离档案记录，正式记录不受影响。":"重置重做会清掉本页全部记录（包括正式进度与测试留痕），确定吗？")) return;
+   resetting=true; try{[STORE_KEY].forEach(k=>localStorage.removeItem(k));}catch(e){}
    location.reload(); },
  "toggle-notes":()=>{ if(exitLocked()){ S.notesOpen=false;
    fb("info","出口与复测期间手记锁定，独立完成。"); }

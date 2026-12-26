@@ -113,6 +113,35 @@ html,body{overflow-anchor:none}
 <script>
 "use strict";
 const $=s=>document.querySelector(s);
+/* ===== 隔离档案（沙盒）：仅以 URL 参数 ?archive=sandbox 进入，学生正常进入不受影响 =====
+   正式档案的存档键与行为完全不变；隔离档案使用独立存档键（正式键加 -sandbox 后缀），
+   全新空白起步，延迟复测到期时间按隔离档案自己的完成时间计算。隔离档案内重置只清
+   隔离键；测试模式在隔离档案内开启时留痕也只写隔离键，与正式档案互不污染。 */
+const ARCHIVE_SANDBOX=/[?&]archive=sandbox(?:&|$)/.test(location.search);
+const STORE_KEY="trig03-v1"+(ARCHIVE_SANDBOX?"-sandbox":"");
+if(ARCHIVE_SANDBOX){ (function(){
+ const bar=document.createElement("div"); bar.id="archiveSandboxBar"; bar.setAttribute("role","note");
+ bar.style.cssText="display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:8px 14px;background:#fff3d6;border-bottom:2px solid #d9a441;color:#5b4300;font-size:14px;line-height:1.5";
+ const label=document.createElement("span");
+ label.innerHTML="<b>隔离档案（沙盒）</b>：本页记录只写入隔离档案，不影响正式记录；延迟复测到期时间按隔离档案自己的完成时间计算。";
+ const exitBtn=document.createElement("button"); exitBtn.className="btn small";
+ exitBtn.textContent="退出隔离档案，返回正式记录";
+ exitBtn.onclick=function(){ const u=new URL(location.href); u.searchParams.delete("archive"); location.href=u.toString(); };
+ const resetBtn=document.createElement("button"); resetBtn.className="btn small";
+ resetBtn.textContent="重置隔离档案";
+ resetBtn.onclick=function(){ if(!confirm("重置隔离档案（沙盒）？只清空隔离档案记录，正式记录不受影响。")) return;
+  try{ localStorage.removeItem(STORE_KEY); }catch(e){}
+  location.reload(); };
+ bar.appendChild(label); bar.appendChild(exitBtn); bar.appendChild(resetBtn);
+ const top=document.querySelector(".topbar");
+ if(top&&top.parentNode) top.parentNode.insertBefore(bar,top.nextSibling);
+ else if(document.body) document.body.insertBefore(bar,document.body.firstChild);
+ const crumb=document.getElementById("crumb");
+ if(crumb) crumb.insertAdjacentHTML("beforeend"," · <b>隔离档案（沙盒）</b>");
+ const rb=document.getElementById("resetBtn");
+ if(rb){ rb.textContent="重置隔离档案"; rb.title="只清空隔离档案记录，正式记录不受影响"; }
+ document.title=document.title+" · 隔离档案（沙盒）";
+})(); }
 /* 开工前三行：①蒙混——背特殊角表填数、sin=3/5 只画第一象限一点、
    出口只填角不落点；②非想不可——锁角伸缩存帧找不变比值、穿轴前锁定
    符号预测、已知一条投影画全所有点再追加条件筛选、深挖拖直线找两点变
@@ -220,7 +249,7 @@ function normalizeState(p){
  return o; }
 
 let S=fresh(); let snapshot=null; let snapshotFormal=null; let resetting=false;
-try{const raw=localStorage.getItem("trig03-v1"); if(raw){const p=JSON.parse(raw);
+try{const raw=localStorage.getItem(STORE_KEY); if(raw){const p=JSON.parse(raw);
  if(p&&typeof p==="object"){ S=normalizeState(p);
   /* 旧档证据按新标准核：缺新证据标待补验，不继承完成勾，答案保留 */
   const drop=(id,steps)=>{ steps.forEach(i=>delete S.stepsDone[id+":"+i]); delete S.done[id]; };
@@ -234,7 +263,7 @@ try{const raw=localStorage.getItem("trig03-v1"); if(raw){const p=JSON.parse(raw)
   if(S.done.q6&&!S.q6.b2view){ drop("q6",[1]); if(S.q6.stage>1)S.q6.stage=1; }
   if(S.done.rt&&!(S.rt.ptsTan.length)){ drop("rt",[1]); if(S.rt.stage>1)S.rt.stage=1; }
  }}}catch(e){ S=fresh(); }
-function save(){ if(!S.test&&!resetting){try{localStorage.setItem("trig03-v1",JSON.stringify(S));}catch(e){}} }
+function save(){ if(!S.test&&!resetting){try{localStorage.setItem(STORE_KEY,JSON.stringify(S));}catch(e){}} }
 function esc(s){return String(s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;");}
 function val(v){ if(v===""||v==null) return NaN;
  let t=String(v).trim().replace(/−/g,"-").replace(/\s+/g,"").toLowerCase();
@@ -325,9 +354,14 @@ function testMasked(kind){ if(!S.test) return false;
  if(kind==="rt") return !(snapshotFormal&&snapshotFormal.doneRt)&&!rtDueFormal();
  return false; }
 function maskedCur(){ return (S.cur==="q6"&&testMasked("q6"))||(S.cur==="rt"&&testMasked("rt")); }
-function maskedActionBlocked(act){
- return (testMasked("q6")&&/^(q6-|tfA-)/.test(act))
-  ||(testMasked("rt")&&/^(rt-|tfD1-)/.test(act)); }
+function maskedActionBlocked(act,arg){
+ if(testMasked("q6")&&(/^(q6-|tfA-)/.test(act)
+   ||(act==="hint"&&/^(q6|tfA)/.test(arg||""))
+   ||(/^(sign|pi|ins)$/.test(act)&&String(arg||"").startsWith("q6.")))) return true;
+ if(testMasked("rt")&&(/^(rt-|tfD1-)/.test(act)
+   ||(act==="hint"&&/^(rt|tfD1)/.test(arg||""))
+   ||(/^(sign|pi|ins)$/.test(act)&&String(arg||"").startsWith("rt.")))) return true;
+ return false; }
 function maskedPanel(kind){ const name=kind==="rt"?"延迟复测":"出口";
  return '<h2>'+name+'</h2><div class="task"><p><b>测试模式：正式'+name
   +'题面已遮蔽，不能预看或预练。</b></p><p>正式解锁'+(kind==="rt"?"并到期":"")
@@ -351,7 +385,7 @@ function persistTestTrace(){ if(!S.test||!snapshot) return;
  try{ const f=JSON.parse(snapshot); f.testUsed=true;
   f.testUsedCount=S.testUsedCount||1; f.lastTestAt=S.lastTestAt||null;
   f.hintMarks=mergeHintMarks(f.hintMarks,S.hintMarks);
-  localStorage.setItem("trig03-v1",JSON.stringify(f)); }catch(e){} }
+  localStorage.setItem(STORE_KEY,JSON.stringify(f)); }catch(e){} }
 function enterTestTrace(){ snapshotFormal={rtDue1:S.rtDue1,rtDue7:S.rtDue7,
   rtStage:rtStageGate(),doneRt:!!(S.done&&S.done.rt),doneQ6:!!(S.done&&S.done.q6)};
  S.testUsed=true; S.testUsedCount=(S.testUsedCount||0)+1; S.lastTestAt=Date.now();
@@ -362,9 +396,9 @@ function captureTestTrace(){ return {testUsed:true,
   hintMarks:Object.assign({},S.hintMarks||{})}; }
 function applyTestTrace(tr){ S.testUsed=true; S.testUsedCount=tr.testUsedCount;
  S.lastTestAt=tr.lastTestAt; S.hintMarks=mergeHintMarks(S.hintMarks,tr.hintMarks); }
-function resetAllAct(){ if(!confirm("确定要重置重做吗？本节正式进度、延迟到期时间与记录将全部清空，重新开始。")) return;
+function resetAllAct(){ if(!confirm(ARCHIVE_SANDBOX?"重置隔离档案（沙盒）？只清空隔离档案记录，正式记录不受影响。":"确定要重置重做吗？本节正式进度、延迟到期时间与记录将全部清空，重新开始。")) return;
  resetting=true; /* reload 前的 render 不得把旧档写回 */
- try{ localStorage.removeItem("trig03-v1"); }catch(e){}
+ try{ localStorage.removeItem(STORE_KEY); }catch(e){}
  try{ location.reload(); }catch(e){} }
 function abandonHTML(kind){ const locked=exitLocked();
  return (locked?'<div class="task"><p><b>导航已锁定：</b>'+(kind==="rt"?"延迟复测":"出口")+'进行中不能切换实验、手记与导出也锁定。完成本页，或点下面「放弃本次'+(kind==="rt"?"复测":"挑战")+'，返回学习」即可离开。</p></div>':"")
@@ -865,7 +899,7 @@ function notesHTML(){
   q5:S.done.q5?"实验五：|m|=√2 相切一点，sinθ+cosθ 最大 √2。":"实验五：待完成",
   q6:S.done.q6?"实验六：cosθ=−1/2 两点两角；换半径重判投影。":"实验六：待完成",
   rt:S.done.rt?"复测：换投影符号与 tan 条件重判。":"复测：待完成"};
- return traceLineHTML()+EXPS.map(e=>"<p>"+esc(S.test&&(e.id==="q6"||e.id==="rt")?(e.id==="q6"?"出口：测试模式遮蔽正式题面，不计正式":"复测：测试模式遮蔽正式题面，不计正式"):lines[e.id])+"</p>").join(""); }
+ return traceLineHTML()+EXPS.map(e=>"<p>"+esc(testMasked(e.id)?(e.id==="q6"?"出口：测试模式遮蔽正式题面，不计正式":"复测：测试模式遮蔽正式题面，不计正式"):lines[e.id])+"</p>").join(""); }
 function render(){
  S=normalizeState(S);
  let navH,graphH,panelH,notesH;
@@ -961,7 +995,7 @@ const ACTS={
  "toggle-notes":()=>{ if(exitLocked()){ S.notesOpen=false;
    fb("info","出口与复测期间手记锁定，独立完成。"); }
   else S.notesOpen=!S.notesOpen; },
- "export":()=>{ if(exitLocked()){ fb("bad","出口/复测进行中，导出已锁定；完成后再导出。"); return; } const data=Object.assign({},S,{testUsed:!!S.testUsed,testUsedCount:S.testUsedCount||0,lastTestAt:S.lastTestAt||null,hintMarks:S.hintMarks||{}}); if(S.test) data.test=true;
+ "export":()=>{ if(exitLocked()){ fb("bad","出口/复测进行中，导出已锁定；完成后再导出。"); return; } const data=Object.assign({},S,{testUsed:!!S.testUsed,testUsedCount:S.testUsedCount||0,lastTestAt:S.lastTestAt||null,hintMarks:S.hintMarks||{}}); if(S.test){ data.test=true; if(testMasked("q6")) data.q6={masked:true}; if(testMasked("rt")) data.rt={masked:true}; }
   const blob=new Blob([JSON.stringify(data,null,2)],{type:"application/json"});
   const a=document.createElement("a"); a.href=URL.createObjectURL(blob);
   a.download="trig03-record.json"; a.click(); },
@@ -1222,7 +1256,7 @@ document.addEventListener("click",ev=>{
  const act=ev.target.closest("[data-act]");
  if(act){ const fn=ACTS[act.dataset.act];
   if(fn){ const preSig=stateSig(), preEmpty=panelEmpty();
-  if(maskedActionBlocked(act.dataset.act)){ fb("bad","测试模式：正式题面已遮蔽，不能预看或预练。"); render(); return; }
+  if(maskedActionBlocked(act.dataset.act,act.dataset.arg)){ fb("bad","测试模式：正式题面已遮蔽，不能预看或预练。"); render(); return; }
   if(rtActionBlocked(act.dataset.act)){ fb("bad","延迟复测还没到期，到期后才能提交。"); render(); return; }
   const r=fn(act.dataset.arg); recordAttempt(act.dataset.act,preSig,FB.txt,preEmpty); if(r!==undefined) return; render(); } return; }
  const svg=ev.target.closest("#gridSvg");

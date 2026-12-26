@@ -126,7 +126,8 @@ function fresh(){return{cur:"q1",test:false,notesOpen:false,hints:{},attempts:{}
  q3:{stage:0,c:0,frames:{},sets:{lt:"",le:"",gt:"",ge:""},singleX:"",flags:["",""],b:0,tan:{},part:{left:"",mid:"",right:""},deep:{all:"",interval:""},deepDone:false},
  q4:{stage:0,predA:"",predS:"",predLocked:false,a:1,savedA:[],judge:"",fixedX:"",fixed:"",zeroU:"",s:1,savedPos:null,savedNeg:null,wit:"",zeroV:"",cons:[],sFinal:"",
      deep:{a1:"",a2:"",x:"",h1:"",h2:"",swap:"",paint1:blankPaint(),paint2:blankPaint()},deepDone:false},
- q5:{stage:0,t:2,touched:false,savedT:null,pieces:[],pieces2:[],flagH:"",flagLocked:false,change:"",closed:false,rangeQ:"",skipped:false},
+ q5:{stage:0,t:2,touched:false,savedT:null,pieces:[],pieces2:[],flagH:"",flagLocked:false,change:"",closed:false,rangeQ:"",skipped:false,
+     obs:{open:false,closed:false},obsFlag:null,historyClosed:null},
  q6:{stage:0,roots:["",""],paintLt:blankPaint(),paintGe:blankPaint(),anchor:["",""],drawPts:[],draftMode:false,draftPts:[],finalDraftPts:[],
      repr:"",aIn:"",rIn:"",cons:[],wit:"",witVals:["",""],openJudge:"",rRange:"",
      finalA:"",finalR:"",zeroIn:"",endpt:"",finalPts:[]},
@@ -175,15 +176,32 @@ const near=(a,b)=>Math.abs(a-b)<1e-9;
 if(!S.pendingVerify)S.pendingVerify={};
 (function(){ const q=S.q5; if(!q)return;
  if(!q.deep)q.deep={};
- const hadDone=!!S.done.q5||!!S.stepsDone["q5:1"]||!!S.stepsDone["q5:2"];
- if(!hadDone)return;
+ if(!q.obs||typeof q.obs!=="object")q.obs={open:false,closed:false};
+ /* 只有真正完成过第 3 步（或整节）才算旧档补验；只完成第 2 步是正常进行中，
+    重插旗时右端保持闭也合法（先闭后开对照），不误标待补验。 */
+ const hadDone=!!S.done.q5||!!S.stepsDone["q5:2"];
+ if(!hadDone){ if((q.stage||0)<2)q.closed=false; return; }
  const p1ok=judgePieces(q.pieces||[],-5,1,true,true,3)==="";
  const p2ok=judgePieces(q.pieces2||[],-5,1,true,false,3)==="";
  const flagOk=q.flagLocked&&near(num(q.flagH),1);
- if(p1ok&&p2ok&&flagOk)return;
+ /* 无同一插旗高度下开、闭两种状态的实际观察证据，不得记已验证 */
+ const obsOk=flagOk&&q.obs.open&&q.obs.closed&&
+   (q.obsFlag==null||near(num(q.obsFlag),num(q.flagH)));
+ if(p1ok&&p2ok&&flagOk&&obsOk){ q.closed=true; return; }
  S.pendingVerify.q5=true; delete S.done.q5;
- if(!p1ok){ delete S.stepsDone["q5:1"]; delete S.stepsDone["q5:2"]; q.stage=Math.min(q.stage||0,1); if(q.savedT!=null)q.stage=1; }
- else if(!p2ok||!flagOk){ delete S.stepsDone["q5:2"]; q.stage=2; }
+ /* P0-01：恢复到补验步骤时先恢复该步定义域（右端开）再绘图，
+    历史闭端作品归档保留；图签、空实心、题面、切换按钮同源于 q.closed */
+ if(q.closed&&!q.historyClosed)
+  q.historyClosed={closed:true,flagH:q.flagH,
+   pieces2:JSON.parse(JSON.stringify(q.pieces2||[]))};
+ q.closed=false;
+ if(!p1ok){ delete S.stepsDone["q5:1"]; delete S.stepsDone["q5:2"];
+   q.stage=Math.min(q.stage||0,1); if(q.savedT!=null)q.stage=1;
+   q.flagLocked=false; q.obs={open:false,closed:false}; q.obsFlag=null; }
+ else { delete S.stepsDone["q5:2"]; q.stage=2;
+   if(!flagOk){ q.flagLocked=false; q.obs={open:false,closed:false}; q.obsFlag=null; }
+   else if(q.obsFlag!=null&&!near(num(q.obsFlag),num(q.flagH))){
+     q.obs={open:false,closed:false}; q.obsFlag=null; } }
 })();
 let FB={cls:"",txt:""};
 function fb(cls,txt){FB={cls,txt};}
@@ -242,12 +260,25 @@ function submitKey(act){
   "q6-a":"q6a","q6-b1":"q6b1","q6-judge":"q6b2","q6-b2":"q6b3",
   "rt-d1":"rt0","rt-d7":"rt1"};
  return map[act]; }
+/* P1-02：尝试指纹按数学值去重。先解析有效数再规范化，
+   −2、−2.0、−4/2 是同一回查点；等值改写不产生新尝试、不升级提示 */
+function canonAttempt(v){
+  if(Array.isArray(v))return v.map(canonAttempt);
+  if(v&&typeof v==="object"){ const o={};
+    Object.keys(v).sort().forEach(k=>o[k]=canonAttempt(v[k])); return o; }
+  const canonNum=n=>String(Math.round(n*1e12)/1e12||0);
+  if(typeof v==="number"&&isFinite(v))return {__num:canonNum(v)};
+  if(typeof v==="string"){ const t=v.trim().replace(/−/g,"-");
+    if(/^[+-]?\d+(?:\.\d+)?(?:\/\d+(?:\.\d+)?)?$/.test(t)){
+      const n=num(t); if(isFinite(n))return {__num:canonNum(n)}; } }
+  return v; }
 function markAttempt(key){
   if(!key)return;
-  if(/格式|还没|没有|未填|没填完整|填一个数|先决定|先选|先保存|先交|先把|先亲手|先自选|先锁定|先涂|缺/.test(FB.txt||""))return;
+  /* 非法/空交不增加次数，也不覆盖已有答案指纹 */
+  if(/格式|没读懂|还没|没有|未填|没填完整|填一个数|先决定|先选|先保存|先交|先把|先亲手|先自选|先锁定|先涂|缺/.test(FB.txt||""))return;
   const exp=key.slice(0,2);
-  const sig=JSON.stringify(S[exp]);
-  if(sig===JSON.stringify(fresh()[exp]))return;
+  const sig=JSON.stringify(canonAttempt(S[exp]));
+  if(sig===JSON.stringify(canonAttempt(fresh()[exp])))return;
   if(!S.attemptSigSet[key])S.attemptSigSet[key]=[];
   if(S.attemptSigSet[key].includes(sig))return;
   S.attemptSigSet[key].push(sig);
@@ -391,7 +422,7 @@ function graphSVG(){ X0=-5.5;X1=6.5;Y0=-7;Y1=8;
      s+=label(-4.8,1.2,"G(x)=0：整条横轴都满足等式","var(--curve)"); }
    else { s+=dot(-2,0,"var(--ink)"); s+=dot(4,0,"var(--ink)"); }
    s+=label(2.8,6.2,"G(x)=s·f(x)，s="+fmt(sv),"var(--orig)"); }
- } else if(id==="q5"){ const q=S.q5,Wf=x=>3-2*(x+1)*(x+1);
+ } else if(id==="q5"){ const q=S.q5,Wf=x=>3-2*(x+1)*(x+1); q5Observe();
   s+=curve(Wf,-4.5,2.5,"var(--line)",true,2);
   s+=curve(Wf,-3,0,"var(--orig)",false,3.6);
   s+=dot(-3,Wf(-3),"var(--orig)"); s+=dot(0,Wf(0),"var(--orig)",7,q.closed);
@@ -610,8 +641,22 @@ function judgePieces(pieces,L,R,lIn,rIn,iso){
  if(!near(num(isos[0].v),iso))
   return "孤立高度点不对：哪个高度只在顶点处命中一次？";
  return ""; }
+/* P1-01：同一插旗高度下开、闭两状态的实际观察。横尺停在插旗高度且
+   该状态图象实际显示时系统自动记录（先闭后开也可以）；换旗清除旧观察 */
+function q5Observe(){ const q=S.q5;
+ if(!q||q.stage!==2||!q.flagLocked)return;
+ const f=num(q.flagH),t=num(q.t);
+ if(!isFinite(f)||!isFinite(t)||!near(t,f))return;
+ if(!q.obs||typeof q.obs!=="object")q.obs={open:false,closed:false};
+ if(q.obsFlag==null||!near(num(q.obsFlag),f)){
+   q.obs={open:false,closed:false}; q.obsFlag=q.flagH; }
+ q.obs[q.closed?"closed":"open"]=true; }
+function q5ObsText(q){ const o=q.obs||{};
+ return "对照观察（横尺停在插旗高度）：右端开（空心）时 "+(o.open?"已记录 ✓":"还未看")+
+  "；右端闭（实心）时 "+(o.closed?"已记录 ✓":"还未看")+
+  (o.open&&o.closed?"。两种状态都看过了。":"。把横尺停到插旗高度，再切换右端开闭看另一种状态。"); }
 function panelQ5(){ const q=S.q5; let h='<h2>05 只有一个交点（选做）</h2>'+progressHTML("q5");
- h+='<div class="known">W(x)=3−2(x+1)²，定义域 [−3，0)。选做，可跳过，不挡出口。</div>';
+ h+='<div class="known">W(x)=3−2(x+1)²，当前定义域 '+(q.closed?"[−3，0]（右端已改闭）":"[−3，0)")+'。选做，可跳过，不挡出口。</div>';
  if(q.stage===0){ h+=ctrlLine("横尺高度 t","曲线与定义域固定");
   h+='<div class="task"><p>一条横线只碰到一个有效点，它一定是切线吗？停在一张只有一个有效交点、且不是相切的图上，保存这个 t。</p></div>';
   h+=rangeHTML("q5.t",-6,4,0.01,q.t,"t");
@@ -623,11 +668,14 @@ function panelQ5(){ const q=S.q5; let h='<h2>05 只有一个交点（选做）</
   h+='<div class="inrow"><button class="btn primary" data-act="q5-set">提交高度集合</button></div>';
  } else { h+=ctrlLine("只改右端开闭","其余固定");
   if(!q.flagLocked){
-   h+='<div class="task"><p>下一步只把右端由开改为闭。先别切换：在空轴上插旗预测——唯一可能让交点个数发生变化的高度是哪一个？锁定预测后，再亲手切换开闭验证。</p></div>';
+   h+='<div class="task"><p>'+(q.closed?
+     "右端现在是闭的（实心）。先别切换：在空轴上重新插旗预测——唯一可能让交点个数发生变化的高度是哪一个？锁定预测后，再亲手切换开闭对照（先闭后开也可以）。"
+     :"下一步只把右端由开改为闭。先别切换：在空轴上插旗预测——唯一可能让交点个数发生变化的高度是哪一个？锁定预测后，再亲手切换开闭验证。")+'</p></div>';
    h+='<div class="inrow">'+numInput("q5.flagH",q.flagH,"我插旗的高度 t=")+
     '<button class="btn primary" data-act="q5-flag">锁定插旗预测</button></div>';
   } else {
-   h+='<div class="task"><p>你插旗的高度是 t='+esc(fmtP(q.flagH))+'（首次预测已保留）。现在亲手点右端点改闭，把横尺停在你插旗的高度比较左右两支的命中点，再在空 t 轴上重新涂出恰好一个交点的高度集合。</p></div>';
+   h+='<div class="task"><p>你插旗的高度是 t='+esc(fmtP(q.flagH))+'（首次预测已保留）。把横尺停在你插旗的高度，分别在右端开、闭两种状态下各看一次交点（顺序不限，系统自动记录观察），再在空 t 轴上重新涂出恰好一个交点的高度集合。当前右端是'+(q.closed?"实心（闭）":"空心（开）")+'。</p></div>';
+   h+='<div class="progress" id="q5ObsStatus">'+q5ObsText(q)+'</div>';
    h+=rangeHTML("q5.t",-6,4,0.01,q.t,"t");
    h+='<div class="inrow"><button class="btn" data-act="q5-toggle">点右端点：现在是'+(q.closed?"实心（闭）":"空心（开）")+'，点我切换</button></div>';
    h+=piecesHTML("pieces2",q.pieces2||[]);
@@ -973,23 +1021,34 @@ const ACTIONS={
    const err=judgePieces(q.pieces||[],-5,1,true,true,3);
    if(err){ fb("bad",err); return; }
    markDone("q5",1); q.stage=2; q.t=2;
+   /* 进入改闭步先恢复开端定义域；旧观察资格不带入新预测 */
+   q.closed=false; q.obs={open:false,closed:false}; q.obsFlag=null;
+   if(!S.stepsDone["q5:2"])q.flagLocked=false;
    fb("good","对：你涂出的集合完整，漏掉哪一处都不行。"); },
  "q5-flag":()=>{ const q=S.q5;
    if(q.flagH===""){ fb("bad","还没插旗：先写下你预测唯一可能变化的高度。"); return; }
    if(!isFinite(num(q.flagH))){ fb("bad","格式没读懂：插旗高度要填一个数。"); return; }
    if(!S.firstTry["q5:flag"])S.firstTry["q5:flag"]=String(q.flagH);
-   q.flagLocked=true; fb("info","插旗已锁定（t="+fmtP(q.flagH)+"）。现在亲手切换右端开闭验证。"); },
- "q5-toggle":()=>{ const q=S.q5; revokeFor("q5.closed"); q.closed=!q.closed;
-   fb("info",q.closed?"右端已改闭：右端点变实心。把横尺停在你插旗的高度，数一数交点。":"右端已改回开：右端点空心。"); },
+   /* 新旗清除依赖旧高度的观察资格；首猜与集合草稿保留 */
+   q.obs={open:false,closed:false}; q.obsFlag=q.flagH;
+   q.flagLocked=true; fb("info","插旗已锁定（t="+fmtP(q.flagH)+"）。把横尺停在这个高度，在右端开、闭两种状态下各看一次交点。"); },
+ "q5-toggle":()=>{ const q=S.q5; q5Observe(); revokeFor("q5.closed"); q.closed=!q.closed;
+   fb("info",q.closed?"右端已改闭：右端点变实心。把横尺停在你插旗的高度，数一数交点。":"右端已改回开：右端点空心。把横尺停在你插旗的高度，数一数交点。"); },
  "q5-change":()=>{ const q=S.q5;
    if(!q.flagLocked){ fb("bad","先插旗预测唯一可能变化的高度，锁定后再切换验证。"); return; }
-   if(!q.closed){ fb("bad","先亲手点右端点把它改闭，再看图上多了哪个点。"); return; }
    const err=judgePieces(q.pieces2||[],-5,1,true,false,3);
    if(err){ fb("bad",err); return; }
+   /* 推算对不等于图上已验证：缺哪种观察只点名哪种，不公布正确高度 */
+   const o=q.obs||{};
+   if(!o.open||!o.closed){
+     const miss=[]; if(!o.open)miss.push("右端开（空心）时"); if(!o.closed)miss.push("右端闭（实心）时");
+     fb("bad","还缺对照观察：把横尺停在你插旗的高度，在"+miss.join("和")+"各看一次交点，再提交。"); return; }
    if(!near(num(q.flagH),1)){ q.flagLocked=false;
-     fb("bad","你插旗的那个高度，改闭前后交点个数没有变。右端点只在它自己的高度上命中——重新插旗再验证（首次预测已保留）。"); return; }
+     q.obs={open:false,closed:false}; q.obsFlag=null;
+     fb("bad","你插旗的那个高度，改闭前后交点个数没有变。右端点只在它自己的高度上命中——重新插旗再验证（首次预测与集合草稿已保留）。"); return; }
    if(q.change!=="flagOnly"){ fb("bad","右端点只在某一个高度上命中。哪个高度多出了一个交点？"); return; }
    if(q.rangeQ!=="no"){ fb("bad","你插旗的高度在左支还有没有来源？值域和恰有一解的集合不是一回事。"); return; }
+   if(!q.closed){ fb("bad","对照观察已齐。把右端切回闭（实心），再提交改闭后的集合。"); return; }
    markDone("q5",2);
    fb("good","对：闭右端只让你插旗的那个高度从一解变两解，其余高度不变；那个高度改闭前后都能取到，没从值域消失。"); },
  "q5-skip":()=>{ S.q5.skipped=true; S.cur="q6"; fb("info","已跳过选做，可随时回来。"); },
@@ -1179,7 +1238,7 @@ document.addEventListener("change",ev=>{
   timer=setTimeout(()=>{ parentRevealed=true;
    fb("info","家长入口：测试模式按钮已临时显示。"); render(); },2000); });
  ["pointerup","pointerleave","pointercancel"].forEach(ev=>c.addEventListener(ev,clear)); })();
-window.__quad03={state:()=>S,render,notesHTML,validB,addDrawPt,exitLocked,retestOpen,hintCap,drawCheck,judgePieces,fmtP,
+window.__quad03={state:()=>S,render,notesHTML,validB,addDrawPt,exitLocked,retestOpen,hintCap,drawCheck,judgePieces,fmtP,q5Observe,
  setCur:id=>{S.cur=id;render();}};
 render();
 </script>

@@ -49,6 +49,8 @@
   .graphbox{ background:var(--card); border:1px solid var(--line2); border-radius:var(--radius);
     box-shadow:var(--shadow); padding:8px; margin-bottom:12px; }
   .graphbox svg{ display:block; width:100%; height:auto; touch-action:none; }
+  .graphbox[data-stage="exitA"] svg,.graphbox[data-stage="exitB"] svg,
+  .graphbox[data-stage="rt"] svg{ max-height:calc(100vh - 150px); }
   @media (orientation:portrait){ .graphcol{ position:sticky; top:58px; z-index:20; }
     .graphbox{ max-height:54vh; overflow-y:auto; overscroll-behavior:contain; }
     .graphbox svg{ max-height:44vh; } }
@@ -88,7 +90,7 @@
 <body>
 <div class="topbar">
   <span class="crumb" id="crumb" title="几何探究">几何探究 · <b>同一个直角，换一条基线还能算吗？</b></span>
-  <span class="sub" id="buildTag">构建 geo06-20261228-r3</span><span class="spacer"></span>
+  <span class="sub" id="buildTag">构建 geo06-20261228-r4</span><span class="spacer"></span>
   <button class="btn small hidden" data-act="toggle-test" id="testBtn">测试模式</button>
   <button class="btn small" data-act="toggle-notes" id="notesBtn">实验手记</button>
   <button class="btn small" data-act="export" id="exportBtn">导出记录</button>
@@ -98,7 +100,7 @@
   <div class="nav" id="nav"></div>
   <div class="stage-grid">
     <div class="graphcol">
-      <div class="graphbox"><div id="main"></div><div class="caption" id="caption"></div></div>
+      <div class="graphbox" id="graphBox"><div id="main"></div><div class="caption" id="caption"></div></div>
       <div class="card hidden" id="notesCard"><h2>实验手记</h2><div class="notebook" id="notes"></div></div>
     </div>
     <div><div class="card" id="panel"></div></div>
@@ -244,6 +246,31 @@ function dropRotate(thetaDeg){ /* 去掉直角与等长：B=(-9,4)、C=(4,6)，�
     angleBAC:angleAt(B,A,C),sameSide:hb*hc>0,oppSide:hb*hc<0,
     degenerate:Math.abs(hb)<0.05||Math.abs(hc)<0.05||V.dist(D,E)<0.05,
     order:po.order,direction:po.direction}; }
+function dropFrameRel(f){ /* 分开记录 B/C 侧别与 D/E 相对 A 的位置；旧帧由点序推导 */
+  const bcSide=f.bcSide||(f.same?"same":f.opp?"opp":null);
+  let relation=f.relation||null;
+  if(!relation&&f.order) relation=(f.order==="D-A-E"||f.order==="E-A-D")?"sum":
+    (f.order==="D与E重合"?"zero":"diff");
+  const deRelA=f.deRelA||(relation==="sum"?"opposite":relation==="diff"?"same-side":relation);
+  return {bcSide:bcSide,relation:relation,deRelA:deRelA}; }
+function judgeDropChallenge(f){ /* 挑战帧：B、C 仍异侧，而 D、E 在 A 同侧（加法失效） */
+  if(!f) return {ok:false,kind:"none"};
+  if(f.degenerate||Math.min(f.AD,f.AE)<0.3||f.DE<0.2)
+    return {ok:false,kind:"degenerate"};
+  if(!f.oppSide) return {ok:false,kind:"bc-not-opp"};
+  const rel=dropFrameRel({order:f.order,opp:f.oppSide,same:f.sameSide});
+  if(rel.relation!=="diff") return {ok:false,kind:"still-sum"};
+  return {ok:true,kind:"diff",bcSide:"opp",deRelA:"same-side",relation:"diff"}; }
+function dropEvidence(frames,challengeDone){
+  const fs=frames||[];
+  return {same:fs.some(f=>dropFrameRel(f).bcSide==="same"),
+    opp:fs.some(f=>dropFrameRel(f).bcSide==="opp"),
+    challenge:!!challengeDone&&fs.some(f=>f.challenge&&
+      dropFrameRel(f).bcSide==="opp"&&dropFrameRel(f).relation==="diff"),
+    ok:fs.some(f=>dropFrameRel(f).bcSide==="same")&&
+       fs.some(f=>dropFrameRel(f).bcSide==="opp")&&!!challengeDone&&
+       fs.some(f=>f.challenge&&dropFrameRel(f).bcSide==="opp"&&
+         dropFrameRel(f).relation==="diff")}; }
 function d7Judge(rows){
   if(!Array.isArray(rows)||rows.length!==2) return {ok:false};
   const want=[{k:1,ad:9,ae:4},{k:4/9,ad:4,ae:9}];
@@ -279,8 +306,8 @@ const QUESTIONS={
   s4extcond:{seed:5,opts:["DE 最小时基线与 BC 平行，最大时与 BC 垂直",
     "DE 最小时基线与 BC 垂直，最大时与 BC 平行",
     "DE 最小、最大都在基线水平时","DE 随基线转动不变"],correct:1},
-  s4drop:{seed:6,opts:["AD 与 CE 的等量关系保留，DE 与 AD、AE 的点序和差关系消失",
-    "DE 与 AD、AE 的点序和差关系保留，AD 与 CE 的等量关系消失",
+  s4drop:{seed:6,opts:["AD 与 CE 的交叉等长仍有保证，DE 与 AD、AE 的点序和差关系消失",
+    "DE 与 AD、AE 的点序和差关系保留，AD 与 CE 的交叉等长不再有保证",
     "两条关系都保留","两条关系都消失"],correct:1},
   s3invariant:{seed:1,opts:["AD × AE 随 k 增大而增大",
     "AD × AE = BD × CE","AD × AE = DE","AD + AE 不变"],correct:1},
@@ -298,20 +325,26 @@ function addDaysStr(baseStr,n){ const d=new Date(baseStr+"T12:00:00");
   return d.getFullYear()+"-"+p(d.getMonth()+1)+"-"+p(d.getDate()); }
 function sincereSubmit(parts){ return parts.every(x=>x!==null&&x!==undefined&&x!==""&&
   !(typeof x==="number"&&!isFinite(x))); }
-function parseNum(v){ /* 接受 3、12.5、25/2、−3；空/格式错/分母为零是输入错误，不是数学错误 */
+function parseNum(v){ /* 接受 3、12.5、25/2、−3、√194、sqrt(194)、2√3；空/格式错/分母为零是输入错误，不是数学错误 */
   if(v===null||v===undefined) return {ok:false,error:"empty"};
   const s=String(v).trim().replace(/−/g,"-").replace(/\s+/g,"");
   if(s==="") return {ok:false,error:"empty"};
+  const term=t=>{ const m=/^(-?)(?:(\d+\.?\d*|\.\d+))?(?:√(\d+\.?\d*|\.\d+)|sqrt\((\d+\.?\d*|\.\d+)\))?$/.exec(t);
+    if(!m||(m[2]===undefined&&m[3]===undefined&&m[4]===undefined)) return null;
+    const sign=m[1]==="-"?-1:1, coef=m[2]===undefined?1:Number(m[2]);
+    const rad=m[3]!==undefined?m[3]:m[4];
+    return sign*coef*(rad===undefined?1:Math.sqrt(Number(rad))); };
   const parts=s.split("/");
   if(parts.length>2) return {ok:false,error:"format"};
-  const numRe=/^-?(\d+\.?\d*|\.\d+)$/;
-  if(!numRe.test(parts[0])) return {ok:false,error:"format"};
+  const a=term(parts[0]);
+  if(a===null) return {ok:false,error:"format"};
   if(parts.length===2){
-    if(parts[1]===""||!numRe.test(parts[1])) return {ok:false,error:"format"};
-    const den=Number(parts[1]);
+    if(parts[1]==="") return {ok:false,error:"format"};
+    const den=term(parts[1]);
+    if(den===null) return {ok:false,error:"format"};
     if(den===0) return {ok:false,error:"zero-denominator"};
-    return {ok:true,value:Number(parts[0])/den}; }
-  return {ok:true,value:Number(parts[0])}; }
+    return {ok:true,value:a/den}; }
+  return {ok:true,value:a}; }
 function valueJudge(v,target,tol){ const p=parseNum(v);
   return p.ok&&Math.abs(p.value-target)<=(tol==null?0.05:tol)+1e-9; }
 function hintGate(attemptsSinceHint,level,maxLevel){
@@ -320,7 +353,7 @@ function hintGate(attemptsSinceHint,level,maxLevel){
   return {ok:true,level:level+1}; }
 /*CORE-END*/
 
-const BUILD="geo06-20261228-r3";
+const BUILD="geo06-20261228-r4";
 const SANDBOX=/[?&]archive=sandbox(&|$)/.test(location.search);
 const KEY=SANDBOX?"geo06-v1-sandbox":"geo06-v1";
 const LOGKEY=SANDBOX?"geo06-test-log-v1-sandbox":"geo06-test-log-v1";
@@ -334,16 +367,16 @@ const STAGES=[
  {id:"exitB",name:"出口 B 异侧",steps:["独立完成出口 B"],exit:true},
  {id:"rt",name:"延迟复测",steps:["D+1 到期后完成","D+7 到期后完成"],exit:true}
 ];
-function fresh(){ return {cur:"s1",test:false,notesOpen:false,done:{},hints:{},hintAttemptBase:{},
+function fresh(){ return {cur:"s1",test:false,simStudent:false,notesOpen:false,done:{},hints:{},hintAttemptBase:{},
   attempts:{},attemptSigs:{},assisted:{},rtDue1:null,rtDue7:null,exitDoneDate:null,
   s1:{selPts:[],strokes:[],equalEdge:"",angles:[],ad:"",ae:"",de:"",ans:{}},
   s2:{routeType:"sim",angles:[],tri1:[],tri2:[],rot:{},scale:"",
       slopeAB:"",slopeAC:"",area1:"",area2:"",ad:"",ae:"",de:"",ans:{}},
   s3:{k:1,frames:[],guessK:"",guessDone:false,de23:"",invProduct:"",triPair:[],sameMin:"",migK:"",migAd:"",migAe:"",migSame:"",migOpp:"",ans:{}},
-  s4:{theta:0,frames:[],predMode:false,predDone:false,extMin:"",extMax:"",extGuessDone:false,extFrames:[],dropMode:false,dropFrames:[],ans:{}},
+  s4:{theta:0,frames:[],predMode:false,predDone:false,extMin:"",extMax:"",extGuessDone:false,extFrames:[],dropMode:false,dropFrames:[],dropChallenge:{judge:"",locked:false,done:false},ans:{}},
   exitA:{routeType:"sim",angles:[],tri1:[],tri2:[],rot:{},scale:"",ad:"",ae:"",de:"",ans:{}},
   exitB:{ad:"",ae:"",de:"",ans:{}},
-  rt:{view:"d1",ans:{},deJia:"",deYi:"",d1Done:false,
+  rt:{view:"d1",ans:{},deJia:"",deYi:"",d1Done:false,d7Done:false,
       k1:"",ad1:"",ae1:"",k2:"",ad2:"",ae2:""}}; }
 let S=fresh(), snapshot=null, feedback=null,
   parentRevealed=/[?&]parent=1(&|$)/.test(location.search);
@@ -360,10 +393,12 @@ try{ const raw=localStorage.getItem(KEY);
       judgeTriPair(S.s3.triPair||[]).ok&&qCorrect("s3","s3formula")&&
       qCorrect("s3","s3order")&&qCorrect("s3","s3invariant")&&qCorrect("s3","s3link")))
     S.done.s3=false;
+  if(!S.s4.dropChallenge) S.s4.dropChallenge={judge:"",locked:false,done:false};
   if(S.done.s4&&!(S.s4.predDone&&S.s4.extGuessDone&&(S.s4.extFrames||[]).length>=2&&
-      (S.s4.dropFrames||[]).some(f=>f.same)&&(S.s4.dropFrames||[]).some(f=>f.opp)&&
+      dropEvidence(S.s4.dropFrames,S.s4.dropChallenge.done).ok&&
       qCorrect("s4","s4same")&&qCorrect("s4","s4opp")&&qCorrect("s4","s4drop")&&
       qCorrect("s4","s4extcond"))) S.done.s4=false;
+  if(!S.test) S.simStudent=false;
   if(S.done.exitB&&!(qCorrect("exitB","exitBorder")&&qCorrect("exitB","exitBwhy")))
     S.done.exitB=false;
 })();
@@ -374,6 +409,7 @@ function testLog(act){ try{
   const arr=JSON.parse(localStorage.getItem(LOGKEY)||"[]");
   arr.push({t:new Date().toISOString(),act:act,stage:S.cur});
   localStorage.setItem(LOGKEY,JSON.stringify(arr.slice(-300))); }catch(e){} }
+function fmt2(v){ return v==null||!isFinite(v)?"—":Number(v).toFixed(2); }
 function esc(s){ return String(s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;"); }
 function todayStr(){ const d=new Date(),p=x=>String(x).padStart(2,"0");
   return d.getFullYear()+"-"+p(d.getMonth()+1)+"-"+p(d.getDate()); }
@@ -427,15 +463,17 @@ function missing(id){
     if(!S.s4.extGuessDone)m.push("猜 DE 的最小值、最大值与出现位置");
     else{ if(!S.s4.extFrames.some(f=>f.kind==="min"))m.push("精确构造后存最小值帧");
       if(!S.s4.extFrames.some(f=>f.kind==="max"))m.push("精确构造后存最大值帧"); }
-    if(!(S.s4.dropFrames||[]).some(f=>f.same))m.push("去掉条件后存一帧 B、C 同侧");
-    if(!(S.s4.dropFrames||[]).some(f=>f.opp))m.push("去掉条件后存一帧 B、C 异侧");
+    const dev=dropEvidence(S.s4.dropFrames,(S.s4.dropChallenge||{}).done);
+    if(!dev.same)m.push("去掉条件后存一帧 B、C 同侧");
+    if(!dev.opp)m.push("去掉条件后存一帧 B、C 异侧");
+    if(!dev.challenge)m.push("完成去条件挑战（先锁定判断，再自己造帧）");
     if(!S.done.s4)m.push("选关系与去条件判断后提交"); }
   if(id==="exitA"&&!S.done.exitA)m.push("点选等角与对应顺序，填 AD、AE、DE 并提交");
   if(id==="exitB"&&!S.done.exitB)m.push("填 AD、AE、DE，选点序与为何做减法提交");
   if(id==="rt"&&!S.done.rt)m.push("完成到期复测题");
   return m; }
 function exitLocked(){
-  if(S.test) return false; /* 家长仿真可自由导航，正式题面仍遮蔽 */
+  if(S.test&&!S.simStudent) return false; /* 家长仿真默认可自由导航；按学生规则仿真时与正式同锁 */
   const cur=STAGES.find(s=>s.id===S.cur);
   if(!cur||!cur.exit||S.done[S.cur]) return false;
   if(S.cur==="rt") return !S.done.rt&&((dateGate(S.rtDue1,todayStr()).open&&!S.rt.d1Done)||
@@ -481,7 +519,8 @@ function hintHtml(id){
 function numInput(id,val,label){
   return '<div class="inrow"><span>'+label+'</span><input class="slot-num" id="'+id+
     '" inputmode="decimal" value="'+esc(val)+'">'+
-    '<button class="btn small" data-act="sign" data-target="'+id+'">±</button></div>'; }
+    '<button class="btn small" data-act="sign" data-target="'+id+'">±</button>'+
+    '<button class="btn small" data-act="sqrt-insert" data-target="'+id+'" title="插入根号，如 √194">√</button></div>'; }
 function slider(path,min,max,step,val,label){
   return "<h3>"+label+'</h3><input type="range" data-slider="'+path+'" min="'+min+
     '" max="'+max+'" step="'+step+'" value="'+val+'">'; }
@@ -560,12 +599,20 @@ function configSvg(c,opts){
   if(opts.highlightRight){ [c.D,c.E].forEach(p=>{
     s+='<circle cx="'+p[0]+'" cy="'+(-p[1])+'" r="0.55" style="fill:none;stroke:var(--target);stroke-width:0.09"/>'; }); }
   if(c.DE>1e-9&&opts.showDE) s+=line(c.D,c.E,"stroke:var(--target);stroke-width:0.11");
+  const sel=opts.selPts||[];
+  if(sel.length===2) s+=line(c[sel[0]],c[sel[1]],
+    "stroke:var(--target);stroke-width:0.08",true,0.75); /* 第二点后预览虚线 */
   s+=pt(c.A,"A","var(--orig)",false)+pt(c.B,"B","var(--orig)",false)+
      pt(c.C,"C","var(--orig)",false);
   if(c.DE<1e-9) s+=pt(c.D,"D=E","var(--accent)",!!opts.dragD,0.3,-0.35);
   else if(c.DE<0.9) s+=pt(c.D,"D","var(--accent)",!!opts.dragD,-0.55,0.75)+
      pt(c.E,"E","var(--accent)",false,0.3,-0.35);
   else s+=pt(c.D,"D","var(--accent)",!!opts.dragD)+pt(c.E,"E","var(--accent)",false);
+  sel.forEach(v=>{ s+='<circle cx="'+c[v][0]+'" cy="'+(-c[v][1])+
+    '" r="0.42" style="fill:none;stroke:var(--target);stroke-width:0.09"/>'; });
+  if(opts.clickPts) ["A","B","C","D","E"].forEach(v=>{
+    s+='<circle data-pt="'+v+'" cx="'+c[v][0]+'" cy="'+(-c[v][1])+
+      '" r="0.75" style="fill:transparent;cursor:pointer"/>'; });
   return s; }
 function svgHtml(id){
   const stg=STAGES.find(s=>s.id===id), vb=vbFor(id);
@@ -578,8 +625,8 @@ function svgHtml(id){
     else vs+=configSvg({A:[0,0],B:[-8,2],C:[2,8],D:[-8,0],E:[2,0],DE:10},{showHeights:true});
     return vs+'<text x="-10.5" y="6.2" font-size="0.55" style="fill:var(--muted)">同构异图仿真（正式题面已遮蔽）</text></svg>'; }
   let s=open;
-  if(id==="s1") s+=configSvg(cfgFor("s1"),{strokes:S.s1.strokes,
-    highlightRight:(S.hints.s1||0)>=3});
+  if(id==="s1") s+=configSvg(cfgFor("s1"),{strokes:S.s1.strokes,clickPts:true,
+    selPts:S.s1.selPts,highlightRight:(S.hints.s1||0)>=3});
   else if(id==="s2") s+=configSvg(cfgFor("s2"),{showHeights:true,
     highlightRight:(S.hints.s2||0)>=3});
   else if(id==="s3") s+=configSvg(cfgFor("s3"),{showHeights:true,showDE:true,dragD:true,
@@ -645,8 +692,9 @@ function readoutHtml(id){
       "，AC = "+f.AC.toFixed(2)+"。当前 BD = "+f.BD.toFixed(2)+"，CE = "+f.CE.toFixed(2)+
       "，AD = "+f.AD.toFixed(2)+"，AE = "+f.AE.toFixed(2)+"，DE = "+f.DE.toFixed(2)+"<br>"+
       (f.degenerate?"当前接近退化位置，换一个方向再存帧。":
-       (f.sameSide?"B、C 在基线同侧。":"B、C 在基线异侧。")+"点序："+f.order+
-       "。对照 AD 与 CE、DE 与 AD 和 AE，存帧后再判断。"); }
+       "B、C 侧别："+(f.sameSide?"同侧":"异侧")+"；D、E 相对 A："+
+       (f.order==="D-A-E"||f.order==="E-A-D"?"分居 A 两侧":"在 A 同侧")+
+       "。点序："+f.order+"。对照 AD 与 CE、DE 与 AD 和 AE，存帧后再判断。"); }
   else if(id==="s4"&&S.s4.predMode){ h="陌生方向已摆好：垂足 D、E 与 DE 隐藏。先预测点序与和差，提交后叠真图核对。"; }
   else if(id==="s4"){ const f=freeRotate(S.s4.theta);
     h="基线方向 "+S.s4.theta.toFixed(0)+"°；当前高度 BD = "+f.BD.toFixed(2)+
@@ -666,6 +714,10 @@ function panelHtml(id){
   if(S.test&&stg&&stg.exit){
     h+='<div class="task"><p><b>家长同构异图仿真。</b>正式出口与延迟题面已遮蔽、不可预看；'+
        '下面是同构异图（高度与比值都不同），可走通判分路径，不计正式成绩，作答只记测试日志。</p></div>';
+    if(S.simStudent&&!S.done[id])
+      h+='<div class="readout"><b>按学生规则仿真中：</b>导航、实验手记与导出已锁定，与正式答题期相同；完成本页，或点面板顶部「放弃本次，返回学习」离开，退出测试模式恢复正式记录。</div>';
+    else h+='<div class="inrow"><button class="btn" data-act="sim-student">'+
+      (S.simStudent?"关闭学生规则仿真（恢复自由导航）":"按学生规则仿真（锁定导航、手记、导出）")+"</button></div>";
     if(id==="exitA"){
       h+='<div class="task"><p>仿真出口 A：镜像图。∠BAC = 90°，AB : AC = 1 : 4，B、C 同侧，BD = 2，CE = 8。求 DE，留下等角与对应顺序，或走旋转缩放（正逆均可）。</p></div>';
       h+='<div class="inrow">'+[["sim","等角与对应顺序"],["rot","旋转缩放"]].map(([v,t])=>
@@ -680,21 +732,37 @@ function panelHtml(id){
       h+=qHtml("exitB","exitBwhy","为何这里做减法？");
       h+='<div class="inrow"><button class="btn primary" data-act="submit-exitB">提交仿真出口 B</button></div>'; }
     if(id==="rt"){
-      h+='<div class="task"><p>仿真延迟：同侧 BD = 2，CE = 8，只知道 DE = 10。求 k 的所有值与对应的 AD、AE，两组都要。</p></div>';
-      h+=numInput("rtK1",S.rt.k1,"第一组 k =")+numInput("rtAd1",S.rt.ad1,"第一组 AD =")+numInput("rtAe1",S.rt.ae1,"第一组 AE =");
-      h+=numInput("rtK2",S.rt.k2,"第二组 k =")+numInput("rtAd2",S.rt.ad2,"第二组 AD =")+numInput("rtAe2",S.rt.ae2,"第二组 AE =");
+      h+='<div class="inrow"><button class="btn'+(S.rt.view==="d1"?" sel":"")+
+         '" data-act="rt-view" data-val="d1">仿真 D+1</button>'+
+         '<button class="btn'+(S.rt.view==="d7"?" sel":"")+
+         '" data-act="rt-view" data-val="d7">仿真 D+7</button></div>';
+      if(S.rt.view==="d7"){
+        h+='<div class="task"><p>仿真延迟 D+7：同侧 BD = 2，CE = 8，只知道 DE = 10。求 k 的所有值与对应的 AD、AE，两组都要。</p></div>';
+        h+=numInput("rtK1",S.rt.k1,"第一组 k =")+numInput("rtAd1",S.rt.ad1,"第一组 AD =")+numInput("rtAe1",S.rt.ae1,"第一组 AE =");
+        h+=numInput("rtK2",S.rt.k2,"第二组 k =")+numInput("rtAd2",S.rt.ad2,"第二组 AD =")+numInput("rtAe2",S.rt.ae2,"第二组 AE =");
+      }else{
+        h+='<div class="task"><p>仿真延迟 D+1：甲、乙两组图都是 ∠BAC = 90°、AB = AC、BD = 2、CE = 8，甲组同侧、乙组异侧。剔除一对错误对应，并填两组的 DE。</p></div>';
+        h+=qHtml("rt","rtd1wrong","哪一对是错误对应，应被剔除？");
+        h+=numInput("rtDeJia",S.rt.deJia,"甲组 DE =")+numInput("rtDeYi",S.rt.deYi,"乙组 DE =");
+      }
+      if(S.rt.d1Done) h+='<div class="readout">仿真 D+1 已完成 ✓</div>';
+      if(S.rt.d7Done) h+='<div class="readout">仿真 D+7 已完成 ✓</div>';
       h+='<div class="inrow"><button class="btn primary" data-act="submit-rt">提交仿真延迟</button></div>'; }
     if(feedback) h+='<div class="feedback show '+feedback.kind+'">'+feedback.text+"</div>";
     return h; }
   if(id==="s1"){
     h+='<div class="task"><p>∠BAC = 90°，AB = AC。过 A 作一条直线，B、C 在直线同侧，'+
        "垂足分别为 D、E，且 D、E 分居 A 两侧，BD = 4，CE = 9。求 DE。</p>"+
-       "<p>下一笔画在哪里，由你决定：选两个点，画出你认为需要的线段；再填 AD、AE、DE。</p></div>";
+       "<p>下一笔画在哪里，由你决定：点图上的圆点（或下面字母）选两个端点，画出你认为需要的线段；再填 AD、AE、DE。</p></div>";
     h+=readoutHtml(id);
     h+="<h3>选线段的两个端点</h3><div class=\"inrow\">"+
       ["A","B","C","D","E"].map(v=>'<button class="chip'+
         (S.s1.selPts.includes(v)?" sel":"")+'" data-act="stroke-pt" data-val="'+v+'">'+v+"</button>").join("")+"</div>";
+    h+='<div class="readout">已选端点：'+(S.s1.selPts.length?S.s1.selPts.join("、"):"未选")+
+       (S.s1.selPts.length===1?"（图上已高亮，再选第二个端点）":
+        S.s1.selPts.length===2?"（图上虚线预览，点「画出这一笔」落笔）":"")+"</div>";
     h+='<div class="inrow"><button class="btn primary" data-act="stroke-draw">画出这一笔</button>'+
+       '<button class="btn" data-act="stroke-undo">撤销最后一笔</button>'+
        '<button class="btn" data-act="stroke-clear">清除全部笔画（共 '+S.s1.strokes.length+' 笔）</button></div>';
     if(S.s1.strokes.length) h+='<div class="readout">已画：'+
       S.s1.strokes.map(s=>s.join("")).join("、")+"</div>";
@@ -729,7 +797,7 @@ function panelHtml(id){
        '<button class="btn" data-act="frame-del" data-stage="s3">删除最后一帧</button></div>';
     h+=readoutHtml(id);
     if(S.s3.frames.length) h+='<div class="readout">已存帧：'+S.s3.frames.map(f=>
-      "k="+(classifyK(f.k)==="coincide"?"2/3":f.k.toFixed(3))+"、DE="+f.DE.toFixed(2)+"、"+f.order).join("；")+"</div>";
+      "k="+(classifyK(f.k)==="coincide"?"2/3":f.k.toFixed(3))+"、DE="+fmt2(f.DE)+"、"+f.order).join("；")+"</div>";
     if(!S.s3.guessDone){
       h+=numInput("s3guessK",S.s3.guessK,"我猜测的临界 k =");
       h+='<div class="inrow"><button class="btn primary" data-act="submit-guess">提交猜测</button></div>'; }
@@ -762,8 +830,8 @@ function panelHtml(id){
     if(!S.s4.predMode&&!S.s4.dropMode) h+='<div class="inrow"><button class="btn" data-act="frame-s4">保存当前一帧</button>'+
        '<button class="btn" data-act="frame-del" data-stage="s4">删除最后一帧</button></div>';
     if(S.s4.frames.length) h+='<div class="readout">已存帧：'+S.s4.frames.map(f=>
-      (f.same?"同侧":"异侧")+" BD="+f.BD.toFixed(2)+"、CE="+f.CE.toFixed(2)+
-      "、DE="+f.DE.toFixed(2)).join("；")+"</div>";
+      (f.same?"同侧":"异侧")+" BD="+fmt2(f.BD)+"、CE="+fmt2(f.CE)+
+      "、DE="+fmt2(f.DE)).join("；")+"</div>";
     h+=qHtml("s4","s4same","B、C 在基线同侧时，DE 与当前两高度的关系是？");
     h+=qHtml("s4","s4opp","B、C 在基线异侧时，DE 与当前两高度的关系是？");
     h+="<h3>独立预测：陌生方向，垂足与 DE 隐藏</h3>";
@@ -786,7 +854,7 @@ function panelHtml(id){
          '<button class="btn" data-act="ext-locate" data-val="max">精确构造：基线与 BC 平行</button>'+
          '<button class="btn" data-act="frame-ext">保存极值帧</button></div>';
       if(S.s4.extFrames.length) h+='<div class="readout">极值帧：'+S.s4.extFrames.map(f=>
-        (f.kind==="min"?"最小":"最大")+" DE="+f.DE.toFixed(2)).join("；")+"</div>"; }
+        (f.kind==="min"?"最小":"最大")+" DE="+fmt2(f.DE)).join("；")+"</div>"; }
     h+="<h3>去掉条件，自己造：∠BAC 不再是 90°，AB 不再等于 AC</h3>";
     if(!S.s4.dropMode)
       h+='<div class="inrow"><button class="btn" data-act="drop-enter">进入去条件实验</button></div>';
@@ -795,9 +863,23 @@ function panelHtml(id){
       h+='<div class="inrow"><button class="btn" data-act="frame-drop">保存去条件一帧</button>'+
          '<button class="btn" data-act="frame-del-drop">删除最后一帧</button>'+
          '<button class="btn" data-act="drop-exit">回到原条件</button></div>'; }
-    if((S.s4.dropFrames||[]).length) h+='<div class="readout">去条件帧：'+S.s4.dropFrames.map(f=>
-      (f.same?"同侧":"异侧")+" BD="+f.BD.toFixed(2)+"、CE="+f.CE.toFixed(2)+
-      "、AD="+f.AD.toFixed(2)+"、AE="+f.AE.toFixed(2)+"、DE="+f.DE.toFixed(2)).join("；")+"</div>";
+    if((S.s4.dropFrames||[]).length) h+='<div class="readout">去条件帧：'+S.s4.dropFrames.map(f=>{
+      const r=dropFrameRel(f);
+      return (f.challenge?"挑战帧 ":"")+"B/C"+(r.bcSide==="same"?"同侧":"异侧")+
+      "、D/E"+(r.deRelA==="opposite"?"分居A两侧":"在A同侧")+
+      " BD="+fmt2(f.BD)+"、CE="+fmt2(f.CE)+
+      "、AD="+fmt2(f.AD)+"、AE="+fmt2(f.AE)+"、DE="+fmt2(f.DE);}).join("；")+"</div>";
+    const ch=S.s4.dropChallenge||{judge:"",locked:false,done:false};
+    if(ch.done) h+='<div class="readout">去条件挑战已完成 ✓：B、C 异侧时也造出了 D、E 在 A 同侧的一帧。决定加减的是 A 是否位于 D、E 之间；原来的交叉等长不再有保证（单个反例不推出永远不相等）。</div>';
+    else if((S.s4.dropFrames||[]).some(f=>dropFrameRel(f).bcSide==="opp")){
+      h+="<h3>挑战：保持 B、C 仍在基线异侧，让原来的加法失效</h3>";
+      h+='<div class="readout">先锁定判断：B、C 在基线异侧时，DE 一定做减法吗？锁定后自己转基线造帧验证，不指定角度。</div>';
+      h+='<div class="inrow">'+[["always","一定做减法"],["not-always","不一定"]].map(([v,t])=>
+        '<button class="chip'+(ch.judge===v?" sel":"")+'" data-act="drop-judge" data-val="'+v+'">'+t+"</button>").join("")+
+        (ch.locked?'<span>判断已锁定</span>':'<button class="btn" data-act="drop-lock">锁定判断</button>')+"</div>";
+      if(ch.locked) h+='<div class="inrow"><button class="btn primary" data-act="frame-challenge">保存挑战帧</button></div>'+
+        '<div class="readout">在去条件实验里转基线：保持 B、C 异侧，造出一帧让加法失效，再保存挑战帧。</div>';
+    }
     h+=qHtml("s4","s4drop","去掉 ∠BAC = 90° 与 AB = AC 后，什么保留、什么消失？");
     h+='<div class="inrow"><button class="btn primary" data-act="submit-s4">提交</button></div>'; }
   if(id==="exitA"){
@@ -892,6 +974,7 @@ function render(keepScroll){
       (locked?" locked":"")+'" aria-disabled="'+(!!locked)+'">'+st.name+
       (S.done[st.id]?' <span class="st">✓</span>':"")+"</button>"; }).join("");
   $("#main").innerHTML=svgHtml(S.cur);
+  $("#graphBox").dataset.stage=S.cur;
   $("#caption").textContent=captionFor(S.cur);
   $("#panel").innerHTML=panelHtml(S.cur);
   $("#notesCard").classList.toggle("hidden",!S.notesOpen||exitLocked());
@@ -902,8 +985,7 @@ function setPath(path,val){ const p=path.split("."); S[p[0]][p[1]]=val; }
 function bindSliders(){
   document.querySelectorAll("[data-slider]").forEach(sl=>{
     sl.addEventListener("input",()=>{ /* 拖滑杆只刷图与读数，松手刷面板 */
-      let v=Number(sl.value);
-      if(sl.dataset.slider==="s3.k"&&S.s3.guessDone&&Math.abs(v-2/3)<0.01) v=2/3;
+      const v=Number(sl.value); /* 精确值只由定位按钮保留，手动步进可离开 2/3 回看两侧 */
       setPath(sl.dataset.slider,v); save(); renderGraphOnly(); });
     sl.addEventListener("change",()=>{ save(); render(true); }); }); }
 function svgPoint(evt){
@@ -921,10 +1003,23 @@ function dragTargets(){
   if(id==="s3") t.push(["k",cfgFor("s3").D]);
   if(id==="s4") t.push(["theta",V.mul(freeRotate(S.s4.theta).u,6)]);
   return t; }
+function toggleSelPt(v){ const sel=S.s1.selPts, i=sel.indexOf(v);
+  if(i>=0){ sel.splice(i,1); return true; }
+  if(sel.length<2){ sel.push(v); return true; }
+  return false; }
 function bindDrag(){
   const svg=$("#cv"); if(!svg) return;
   svg.addEventListener("pointerdown",e=>{
     const p=svgPoint(e); /* 先出点，再捕获 */
+    if(S.cur==="s1"){ const c=cfgFor("s1"); let best=null,bd=1e9;
+      ["A","B","C","D","E"].forEach(v=>{ const d=V.dist(p,c[v]);
+        if(d<bd){bd=d;best=v;} });
+      if(best&&bd<=1.1){ if(!toggleSelPt(best))
+          setFb("info","已选两个端点：先画出这一笔，或点已选圆点取消一个。");
+        harvest(); save(); render(true); }
+      else { setFb("info","没点中圆点：点图上的 A、B、C、D、E 圆点选端点，已选端点不变。");
+        harvest(); render(true); }
+      return; }
     let best=null,bd=1e9;
     dragTargets().forEach(t=>{ const d=V.dist(p,t[1]); if(d<bd){bd=d;best=t;} });
     if(best&&bd<0.9){ dragState=best;
@@ -933,9 +1028,7 @@ function bindDrag(){
   svg.addEventListener("pointermove",e=>{
     if(!dragState) return;
     const p=svgPoint(e);
-    if(dragState[0]==="k"){ let kv=Math.max(0.3,Math.min(1.5,Math.abs(p[0])/9));
-      if(S.s3.guessDone&&Math.abs(kv-2/3)<0.01) kv=2/3; /* 猜测后吸附精确值，读数同步显示 2/3 */
-      S.s3.k=kv; }
+    if(dragState[0]==="k"){ S.s3.k=Math.max(0.3,Math.min(1.5,Math.abs(p[0])/9)); }
     else S.s4.theta=Math.max(-80,Math.min(80,
       Math.atan2(p[1],p[0])*180/Math.PI));
     save(); renderGraphOnly(); });
@@ -946,7 +1039,7 @@ function bindDrag(){
 function numCheck(fields){ /* fields: [[value,target,label],...] 格式错与数学错分开报 */
   for(const [v,target,label] of fields){
     const p=parseNum(v);
-    if(!p.ok) return {kind:"format",msg:label+" 的输入格式不对（可填小数或分数，如 12.5 或 25/2），这不是数学错误，改格式再交。"};
+    if(!p.ok) return {kind:"format",msg:label+" 的输入格式不对（可填小数、分数或根式，如 12.5、25/2 或 √194），这不是数学错误，改格式再交。"};
     if(Math.abs(p.value-target)>0.05+1e-9)
       return {kind:"math",msg:label+" 的数值还不对。回到图上重新估计或计算，再改这一格。"}; }
   return null; }
@@ -965,10 +1058,21 @@ document.addEventListener("click",e=>{
     if(id==="exitB"){ S.exitB.ans={}; S.exitB.ad=""; S.exitB.ae=""; S.exitB.de=""; }
     if(id==="rt"){ S.rt.ans={}; S.rt.deJia=""; S.rt.deYi="";
       S.rt.k1=""; S.rt.ad1=""; S.rt.ae1=""; S.rt.k2=""; S.rt.ad2=""; S.rt.ae2=""; }
-    S.cur="s4"; setFb("info","已放弃本次出口/复测，草稿已清除，返回学习。");
+    S.cur="s4"; S.simStudent=false;
+    setFb("info","已放弃本次出口/复测，草稿已清除，返回学习。");
     save(); render(false); return; }
-  if(act==="toggle-notes"){ S.notesOpen=!S.notesOpen; save(); render(true); return; }
-  if(act==="export"){ const rec=Object.assign({},S,{build:BUILD,testUsed:testUsedCount()});
+  if(act==="toggle-notes"){ if(exitLocked()){
+      setFb("info","导航已锁定：答题进行中不能打开实验手记。完成本页，或放弃本次返回学习。");
+      render(true); return; }
+    S.notesOpen=!S.notesOpen; save(); render(true); return; }
+  if(act==="sim-student"){ if(!S.test){ render(true); return; }
+    S.simStudent=!S.simStudent;
+    setFb("info",S.simStudent?"已按学生规则仿真：导航、实验手记与导出锁定，可放弃离开。":
+      "已关闭学生规则仿真，恢复家长自由导航。");
+    render(true); return; }
+  if(act==="export"){ if(exitLocked()){
+      setFb("info","导航已锁定：答题进行中不能导出记录。完成本页，或放弃本次返回学习。");
+      render(true); return; } const rec=Object.assign({},S,{build:BUILD,testUsed:testUsedCount()});
     const blob=new Blob([JSON.stringify(rec,null,2)],{type:"application/json"});
     const a=document.createElement("a"); a.href=URL.createObjectURL(blob);
     a.download="geo06-record.json"; a.click();
@@ -995,6 +1099,12 @@ document.addEventListener("click",e=>{
       const mp=INPUTMAP[b.dataset.target]; if(mp) invalidate(mp[0]);
       harvest(); save(); el.focus({preventScroll:true}); }
     return; }
+  if(act==="sqrt-insert"){ const el=document.getElementById(b.dataset.target);
+    if(el){ const v=el.value.trim();
+      el.value=v.includes("√")?v.replace("√",""):("√"+v);
+      const mp=INPUTMAP[b.dataset.target]; if(mp) invalidate(mp[0]);
+      harvest(); save(); el.focus({preventScroll:true}); }
+    return; }
   if(act==="opt"){ S[stage].ans[b.dataset.q]=Number(b.dataset.i); invalidate(stage);
     if(stage==="s4"&&b.dataset.q==="s4extcond"&&S.s4.extGuessDone){
       S.s4.extGuessDone=false; S.s4.extFrames=[]; }
@@ -1005,9 +1115,11 @@ document.addEventListener("click",e=>{
     if(!gate.ok){ setFb("info",gate.reason+"。"); render(true); return; }
     S.hints[id]=gate.level; S.hintAttemptBase[id]=S.attempts[id]||0;
     S.assisted[id]=true; save(); render(true); return; }
-  if(act==="stroke-pt"){ const v=b.dataset.val, sel=S.s1.selPts;
-    const i=sel.indexOf(v);
-    if(i>=0) sel.splice(i,1); else if(sel.length<2) sel.push(v);
+  if(act==="stroke-pt"){ if(!toggleSelPt(b.dataset.val))
+      setFb("info","已选两个端点：先画出这一笔，或点已选字母取消一个。");
+    save(); render(true); return; }
+  if(act==="stroke-undo"){ const st=S.s1.strokes.pop(); invalidate("s1");
+    setFb("info",st?"已撤销最后一笔 "+st.join("")+"，其余笔画保留。":"还没有笔画可撤销。");
     save(); render(true); return; }
   if(act==="stroke-draw"){
     if(S.s1.selPts.length<2){ setFb("bad","还差：先选线段的两个端点，再画。");
@@ -1054,14 +1166,45 @@ document.addEventListener("click",e=>{
   if(act==="frame-drop"){ const f=dropRotate(S.s4.theta);
     if(f.degenerate){ setFb("info","当前接近退化位置，换一个方向再存帧。");
       render(true); return; }
+    const rel=dropFrameRel({order:f.order,same:f.sameSide,opp:f.oppSide});
     S.s4.dropFrames.push({theta:S.s4.theta,same:f.sameSide,opp:f.oppSide,
+      bcSide:rel.bcSide,deRelA:rel.deRelA,relation:rel.relation,
       BD:f.BD,CE:f.CE,AD:f.AD,AE:f.AE,DE:f.DE,order:f.order});
     recordAttempt("s4","dropframe"+S.s4.theta.toFixed(0));
-    setFb("good","已存去条件帧："+(f.sameSide?"同侧":"异侧")+"，AD = "+f.AD.toFixed(2)+
+    setFb("good","已存去条件帧：B、C "+(f.sameSide?"同侧":"异侧")+"，D、E "+
+      (rel.deRelA==="opposite"?"分居 A 两侧":"在 A 同侧")+"，AD = "+f.AD.toFixed(2)+
       "，CE = "+f.CE.toFixed(2)+"，DE = "+f.DE.toFixed(2)+"，点序 "+f.order+"。");
     save(); render(true); return; }
-  if(act==="frame-del-drop"){ invalidate("s4"); (S.s4.dropFrames||[]).pop();
+  if(act==="frame-del-drop"){ invalidate("s4"); const gone=(S.s4.dropFrames||[]).pop();
+    if(gone&&gone.challenge&&S.s4.dropChallenge) S.s4.dropChallenge.done=false;
     setFb("info","已删除最后一帧去条件帧。"); save(); render(true); return; }
+  if(act==="drop-judge"){ const ch=S.s4.dropChallenge;
+    if(ch.locked){ setFb("info","判断已锁定，先造帧验证；与证据矛盾时再改判。"); render(true); return; }
+    ch.judge=b.dataset.val; save(); render(true); return; }
+  if(act==="drop-lock"){ const ch=S.s4.dropChallenge;
+    if(!ch.judge){ setFb("bad","还差：先选你的判断，再锁定。"); render(true); return; }
+    ch.locked=true; recordAttempt("s4","dropjudge"+ch.judge);
+    setFb("info","判断已锁定。保持 B、C 仍在基线异侧，自己转出一帧让加法失效，保存挑战帧。");
+    save(); render(true); return; }
+  if(act==="frame-challenge"){ const ch=S.s4.dropChallenge;
+    if(!ch.locked){ setFb("bad","还差：先锁定判断，再保存挑战帧。"); render(true); return; }
+    if(!S.s4.dropMode){ setFb("bad","还差：先进入去条件实验，再造挑战帧。"); render(true); return; }
+    const f=dropRotate(S.s4.theta), jc=judgeDropChallenge(f);
+    if(!jc.ok){ setFb("bad",jc.kind==="bc-not-opp"?
+      "挑战帧尚未成立：B、C 现在不在基线异侧。保持 B、C 异侧再转。":
+      jc.kind==="still-sum"?"挑战帧尚未成立：D、E 还分居 A 两侧，加法还没失效。继续转基线。":
+      "挑战帧尚未成立：当前接近退化位置，换一个方向再存。");
+      render(true); return; }
+    S.s4.dropFrames.push({theta:S.s4.theta,same:false,opp:true,challenge:true,
+      bcSide:"opp",deRelA:"same-side",relation:"diff",
+      BD:f.BD,CE:f.CE,AD:f.AD,AE:f.AE,DE:f.DE,order:f.order});
+    recordAttempt("s4","challenge"+S.s4.theta.toFixed(0));
+    if(ch.judge!=="not-always"){ ch.locked=false; ch.judge=""; invalidate("s4");
+      setFb("bad","你刚造出的帧与锁定判断矛盾：B、C 异侧，D、E 却在 A 同侧，DE 做的是减法。改判后重新锁定，再存一帧挑战帧。");
+      save(); render(true); return; }
+    ch.done=true;
+    setFb("good","挑战成立：B、C 异侧而 D、E 在 A 同侧，DE = |AD − AE|。决定加减的是 A 是否位于 D、E 之间，不能只看 B、C 侧别；原来的交叉等长不再有保证。");
+    save(); render(true); return; }
   if(act==="submit-guess"){
     const ev=frameEvidence(S.s3.frames);
     if(!(ev.left&&ev.right)){ setFb("bad","还差：先存两张点序不同的图（D 在 E 两边各一张），再提交猜测。");
@@ -1238,7 +1381,7 @@ document.addEventListener("click",e=>{
       setFb("bad","判断尚未成立。对照两帧当前高度、极值帧与点序，再改选。");
       render(true); return; }
     S.done.s4=true;
-    setFb("good","成立：同侧 DE = BD + CE，异侧 DE = |BD − CE|（当前高度）；DE 是 BC 的投影，最小 0、最大 √194。去条件帧证明：DE 与 AD、AE 的点序和差保留，AD 与 CE 等量消失，所以 DE 不再等于两高度之和或差。注意这里固定三角形转基线，AD × AE 的不变量属于固定高度改比值的实验，不能套过来。");
+    setFb("good","成立：同侧 DE = BD + CE，异侧 DE = |BD − CE|（当前高度）；DE 是 BC 的投影，最小 0、最大 √194。去条件后：DE 与 AD、AE 的点序和差保留，决定加减的是 A 是否位于 D、E 之间；AD 与 CE 的交叉等长不再有保证（单个反例不推出永远不相等）。注意这里固定三角形转基线，AD × AE 的不变量属于固定高度改比值的实验，不能套过来。");
     save(); render(true); return; }
   if(act==="submit-exitA"){
     const variant=S.test; /* 仿真异图 BD=2 CE=8 k=1/4 镜像；正式 k=1/2 BD=4 CE=9 */
@@ -1301,7 +1444,18 @@ document.addEventListener("click",e=>{
       S.rtDue1+"，D+7 "+S.rtDue7+"，未到期不能提前提交。");
     save(); render(true); return; }
   if(act==="submit-rt"){
-    if(S.test){ /* 仿真延迟异图：BD=2 CE=8 DE=10 -> 8k+2/k=10, k=1 或 1/4 */
+    if(S.test&&S.rt.view!=="d7"){ /* 仿真 D+1 异图：BD=2 CE=8，甲同侧 DE=10、乙异侧 DE=6 */
+      if(!sincereSubmit([S.rt.ans.rtd1wrong,S.rt.deJia||null,S.rt.deYi||null])){
+        setFb("bad","还差：剔除错误对应并填甲、乙两组 DE，再提交仿真 D+1。"); render(true); return; }
+      const nc1=numCheck([[S.rt.deJia,10,"甲组 DE"],[S.rt.deYi,6,"乙组 DE"]]);
+      if(nc1){ setFb("bad",nc1.msg); render(true); return; }
+      if(!qCorrect("rt","rtd1wrong")){
+        setFb("bad","剔除的不是错误对应。逐对逐个顶点核对角的大小，再改选。"); render(true); return; }
+      S.rt.d1Done=true; if(S.rt.d7Done) S.done.rt=true;
+      setFb("good","仿真 D+1 通过（同构异图，不计正式）：甲组 DE = 10、乙组 DE = 6。"+
+        (S.done.rt?"仿真延迟两部分都完成。":"再切到仿真 D+7。"));
+      save(); render(true); return; }
+    if(S.test){ /* 仿真 D+7 异图：BD=2 CE=8 DE=10 -> 8k+2/k=10, k=1 或 1/4 */
       if(!sincereSubmit([S.rt.k1||null,S.rt.ad1||null,S.rt.ae1||null,
           S.rt.k2||null,S.rt.ad2||null,S.rt.ae2||null])){
         setFb("bad","还差：把仿真延迟两组 k、AD、AE 填完再提交。"); render(true); return; }
@@ -1316,8 +1470,9 @@ document.addEventListener("click",e=>{
         if(hit<0) okR=false; else usedR[hit]=true; });
       if(!okR){ setFb("bad","仿真两组构造尚未成立。k 有两个值，每组 AD、AE 要与 k 对应，再改。");
         render(true); return; }
-      S.done.rt=true;
-      setFb("good","仿真延迟通过（同构异图，不计正式）：k = 1（AD = 8，AE = 2）或 k = 1/4（AD = 2，AE = 8）。");
+      S.rt.d7Done=true; if(S.rt.d1Done) S.done.rt=true;
+      setFb("good","仿真 D+7 通过（同构异图，不计正式）：k = 1（AD = 8，AE = 2）或 k = 1/4（AD = 2，AE = 8）。"+
+        (S.done.rt?"仿真延迟两部分都完成。":"还差仿真 D+1。"));
       save(); render(true); return; }
     const g1=dateGate(S.rtDue1,todayStr()), g7=dateGate(S.rtDue7,todayStr());
     const canD1=g1.open&&!S.rt.d1Done, canD7=g7.open&&!S.done.rt;
@@ -1349,7 +1504,7 @@ document.addEventListener("click",e=>{
         setFb("bad","两组构造尚未成立。k 有两个值，每组 AD、AE 要与 k 对应，再改。");
         render(true); return; } }
     if(canD1) S.rt.d1Done=true;
-    if(canD7){ S.done.rt=true;
+    if(canD7){ S.rt.d7Done=true; S.done.rt=true;
       setFb("good","复测通过：D+1 错误对应已剔除，甲组 DE = 13、乙组 DE = 5；D+7 k = 1（AD = 9，AE = 4）或 k = 4/9（AD = 4，AE = 9）。"); }
     else setFb("good","D+1 已通过；D+7 到 "+S.rtDue7+" 再做，未到期不能提前提交。");
     save(); render(true); return; }
@@ -1369,7 +1524,7 @@ document.addEventListener("input",e=>{ const id=e.target&&e.target.id;
 })();
 window.__geo06={V,projOnLine,angleAt,pointOrder,config,judgeStroke,classifyK,kRational,frameEvidence,
   judgeEqualAngles,judgeCorrespondence,judgeRotScale,judgeSlope,judgeArea,
-  freeRotate,dropRotate,judgeTriPair,d7Judge,QUESTIONS,shuffledOpts,correctPos,dateGate,addDaysStr,
+  freeRotate,dropRotate,dropFrameRel,judgeDropChallenge,dropEvidence,judgeTriPair,d7Judge,QUESTIONS,shuffledOpts,correctPos,dateGate,addDaysStr,
   hintGate,parseNum,sincereSubmit,valueJudge,BUILD:BUILD,state:()=>S};
 render(false);
 </script>

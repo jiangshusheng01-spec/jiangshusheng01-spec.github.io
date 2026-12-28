@@ -88,7 +88,7 @@
 <body>
 <div class="topbar">
   <span class="crumb" id="crumb" title="几何探究">几何探究 · <b>一个垂足，为什么能决定另一条线的方向？</b></span>
-  <span class="sub" id="buildTag">构建 geo02-20261226-r3</span><span class="spacer"></span>
+  <span class="sub" id="buildTag">构建 geo02-20261228-r4</span><span class="spacer"></span>
   <button class="btn small hidden" data-act="toggle-test" id="testBtn">测试模式</button>
   <button class="btn small" data-act="toggle-notes" id="notesBtn">实验手记</button>
   <button class="btn small" data-act="export" id="exportBtn">导出记录</button>
@@ -116,7 +116,12 @@ const $=s=>document.querySelector(s);
    E′ 在射线 AC 上，则 MH′∥AC，MH′=|AB−AC|/2；AB=AC 时 H′=M。
    D+7：AB=6、AC=9、BC=10，D 在角平分线上，到 AB、AC 距离相等，
    S△ABD:S△ACD=AB:AC=2:3，又同高（A 到 BC）得 BD:DC=2:3，
-   BD+DC=10，故 BD=4、DC=6。 */
+   BD+DC=10，故 BD=4、DC=6。
+   临界/两解/函数：固定 AC，MH=f(AB)=|AB−AC|/2 为绝对值函数，
+   顶点在 AB=AC（MH 最小 0）；0<2k<AC 时 MH=k 对应 AB=AC±2k 两解。
+   去平分条件：过 A 直线 ℓ 转离平分线，H 为 C 在 ℓ 上垂足、E 使 H 为
+   CE 中点、M 为 BC 中点。向量 MH=H−M，BE/2=(E−B)/2=H−(B+C)/2，
+   故 MH=BE/2 且 MH∥BE 恒保留；E 一般不在射线 AB 上，MH∥AB 失效。 */
 const V={
   sub:(p,q)=>[p[0]-q[0],p[1]-q[1]], add:(p,q)=>[p[0]+q[0],p[1]+q[1]],
   mul:(p,k)=>[p[0]*k,p[1]*k], dot:(p,q)=>p[0]*q[0]+p[1]*q[1],
@@ -190,6 +195,10 @@ const QUESTIONS={
   exitBPredict:{seed:137,opts:["MH′ ∥ AB","MH′ ⊥ AD","MH′ ∥ BC","MH′ ∥ AC"],correct:3},
   swapFormula:{seed:83,opts:["MH = (AB − AC) / 2（为负数）","MH = (AC − AB) / 2","MH = (AB + AC) / 2","MH = AC − AB"],correct:1},
   degenerate:{seed:97,opts:["MH 仍与 AB 平行，只是长度为 0","MH 与 AB 垂直","H 与 M 重合，MH = 0，直线 MH 不确定，不能标平行","MH = AB / 2"],correct:2},
+  mhMin:{seed:683,opts:["MH 没有最小值，AB 越大 MH 越小","AB = AC 时 MH 最小，为 0","AB 最大时 MH 最小","MH 最小为 AC / 2"],correct:1},
+  mhTwoSol:{seed:148,opts:["只有一个 AB = AC + 2k","有无穷多个 AB","有两个 AB = AC + 2k 或 AC − 2k","只有一个 AB = AC − 2k"],correct:2},
+  tiltInvariant:{seed:143,opts:["MH ∥ AB 与 MH = |AB − AC| / 2 都保留","什么关系都不保留",
+    "MH = BE / 2 且 MH ∥ BE 保留，但 MH ∥ AB 一般不再成立","MH ∥ AB 保留，只是长度公式改变"],correct:2},
   equidist:{seed:103,opts:["只能在 ∠BAC 的内角平分线上","只能在外角平分线上","必在 AB 或 AC 所在直线上","在内角平分线或外角平分线上都有可能"],correct:3},
   exitADir:{seed:109,opts:["MH ∥ AC","MH ⊥ AD","MH ∥ AB","MH ∥ BC"],correct:2},
   exitBDegen:{seed:127,opts:["AB = AC 时 H′ 与 M 重合，MH′ = 0，直线 MH′ 不确定","AB = AC 时 MH′ ∥ AC 仍成立且长度不为 0",
@@ -268,6 +277,35 @@ function s1Evidence(frames){ /* 初见三类对照证据：镜像、角度、推
   return {hasPos,hasNeg,mirror,angle,refute,
     ok:hasPos&&hasNeg&&mirror&&angle&&refute};
 }
+function angleBetweenDeg(v,w){ const d=V.len(v)*V.len(w); if(d<1e-12) return null;
+  return Math.acos(Math.min(1,Math.abs(V.dot(v,w))/d))*180/Math.PI; }
+function tiltCompute(A,B,C,tiltDeg){ /* 去平分条件：ℓ 过 A 转离平分线 tiltDeg 度 */
+  const u=V.unit(V.sub(B,A)), v=V.unit(V.sub(C,A)), bis=V.unit(V.add(u,v));
+  const th=(tiltDeg||0)*Math.PI/180;
+  const dir=[bis[0]*Math.cos(th)-bis[1]*Math.sin(th),
+             bis[0]*Math.sin(th)+bis[1]*Math.cos(th)];
+  const H=projOnLine(C,A,V.add(A,dir)), E=[2*H[0]-C[0],2*H[1]-C[1]], M=V.mid(B,C);
+  const seg={BE:V.dist(B,E),BC:V.dist(B,C),AC:V.dist(A,C),AB:V.dist(A,B)};
+  const segVec={BE:V.sub(E,B),BC:V.sub(C,B),AC:V.sub(C,A),AB:V.sub(B,A)};
+  const mhVec=V.sub(H,M), ang={};
+  Object.keys(segVec).forEach(k=>{ ang[k]=angleBetweenDeg(mhVec,segVec[k]); });
+  return {dir,H,E,M,MH:V.dist(M,H),BE:seg.BE,seg,ang,tilt:tiltDeg||0};
+}
+function s4Evidence(frames,tiltFrames){ /* 交换/退化/同 MH 两侧帧/去平分两侧帧 */
+  const fs=frames||[], ts=tiltFrames||[];
+  const swap=fs.some(f=>f.diff<-0.05);
+  const degenerate=fs.some(f=>Math.abs(f.diff)<=0.001);
+  let pair=false;
+  for(let i=0;i<fs.length;i++)for(let j=0;j<fs.length;j++){
+    const a=fs[i],b=fs[j];
+    if(a.diff>0.05&&b.diff<-0.05&&Math.abs(a.AC-b.AC)<=0.08&&
+       Math.abs(a.MH-b.MH)<=0.06&&a.MH>=0.25&&Math.abs(a.AB-b.AB)>=0.8) pair=true;
+  }
+  const tiltOk=sign=>ts.some(f=>sign*f.tilt>=4&&f.cmp==="BE"&&
+    Math.abs(f.MH-f.BE/2)<=0.03&&f.angBE!=null&&f.angBE<=2);
+  const tilt=tiltOk(1)&&tiltOk(-1);
+  return {swap,degenerate,pair,tilt,ok:swap&&degenerate&&pair&&tilt};
+}
 function proofJudge(seq,correct){ return Array.isArray(seq)&&seq.length===correct.length&&
   seq.every((x,i)=>x===correct[i]); }
 function hintGate(attemptsSinceHint,level,maxLevel){
@@ -276,11 +314,15 @@ function hintGate(attemptsSinceHint,level,maxLevel){
   return {ok:true,level:level+1}; }
 /*CORE-END*/
 
+const BUILD="geo02-20261228-r4";
+const SANDBOX=/[?&]archive=sandbox(&|$)/.test(location.search);
+const KEY=SANDBOX?"geo02-v1-sandbox":"geo02-v1";
+const LOGKEY=SANDBOX?"geo02-test-log-v1-sandbox":"geo02-test-log-v1";
 const STAGES=[
  {id:"s1",name:"一 初见与首稿",steps:["锁定首猜","存镜像/角度/推翻恒定三类对照帧","提交长度与方向判断"]},
  {id:"s2",name:"二 亲手构造",steps:["作出候选点 E","连出一条线","提交检验"]},
  {id:"s3",name:"三 标中点与解释",steps:["点选两个中点的端点","按作图路线拼证明依据","按当前长短给出 BE"]},
- {id:"s4",name:"四 长短交换与退化",steps:["AB&lt;AC 时存帧并判断","AB=AC 退化存帧并判断"]},
+ {id:"s4",name:"四 交换、退化与去条件",steps:["AB&lt;AC 时存帧","同 MH 对照帧","AB=AC 退化存帧","去平分对照帧","提交判断"]},
  {id:"s5",name:"五 加深 等距点",steps:["角内等距存帧","角外等距存帧","提交位置判断"]},
  {id:"exitA",name:"出口 A 长短互换",steps:["重建候选点","给出 MH 的值与方向"],exit:true},
  {id:"exitB",name:"出口 B 换垂足",steps:["先预测方向并锁定","重建候选点并标中点","拼证明依据并给出退化情形"],exit:true},
@@ -293,7 +335,7 @@ function fresh(){ return {cur:"s1",test:false,notesOpen:false,done:{},stale:{},l
   s1:{abLen:8.32,C:[1.5,0.3],frames:[],ans:{},firstGuess:null,guessPick:null,lockAC:false},
   s2:{method:"",sel:{},E:null,spec:null,links:[],hist:[],firstDesc:""},
   s3:{ans:{},proof:[],idH:[],idM:[],identified:false,be:""},
-  s4:{frames:[],ans:{}},
+  s4:{frames:[],ans:{},tilt:0,tiltFrames:[],tiltGuess:null,tiltGuessPick:null,cmp:""},
   s5:{P:[0.5,2.2],frames:[],ans:{},snapOn:false},
   exitA:{method:"",sel:{},E:null,spec:null,links:[],hist:[],mh:"",ans:{}},
   exitB:{method:"",sel:{},E:null,spec:null,links:[],hist:[],ans:{},proof:[],
@@ -301,17 +343,36 @@ function fresh(){ return {cur:"s1",test:false,notesOpen:false,done:{},stale:{},l
   rt:{ans:{},bd:"",dc:"",d1Done:false,P:[0.5,2.2],perpShown:false,d1Frame:null,snapOn:false,
     perpAB:false,perpAC:false,height:false,triSel:[],ratioA:"",ratioB:"",ratioC:"",ratioD:""}}; }
 let S=fresh(), snapshot=null, feedback=null, parentRevealed=/[?&]parent=1(&|$)/.test(location.search);
-try{ const raw=localStorage.getItem("geo02-v1");
+try{ const raw=localStorage.getItem(KEY);
   if(raw){ const p=JSON.parse(raw); if(p&&p.s1){ const f=fresh(); S=Object.assign(f,p);
     ["s1","s2","s3","s4","s5","exitA","exitB","rt"].forEach(k=>{ S[k]=Object.assign(fresh()[k],p[k]||{}); });
     S.done=p.done||{}; S.hints=p.hints||{};
     ["s2","exitA","exitB"].forEach(k=>{ if(!S[k].E&&!S[k].spec){ S[k].method=""; S[k].sel={}; } });
     } } }catch(e){}
-function save(){ if(!S.test){ try{localStorage.setItem("geo02-v1",JSON.stringify(S));}catch(e){} } }
-function testLog(act){ try{ const k="geo02-test-log-v1";
-  const arr=JSON.parse(localStorage.getItem(k)||"[]");
+/* 旧档迁移：新证据要求下无证据的完成勾标待核验，不继承、不清整节；
+   存档键不变，延迟到期日不重置。stale 阶段仍可进入重做（不锁死）。 */
+function migrateStale(){
+  const stale=id=>{ if(S.done[id]) S.stale[id]=true; };
+  if(S.done.s1&&(S.s1.firstGuess==null||!s1Evidence(S.s1.frames||[]).ok)) stale("s1");
+  deriveE("s2");
+  if(S.done.s2&&(!S.s2.E||routeOf(S.s2.spec,"s2")==="other"||
+     !(S.s2.links||[]).some(l=>l==="B"||l==="C"))) stale("s2");
+  if(S.done.s3&&(!S.s3.identified||!proofOk("s3"))) stale("s3");
+  if(S.done.s4&&!s4Evidence(S.s4.frames||[],S.s4.tiltFrames||[]).ok) stale("s4");
+  if(S.done.s5&&!((S.s5.frames||[]).some(f=>f.inside)&&
+     (S.s5.frames||[]).some(f=>!f.inside))) stale("s5");
+  deriveE("exitA"); const ea=exitAABC();
+  if(S.done.exitA&&(!S.exitA.E||!judgeE(ea.A,ea.B,ea.C,S.exitA.E).ok)) stale("exitA");
+  deriveE("exitB");
+  if(S.done.exitB&&(!S.exitB.predictLocked||!S.exitB.identified||!proofOk("exitB"))) stale("exitB");
+  if(S.done.rt&&!(S.rt.d1Done&&S.rt.d1Frame&&S.rt.perpAB&&S.rt.perpAC&&S.rt.height)) stale("rt");
+}
+migrateStale();
+function save(){ if(!S.test){ try{localStorage.setItem(KEY,JSON.stringify(S));}catch(e){} } }
+function testLog(act){ try{
+  const arr=JSON.parse(localStorage.getItem(LOGKEY)||"[]");
   arr.push({t:new Date().toISOString(),act:act,stage:S.cur});
-  localStorage.setItem(k,JSON.stringify(arr.slice(-300))); }catch(e){} }
+  localStorage.setItem(LOGKEY,JSON.stringify(arr.slice(-300))); }catch(e){} }
 function esc(s){ return String(s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;"); }
 function todayStr(){ const d=new Date(),p=x=>String(x).padStart(2,"0");
   return d.getFullYear()+"-"+p(d.getMonth()+1)+"-"+p(d.getDate()); }
@@ -325,24 +386,23 @@ function setFb(kind,text){ feedback={kind,text}; }
 function recordAttempt(stage,sig){
   if(S.attemptSigs[stage]!==sig){ S.attemptSigs[stage]=sig;
     S.attempts[stage]=(S.attempts[stage]||0)+1; } }
-const HINTS={
+const HINTS={ /* 出口/复测至多 L1；提示只给方向与半截方法，不给完整条件链 */
   s1:["先锁定首猜，再自己设计对照：哪一帧能让 MH 变、哪一帧能让 AB 变而 MH 不变、哪一帧只改角度？",
-      "MH 的长度只跟 AB 与 AC 的差有关；交换长短时，方向判断不要跟着换边。"],
+      "交换长短时先看候选点相对 B 的位置，再判断方向与长度的符号。"],
   s2:["画面中有一个已知中点。能不能再找到一个被藏起来的中点？",
-      "找另一个中点需要怎样的两个等长段？想一想哪个点能同时满足 AE=AC、且 H 是它与 C 连线的中点，并落在射线 AB 上。"],
+      "新点要落在哪条射线上、与哪个已知点等距？选一种工具试，提交后才判定。"],
   s3:["先点选两个中点各自的端点，再看它们同在哪个三角形里；依据要按你自己的作图来源选。",
-      "截取得到等长时先想 SAS 并补垂线唯一；求交得到时用等角、公共边、直角；反射得到时用轴对称性质。"],
-  s4:["把 AB 调到比 AC 短，观察候选点 E 相对 B 的位置；再把 AB 调到与 AC 相等（靠近时会自动吸附）。",
-      "长度不能为负；两点重合时，过这两点的直线不再确定。"],
+      "作图时已经知道的等长、等角与作图后才得到的，顺序不要倒置；借用另一条路线的依据不算。"],
+  s4:["固定 C 只调 AB：先存长短交换与相等两帧，再找同 MH 的对照帧；去平分实验先锁首猜再转直线。",
+      "同 MH 两帧的 AB 关于 AC 位置对称吗？去平分后比较 MH 与你选线段的长度比和夹角。"],
   s5:["点到直线的距离是垂线段的长度，不是到射线端点 A 的距离。拖 P 时看两个垂距读数。",
-      "角内一帧、角外一帧各存一次；解除“在角内部”的限制后，位置有两种可能。"],
-  exitA:["长短互换后，缺的还是那个藏起来的中点；先想它应当是谁的中点。",
-      "仍先找满足 AE=AC 且 H 为 CE 中点、落在射线 AB 上的候选点。"],
-  exitB:["垂足换到 B 一侧后，藏起来的中点也换了主人；先预测方向，再想候选点要满足什么。",
-      "候选点应满足 AE′=AB 且 H′ 为 BE′ 的中点，并落在射线 AC 上。"],
-  rt:["等距只说明在内角或外角平分线上，先把角外的点和两条垂线作出来。",
-      "面积题先从 D 向 AB、AC 作垂线，用等距比面积；再换 BC 为底、从 A 作公共高，把面积比换成底之比。"]
+      "角内一帧、角外一帧各存一次，再判断去掉“在角内部”后结论怎样变。"],
+  exitA:["长短互换后，缺的还是那个藏起来的中点；先想它应当是谁的中点。"],
+  exitB:["垂足换到 B 一侧后，藏起来的中点也换了主人；先预测方向，再想候选点要满足什么。"],
+  rt:["先把图作出来再判断；面积题想想等距能换成什么比、共高又能换成什么比。"]
 };
+function hintMax(id){ const st=STAGES.find(s=>s.id===id);
+  return st&&st.exit?1:HINTS[id].length; }
 function markStale(id){ if(S.done[id]) S.stale[id]=true; }
 function effDone(id){ return !!S.done[id]&&!S.stale[id]; }
 function missing(id){
@@ -364,9 +424,13 @@ function missing(id){
     if(!S.s2.E)m.push("先在第二阶段作出候选点 E");
     else if(!S.s3.identified)m.push("点选两个中点各自的端点");
     if(!effDone("s3"))m.push("按当前长短提交理由链与 BE"); }
-  if(id==="s4"){ if(!S.s4.frames.some(f=>f.diff<-0.05))m.push("AB&lt;AC 存帧");
-    if(!S.s4.frames.some(f=>Math.abs(f.diff)<=0.001))m.push("AB=AC 退化存帧");
-    if(!effDone("s4"))m.push("提交交换与退化判断"); }
+  if(id==="s4"){ const ev=s4Evidence(S.s4.frames,S.s4.tiltFrames);
+    if(!ev.swap)m.push("AB&lt;AC 存帧");
+    if(!ev.pair)m.push("同 MH 对照帧（固定 AC，AB 分居 AC 两侧、MH 相同且不为 0；MH 取多大由你定）");
+    if(!ev.degenerate)m.push("AB=AC 退化存帧");
+    if(S.s4.tiltGuess==null)m.push("去平分实验先锁定首猜");
+    if(!ev.tilt)m.push("去平分对照帧（选一条线段与 MH 对照，过 A 直线转到平分线两侧各存一帧）");
+    if(!effDone("s4"))m.push("提交本阶段判断"); }
   if(id==="s5"){ if(!S.s5.frames.some(f=>f.inside))m.push("角内等距存帧");
     if(!S.s5.frames.some(f=>!f.inside))m.push("角外等距存帧");
     if(!effDone("s5"))m.push("提交位置判断"); }
@@ -488,7 +552,7 @@ function qCorrect(stage,qid){ const ans=(S[stage].ans||{})[qid];
 function progressHtml(id){
   const st=STAGES.find(s=>s.id===id), doneN=STAGES.filter(s=>effDone(s.id)).length;
   const miss=missing(id);
-  return '<div class="progress"><b>'+st.name+"</b>　全节进度 "+doneN+" / "+STAGES.length+
+  return '<div class="progress" id="progressBox"><b>'+st.name+"</b>　全节进度 "+doneN+" / "+STAGES.length+
     (effDone(id)?'　<span style="color:var(--good);font-weight:700">✓ 本阶段已完成</span>':
      (S.done[id]&&S.stale[id])?'　<span style="color:var(--warn);font-weight:700">◐ 历史已通过，当前稿待核验</span>':"")+
     '<div class="progressbar"><i style="width:'+Math.round(doneN/STAGES.length*100)+'%"></i></div>'+
@@ -497,7 +561,7 @@ function progressHtml(id){
     (S.assisted[id]?"<br>本阶段用过提示，已标记求助。":"")+"</div>";
 }
 function hintHtml(id){
-  const lv=S.hints[id]||0, max=HINTS[id].length;
+  const lv=S.hints[id]||0, max=hintMax(id);
   let h='<div class="inrow"><button class="btn" data-act="hint" data-stage="'+id+'">提示（已看 '+lv+" / "+max+"）</button></div>";
   for(let i=0;i<lv;i++) h+='<div class="feedback info show">提示 '+(i+1)+"："+HINTS[id][i]+"</div>";
   return h;
@@ -522,6 +586,24 @@ function svgHtml(id){
   const {A,B,C}=stageABC(id), g=compute(A,B,C);
   const HbMode=(id==="exitB");
   const H=HbMode?g.Hb:g.H;
+  if(id==="s4"&&S.s4.tilt){ /* 去平分条件：紫线为转离平分线的过 A 直线 */
+    const tc=tiltCompute(A,B,C,S.s4.tilt);
+    let t='<svg id="cv" viewBox="-7.6 -8.4 15.2 9.8" preserveAspectRatio="xMidYMid meet" role="img" aria-label="去平分条件图形">';
+    t+=line(A,V.add(A,V.mul(V.unit(V.sub(g.D,A)),9.5)),"stroke:var(--predict);stroke-width:0.045",true);
+    t+=line(A,V.add(A,V.mul(tc.dir,9.5)),"stroke:var(--target);stroke-width:0.07",true);
+    t+=line(A,B,"stroke:var(--orig);stroke-width:0.09");
+    t+=line(A,C,"stroke:var(--orig);stroke-width:0.09");
+    t+=line(B,C,"stroke:var(--orig);stroke-width:0.09");
+    t+=line(C,tc.E,"stroke:var(--predict);stroke-width:0.06",true);
+    t+=rightMark(tc.H,C,V.add(A,tc.dir));
+    t+=line(g.M,tc.H,"stroke:var(--curve);stroke-width:0.11");
+    const cmpSeg={BE:[B,tc.E],BC:[B,C],AC:[A,C],AB:[A,B]}[S.s4.cmp];
+    if(cmpSeg) t+=line(cmpSeg[0],cmpSeg[1],"stroke:var(--target);stroke-width:0.11");
+    t+=pt(A,"A","var(--orig)",false)+pt(B,"B","var(--orig)",true)+pt(C,"C","var(--orig)",true)+
+      pt(tc.E,"E","var(--target)",false)+pt(tc.H,"H","var(--curve)",false,0.3,-0.3)+
+      pt(g.M,"M","var(--curve)",false,0.3,0.62)+"</svg>";
+    return t;
+  }
   let s='<svg id="cv" viewBox="-7.6 -8.4 15.2 9.8" preserveAspectRatio="xMidYMid meet" role="img" aria-label="几何图形">';
   /* AD 所在直线（含延长部分） */
   const adFar=V.add(A,V.mul(V.unit(V.sub(g.D,A)),9.5));
@@ -609,9 +691,15 @@ function readoutHtml(id){
       return t+"</div>"; }
     return '<div class="readout">复测题面到期后显示。</div>';
   }
-  const mhLab=id==="exitB"?"MH′":"MH", mhVal=id==="exitB"?g.MHb:g.MH;
+  const mhLab=id==="exitB"?"MH′":"MH";
+  const tc=(id==="s4"&&S.s4.tilt)?tiltCompute(A,B,C,S.s4.tilt):null;
+  const mhVal=id==="exitB"?g.MHb:(tc?tc.MH:g.MH);
   let h='<div class="readout">AB = '+g.AB.toFixed(2)+"，AC = "+g.AC.toFixed(2)+
     (id==="s3"?"":"，"+mhLab+" = "+mhVal.toFixed(2));
+  if(tc){ h+="<br>过 A 直线已转离角平分线 "+Math.abs(S.s4.tilt)+"°（"+
+      (S.s4.tilt>0?"一侧":"另一侧")+"）。";
+    if(S.s4.cmp) h+="你选的对照线段 "+S.s4.cmp+" = "+tc.seg[S.s4.cmp].toFixed(2)+
+      "，MH 与 "+S.s4.cmp+" 的夹角 = "+tc.ang[S.s4.cmp].toFixed(1)+"°。"; }
   if(Math.abs(g.AB-g.AC)<=0.001) h+="<br>当前 AB = AC。";
   else h+="<br>"+(g.AB>g.AC?"当前 AB &gt; AC。":"当前 AB &lt; AC。");
   if(id==="s1"&&S.s1.firstGuess!=null){
@@ -624,6 +712,21 @@ function readoutHtml(id){
     h+="<br>P 到直线 AB 的距离 = "+e.d1.toFixed(2)+"，到直线 AC 的距离 = "+e.d2.toFixed(2)+
        "（垂线段长，不是到端点 A 的距离 "+e.toEndpointA.toFixed(2)+"）。"; }
   return h+"</div>";
+}
+function mhGraphHtml(){ /* 学生存帧逐点落图，系统不拟合、不连线代画 */
+  const fs=S.s4.frames; if(!fs.length) return "";
+  const yMax=Math.max(2,...fs.map(f=>f.MH))*1.15;
+  let s='<svg viewBox="0 0 320 175" style="width:100%;max-width:420px;height:auto" role="img" aria-label="帧点图">';
+  s+='<line x1="40" y1="150" x2="305" y2="150" style="stroke:var(--muted);stroke-width:1.5"/>';
+  s+='<line x1="40" y1="150" x2="40" y2="12" style="stroke:var(--muted);stroke-width:1.5"/>';
+  s+='<text x="292" y="168" font-size="13" style="fill:var(--muted)">AB</text>';
+  s+='<text x="8" y="20" font-size="13" style="fill:var(--muted)">MH</text>';
+  fs.forEach(f=>{ const x=40+(f.AB/11)*260, y=150-(f.MH/yMax)*125;
+    s+='<circle cx="'+x.toFixed(1)+'" cy="'+y.toFixed(1)+'" r="5" style="fill:var(--target)"/>'+
+      '<text x="'+(x+7).toFixed(1)+'" y="'+(y-6).toFixed(1)+'" font-size="11" style="fill:var(--muted)">'+
+      f.AB.toFixed(1)+","+f.MH.toFixed(2)+"</text>"; });
+  return '<div class="readout">把已存帧看成函数 MH = f(AB) 的点 (AB, MH)（固定 AC 时；只落点，不连线）：'+
+    s+"</div>";
 }
 function chipGroup(stage,key,label,opts,hLab){
   const sel=S[stage].sel[key];
@@ -728,14 +831,47 @@ function panelHtml(id){
     }
   }
   if(id==="s4"){
-    h+='<div class="task"><p>解除长短顺序：把 AB 调到小于 AC，观察 E 穿过 B 前后；再把 AB 调到与 AC 相等（靠近时自动吸附），看 H 与 M 的位置。</p></div>';
+    h+='<div class="task"><p>解除长短顺序：固定 C（AC 不变）只调 AB。把 AB 调到小于 AC，观察 E 穿过 B 前后；'+
+       '再找一个与它 MH 相同、AB 在 AC 另一侧的位置存帧（MH 取多大由你定）；最后把 AB 调到与 AC 相等（靠近时自动吸附），看 H 与 M 的位置。</p>'+
+       "<p>再解除平分条件：过 A 的直线转离角平分线后，哪些关系保留、哪些失效？先锁首猜，再自己对照。</p></div>";
     h+='<h3>AB 的长度</h3><input type="range" id="abSlider" min="3" max="11" step="0.05" value="'+S.s1.abLen+'">';
     h+=readoutHtml(id);
+    const ev4=s4Evidence(S.s4.frames,S.s4.tiltFrames);
+    h+='<div class="readout">对照证据：'+
+      (ev4.swap?"✓ AB&lt;AC 帧":"○ AB&lt;AC 帧")+"；"+
+      (ev4.pair?"✓ 同 MH 对照帧":"○ 同 MH 对照帧（固定 AC、AB 分居 AC 两侧）")+"；"+
+      (ev4.degenerate?"✓ AB=AC 退化帧":"○ AB=AC 退化帧")+"；"+
+      (ev4.tilt?"✓ 去平分两侧对照帧":"○ 去平分两侧对照帧")+"</div>";
     h+='<div class="inrow"><button class="btn primary" data-act="frame-s4">保存当前一帧</button></div>'+frameBtns("s4");
     if(S.s4.frames.length) h+='<div class="readout">已存帧：'+S.s4.frames.map(f=>
       "AB="+f.AB.toFixed(2)+"、AC="+f.AC.toFixed(2)+"、MH="+f.MH.toFixed(2)).join("；")+"</div>";
+    h+=mhGraphHtml();
     h+=qHtml("s4","swapFormula","AB &lt; AC 时，MH = ？");
     h+=qHtml("s4","degenerate","AB = AC 时，结论怎样？");
+    h+=qHtml("s4","mhMin","固定 AC、AB 变化时，MH 的最小值怎样？");
+    h+=qHtml("s4","mhTwoSol","固定 AC，若 MH = k 且 0 &lt; 2k &lt; AC，AB 的可能值怎样？");
+    h+="<h3>去平分条件实验</h3>"+
+      '<div class="task"><p>过 A 的直线 ℓ 转离角平分线，H 仍为 C 在 ℓ 上的垂足，E 仍使 H 为 CE 的中点，M 仍为 BC 中点。</p></div>';
+    if(S.s4.tiltGuess==null){
+      h+="<h3>首猜：转离平分线后，哪些关系保留？（锁定后不能改，结论在最后另行提交）</h3>";
+      shuffledOpts("tiltInvariant").forEach((o,i)=>{
+        h+='<button class="opt'+(S.s4.tiltGuessPick===i?" sel":"")+'" data-act="tilt-guess-pick" data-i="'+i+'">'+"ABCD"[i]+". "+o.text+"</button>"; });
+      h+='<div class="inrow"><button class="btn primary" data-act="tilt-guess-lock">锁定首猜</button></div>';
+    }else{
+      h+='<div class="readout">首猜已锁定：'+shuffledOpts("tiltInvariant")[S.s4.tiltGuess].text+"</div>";
+      h+="<h3>选一条线段与 MH 对照（长度与夹角见读数栏）</h3><div class=\"inrow\">"+
+        ["BC","AB","BE","AC"].map(x=>'<button class="chip'+(S.s4.cmp===x?" sel":"")+
+          '" data-act="tilt-cmp" data-val="'+x+'">'+x+"</button>").join("")+"</div>";
+      h+='<h3>过 A 直线转离角平分线的角度（0° 即平分线，正负为两侧）</h3>'+
+        '<input type="range" id="tiltSlider" min="-18" max="18" step="1" value="'+S.s4.tilt+'">';
+      h+='<div class="inrow"><button class="btn primary" data-act="frame-tilt">保存去平分一帧</button>'+
+        '<button class="btn" data-act="tilt-frame-del"'+(S.s4.tiltFrames.length?"":" disabled")+'>删除最后一帧</button>'+
+        '<button class="btn" data-act="tilt-frame-clear"'+(S.s4.tiltFrames.length?"":" disabled")+">清空去平分帧（共 "+
+        S.s4.tiltFrames.length+" 帧）</button></div>";
+      if(S.s4.tiltFrames.length) h+='<div class="readout">去平分已存帧：'+S.s4.tiltFrames.map(f=>
+        f.tilt+"°、对照 "+f.cmp+"、MH="+f.MH.toFixed(2)).join("；")+"</div>";
+      h+=qHtml("s4","tiltInvariant","结论：转离平分线后，哪些关系保留？");
+    }
     h+='<div class="inrow"><button class="btn primary" data-act="submit-s4">提交判断</button></div>';
   }
   if(id==="s5"){
@@ -819,7 +955,7 @@ function panelHtml(id){
   return h;
 }
 function testUsedCount(){
-  try{ const arr=JSON.parse(localStorage.getItem("geo02-test-log-v1")||"[]");
+  try{ const arr=JSON.parse(localStorage.getItem(LOGKEY)||"[]");
     return arr.filter(e=>e.act==="enter-test").length; }catch(e){ return 0; }
 }
 function notesHtml(){
@@ -837,30 +973,40 @@ function notesHtml(){
   if(S.exitB.predictLocked) lines.push("出口 B 预测："+shuffledOpts("exitBPredict")[S.exitB.predict].text+
     (effDone("exitB")?"；实际结论 MH′ ∥ AC，预测"+
       (shuffledOpts("exitBPredict")[S.exitB.predict].orig===QUESTIONS.exitBPredict.correct?"成立":"不成立"):""));
+  if(S.s4.frames.length||S.s4.tiltFrames.length){ const ev=s4Evidence(S.s4.frames,S.s4.tiltFrames);
+    lines.push("阶段四证据：交换/同 MH 对照/退化/去平分两侧 "+
+      [ev.swap,ev.pair,ev.degenerate,ev.tilt].map(x=>x?"✓":"○").join("/")+
+      (S.s4.tiltGuess!=null?"；去平分首猜："+shuffledOpts("tiltInvariant")[S.s4.tiltGuess].text:"")+
+      (effDone("s4")?"；MH = f(AB) = |AB − AC| / 2 为绝对值函数，顶点在 AB = AC":"")); }
   if(S.rt.d1Frame) lines.push("D+1 证据：角外等距帧两距离均为 "+S.rt.d1Frame.d1.toFixed(2)+"，两垂线已作");
   if(S.rt.perpAB||S.rt.perpAC||S.rt.height) lines.push("D+7 证据：垂线 DE "+(S.rt.perpAB?"✓":"○")+
     "、DF "+(S.rt.perpAC?"✓":"○")+"、高 AG "+(S.rt.height?"✓":"○")+"，自选面积 △"+(S.rt.triSel.join("、△")||"未选"));
   if(S.rtDue1) lines.push("复测到期：D+1 "+S.rtDue1+"，D+7 "+S.rtDue7);
   lines.push("测试模式进入次数 testUsed = "+testUsedCount());
-  lines.push("构建 geo02-20261226-r3");
+  lines.push("构建 "+BUILD+(SANDBOX?"（隔离档案）":""));
   return lines.join("<br>");
 }
-function render(keepScroll){
-  const y=window.scrollY;
-  const cur=STAGES.find(s=>s.id===S.cur);
-  $("#notesBtn").disabled=exitLocked(); $("#exportBtn").disabled=exitLocked();
-  $("#testBtn").classList.toggle("hidden",!(parentRevealed||S.test));
-  $("#testBtn").textContent=S.test?"退出测试模式":"测试模式";
-  $("#nav").innerHTML=STAGES.map(st=>{
+function navHtml(){
+  return STAGES.map(st=>{
     const locked=stageLocked(st.id);
     return '<button data-act="nav" data-id="'+st.id+'" class="'+(st.id===S.cur?"cur":"")+
       (locked?" locked":"")+'" aria-disabled="'+(!!locked)+'">'+st.name+
       (effDone(st.id)?' <span class="st">✓</span>':
        (S.done[st.id]&&S.stale[st.id])?' <span class="st" style="color:var(--warn)">◐</span>':"")+"</button>"; }).join("");
+}
+function render(keepScroll){
+  const y=window.scrollY;
+  const cur=STAGES.find(s=>s.id===S.cur);
+  $("#buildTag").textContent="构建 "+BUILD+(SANDBOX?"（隔离档案）":"");
+  $("#notesBtn").disabled=exitLocked(); $("#exportBtn").disabled=exitLocked();
+  $("#testBtn").classList.toggle("hidden",!(parentRevealed||S.test));
+  $("#testBtn").textContent=S.test?"退出测试模式":"测试模式";
+  $("#nav").innerHTML=navHtml();
   $("#main").innerHTML=svgHtml(S.cur);
   $("#caption").textContent=(S.test&&cur&&cur.exit)?"测试模式：正式题面已遮蔽。":
     S.cur==="s5"?"拖 P，或点按图面任意位置把 P 移到那里；两条虚线是 P 到两直线的垂线段。先自己找等距位置，存帧尝试后开放吸附对照。":
     S.cur==="rt"?"复测作图：D+1 拖 P 到角外等距处；D+7 用面板按钮作垂线与高。":
+    (S.cur==="s4"&&S.s4.tilt)?"紫虚线是转离角平分线的过 A 直线，灰虚线是角平分线；H 为 C 在紫线上的垂足，E 使 H 为 CE 中点，紫实线是你选的对照线段。":
     "B 沿射线 AB 拖动，C 自由拖动（锁 AC 时拖 C 只改角度）；H、D、M 按约束重算。H 在直线 AD 上，可能落在在线段 AD 之外。";
   $("#panel").innerHTML=panelHtml(S.cur);
   $("#notesCard").classList.toggle("hidden",!S.notesOpen||exitLocked());
@@ -869,12 +1015,14 @@ function render(keepScroll){
   if(keepScroll) window.scrollTo(0,y);
 }
 function bindSlider(){
-  const sl=$("#abSlider"); if(!sl) return;
-  sl.addEventListener("input",()=>{
+  const sl=$("#abSlider");
+  if(sl) sl.addEventListener("input",()=>{
     let v=Number(sl.value); const {A,C}=mainABC(); const AC=V.dist(A,C);
     if(Math.abs(v-AC)<0.12) v=AC; /* 吸附到相等，便于观察退化 */
     S.s1.abLen=v; save(); render(true);
   });
+  const ts=$("#tiltSlider");
+  if(ts) ts.addEventListener("input",()=>{ S.s4.tilt=Number(ts.value); save(); render(true); });
 }
 function svgPoint(evt){
   const svg=$("#cv"); if(!svg) return [0,0];
@@ -953,6 +1101,11 @@ function pointsMap(stage){
   const {A,B,C}=stageABC(stage), g=compute(A,B,C);
   return {A,B,C,D:g.D,H:stage==="exitB"?g.Hb:g.H,M:g.M,g};
 }
+function revokeProof(stage){ /* 换构造对象：撤销依赖原对应关系的证明与中点确认，
+  保留无关的测量帧与首猜 */
+  if(stage==="s2"){ S.s3.proof=[]; S.s3.identified=false; S.s3.idH=[]; S.s3.idM=[]; }
+  if(stage==="exitB"){ S.exitB.proof=[]; }
+}
 function doConstruct(stage){
   const st=S[stage], sel=st.sel, P=pointsMap(stage);
   let E=null, desc="";
@@ -976,6 +1129,7 @@ function doConstruct(stage){
   st.hist.push({E:st.E,spec:st.spec,links:st.links.slice()});
   st.E=E; st.spec={method:st.method,sel:Object.assign({},sel)};
   if(stage==="s2"&&!st.firstDesc) st.firstDesc=desc;
+  revokeProof(stage);
   markStale(stage); if(stage==="s2") markStale("s3");
   if(stage==="exitB"){ st.identified=false; st.idH=[]; st.idM=[]; }
   recordAttempt(stage,JSON.stringify([st.method,sel,E.map(x=>x.toFixed(3))]));
@@ -1008,10 +1162,16 @@ document.addEventListener("click",e=>{
       S.exitB.identified=false; S.exitB.idH=[]; S.exitB.idM=[]; }
     if(id==="rt"){ S.rt.bd=""; S.rt.dc=""; S.rt.ratioA=""; S.rt.ratioB="";
       S.rt.ratioC=""; S.rt.ratioD=""; S.rt.triSel=[];
-      S.rt.perpAB=false; S.rt.perpAC=false; S.rt.height=false; }
+      S.rt.perpAB=false; S.rt.perpAC=false; S.rt.height=false;
+      if(!S.rt.d1Done){ S.rt.d1Frame=null; S.rt.perpShown=false; } }
     S.cur="s5"; setFb("info","已放弃本次出口/复测，草稿已清除，返回学习。"); save(); render(false); return; }
-  if(act==="toggle-notes"){ S.notesOpen=!S.notesOpen; save(); render(true); return; }
-  if(act==="export"){ const out=Object.assign({},S,{testUsed:testUsedCount(),build:"geo02-20261226-r3"});
+  if(act==="toggle-notes"){ if(exitLocked()){
+      setFb("info","导航已锁定：出口/复测进行中不能看手记。完成本页，或点面板顶部「放弃本次，返回学习」。");
+      render(true); return; }
+    S.notesOpen=!S.notesOpen; save(); render(true); return; }
+  if(act==="export"){ if(exitLocked()){ setFb("info","导航已锁定：出口/复测进行中不能导出。完成本页，或点面板顶部「放弃本次，返回学习」。"); render(true); return; }
+    const out=Object.assign({},S,{testUsed:testUsedCount(),build:BUILD,
+      archive:SANDBOX?"sandbox":"formal",testMode:!!S.test});
     const blob=new Blob([JSON.stringify(out,null,2)],{type:"application/json"});
     const a=document.createElement("a"); a.href=URL.createObjectURL(blob);
     a.download="geo02-record.json"; a.click(); setTimeout(()=>URL.revokeObjectURL(a.href),2000); return; }
@@ -1082,29 +1242,54 @@ document.addEventListener("click",e=>{
   if(act==="construct"){ doConstruct(stage); return; }
   if(act==="undo-construct"){ const st=S[stage], prev=st.hist.pop();
     if(prev){ st.E=prev.E; st.spec=prev.spec||null; st.links=prev.links;
-      markStale(stage); if(stage==="s2"){ markStale("s3");
-        if(!st.E){ S.s3.identified=false; S.s3.idH=[]; S.s3.idM=[]; } }
-      if(stage==="exitB"&&!st.E){ st.identified=false; st.idH=[]; st.idM=[]; }
-      setFb("info","已撤销上一步构造，当前稿待重新核验。"); }
+      revokeProof(stage);
+      markStale(stage); if(stage==="s2") markStale("s3");
+      if(stage==="exitB"){ st.identified=false; st.idH=[]; st.idM=[]; }
+      setFb("info","已撤销上一步构造，依赖原构造的证明已撤销，当前稿待重新核验。"); }
     else setFb("info","没有可撤销的构造。");
     save(); render(true); return; }
   if(act==="clear-construct"){ const st=S[stage];
     st.hist.push({E:st.E,spec:st.spec,links:st.links.slice()}); st.E=null; st.spec=null; st.links=[];
     if(st.proof) st.proof=[];
+    revokeProof(stage);
     markStale(stage);
-    if(stage==="s2"){ markStale("s3"); S.s3.identified=false; S.s3.idH=[]; S.s3.idM=[]; }
+    if(stage==="s2") markStale("s3");
     if(stage==="exitB"){ st.identified=false; st.idH=[]; st.idM=[]; }
     setFb("info","候选点已清除：历史通过作品保留，当前稿待重新核验，不能用旧选项直接重建通过。");
     save(); render(true); return; }
   if(act==="hint"){ const id=stage, lv=S.hints[id]||0;
     const since=(S.attempts[id]||0)-(S.hintAttemptBase[id]||0);
-    const gate=hintGate(since,lv,HINTS[id].length);
+    const gate=hintGate(since,lv,hintMax(id));
     if(!gate.ok){ setFb("info",gate.reason+"。"); render(true); return; }
     S.hints[id]=gate.level; S.hintAttemptBase[id]=S.attempts[id]||0;
-    if(STAGES.find(s=>s.id===id).exit) S.assisted[id]=true;
+    S.assisted[id]=true; /* 提示后作品单列求助 */
     save(); render(true); return; }
+  if(act==="tilt-guess-pick"){ S.s4.tiltGuessPick=Number(b.dataset.i); save(); render(true); return; }
+  if(act==="tilt-guess-lock"){ if(S.s4.tiltGuessPick==null){
+      setFb("bad","先选一个首猜，再锁定。"); render(true); return; }
+    S.s4.tiltGuess=S.s4.tiltGuessPick; recordAttempt("s4","tiltGuess"+S.s4.tiltGuess);
+    setFb("info","首猜已锁定。选一条线段与 MH 对照，把过 A 直线转到平分线两侧各存一帧。");
+    save(); render(true); return; }
+  if(act==="tilt-cmp"){ S.s4.cmp=b.dataset.val; save(); render(true); return; }
+  if(act==="frame-tilt"){ const {A,B,C}=mainABC(), tc=tiltCompute(A,B,C,S.s4.tilt);
+    if(S.s4.tiltGuess==null){ setFb("bad","先锁定首猜，再存去平分帧。"); render(true); return; }
+    if(!S.s4.cmp){ setFb("bad","先选一条线段与 MH 对照，再存帧。"); render(true); return; }
+    if(Math.abs(S.s4.tilt)<4){ setFb("bad","转离角度太小，看不出差别；把过 A 直线再转大一点再存帧。");
+      render(true); return; }
+    const f={tilt:S.s4.tilt,cmp:S.s4.cmp,MH:tc.MH,BE:tc.BE,angBE:tc.ang.BE,
+      cmpLen:tc.seg[S.s4.cmp],cmpAng:tc.ang[S.s4.cmp]};
+    S.s4.tiltFrames.push(f); recordAttempt("s4",JSON.stringify(f));
+    setFb("good","已存去平分帧：转离 "+Math.abs(f.tilt)+"°，MH="+f.MH.toFixed(2)+"，对照 "+f.cmp+"="+
+      f.cmpLen.toFixed(2)+"，夹角 "+f.cmpAng.toFixed(1)+"°。");
+    save(); render(true); return; }
+  if(act==="tilt-frame-del"){ S.s4.tiltFrames.pop(); markStale("s4");
+    setFb("info","已删除最后一帧去平分帧，还剩 "+S.s4.tiltFrames.length+" 帧。"); save(); render(true); return; }
+  if(act==="tilt-frame-clear"){ S.s4.tiltFrames=[]; markStale("s4");
+    setFb("info","已清空去平分帧，可重新存帧。"); save(); render(true); return; }
   if(act==="frame-s1"||act==="frame-s4"){
     const id=act==="frame-s1"?"s1":"s4", {A,B,C}=mainABC(), g=compute(A,B,C);
+    if(id==="s4"&&S.s4.tilt){ setFb("bad","当前是去平分对照图。先把转离角度调回 0°（平分线），再存交换/退化帧；去平分帧用下面的按钮存。");
+      render(true); return; }
     if(id==="s1"&&S.s1.firstGuess==null&&!S.s1.frames.length){
       setFb("bad","先锁定首猜，再存帧验证它。"); render(true); return; }
     const ang=Math.acos(Math.max(-1,Math.min(1,
@@ -1205,9 +1390,14 @@ document.addEventListener("click",e=>{
   if(act==="submit-s4"){
     const miss=missing("s4").filter(x=>x.indexOf("提交")<0);
     if(miss.length){ setFb("bad","还差："+miss.join("；")+"。"); render(true); return; }
-    submitQuestions("s4",["swapFormula","degenerate"],()=>{
+    submitQuestions("s4",["swapFormula","degenerate","mhMin","mhTwoSol","tiltInvariant"],()=>{
       S.done.s4=true; delete S.stale.s4; delete S.lastError.s4;
-      setFb("good","成立：AB&lt;AC 时 E 越过 B，MH = (AC − AB)/2 仍与 AB 平行；AB=AC 时 H 与 M 重合、MH=0，直线 MH 不确定，不标平行。合起来 MH = |AB − AC| / 2。");
+      const guessOk=shuffledOpts("tiltInvariant")[S.s4.tiltGuess].orig===
+        QUESTIONS.tiltInvariant.correct;
+      setFb("good","成立：AB&lt;AC 时 E 越过 B，MH = (AC − AB)/2 仍与 AB 平行；AB=AC 时 H 与 M 重合、MH=0，"+
+        "直线 MH 不确定，不标平行。固定 AC 时 MH = f(AB) = |AB − AC| / 2 是绝对值函数，顶点在 AB = AC（最小值 0），"+
+        "同一 MH（不为 0）对应 AB 在 AC 两侧两解。去平分条件后 MH = BE / 2 且 MH ∥ BE 保留，MH ∥ AB 一般失效。"+
+        (guessOk?"你的去平分首猜成立。":"去平分首猜与对照帧不符，结论已修正——差异保留在手记里。"));
       save(); render(true); }); return; }
   if(act==="submit-s5"){
     const miss=missing("s5").filter(x=>x.indexOf("提交")<0);
@@ -1307,12 +1497,15 @@ document.addEventListener("click",e=>{
     else setFb("good","D+1 已通过（角外等距点与两垂线已作）；D+7 到 "+S.rtDue7+" 再做，未到期不能提前提交。");
     save(); render(true); return; }
 });
-/* 数字框编辑后当前稿待核验（不重渲染，保住焦点；下一次交互时进度更新） */
+/* 数字框编辑后当前稿待核验：即时撤勾（只更新导航/进度/手记，保住输入焦点） */
 document.addEventListener("input",e=>{
   const map={exitAMh:"exitA",s3Be:"s3",rtBd:"rt",rtDc:"rt",
     rtRatioA:"rt",rtRatioB:"rt",rtRatioC:"rt",rtRatioD:"rt"};
   const st=map[e.target&&e.target.id];
-  if(st){ markStale(st); save(); }
+  if(st){ const was=effDone(st); markStale(st); save();
+    if(was&&!effDone(st)){ $("#nav").innerHTML=navHtml();
+      const pb=$("#progressBox"); if(pb&&S.cur===st) pb.outerHTML=progressHtml(st);
+      if(S.notesOpen) $("#notes").innerHTML=notesHtml(); } }
 });
 /* 长按标题 2 秒揭示测试模式（家长入口） */
 (function(){ let timer=null; const el=$("#crumb");
@@ -1324,7 +1517,7 @@ document.addEventListener("input",e=>{
 window.__geo02={compute,judgeE,judgeEb,equidistant,areaBD,QUESTIONS,shuffledOpts,correctPos,
   dateGate,addDaysStr,hintGate,reflectPoint,lineIntersect,projOnLine,distToLine,
   sincereSubmit,valueJudge,proofJudge,parseNum,ratioJudge,routeOf,midIdJudge,s1Evidence,
-  beExpected,proofSet,BUILD:"geo02-20261226-r3",state:()=>S};
+  beExpected,proofSet,tiltCompute,s4Evidence,BUILD,SANDBOX,KEY,state:()=>S};
 render(false);
 </script>
 </body>

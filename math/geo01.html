@@ -106,12 +106,18 @@ html,body{overflow-anchor:none}
 </div>
 <script>
 "use strict";
-const BUILD="geo01-20261226-r4";
+const BUILD="geo01-20261228-r5";
+const SANDBOX=/[?&]archive=sandbox(&|$)/.test(location.search);
+const KEY=SANDBOX?"geo01-v1-sandbox":"geo01-v1";
+const LOGKEY=SANDBOX?"geo01-test-log-sandbox":"geo01-test-log";
+const USEDKEY=SANDBOX?"geo01-test-used-v1-sandbox":"geo01-test-used-v1";
+const COPY_START=[6,1];
+function testUsedCount(){ try{return Number(localStorage.getItem(USEDKEY)||0);}catch(e){return 0;} }
 const $=s=>document.querySelector(s);
 /* 几何模型：判关系不判操作顺序；教师验算不进学生端。 */
 const EXPS=[
  {id:"q1",name:"实验一 三条线段怎样比较",steps:["留下判断或首条构造","构造并解释严格不等式"]},
- {id:"q2",name:"实验二 差与边界",steps:["差的限制","共线边界两帧","破坏中点条件副本"]},
+ {id:"q2",name:"实验二 差与边界",steps:["差的限制","共线边界两帧","破坏中点条件副本三帧","去条件后的保留界与可达范围"]},
  {id:"q3",name:"加深 差与和的设计",steps:["造出表示差的线段","造出表示和的线段"]},
  {id:"q4",name:"出口 重建与反构",steps:["出口A 清空重建","出口B 判断与反构"]},
  {id:"rt",name:"延迟复测",steps:["隔日复测","隔周复测","陌生图迁移"]}];
@@ -122,8 +128,9 @@ function fresh(){ return {cur:"q1",test:false,notesOpen:false,hints:{},hintTexts
   main:Object.assign(makeScene([-2,5],[-5,0],[5,0]),
     {guess:"",guessLocked:false,firstGuess:"",expl:{},note:"",pendingReview:false,routeName:""}),
   q2:{diff:"",diffReason:"",absReason:"",frames:{between:false,outside:false},
-    eqBetween:"",eqOutside:"",copyOpen:false,copyA:[3,4],copyMoved:false,copyJudge:"",copyReason:"",
-    copyPredict:"",copyPredictLocked:false,copyEvidence:{low:null,up:null}},
+    eqBetween:"",eqOutside:"",copyOpen:false,copyA:COPY_START.slice(),copyMoved:false,copyJudge:"",copyReason:"",
+    copyPredict:"",copyPredictLocked:false,copyEvidence:{low:null,up:null,base:null},
+    invBound:"",invBasis:"",reach:""},
   q3:{stage:0,placedF:false,placedG:false,fVariant:"",gVariant:"",fTarget:"",gTarget:"",fWhat:"",fProof:"",gWhat:"",gProof:""},
   q4:{stage:0,scene:makeScene([2.5,4.5],[-5.5,-0.5],[4.5,-1]),expl:{},hintFor:"",
     bJudge:{"1":"","4":"","6":""},bReason:{"1":"","4":"","6":""},bLocked:false,
@@ -133,7 +140,7 @@ function fresh(){ return {cur:"q1",test:false,notesOpen:false,hints:{},hintTexts
     strange:{judge2:"",judge6:"",reason:"",tri:"",diag:"",low:"",up:"",
       locked:false,route:"xo",Xplaced:false,P:null,Q:null}}}; }
 let S=fresh(); let snapshot=null; let snapshotFormal=null; let testSessionId=null;
-try{ const raw=localStorage.getItem("geo01-v1"); if(raw){ const p=JSON.parse(raw);
+try{ const raw=localStorage.getItem(KEY); if(raw){ const p=JSON.parse(raw);
   if(p&&p.main){ const f=fresh(); S=Object.assign(f,p);
     ["main","q2","q3","q4","rt"].forEach(k=>{ S[k]=Object.assign(fresh()[k],p[k]||{}); });
     S.q4.scene=Object.assign(makeScene([2.5,4.5],[-5.5,-0.5],[4.5,-1]),(p.q4||{}).scene||{});
@@ -144,7 +151,16 @@ try{ const raw=localStorage.getItem("geo01-v1"); if(raw){ const p=JSON.parse(raw
     /* R2-01：旧档退化失败图（λ≤0）只撤隔周子任务完成标记 */
     if(S.stepsDone["rt:1"]&&S.rt.d7.failD&&d7Lambda(S.rt.d7.failD)<=0){
       delete S.stepsDone["rt:1"]; delete S.done.rt; S.rt.stage=1; }
+    S.q2.copyEvidence=Object.assign({low:null,up:null,base:null},(p.q2||{}).copyEvidence||{});
     S.done=p.done||{}; S.stepsDone=p.stepsDone||{}; S.hints=p.hints||{};
+    /* 新证据要求（副本基准帧/保留界）：无证据的完成勾标待核验，
+       历史完成与 rtDue1/rtDue7 到期日原样保留、不重置 */
+    if(S.stepsDone["q2:2"]&&!S.q2.copyEvidence.base){
+      delete S.stepsDone["q2:2"]; delete S.done.q2; }
+    if(S.done.q2&&!S.stepsDone["q2:3"]) delete S.done.q2;
+    if(!S.q2.copyPredictLocked&&!S.q2.copyMoved
+      &&!S.q2.copyEvidence.low&&!S.q2.copyEvidence.up&&!S.q2.copyEvidence.base)
+      S.q2.copyA=COPY_START.slice();
     S.hintTexts=p.hintTexts||{}; S.log=p.log||[];
     S.histDone=Object.assign({},p.done||{},p.histDone||{});
     /* 旧档缺新证据：保留历史完成，当前步标待补验，不冒充已验 */
@@ -153,11 +169,11 @@ try{ const raw=localStorage.getItem("geo01-v1"); if(raw){ const p=JSON.parse(raw
       if(S.stepsDone["q2:2"]&&!(ev&&ev.low&&ev.up)){ delete S.stepsDone["q2:2"]; delete S.done.q2; }
       if(S.stepsDone["q4:1"]&&!(p.q4||{}).bLocked){ delete S.stepsDone["q4:1"]; delete S.done.q4; }
       if(S.stepsDone["rt:1"]&&!S.stepsDone["rt:2"]){ delete S.done.rt; if(S.rt.stage<2) S.rt.stage=2; }
-      if(S.q2.copyA&&Math.abs(S.q2.copyA[0]-2)<1e-9&&Math.abs(S.q2.copyA[1]-0.1)<1e-9&&!S.q2.copyPredictLocked)
-        S.q2.copyA=[3,4];
+      if(S.q2.copyA&&!S.q2.copyPredictLocked&&!S.q2.copyMoved)
+        S.q2.copyA=COPY_START.slice();
     }
     S.build=BUILD; } } }catch(e){}
-function save(){ if(!S.test){ try{ localStorage.setItem("geo01-v1",JSON.stringify(S)); }catch(e){} } }
+function save(){ if(!S.test){ try{ localStorage.setItem(KEY,JSON.stringify(S)); }catch(e){} } }
 function esc(s){ return String(s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;"); }
 function fmt(n){ return String(Math.round(n*100)/100).replace("-","−"); }
 let FB={cls:"",txt:""};
@@ -208,14 +224,14 @@ function testMasked(kind){ if(!S.test) return false;
   if(kind==="rt") return S.rt.stage>snapshotFormal.rtStage;
   return false; }
 function saveTestTrace(final){ if(!S.test) return;
-  try{ const raw=localStorage.getItem("geo01-test-log");
+  try{ const raw=localStorage.getItem(LOGKEY);
     let arr=raw?JSON.parse(raw):[]; if(!Array.isArray(arr)) arr=[];
     const rec={test:true,session:testSessionId,build:BUILD,final:!!final,
       endedAt:Date.now(),cur:S.cur,done:S.done,stepsDone:S.stepsDone,
       log:(S.log||[]).filter(x=>x.test)};
     const i=arr.findIndex(r=>r.session===testSessionId);
     if(i>=0) arr[i]=rec; else arr.push(rec);
-    localStorage.setItem("geo01-test-log",JSON.stringify(arr.slice(-20))); }catch(e){} }
+    localStorage.setItem(LOGKEY,JSON.stringify(arr.slice(-20))); }catch(e){} }
 function exitLocked(){
   if(S.cur==="q4") return !S.done.q4&&!testMasked("q4");
   if(S.cur==="rt") return !S.done.rt&&!!S.done.q4&&rtDueNow()&&!testMasked("rt");
@@ -245,6 +261,7 @@ function attemptKeysFor(act){
   if(act==="q2-check") return ["q2"];
   if(act==="q2-eq-check") return ["q2eq"];
   if(act==="q2-copy-check") return ["q2copy"];
+  if(act==="q2-inv-check") return ["q2inv"];
   if(act==="q3-check") return ["q3"];
   if(act==="q4a-check") return ["q4a"];
   if(act==="q4b-check"||act==="q4b-judge-check") return ["q4b"];
@@ -266,7 +283,9 @@ function relevantSig(key){
   if(key==="q2eq") return [S.q2.frames.between,S.q2.frames.outside,S.q2.eqBetween,S.q2.eqOutside].join("|");
   if(key==="q2copy") return [S.q2.copyPredict,S.q2.copyJudge,S.q2.copyReason,
     S.q2.copyA.map(v=>Math.round(v*20)/20).join(","),
-    !!(S.q2.copyEvidence&&S.q2.copyEvidence.low),!!(S.q2.copyEvidence&&S.q2.copyEvidence.up)].join("|");
+    !!(S.q2.copyEvidence&&S.q2.copyEvidence.low),!!(S.q2.copyEvidence&&S.q2.copyEvidence.up),
+    !!(S.q2.copyEvidence&&S.q2.copyEvidence.base)].join("|");
+  if(key==="q2inv") return [S.q2.invBound,S.q2.invBasis,S.q2.reach].join("|");
   if(key==="q3") return JSON.stringify(S.q3);
   if(key==="q4a") return [routeSig(S.q4.scene),JSON.stringify(S.q4.expl)].join("|");
   if(key==="q4b") return [JSON.stringify(S.q4.bJudge),JSON.stringify(S.q4.bReason),S.q4.bLocked,
@@ -288,6 +307,7 @@ function isEmptyAttempt(act){
   if(act==="q4b-check"||act==="q4b-judge-check")
     return !Object.values(S.q4.bJudge).some(Boolean)&&!S.q4.bB;
   if(act==="q2-copy-check") return !S.q2.copyJudge&&!S.q2.copyReason;
+  if(act==="q2-inv-check") return !S.q2.invBound&&!S.q2.invBasis&&!S.q2.reach;
   if(act==="q3-check") return !S.q3.placedF&&!S.q3.placedG&&!S.q3.fWhat&&!S.q3.gWhat;
   if(act==="rt2-check"||act==="rt2-lock") return !S.rt.strange.judge2&&!S.rt.strange.judge6&&!S.rt.strange.tri&&!S.rt.strange.P;
   return panelEmpty(); }
@@ -318,9 +338,12 @@ const HINTS={
  q2eq:["共线时先分清 A 在 B、C 之间还是在线段 BC 外，两种位置取等的界不同。",
      "对照你记录的两帧读数，2AD 分别等于哪个量。",
      "非退化时两界严格；退化时恰有一界取等（A 与 B 或 C 重合除外）。"],
- q2copy:["先在两界都成立的位置预测，再分别找让每个严格不等号失效的图。",
+ q2copy:["先锁预测，再亲手拖出三帧：两界都成立、下界失效、上界失效，任意顺序保存。",
      "分别比较 |AB−AC| 与 2AD、2AD 与 AB+AC，哪一个严格不等号先失效？",
-     "两个方向分别保存；恰好相等也算对应严格不等式失效。"],
+     "两个失效方向分别保存；恰好相等也算对应严格不等式失效。"],
+ q2inv:["D 把 BC 分成 1:2，AD 是 AB、AC 两个向量的加权平均，权重跟对边走。",
+     "先写向量式，再对它用三边关系；长度本身不能直接加权相加。",
+     "端点对应共线退化；区间内部每个值在 BC 两侧各有一图。"],
  q3:["先决定你要造的线段表示差还是和，再想它由哪两个已知长度相减或相加得到。",
      "造出一条线段后，先指出它是哪条，再说它表示什么。",
      "造出和或差只是把量变成一条线段，还没有和 2AD 发生关系。"],
@@ -630,8 +653,9 @@ function copySVG(){ const tr=transformFor(),B=[0,0],C=[6,0],D=[2,0],A=S.q2.copyA
   let s='<rect x="0" y="0" width="'+VW+'" height="'+VH+'" style="fill:var(--card2)" data-canvas="1"/>';
   s+=segSVG(P(A),P(B),"var(--orig)",3.5)+segSVG(P(B),P(C),"var(--orig)",3.5)
     +segSVG(P(C),P(A),"var(--orig)",3.5)+segSVG(P(A),P(D),"var(--accent)",3);
-  s+=lenLabel(P(A),P(B),"AB="+fmt(dist(A,B)))+lenLabel(P(A),P(C),"AC="+fmt(dist(A,C)))
-    +lenLabel(P(A),P(D),"AD="+fmt(dist(A,D)));
+  if(S.q2.copyPredictLocked)
+    s+=lenLabel(P(A),P(B),"AB="+fmt(dist(A,B)))+lenLabel(P(A),P(C),"AC="+fmt(dist(A,C)))
+      +lenLabel(P(A),P(D),"AD="+fmt(dist(A,D)));
   s+=ptSVG(P(A),"A",{hit:true})+ptSVG(P(B),"B",{})+ptSVG(P(C),"C",{})
     +ptSVG(P(D),"D",{color:"var(--accent)",r:6});
   s+='<text x="24" y="40" font-size="17" font-weight="700" style="fill:var(--warn)">'
@@ -795,6 +819,9 @@ function panelQ1(){ const q=S.main,route=routeOf(q);
     +'三角形已退化，普通证明暂停。把 A 拖离直线 BC 再继续；共线情形在实验二专门研究。'
     +((histDoneOf("q1")||currentComplete("q1"))
       ?'<b>历史已通过；当前边界图仅观察，不撤销已完成记录。</b>':"")+'</div>';
+  if(histDoneOf("q1"))
+    h+='<div class="inrow"><button class="btn" data-act="q1-redo-route">'
+      +'完成态重做：清空辅助对象，换一条路线重建（历史完成与复测到期日不变）</button></div>';
   h+='<h3>首稿判断（先猜，后验证；首猜保留）</h3>'
    +chipGroup("main.guess",q.guess,[["le","我猜可能出现 AB+AC ≤ 2AD"],
      ["gt","我猜总是 AB+AC &gt; 2AD"],["unsure","还不确定，先画画看"]])
@@ -847,32 +874,61 @@ function panelQ2(){ const q=S.q2,route=routeOf(S.main);
   +'<div class="inrow"><button class="btn primary" data-act="q2-eq-check">提交边界判断核对</button></div>'
   +'<h3>破坏条件副本：D 改为三等分点</h3>'
   +'<div class="sub">在副本里 D 不再是中点（BD=2，DC=4），主图与原证据不受影响。'
-  +'副本从原结论仍成立的位置开始：先预测，再亲手造出让两个严格不等号分别失效的两张图，任意顺序保存。</div>'
+  +'先锁预测（预测前不看读数），再亲手拖出三帧：两界都成立、下界失效、上界失效，任意顺序保存；'
+  +'起始图不算证据，须拖离起始位置再保存。</div>'
   +'<div class="inrow"><button class="btn" data-act="q2-copy-toggle">'
   +(q.copyOpen?"返回主图":"打开副本图")+'</button></div>';
   if(q.copyOpen){ const A=q.copyA,B=[0,0],C=[6,0],D=[2,0],j=copyJudgeAt(A);
-    const ev=q.copyEvidence||{low:null,up:null};
+    const ev=q.copyEvidence||{low:null,up:null,base:null};
     h+='<h3>先预测：D 不是中点时，双界还总成立吗？</h3>'
     +chipGroup("q2.copyPredict",q.copyPredict,
       [["bothhold","两个界还总成立"],["somefail","至少一个界可能失效"],["unsure","还不确定，先造图看"]])
     +'<div class="inrow"><button class="btn" data-act="q2-copy-predict-lock">'
-    +(q.copyPredictLocked?"预测已锁定，可拖动造图":"锁定预测")+'</button></div>'
-    +'<div class="progress">副本读数：AB='+fmt(dist(A,B))+'，AC='+fmt(dist(A,C))
-      +'，AD='+fmt(dist(A,D))+'<br>|AB−AC|='+fmt(j.L)+'，2AD='+fmt(j.X)+'，AB+AC='+fmt(j.U)
-      +'（自己比较三者，判定用未舍入量）'
-      +((j.lowEq||j.upEq)?'<br><b>当前恰好取等：对应严格不等式失效。</b>':"")
-      +'<br>已保存证据：'+(ev.low?"✓ 下界失效图":"○ 下界失效图")+'　'
-      +(ev.up?"✓ 上界失效图":"○ 上界失效图")+'</div>'
-    +'<h3>当前这张图，原来的双界 |AB−AC| &lt; 2AD &lt; AB+AC 怎样？</h3>'
-    +chipGroup("q2.copyJudge",q.copyJudge,
-      [["both","两个界都还成立"],["upfail","上界失效，下界还成立"],
-       ["lowfail","下界失效，上界还成立"],["bothfail","两个界都失效"]])
-    +'<h3>失效的原因</h3>'
-    +chipGroup("q2.copyReason",q.copyReason,
-      [["drag","因为拖动太快"],["mid","D 不再是中点，原构造的等长关系不再成立"],
-       ["len","因为边长太小"],["angle","因为角太小"]])
-    +'<div class="inrow"><button class="btn primary" data-act="q2-copy-check">保存当前图证据并核对</button></div>'
-    +hintHTML("q2copy"); }
+    +(q.copyPredictLocked?"预测已锁定，可拖动造图":"锁定预测")+'</button></div>';
+    if(q.copyPredictLocked){
+      h+='<div class="progress">副本读数：AB='+fmt(dist(A,B))+'，AC='+fmt(dist(A,C))
+        +'，AD='+fmt(dist(A,D))+'<br>|AB−AC|='+fmt(j.L)+'，2AD='+fmt(j.X)+'，AB+AC='+fmt(j.U)
+        +'（自己比较三者，判定用未舍入量）'
+        +((j.lowEq||j.upEq)?'<br><b>当前恰好取等：对应严格不等式失效。</b>':"")
+        +'<br>已保存证据：'+(ev.base?"✓ 两界都成立图":"○ 两界都成立图")+'　'
+        +(ev.low?"✓ 下界失效图":"○ 下界失效图")+'　'
+        +(ev.up?"✓ 上界失效图":"○ 上界失效图")+'</div>'
+      +'<h3>当前这张图，原来的双界 |AB−AC| &lt; 2AD &lt; AB+AC 怎样？</h3>'
+      +chipGroup("q2.copyJudge",q.copyJudge,
+        [["both","两个界都还成立"],["upfail","上界失效，下界还成立"],
+         ["lowfail","下界失效，上界还成立"],["bothfail","两个界都失效"]])
+      +'<h3>失效的原因</h3>'
+      +chipGroup("q2.copyReason",q.copyReason,
+        [["drag","因为拖动太快"],["mid","D 不再是中点，原构造的等长关系不再成立"],
+         ["len","因为边长太小"],["angle","因为角太小"]])
+      +'<div class="inrow"><button class="btn primary" data-act="q2-copy-check">保存当前图证据并核对</button></div>'
+      +hintHTML("q2copy"); }
+    else h+='<div class="sub">预测锁定后才显示读数并可拖动造图。</div>'; }
+  h+='<h3>去条件后：还有保留的界吗？2AD 能取到哪些值？</h3>';
+  if(!S.stepsDone["q2:2"])
+    h+='<div class="sub">先完成副本三帧（两界都成立、下界失效、上界失效），再研究原结论失效后保留下来的规律。</div>';
+  else h+='<div class="sub">对照你保存的三帧：D 是 BC 的三等分点（BD:DC=1:2）时，'
+    +'AD 还受什么界限制？依据是什么？再判断 AB、AC 固定时 2AD 的可达范围。</div>'
+    +'<h3>保留的界是哪一条？</h3>'
+    +chipGroup("q2.invBound",q.invBound,
+      [["old","|AB−AC| &lt; 2AD &lt; AB+AC（原双界不变）"],
+       ["swap","|AB−2AC| &lt; 3AD &lt; AB+2AC"],
+       ["w","|2AB−AC| &lt; 3AD &lt; 2AB+AC"],
+       ["none","没有任何保留的界"]])
+    +'<h3>依据是哪一步？</h3>'
+    +chipGroup("q2.invBasis",q.invBasis,
+      [["scalar","长度满足 3AD=2AB+AC，再用三边关系"],
+       ["vec","向量满足 3·AD=2·AB+AC（D 按 1:2 分 BC 的加权平均），再对向量用三边关系"],
+       ["mid","AD 向量=(AB+AC)/2，和中点时一样"],
+       ["drag","三帧拖出来都成立，所以恒成立"]])
+    +'<h3>AB、AC 固定时，2AD 能取到哪些值？</h3>'
+    +chipGroup("q2.reach",q.reach,
+      [["closed","端点也能取到，且是非退化三角形"],
+       ["open","只能取开区间 (|AB−AC|, AB+AC) 内的值，端点只能退化；区间内每个值在 BC 两侧各有一图"],
+       ["int","只能取整数值"],
+       ["one","区间内每个值只有一张图"]])
+    +'<div class="inrow"><button class="btn primary" data-act="q2-inv-check">提交保留界核对</button></div>'
+    +hintHTML("q2inv");
   h+=fbHTML()+hintHTML("q2")+hintHTML("q2eq");
   return h; }
 function panelQ3(){ const q=S.q3;
@@ -929,12 +985,12 @@ function panelQ4(){ if(testMasked("q4")) return maskedPanel("q4"); const q=S.q4;
       h+='<h3>'+pair[1]+' 能否构成非退化三角形？</h3>'
         +chipGroup("q4.bJudge."+v,q.bJudge[v],[["can","能"],["cannot","不能"]])
         +'<h3>理由（比较 2AD 与两边和、差）</h3>';
-      const opts=v==="1"?[["sum","2AD 恰等于两边之和"],["diff","2AD 恰等于两边之差，只能退化"],
+      const opts=v==="1"?[["sum","2AD 恰等于两边之和"],["diff","2AD 恰等于两边之差"],
           ["in","2AD 严格介于两边差与和之间"]]
-        :v==="4"?[["diff","2AD 恰等于两边之差，只能退化"],["sum","2AD 恰等于两边之和"],
-          ["in","2AD 严格介于两边差与和之间"]]
-        :[["in","2AD 严格介于两边差与和之间"],["diff","2AD 恰等于两边之差，只能退化"],
-          ["sum","2AD 恰等于两边之和，只能退化"]];
+        :v==="4"?[["diff","2AD 恰等于两边之差"],["in","2AD 严格介于两边差与和之间"],
+          ["sum","2AD 恰等于两边之和"]]
+        :[["in","2AD 严格介于两边差与和之间"],["sum","2AD 恰等于两边之和"],
+          ["diff","2AD 恰等于两边之差"]];
       h+=chipGroup("q4.bReason."+v,q.bReason[v],opts); });
     if(!q.bLocked){
       h+='<div class="inrow"><button class="btn primary" data-act="q4b-judge-check">锁定三组判断</button></div>'
@@ -1087,14 +1143,14 @@ function panelRT(){ if(testMasked("rt")) return maskedPanel("rt"); const q=S.rt;
   return h; }
 const PANELS={q1:panelQ1,q2:panelQ2,q3:panelQ3,q4:panelQ4,rt:panelRT};
 function notesHTML(){ const lines={
-  q1:"双界 |AB−AC| &lt; 2AD &lt; AB+AC，严格性来自三点不共线。",
-  q2:"差的限制来自同一三角形的另一条三边关系；共线取等分位置；D 不是中点时两个界都可能分别失效。",
+  q1:"上界 AB+AC &gt; 2AD，严格性来自三点不共线。",
+  q2:"差的限制来自同一三角形的另一条三边关系；共线取等分位置；D 改三等分后原双界可分别失效，保留界 |2AB−AC| &lt; 3AD &lt; 2AB+AC（向量加权）；2AD 可达开区间、端点退化、内值两镜像。",
   q3:"截取造出差、延长造出和；造出和差不等于已证明不等式。",
   q4:"出口A 清空重建；出口B 先锁三组判断再反构可行图。",
   rt:"隔日定长证直角；隔周去平行造失败图；陌生图识别隐藏中点。"};
   return EXPS.map(e=>{ const done=currentComplete(e.id);
     const pending=!done&&histDoneOf(e.id);
-    const hintNames={q1:"实验一",q2:"差的限制",q2eq:"边界",q2copy:"副本",
+    const hintNames={q1:"实验一",q2:"差的限制",q2eq:"边界",q2copy:"副本",q2inv:"保留界",
       q3:"加深",q4a:"出口A",q4b:"出口B",rt0:"隔日",rt1:"隔周",rt2:"陌生图"};
     const hinted=Object.keys(S.hints||{}).filter(k=>
       (k===e.id||k.startsWith(e.id))&&(S.hints[k]||0)>0)
@@ -1109,13 +1165,17 @@ function notesHTML(){ const lines={
     return "<p><b>"+e.name+"</b>"+(done?"："+lines[e.id]
       :pending?"：上次通过，当前待重新核对（历史记录保留）":"：待完成")
       +first+mine+(hinted?"<br>· 提示层级："+hinted+"（用过提示的子任务不记独立完成）":"")
-      +"</p>"; }).join(""); }
-function render(){ const bn=$("#buildNo"); if(bn) bn.textContent="构建 "+BUILD;
+      +"</p>"; }).join("")
+    +"<p>测试模式进入次数 testUsed："+testUsedCount()
+    +"<br>构建 "+BUILD+(SANDBOX?"（隔离档案）":"")+"</p>"; }
+function render(){ const bn=$("#buildNo"); if(bn) bn.textContent="构建 "+BUILD+(SANDBOX?"（隔离档案）":"");
   $("#nav").innerHTML=EXPS.map((e,i)=>
   '<button data-nav="'+e.id+'" class="'+(S.cur===e.id?"cur":"")+'" '
   +(unlocked(i)?(exitLocked()&&e.id!==S.cur?'aria-disabled="true" title="出口/复测进行中，导航已锁定"':""):"disabled")+'>'
-  +e.name+(currentComplete(e.id)?' <span class="st">✓</span>'
-    :histDoneOf(e.id)?' <span class="st">待补验</span>':"")+'</button>').join("");
+  +e.name+((e.id==="q1"&&collinear(S.main)&&histDoneOf("q1"))
+      ?' <span class="st">历史✓·边界观察</span>'
+      :currentComplete(e.id)?' <span class="st">✓</span>'
+      :histDoneOf(e.id)?' <span class="st">待补验</span>':"")+'</button>').join("");
   $("#main").innerHTML=graphSVG();
   $("#caption").textContent=captionFor();
   $("#panel").innerHTML=PANELS[S.cur]();
@@ -1131,10 +1191,12 @@ function getPath(path){ return path.split(".").reduce((o,k)=>o[k],S); }
 function revokeForPath(path){
   if(path==="main.guess") return;
   if(path.startsWith("main.expl")) revoke("q1",[1]);
-  else if(path==="q2.copyPredict") { if(S.q2.copyPredictLocked) S.q2.copyPredictLocked=false; }
+  else if(path==="q2.copyPredict") { if(S.q2.copyPredictLocked) S.q2.copyPredictLocked=false;
+    revoke("q2",[2,3]); }
+  else if(path==="q2.invBound"||path==="q2.invBasis"||path==="q2.reach") revoke("q2",[3]);
   else if(path.startsWith("q2.diff")||path==="q2.absReason") revoke("q2",[0]);
   else if(path.startsWith("q2.eq")) revoke("q2",[1]);
-  else if(path.startsWith("q2.copy")) revoke("q2",[2]);
+  else if(path.startsWith("q2.copy")) revoke("q2",[2,3]);
   else if(path.startsWith("q3.f")) revoke("q3",[0]);
   else if(path.startsWith("q3.g")) revoke("q3",[1]);
   else if(path.startsWith("q4.expl")) revoke("q4",[0]);
@@ -1142,7 +1204,9 @@ function revokeForPath(path){
     if(path.startsWith("q4.bJudge")||path.startsWith("q4.bReason")) S.q4.bLocked=false; }
   else if(path.startsWith("rt.expl")) revoke("rt",[0]);
   else if(path.startsWith("rt.d7")) revoke("rt",[1]);
-  else if(path.startsWith("rt.strange")) revoke("rt",[2]); }
+  else if(path.startsWith("rt.strange")){ revoke("rt",[2]);
+    if(/rt\.strange\.(tri|diag|low|up|judge2|judge6)/.test(path))
+      S.rt.strange.locked=false; } }
 
 /* ===== 构造操作 ===== */
 let undoStack=[];
@@ -1251,7 +1315,10 @@ function movePoint(name,x,y){
       if(dist(p,B)<0.4||dist(p,C)<0.4) return; }
     if(name==="B"&&dist(p,scene.C)<0.8) return;
     if(name==="C"&&dist(p,scene.B)<0.8) return;
-    scene[name]=p; return; }
+    scene[name]=p;
+    if(S.cur==="q4"&&S.q4.stage===0&&collinear(scene)&&S.stepsDone["q4:0"])
+      revoke("q4",[0],"出口A 已拖成边界图，当前结论已撤销，历史记录保留。拖离直线后重新提交。");
+    return; }
   const o=scene.aux.find(a=>a.name===name);
   if(o&&o.kind==="free"){ o.x=x; o.y=y; } }
 function placeAt(x,y){
@@ -1300,9 +1367,9 @@ function placeAt(x,y){
       else fb("bad","P 还没落准：要同时满足 XP=9 与对称点 R 的 XR=5。");
       return; }
     if(!st.Q){ const R=[-Pt[0],-Pt[1]];
-      const onPR=Math.abs(cross(Pt,R,[x,y]))<0.35;
-      if(onPR||dist([x,y],Pt)<0.6||dist([x,y],R)<0.6){
-        fb("bad","Q 不能落在直线 PR 上，也不能与 P、R 重合，换一个位置。"); return; }
+      const dPR=Math.abs(cross(Pt,R,[x,y]))/dist(Pt,R);
+      if(dPR<0.35||dist([x,y],[0,0])<0.35||dist([x,y],Pt)<0.6||dist([x,y],R)<0.6){
+        fb("bad","Q 离直线 PR 太近（或与 P、R、O 太近），平行四边形接近退化，换一个位置。"); return; }
       st.Q=[x,y]; fb("good","Q 已落，S 由关于 O 对称得到。提交陌生图核对。"); return; }
     fb("info","造图已完成，提交陌生图核对。"); return; }
   const scene=curScene();
@@ -1318,6 +1385,7 @@ function resetTools(){ [S.main,S.q4.scene,S.rt.scene].forEach(sc=>{
 const ACTIONS={
  "toggle-test":()=>{ if(!S.test){ if(!(parentEntry||parentRevealed)) return;
     snapshot=JSON.stringify(S); snapshotFormal=formalEntitlement();
+    try{ localStorage.setItem(USEDKEY,String(testUsedCount()+1)); }catch(e){}
     testSessionId="t"+Date.now(); S.test=true; resetTools();
     logEv(S.cur,"进入测试模式（test 标记，与正式档隔离）");
     fb("info","测试模式（不计正式）：出口与延迟正式题面遮蔽，作答留 test 标记并与正式档隔离；退出后恢复正式记录与延迟门控。"); }
@@ -1329,8 +1397,9 @@ const ACTIONS={
      fb("bad","出口与复测期间手记锁定，独立完成后再看。"); }
    else S.notesOpen=!S.notesOpen; },
  "export":()=>{ if(exitLocked()){ fb("bad","出口/复测进行中，导出已锁定；完成后再导出。"); return; }
-   const data=S.test?{test:true,build:BUILD,cur:S.cur,done:S.done,
-     stepsDone:S.stepsDone,log:(S.log||[]).filter(x=>x.test)}:S;
+   const data=S.test?{test:true,build:BUILD,testUsed:testUsedCount(),cur:S.cur,done:S.done,
+     stepsDone:S.stepsDone,log:(S.log||[]).filter(x=>x.test)}
+     :Object.assign({},S,{build:BUILD,testUsed:testUsedCount()});
    const blob=new Blob([JSON.stringify(data,null,2)],{type:"application/json"});
    const a=document.createElement("a"); a.href=URL.createObjectURL(blob);
    a.download=S.test?"geo01-test-record.json":"geo01-record.json"; a.click(); },
@@ -1344,12 +1413,16 @@ const ACTIONS={
      S.q4.hintFor=w?w.key:"construct"; }
    logEv(id.startsWith("q2")?"q2":id.startsWith("q4")?"q4":id.startsWith("rt")?"rt":id,
      "取提示第"+(lvl+1)+"级（"+id+"）"); },
- "abandon":()=>{ if(S.cur==="q4"&&!S.done.q4){
-     S.q4.scene=makeScene([2.5,4.5],[-5.5,-0.5],[4.5,-1]); S.q4.expl={};
-     S.q4.bJudge={"1":"","4":"","6":""}; S.q4.bReason={"1":"","4":"","6":""};
-     S.q4.bB=null; S.q4.bD=false; S.q4.bC=null; S.q4.bLocked=false; S.q4.stage=0; }
-   if(S.cur==="rt"&&!S.done.rt){ S.rt.scene=makeScene([-1.4,4.8],[-5,0],[5,0]);
-     S.rt.expl={}; S.rt.d7=fresh().rt.d7; S.rt.strange=fresh().rt.strange;
+ "abandon":()=>{ /* 只清当前阶段草稿，已完成阶段的证据与勾保留 */
+   if(S.cur==="q4"&&!S.done.q4){
+     if(S.q4.stage===0){ S.q4.scene=makeScene([2.5,4.5],[-5.5,-0.5],[4.5,-1]); S.q4.expl={}; }
+     else { S.q4.bJudge={"1":"","4":"","6":""}; S.q4.bReason={"1":"","4":"","6":""};
+       S.q4.bB=null; S.q4.bD=false; S.q4.bC=null; S.q4.bLocked=false; }
+     S.q4.stage=S.stepsDone["q4:0"]?1:0; }
+   if(S.cur==="rt"&&!S.done.rt){
+     if(S.rt.stage===0){ S.rt.scene=makeScene([-1.4,4.8],[-5,0],[5,0]); S.rt.expl={}; }
+     else if(S.rt.stage===1) S.rt.d7=fresh().rt.d7;
+     else S.rt.strange=fresh().rt.strange;
      S.rt.stage=S.stepsDone["rt:1"]?2:(S.stepsDone["rt:0"]?1:0); }
    S.cur="q1"; S.notesOpen=false; resetTools();
    fb("info","已放弃本次挑战，返回学习，本次草稿已清除；重新进入时三锁照常。"); },
@@ -1364,7 +1437,10 @@ const ACTIONS={
  "clear-aux":()=>{ const scene=curScene(); pushUndo(scene);
    scene.aux=[]; scene.segs=[]; scene.lines=[]; scene.pending=[];
    afterAuxChange(scene); fb("info","辅助对象已清除，题设三角形保留。"); },
- "measure":()=>{ const scene=curScene(); scene.measure=!scene.measure;
+ "measure":()=>{ const scene=curScene();
+   if(S.cur==="q1"&&!S.main.guessLocked&&!scene.measure){
+     fb("bad","先锁定首稿判断，再测量验证（先猜后测）。"); return; }
+   scene.measure=!scene.measure;
    fb("info",scene.measure?"测量已显示：量得相等只能支持猜想，不能代替构造与证明。"
      :"测量已隐藏。"); },
  "zoom-in":()=>{ curScene().view.k=Math.min(1.8,curScene().view.k*1.2); },
@@ -1381,6 +1457,13 @@ const ACTIONS={
    scene.aux.filter(o=>o.kind==="inter"&&(o.l1===Number(arg)||o.l2===Number(arg)))
      .map(o=>o.name).forEach(n=>deletePoint(scene,n));
    afterAuxChange(scene); fb("info","已删除这条线及依赖它的交点。"); },
+ "q1-redo-route":()=>{ const q=S.main; pushUndo(q);
+   q.aux=[]; q.segs=[]; q.lines=[]; q.pending=[]; q.expl={}; q.pendingReview=false;
+   revoke("q1",[1]); revoke("q2",[0]);
+   logEv("q1","完成态重做：清空辅助对象换路线重建");
+   fb("info","辅助对象已清空，历史完成与复测到期日不变。"
+     +(collinear(q)?"先把 A 拖离直线 BC，再":"")
+     +"用任意一条路线重建（包括双平行路线），重新拼解释提交。"); },
  "q1-guess-lock":()=>{ const q=S.main;
    if(!q.guess){ fb("bad","先选一个首稿判断，再锁定。"); return; }
    if(!q.firstGuess) q.firstGuess=q.guess;
@@ -1443,7 +1526,7 @@ const ACTIONS={
  "q2-copy-predict-lock":()=>{ const q=S.q2;
    if(!q.copyPredict){ fb("bad","先选一个预测，再锁定。"); return; }
    q.copyPredictLocked=true; logEv("q2","副本预测已锁定");
-   fb("info","预测已锁定。副本当前两界都成立，亲手拖 A 分别造出两类失效图，任意顺序保存。"); },
+   fb("info","预测已锁定。亲手拖 A 造出三帧：两界都成立、下界失效、上界失效，任意顺序保存。"); },
  "q2-copy-check":()=>{ const q=S.q2,j=copyJudgeAt(q.copyA);
    if(!q.copyPredictLocked){ fb("bad","先锁定预测，再保存副本证据。"); return; }
    if(!q.copyJudge||!q.copyReason){ fb("bad","当前图哪个界失效、原因是什么，都要选。"); return; }
@@ -1452,21 +1535,52 @@ const ACTIONS={
        +relSign(j.X,j.U)+" AB+AC（未舍入量判定"
        +((j.lowEq||j.upEq)?"，恰好取等算严格不等式失效":"")+"），改判断再保存。");
      logEv("q2","副本提交未过：判断与当前图不符"); return; }
-   if(j.cat==="both"){ fb("info","承认：当前图两个界都还成立，这还不是反例。继续拖 A，找让一个严格不等号失效的位置。"); return; }
-   if(!q.copyEvidence) q.copyEvidence={low:null,up:null};
+   if(dist(q.copyA,COPY_START)<0.5){
+     fb("bad","起始图不算证据：亲手把 A 拖离起始位置，造出你自己的图再保存。"); return; }
+   if(!q.copyEvidence) q.copyEvidence={low:null,up:null,base:null};
+   const ev=q.copyEvidence;
+   const nearOther=["base","low","up"].some(k=>ev[k]
+     &&!((j.cat==="both"&&k==="base")||(j.cat==="lowfail"&&k==="low")
+       ||(j.cat==="upfail"&&k==="up")||(j.cat==="bothfail"&&(k==="low"||k==="up")))
+     &&dist(q.copyA,ev[k].A)<0.5);
+   if(nearOther){ fb("bad","这张图与已保存的另一帧太接近，不能算独立证据，换一个位置再保存。"); return; }
    const snap={A:q.copyA.slice(),L:j.L,X:j.X,U:j.U,eq:j.lowEq||j.upEq};
-   if(j.cat==="lowfail"||j.cat==="bothfail") q.copyEvidence.low=snap;
-   if(j.cat==="upfail"||j.cat==="bothfail") q.copyEvidence.up=snap;
-   const got=j.cat==="lowfail"?"下界失效":(j.cat==="upfail"?"上界失效":"两个界都失效");
+   if(j.cat==="both") ev.base=snap;
+   if(j.cat==="lowfail"||j.cat==="bothfail") ev.low=snap;
+   if(j.cat==="upfail"||j.cat==="bothfail") ev.up=snap;
+   const got=j.cat==="both"?"两界都成立":(j.cat==="lowfail"?"下界失效"
+     :(j.cat==="upfail"?"上界失效":"两个界都失效"));
    logEv("q2","副本已保存证据："+got+(snap.eq?"（取等）":""));
-   const miss=[]; if(!q.copyEvidence.low) miss.push("下界失效图");
-   if(!q.copyEvidence.up) miss.push("上界失效图");
+   const miss=[]; if(!ev.base) miss.push("两界都成立图");
+   if(!ev.low) miss.push("下界失效图");
+   if(!ev.up) miss.push("上界失效图");
    if(miss.length){ fb("good","已承认并保存："+got+(snap.eq?"（恰好取等，严格不等式失效）":"")
-     +"。还缺"+miss.join("、")+"，继续拖 A 造另一类。"); return; }
-   if(q.copyReason!=="mid"){ fb("bad","两类失效图都已保存，但原因还不对：原证明哪一步用到了 D 是中点？改原因再提交。"); return; }
-   markDone("q2",2); logEv("q2","副本双向反例完成");
-   fb("good","对：D 改为三等分点后，下界与上界都可能分别失效，两类证据已保存。"
-     +"中点条件是原证明的根基；主图与原证据未受污染。可以去出口了。"); },
+     +"。还缺"+miss.join("、")+"，继续拖 A 造下一帧。"); return; }
+   if(q.copyReason!=="mid"){ fb("bad","三帧都已保存，但原因还不对：原证明哪一步用到了 D 是中点？改原因再提交。"); return; }
+   markDone("q2",2); logEv("q2","副本三帧完成");
+   fb("good","对：D 改为三等分点后，原双界可以分别失效，两界都成立的图也亲手造出，三帧证据已保存。"
+     +"中点条件是原证明的根基；主图与原证据未受污染。再研究去条件后保留的界。"); },
+ "q2-inv-check":()=>{ const q=S.q2,ev=q.copyEvidence||{};
+   if(!S.stepsDone["q2:2"]||!ev.base||!ev.low||!ev.up){
+     fb("bad","先完成副本三帧，再提交保留界。"); return; }
+   if(!q.invBound||!q.invBasis||!q.reach){
+     fb("bad","还没选完：保留的界、依据、可达范围都要选。"); return; }
+   const framesOk=[ev.base,ev.low,ev.up].every(f=>{ const A=f.A;
+     const ab=dist(A,[0,0]),ac=dist(A,[6,0]),ad=dist(A,[2,0]);
+     const tol=1e-9*Math.max(1,ab,ac,ad);
+     return Math.abs(2*ab-ac)<=3*ad+tol&&3*ad<=2*ab+ac+tol; });
+   if(!framesOk){ fb("bad","保存的三帧与保留界核对不一致，重新造帧再提交。"); return; }
+   if(q.invBound!=="w"){ fb("bad","保留的界还不对：BD:DC=1:2，权重跟哪条边走？"
+     +"对照你三帧的 AB、AC、AD 读数再选。"); logEv("q2","保留界提交未过：界"); return; }
+   if(q.invBasis!=="vec"){ fb("bad","依据还不对：长度不能直接加权相加，"
+     +"先想 D 分 BC 的比怎样进入向量式。"); logEv("q2","保留界提交未过：依据"); return; }
+   if(q.reach!=="open"){ fb("bad","可达范围还不对：端点对应什么图？"
+     +"区间内一个值在 BC 两侧有几张图？"); logEv("q2","保留界提交未过：可达范围"); return; }
+   markDone("q2",3); logEv("q2","保留界与可达范围通过");
+   fb("good","对：原双界失效后，保留界 |2AB−AC| < 3AD < 2AB+AC 仍成立，"
+     +"来自向量加权 3·AD=2·AB+AC——这一步贯通向量与坐标。"
+     +"2AD 只能取开区间内的值，端点只能退化，区间内每个值在 BC 两侧各有一图（临界与多解）。"
+     +"可以去出口了。"); },
  "q3-check":()=>{ const q=S.q3;
    if(!q.placedF||!q.placedG){
      fb("bad","两个点还没落准：自己决定先造差还是先造和，亲手落准再提交。"); return; }
@@ -1516,6 +1630,10 @@ const ACTIONS={
    fb("good","三组判断已锁定。现在展开反构：亲手造出你选出的可行图。"); },
  "q4b-check":()=>{ const q=S.q4;
    if(!q.bLocked){ fb("bad","先锁定三组可行性判断，再提交反构。"); return; }
+   if(!(q.bJudge["1"]==="cannot"&&q.bJudge["4"]==="can"&&q.bJudge["6"]==="cannot"
+     &&q.bReason["1"]==="diff"&&q.bReason["4"]==="in"&&q.bReason["6"]==="sum")){
+     q.bLocked=false; revoke("q4",[1]);
+     fb("bad","三组判断已被改动，反构不能绕过判断：重新判断并锁定后再提交。"); return; }
    if(!q.bB||!q.bD||!q.bC){ fb("bad","判断已锁定，但反构还没完成，系统不代画。还差："
      +[!q.bB&&"一个外点",!q.bD&&"中点",!q.bC&&"另一个外点"].filter(Boolean).join("、")+"。"); return; }
    const A=[-4,0],D=[0,0];
@@ -1553,6 +1671,8 @@ const ACTIONS={
    logEv("rt","隔周证明通过，去平行从原位置开始");
    fb("good","证明成立：ASA 全等得 BO=OD。现在去掉平行条件，D 保留在原位置，亲手让等式失效。"); },
  "rt1-fail-check":()=>{ const q=S.rt,d=S.rt.d7,g=d7Geom(),D=d.failD;
+   if(!(d.expl.s1==="alt"&&d.expl.s2==="vert"&&d.expl.s3==="given"&&d.expl.s4==="asa")){
+     d.phase=0; fb("bad","证明解释已被改动，先回上一步重新拼对全等解释，再造失败图。"); return; }
    if(!d.failMoved||(d.failStart&&dist(D,d.failStart)<=0.6)){
      fb("bad","D 还在原位置附近：保留条件不变，亲手把 D 拖到让 BO≠OD 的位置，再记录失败图。"); return; }
    if(!d.concl){ fb("bad","先选这说明什么，再提交。"); return; }
@@ -1589,12 +1709,17 @@ const ACTIONS={
    revoke("rt",[2]); fb("info","陌生图造图已清空，判断保持锁定，重新亲手落点。"); },
  "rt2-check":()=>{ const st=S.rt.strange;
    if(!st.locked){ fb("bad","先完成判断并锁定，再提交造图。"); return; }
+   if(st.tri!=="xpr"||st.diag!=="pr"||Number(st.low)!==2||Number(st.up)!==7
+     ||st.judge2!=="cannot"||st.judge6!=="can"){
+     st.locked=false; revoke("rt",[2]);
+     fb("bad","判断已被改动，造图不能绕过判断：重新判断并锁定后再提交。"); return; }
    const Pt=st.route==="pr"?[7/3,Math.sqrt(104)/3]:st.P;
    if(!Pt||!st.Q||(st.route==="pr"&&!st.Xplaced)){
      fb("bad","判断已锁定，但可行图还没造完：亲手落齐各点。"); return; }
    const X=[-6,0],O=[0,0],R=[-Pt[0],-Pt[1]];
    if(Math.abs(dist(X,Pt)-9)>1e-6||Math.abs(dist(X,R)-5)>1e-6
-     ||Math.abs(dist(X,O)-6)>1e-6||Math.abs(cross(Pt,R,st.Q))<0.35){
+     ||Math.abs(dist(X,O)-6)>1e-6
+     ||Math.abs(cross(Pt,R,st.Q))/dist(Pt,R)<0.35||dist(st.Q,O)<0.35){
      fb("bad","可行图与题设不一致：核对 XP、XR、XO 与 Q 不在直线 PR 上。"); return; }
    markDone("rt",2); logEv("rt","陌生图迁移通过");
    fb("good","陌生图成立：XO=2 只能退化，XO=6 可以，可行图已造出。延迟复测完成。"); }
@@ -1667,7 +1792,7 @@ if(!parentEntry&&!S.test){ const ci=EXPS.findIndex(e=>e.id===S.cur);
     S.cur=EXPS[first>=0?first:0].id; } }
 window.__geo01={state:()=>S,render,notesHTML,routeOf,scenePoints,svgPoint,movePoint,placeAt,
   copyJudgeAt,BUILD,hintGate,relevantSig,q3Variants,q3Variant,testMasked,judgeableNote,d7Lambda,strangeBounds,
-  setCur:id=>{S.cur=id;render();}};
+  setCur:id=>{S.cur=id;render();},SANDBOX,KEY,LOGKEY,USEDKEY,testUsedCount,COPY_START};
 render();
 </script>
 <script>

@@ -87,7 +87,7 @@
 <body>
 <div class="topbar">
   <span class="crumb" id="crumb" title="几何探究">几何探究 · <b>两组交叉的线，为什么会出现三种面积？</b></span>
-  <span class="sub" id="buildTag">构建 geo05-20261228-r3</span><span class="spacer"></span>
+  <span class="sub" id="buildTag">构建 geo05-20261228-r5</span><span class="spacer"></span>
   <button class="btn small hidden" data-act="toggle-test" id="testBtn">测试模式</button>
   <button class="btn small" data-act="toggle-notes" id="notesBtn">实验手记</button>
   <button class="btn small" data-act="export" id="exportBtn">导出记录</button>
@@ -382,7 +382,7 @@ function hintGate(attemptsSinceHint,level,maxLevel){
   return {ok:true,level:level+1}; }
 /*CORE-END*/
 
-const BUILD="geo05-20261228-r4";
+const BUILD="geo05-20261228-r5";
 const SANDBOX=/[?&]archive=sandbox(&|$)/.test(location.search);
 const KEY=SANDBOX?"geo05-v1-sandbox":"geo05-v1";
 const LOGKEY=SANDBOX?"geo05-test-log-v1-sandbox":"geo05-test-log-v1";
@@ -440,7 +440,9 @@ function testLog(act){ try{
 function esc(s){ return String(s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;"); }
 function todayStr(){ const d=new Date(),p=x=>String(x).padStart(2,"0");
   return d.getFullYear()+"-"+p(d.getMonth()+1)+"-"+p(d.getDate()); }
-function setFb(kind,text){ feedback={kind,text}; }
+let submitStage=null;
+function setFb(kind,text){ feedback={kind,text};
+  if(kind==="bad"&&submitStage) invalidate(submitStage); }
 function recordAttempt(stage,sig){
   if(S.attemptSigs[stage]!==sig){ S.attemptSigs[stage]=sig;
     S.attempts[stage]=(S.attempts[stage]||0)+1; } }
@@ -596,6 +598,18 @@ function arcMark(center,p1,p2,r,color){
   const crossScreen=u[0]*(-v[1])-(-u[1])*v[0];
   return '<path d="M '+a[0]+" "+(-a[1])+" A "+r+" "+r+" 0 0 "+(crossScreen>0?1:0)+
     " "+b[0]+" "+(-b[1])+'" fill="none" style="stroke:'+color+';stroke-width:0.07"/>'; }
+function pickBlock(pts,q){ /* 返回 q 所在块 U/V/L/R，图外 null */
+  const tris={U:[pts.A,pts.O,pts.B],V:[pts.C,pts.O,pts.D],
+              L:[pts.A,pts.O,pts.D],R:[pts.B,pts.O,pts.C]};
+  let best=null,bestScore=-1e9;
+  Object.keys(tris).forEach(k=>{ const t=tris[k];
+    const d=(t[1][1]-t[2][1])*(t[0][0]-t[2][0])+(t[2][0]-t[1][0])*(t[0][1]-t[2][1]);
+    if(Math.abs(d)<1e-12) return;
+    const a=((t[1][1]-t[2][1])*(q[0]-t[2][0])+(t[2][0]-t[1][0])*(q[1]-t[2][1]))/d;
+    const b=((t[2][1]-t[0][1])*(q[0]-t[2][0])+(t[0][0]-t[2][0])*(q[1]-t[2][1]))/d;
+    const c=1-a-b, score=Math.min(a,b,c);
+    if(score>bestScore){ bestScore=score; best=k; } });
+  return bestScore>=-0.02?best:null; }
 function trapSvg(p,opts){
   opts=opts||{}; let s=gridSvg(-1,16,-1,4);
   s+=line(p.A,p.B,"stroke:var(--orig);stroke-width:0.09");
@@ -642,7 +656,11 @@ function trapSvg(p,opts){
         ';stroke:none;cursor:pointer;pointer-events:all"><title>点选这一块</title></polygon>'; });
     if(seq.length>=2){ const pr=seq.slice(0,2).sort().join("");
       if(pr==="RU"||pr==="LV") s+=line(p.A,p.C,"stroke:var(--target);stroke-width:0.16");
-      else if(pr==="LU"||pr==="RV") s+=line(p.B,p.D,"stroke:var(--target);stroke-width:0.16"); } }
+      else if(pr==="LU"||pr==="RV") s+=line(p.B,p.D,"stroke:var(--target);stroke-width:0.16"); }
+    /* 命中不靠多边形叠放顺序：整幅透明层接点击，按重心坐标判落在哪一块，
+       共享边/交点附近取内部程度最高的一块，上块内部不再误选左/右 */
+    s+='<rect data-act="paircanvas" x="-1.8" y="-4.6" width="12.6" height="7.6" '+
+       'style="fill:transparent;cursor:pointer;pointer-events:all"><title>点选一块</title></rect>'; }
   s+=pt(p.A,"A","var(--orig)",false,-0.55,-0.25)+pt(p.B,"B","var(--orig)",!!opts.dragB,0.3,-0.25)+
      pt(p.C,"C","var(--orig)",!!opts.dragC,0.3,0.55)+pt(p.D,"D","var(--orig)",false,-0.55,0.55)+
      pt(p.O,"O","var(--accent)",false,0.3,0.15);
@@ -650,7 +668,7 @@ function trapSvg(p,opts){
     s+='<text x="'+lb[0][0]+'" y="'+(-lb[0][1])+'" font-size="0.55" font-weight="700" '+
        'style="fill:var(--curve)">'+lb[1]+"</text>"; });
   return s; }
-function altSvg(p,labels,flip){
+function altSvg(p,labels,flip,seq){
   const X=x=>flip?13-x:x;
   const A=[X(0),0],B=[X(13),0],D=[X(p),0],h=Math.sqrt(Math.max(0.01,p*(13-p))),C=[X(p),h];
   let s=gridSvg(-1,14,-1,7.5);
@@ -665,7 +683,18 @@ function altSvg(p,labels,flip){
      pt(C,"C","var(--curve)",false,0.3,-0.25)+pt(D,"D","var(--target)",true,-0.2,0.75);
   (labels||[]).forEach(lb=>{
     s+='<text x="'+lb[0][0]+'" y="'+(-lb[0][1])+'" font-size="0.58" font-weight="700" '+
-       'style="fill:var(--curve)">'+lb[1]+"</text>"; });
+       'style="fill:var(--curve);pointer-events:none">'+lb[1]+"</text>"; });
+  if(seq){ /* 图上直接点边形成顺序，与文字按钮共用 S.s5.seq */
+    const seg={AD:[A,D],CD:[C,D],DB:[D,B],AC:[A,C],BC:[B,C],AB:[A,B]};
+    Object.keys(seg).forEach(k=>{ const u=seg[k][0],v=seg[k][1],i=seq.indexOf(k);
+      if(i>=0) s+=line(u,v,"stroke:var(--target);stroke-width:0.2");
+      s+='<line data-act="seq" data-val="'+k+'" x1="'+u[0]+'" y1="'+(-u[1])+
+         '" x2="'+v[0]+'" y2="'+(-v[1])+'" style="stroke:transparent;stroke-width:0.6;'+
+         'cursor:pointer;pointer-events:stroke"><title>点选边 '+k+'</title></line>';
+      if(i>=0){ const mx=(u[0]+v[0])/2,my=(u[1]+v[1])/2;
+        s+='<circle cx="'+mx+'" cy="'+(-my)+'" r="0.34" style="fill:var(--target);pointer-events:none"/>'+
+           '<text x="'+(mx-0.11)+'" y="'+(-my+0.18)+'" font-size="0.42" font-weight="700" '+
+           'style="fill:var(--card);pointer-events:none">'+(i+1)+"</text>"; } }); }
   return s; }
 function candSvg(c,ox){
   let s="";
@@ -700,7 +729,7 @@ function svgHtml(id){
       pairPickable:S.s4.frames.filter(f=>f.valid).length>=2}); }
   else if(id==="s5"){ s+=altSvg(S.s5.p,
     [[[(13+(13-S.s5.p))/2-0.4,-0.95],"AD="+S.s5.p.toFixed(1)],
-     [[(13-S.s5.p)/2-0.4,-0.95],"DB="+(13-S.s5.p).toFixed(1)]],true); }
+     [[(13-S.s5.p)/2-0.4,-0.95],"DB="+(13-S.s5.p).toFixed(1)]],true,S.s5.seq); }
   else if(id==="s6"){ const a=trapAreas(0.4,0);
     s+=trapSvg(a.pts,{labels:[[[4.2,2.45],"上 4"],[[2.2,1.2],"左 10"]]}); }
   else if(id==="exitA"){ const a=trapAreas(2/3,0);
@@ -1130,9 +1159,12 @@ const AREA_MSG={
   wrong:"三块面积尚未成立。回到图上逐块重新估计或计算，再改填错的格子。"};
 document.addEventListener("click",e=>{
   if(Date.now()<suppressClickUntil&&e.target.closest&&
-     e.target.closest('polygon[data-act="pairblock"]')) return;
+     e.target.closest('[data-act="pairblock"],[data-act="paircanvas"],#cv [data-act="seq"]')) return;
   const b=e.target.closest("[data-act]"); if(!b) return;
   const act=b.dataset.act, stage=b.dataset.stage;
+  submitStage={"submit-s1":"s1","submit-s2":"s2","submit-s3":"s3","submit-s4":"s4",
+    "submit-s5":"s5","submit-s6":"s6","submit-exitA":"exitA","submit-exitB":"exitB",
+    "submit-rt":"rt"}[act]||null;
   harvest(); feedback=null;
   if(S.test&&act!=="toggle-test") testLog(act);
   if(act==="nav"){ const id=b.dataset.id, locked=stageLocked(id);
@@ -1206,6 +1238,12 @@ document.addEventListener("click",e=>{
     setFb("info","已展开对照并记录为看过对照：题设帧三块交卷前遮蔽，其他探索帧可对照；"+
       "提交时须另过异数独立验证。");
     save(); render(true); return; }
+  if(act==="paircanvas"){ const pts=trapAreas(2/3,S.s4.tilt,S.s4.shift).pts;
+    const v=pickBlock(pts,svgPoint(e));
+    if(!v){ setFb("info","点在四块之外了，点一块的内部。"); render(true); return; }
+    invalidate("s4"); const i=S.s4.pairSeq.indexOf(v);
+    if(i>=0)S.s4.pairSeq.splice(i,1); else if(S.s4.pairSeq.length<4)S.s4.pairSeq.push(v);
+    save(); render(true); return; }
   if(act==="pairblock"){ invalidate("s4"); const v=b.dataset.val, i=S.s4.pairSeq.indexOf(v);
     if(i>=0)S.s4.pairSeq.splice(i,1); else if(S.s4.pairSeq.length<4)S.s4.pairSeq.push(v);
     save(); render(true); return; }
@@ -1271,7 +1309,7 @@ document.addEventListener("click",e=>{
     if(S.s5.pair!==b.dataset.val){ S.s5.seq=[]; S.s5.bridge=""; }
     S.s5.pair=b.dataset.val; save(); render(true); return; }
   if(act==="bridge"){ invalidate("s5"); S.s5.bridge=b.dataset.val; save(); render(true); return; }
-  if(act==="cand"){ const v=b.dataset.val, i=S.rt.sel.indexOf(v);
+  if(act==="cand"){ invalidate("rt"); const v=b.dataset.val, i=S.rt.sel.indexOf(v);
     if(i>=0) S.rt.sel.splice(i,1);
     else if(S.rt.sel.length>=2){ setFb("bad","已经选了两个，先取消一个再换。");
       render(true); return; }
@@ -1583,7 +1621,12 @@ document.addEventListener("input",e=>{ const m=INPUTMAP[e.target.id]; if(!m)retu
   save();
   if(was){ const pr=document.querySelector(".progress");
     if(pr)pr.outerHTML=progressHtml(S.cur);
-    const nt=$("#notes"); if(nt)nt.innerHTML=notesHtml(); } });
+    const nt=$("#notes"); if(nt)nt.innerHTML=notesHtml();
+    $("#nav").innerHTML=STAGES.map(st=>{ const locked=stageLocked(st.id);
+      return '<button data-act="nav" data-id="'+st.id+'" class="'+(st.id===S.cur?"cur":"")+
+        (locked?" locked":"")+'" aria-disabled="'+(!!locked)+'">'+st.name+
+        (S.done[st.id]?' <span class="st">✓</span>':"")+"</button>"; }).join("");
+    document.querySelectorAll("#panel .feedback.good").forEach(x=>x.remove()); } });
 /* 长按标题 2 秒揭示测试模式（家长入口） */
 (function(){ let timer=null; const el=$("#crumb");
   const start=()=>{ timer=setTimeout(()=>{ parentRevealed=true; render(true); },2000); };
@@ -1591,7 +1634,7 @@ document.addEventListener("input",e=>{ const m=INPUTMAP[e.target.id]; if(!m)retu
   el.addEventListener("pointerdown",start);
   ["pointerup","pointerleave","pointercancel"].forEach(ev=>el.addEventListener(ev,stop));
 })();
-window.__geo05={V,triArea,intersectLines,trapPts,trapAreas,quadAreasFromPts,invariantRatio,judgeAltMax,judgePropSeq,judgeAltRoute,judgePeakFrames,judgeFootPositions,judgeConstruct,basisValid,judgePairing,judgeNonUnique,judgeFoot2,ratioLabel,
+window.__geo05={pickBlock,V,triArea,intersectLines,trapPts,trapAreas,quadAreasFromPts,invariantRatio,judgeAltMax,judgePropSeq,judgeAltRoute,judgePeakFrames,judgeFootPositions,judgeConstruct,basisValid,judgePairing,judgeNonUnique,judgeFoot2,ratioLabel,
   proofJudgePartial,judgeAreas,altAnswers,judgeAlt,judgeAltPair,ratioJudge,
   judgeExitB,CANDS,candInfo,candSimilar,judgeCounter,footJudge,
   QUESTIONS,shuffledOpts,correctPos,dateGate,addDaysStr,hintGate,parseNum,

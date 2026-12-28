@@ -87,7 +87,7 @@
 <body>
 <div class="topbar">
   <span class="crumb" id="crumb" title="几何探究">几何探究 · <b>两组交叉的线，为什么会出现三种面积？</b></span>
-  <span class="sub" id="buildTag">构建 geo05-20261226-r1</span><span class="spacer"></span>
+  <span class="sub" id="buildTag">构建 geo05-20261228-r3</span><span class="spacer"></span>
   <button class="btn small hidden" data-act="toggle-test" id="testBtn">测试模式</button>
   <button class="btn small" data-act="toggle-notes" id="notesBtn">实验手记</button>
   <button class="btn small" data-act="export" id="exportBtn">导出记录</button>
@@ -192,6 +192,45 @@ function judgeAltMax(at,cd){ const near=(x,y,t)=>x!=null&&isFinite(x)&&Math.abs(
   return {ok:false,code:"wrong"}; }
 function judgePropSeq(seq){ const k=(seq||[]).join(",");
   return k==="AD,CD,DB"||k==="DB,CD,AD"||k==="CD,AD,DB,CD"; }
+function basisValid(sel){ /* 构造与证明共用：全圈依据过多，两套合法等角选择保留 */
+  if(!sel||!sel.length) return {ok:false,code:"empty"};
+  if(sel.length>3) return {ok:false,code:"too-many"};
+  return judgeConstruct(sel); }
+function judgePairing(seq,seg,frames){ /* U上 V下 L左 R右；前两块第一对、后两块第二对，顺序即比的前后。
+  U/R=L/V=AO/OC 或 U/L=R/V=BO/OD，同步取倒数接受；左/右直接同高拒绝。
+  frames 给定时用未舍入面积复核两比相等。 */
+  if(!Array.isArray(seq)||seq.length!==4||new Set(seq).size!==4)
+    return {ok:false,code:"need-four"};
+  const pair1=seq.slice(0,2).sort().join(""), pair2=seq.slice(2).sort().join("");
+  if(pair1==="LR"||pair2==="LR") return {ok:false,code:"left-right"};
+  const k=seq.join(",");
+  const ROUTES={"U,R,L,V":"AO/OC","L,V,U,R":"AO/OC",
+    "R,U,V,L":"OC/AO","V,L,R,U":"OC/AO",
+    "U,L,R,V":"BO/OD","R,V,U,L":"BO/OD",
+    "L,U,V,R":"OD/BO","V,R,L,U":"OD/BO"};
+  if(!(k in ROUTES)) return {ok:false,code:"not-same-height"};
+  if(ROUTES[k]!==seg) return {ok:false,code:"seg-mismatch",want:ROUTES[k]};
+  if(frames&&frames.length){ const val={U:"AOB",V:"COD",L:"AOD",R:"BOC"};
+    for(const f of frames){ const r1=f[val[seq[0]]]/f[val[seq[1]]],
+        r2=f[val[seq[2]]]/f[val[seq[3]]];
+      if(!(Math.abs(r1-r2)<=1e-6*Math.max(1,Math.abs(r1))))
+        return {ok:false,code:"numeric-mismatch"}; } }
+  return {ok:true}; }
+function judgeNonUnique(r1,v1,r2,v2){ /* 上4左10去平行：右:下=2:5，两组不同且非平行组10/25 */
+  const pos=x=>x!=null&&isFinite(x)&&x>0;
+  if(![r1,v1,r2,v2].every(pos)) return {ok:false,code:"nonpositive"};
+  if(Math.abs(r1/v1-2/5)>0.01||Math.abs(r2/v2-2/5)>0.01)
+    return {ok:false,code:"ratio"};
+  if(Math.abs(r1-r2)<=0.05) return {ok:false,code:"same-group"};
+  if(Math.abs(r1-10)<=0.05||Math.abs(r2-10)<=0.05)
+    return {ok:false,code:"parallel-group"};
+  return {ok:true}; }
+function judgeFoot2(x,y,a,b){ const near=(v,t)=>v!=null&&isFinite(v)&&Math.abs(v-t)<=0.05+1e-9;
+  if((near(x,a)&&near(y,b))||(near(x,b)&&near(y,a))) return {ok:true};
+  if(near(x,y)) return {ok:false,code:"equal-segments"};
+  if(x!=null&&y!=null&&Math.abs(x+y-(a+b))>0.1) return {ok:false,code:"sum"};
+  return {ok:false,code:"wrong"}; }
+function ratioLabel(r){ return Math.abs(r-2/3)<0.001?"2 : 3":r.toFixed(2)+" : 1"; }
 const ALT_PAIRS={acdCbd:true,acdAbc:true,bcdBac:true};
 function judgeAltPair(id){ return !!ALT_PAIRS[id]; }
 function ratioJudge(a,b,ta,tb){
@@ -260,13 +299,19 @@ const QUESTIONS={
   rtD1q:{seed:43,opts:["能断定面积比是 4 : 9","不能断定，周长比相同不保证形状相同",
     "能断定面积比是 2 : 3","能断定面积比是 8 : 27"],correct:1},
   s4inv:{seed:53,opts:["上×下 = 左×右","上+下 = 左+右","上÷下 = 左÷右","四块仍两两相等"],correct:0},
-  s4why:{seed:59,opts:["左右两块同高，面积比都等于 AO : OC 一类对角线段比",
-    "因为四边形仍是梯形","因为对角线互相垂直","因为两底长度不变"],correct:0},
   s5quad:{seed:61,opts:["CD² = x(13−x)","CD² = (13−x)²","CD² = 13x","CD² = x²+(13−x)²"],correct:0},
   s5link:{seed:67,opts:["两段和固定时，乘积在两段相等时最大，所以高最大",
     "两段越不等乘积越大","高随一段变长一直变大","最大值在垂足靠端点时"],correct:0},
   rtD7q:{seed:47,opts:["斜边有两条","高有两条","计算误差造成的",
-    "两段可以互换位置，垂足距哪一端为 4 都成立"],correct:3}
+    "两段可以互换位置，垂足距哪一端为 4 都成立"],correct:3},
+  s5sym:{seed:71,opts:["只是巧合，换个数就不等了",
+    "AD = 4 与 AD = 9 时两段乘积同为 36，关于两段相等处对称，所以高相等",
+    "因为 AD 越长高越大，4 与 9 恰好抵消","因为斜边长变了"],correct:1},
+  simD1q:{seed:73,opts:["能断定面积比是 9 : 16",
+    "不能断定，周长比相同不保证形状相同","能断定面积比是 3 : 4",
+    "能断定面积比是 27 : 64"],correct:1},
+  simD7q:{seed:79,opts:["斜边有两条","两段可以互换位置，垂足距哪一端为 9 都成立",
+    "高有两条","计算误差造成的"],correct:1}
 };
 function shuffledOpts(qid){ const q=QUESTIONS[qid];
   return seedShuffle(q.opts.length,q.seed).map(i=>({orig:i,text:q.opts[i]})); }
@@ -306,7 +351,7 @@ function hintGate(attemptsSinceHint,level,maxLevel){
   return {ok:true,level:level+1}; }
 /*CORE-END*/
 
-const BUILD="geo05-20261228-r2";
+const BUILD="geo05-20261228-r3";
 const SANDBOX=/[?&]archive=sandbox(&|$)/.test(location.search);
 const KEY=SANDBOX?"geo05-v1-sandbox":"geo05-v1";
 const LOGKEY=SANDBOX?"geo05-test-log-v1-sandbox":"geo05-test-log-v1";
@@ -315,35 +360,46 @@ const STAGES=[
  {id:"s1",name:"一 初见与数值",steps:["拖底比存两帧","底比 2:3 时填三块面积","提交判断"]},
  {id:"s2",name:"二 亲手构造",steps:["自己决定下一笔画在哪里","提交构造检验"]},
  {id:"s3",name:"三 写下理由",steps:["选片段拼出理由链","提交"]},
- {id:"s4",name:"四 去条件后还剩什么",steps:["锁定首猜","拖成一般四边形存两帧","找保留的规律并提交"]},
- {id:"s5",name:"五 跨模型 射影与最值",steps:["选三角形对与对应线段","填高与两直角边","存三帧找最大值并提交"]},
- {id:"s6",name:"陌生图一",steps:["只知两块反求其余","去平行后判断还能确定什么"],optional:true},
+ {id:"s4",name:"四 去条件后还剩什么",steps:["锁定首猜","拖成一般四边形存两帧","点两对同高三角形拼比","提交判断"]},
+ {id:"s5",name:"五 跨模型 射影与最值",steps:["选三角形对与对应线段","填高与两直角边","存两侧帧与峰值帧找最大值","拼跨模型角色式并提交"]},
+ {id:"s6",name:"陌生图一",steps:["先锁定哪些量能定","反求其余","构造两组证不唯一"],optional:true},
  {id:"exitA",name:"出口 A 反求底比",steps:["由两块面积反求底比","提交"],exit:true},
  {id:"exitB",name:"出口 B 平行截线",steps:["求大三角形与余下部分面积","提交"],exit:true},
  {id:"rt",name:"延迟复测",steps:["D+1 周长反例","D+7 垂足两解"],exit:true}
 ];
 function fresh(){ return {cur:"s1",test:false,notesOpen:false,done:{},hints:{},hintAttemptBase:{},
   attempts:{},attemptSigs:{},assisted:{},rtDue1:null,rtDue7:null,exitDoneDate:null,
-  s1:{r:0.85,frames:[],cod:"",aod:"",boc:"",ans:{},revealed:false},
+  s1:{r:0.85,frames:[],cod:"",aod:"",boc:"",ans:{},revealed:false,looked:false,firstGuess:null,altCod:"",altSide:"",altDone:false},
   s2:{strokes:[],basis:[],route:null},
   s3:{proof:[],ans:{}},
-  s4:{tilt:0,shift:0,frames:[],ans:{},guess:null},
-  s5:{p:6,pair:null,cd:"",ac:"",bc:"",ans:{},frames:[],seq:[],maxAt:"",maxCd:""},
-  s6:{cod:"",aod:"",boc:"",ans:{},ra:"",rb:"",rr:"",rv:""},
+  s4:{tilt:0,shift:0,frames:[],ans:{},guess:null,pairSeq:[],pairSeg:""},
+  s5:{p:6,pair:null,cd:"",ac:"",bc:"",ans:{},frames:[],seq:[],maxAt:"",maxCd:"",rolePick:[],eq1a:"",eq1b:"",eq2a:"",eq2b:""},
+  s6:{cod:"",boc:"",ans:{},ra:"",rb:"",rr:"",rv:"",lock1:[],lock2:[],locked:false,g1r:"",g1v:"",g2r:"",g2v:""},
   exitA:{ra:"",rb:"",ans:{},pick:[]},
   exitB:{abc:"",rest:"",ans:{},pick:[]},
-  rt:{view:"d1",sel:[],ans:{},d1Done:false,x:"",y:""},historyDone:{},sim:{v:"",r:"",done:false}}; }
+  rt:{view:"d1",sel:[],ans:{},d1Done:false,x:"",y:""},historyDone:{},
+  simA:{ra:"",rb:"",ans:{},done:false},simB:{abc:"",rest:"",ans:{},done:false},
+  simD1:{sa:"",sb:"",ans:{},done:false},simD7:{x:"",y:"",ans:{},done:false}}; }
 let S=fresh(), snapshot=null, feedback=null,
   parentRevealed=/[?&]parent=1(&|$)/.test(location.search);
 try{ const raw=localStorage.getItem(KEY);
   if(raw){ const p=JSON.parse(raw); if(p&&p.s1){ const f=fresh(); S=Object.assign(f,p);
-    ["s1","s2","s3","s4","s5","s6","exitA","exitB","rt"].forEach(k=>{
+    ["s1","s2","s3","s4","s5","s6","exitA","exitB","rt","simA","simB","simD1","simD7"].forEach(k=>{
       S[k]=Object.assign(fresh()[k],p[k]||{}); });
     S.done=p.done||{}; S.hints=p.hints||{}; } } }catch(e){}
-/* 新证据要求：旧档完成勾无新证据标待核验，不继承 */
-if(S.done.s4&&!(S.s4.frames||[]).filter(f=>f.valid).length>=2) delete S.done.s4;
-if(S.done.s5&&!((S.s5.frames||[]).length>=3&&S.s5.maxAt)) delete S.done.s5;
-if(S.done.s2&&!(S.s2.basis||[]).length) delete S.done.s2;
+/* 新证据要求：旧档完成勾无新证据标待核验，不继承；到期日不重置 */
+function dropDone(id){ if(S.done[id]){ S.historyDone=S.historyDone||{};
+  S.historyDone[id]=true; delete S.done[id]; } }
+if(S.done.s1&&(S.s1.looked||S.s1.revealed)&&!S.s1.altDone) dropDone("s1");
+if(S.done.s2&&!basisValid(S.s2.basis||[]).ok) dropDone("s2");
+if(S.done.s3&&!basisValid(S.s2.basis||[]).ok) dropDone("s3");
+if(S.done.s4&&!((S.s4.frames||[]).filter(f=>f.valid).length>=2&&
+  judgePairing(S.s4.pairSeq||[],S.s4.pairSeg||"").ok)) dropDone("s4");
+if(S.done.s5&&!(s5FramesOk()&&(S.s5.rolePick||[]).length===2&&S.s5.eq1a&&S.s5.maxAt)) dropDone("s5");
+if(S.done.s6&&!(S.s6.locked&&S.s6.g1r&&S.s6.g2r)) dropDone("s6");
+function s5FramesOk(){ const ps=(S.s5.frames||[]).map(f=>f.p);
+  return ps.some(p=>Math.abs(p-4)<=0.06)&&ps.some(p=>Math.abs(p-9)<=0.06)&&
+    ps.some(p=>p>5.5&&p<7.5); }
 function invalidate(id){ if(S.done[id]){ S.historyDone[id]=true; delete S.done[id]; } }
 function save(){ if(!S.test){ try{localStorage.setItem(KEY,JSON.stringify(S));}catch(e){} } }
 function testUsedCount(){ try{return Number(localStorage.getItem(USEDKEY)||0);}catch(e){return 0;} }
@@ -389,19 +445,24 @@ function missing(id){
   if(id==="s1"){ const rs=S.s1.frames.map(f=>f.r);
     if(!(rs.length>=2&&Math.max.apply(null,rs)-Math.min.apply(null,rs)>=0.2))
       m.push("拖底比到两个明显不同的值各存一帧");
-    if(!S.done.s1)m.push("底比调到 2:3 后填三块面积并提交判断"); }
+    if(!S.done.s1)m.push("底比调到 2:3 后填三块面积并提交判断");
+    if(S.s1.looked&&!S.s1.altDone)m.push("完成异数独立验证（展开过对照）"); }
   if(id==="s2"){ if(!S.s2.strokes.length)m.push("决定下一笔画在哪里（至少选一笔）");
     if(!(S.s2.basis||[]).length)m.push("圈出真正用到的依据");
     if(!S.done.s2)m.push("提交构造检验"); }
   if(id==="s3"&&!S.done.s3)m.push("选满 4 个理由片段并提交");
   if(id==="s4"){ if(!S.s4.guess)m.push("先锁定你的首猜");
     if(S.s4.frames.filter(f=>f.valid).length<2)m.push("拖成两种不同的一般四边形各存一帧");
+    if((S.s4.pairSeq||[]).length<4||!S.s4.pairSeg)m.push("在图上点两对同高三角形并拼出线段比");
     if(!S.done.s4)m.push("提交判断"); }
   if(id==="s5"){ if(!S.s5.pair)m.push("选一对三角形");
     if(!judgePropSeq(S.s5.seq))m.push("按顺序点出三条对应线段");
-    if((S.s5.frames||[]).length<3)m.push("拖 D 到三个不同位置各存一帧");
+    if(!s5FramesOk())m.push("拖 D 到 AD=4 存一帧、AD=9 存一帧、两段接近相等处存一帧（峰值两侧对照）");
+    if((S.s5.rolePick||[]).length!==2||!S.s5.eq1a||!S.s5.eq2a)
+      m.push("回答左块换成斜边高时哪两量扮演上下块，并拼出两式");
     if(!S.done.s5)m.push("把 AD 调到 4 或 9 填数，并填最大值后提交"); }
-  if(id==="s6"&&!S.done.s6)m.push("反求其余两块与底比，并判断去平行后还能确定什么");
+  if(id==="s6"&&!S.done.s6){ if(!S.s6.locked)m.push("先锁定平行时与去平行后哪些量能定，再开输入");
+    else m.push("反求其余两块与底比，并构造两组右、下证不唯一"); }
   if(id==="exitA"&&!S.done.exitA)m.push("填底比并提交");
   if(id==="exitB"&&!S.done.exitB)m.push("填两个面积并提交");
   if(id==="rt"&&!S.done.rt)m.push("完成到期复测题");
@@ -629,8 +690,8 @@ function svgHtml(id){
 function readoutHtml(id){
   let h="";
   if(id==="s1"){ const a=trapAreas(S.s1.r,0);
-    h="AB = "+(9*S.s1.r).toFixed(2)+"，CD = 9.00，AB : CD = "+S.s1.r.toFixed(2)+
-      " : 1，△AOB = "+a.AOB.toFixed(2)+"（其余三块先自己估计，提交后核对）"; }
+    h="AB = "+(9*S.s1.r).toFixed(2)+"，CD = 9.00，AB : CD = "+ratioLabel(S.s1.r)+
+      "，△AOB = "+a.AOB.toFixed(2)+"（其余三块先自己估计，提交后核对）"; }
   else if(id==="s2"||id==="s3"){ h="AB : CD = 2 : 3，△AOB = 8。已选 "+S.s2.strokes.length+
       " 笔："+(S.s2.strokes.map(k=>STROKES.find(x=>x[0]===k)[1]).join("；")||"尚未选"); }
   else if(id==="s4"){ const a=trapAreas(2/3,S.s4.tilt,S.s4.shift);
@@ -660,11 +721,33 @@ function panelHtml(id){
   if(S.test&&stg&&stg.exit){
     h+='<div class="task"><p><b>测试模式：独立命名空间。</b>正式出口与延迟复测的题面已遮蔽，'+
        '不能预看、不能练题，也不计正式成绩；测试作答只记入测试日志，与正式档隔离，退出后恢复正式记录。</p></div>';
-    h+='<div class="task"><p>家长同构异图仿真（非正式题，隔离记录）：梯形上块 9、左块 12，'+
-       '求下块与右块。改答后仿真完成标记会撤下。</p></div>'+
-       numInput("simV",S.sim.v,"下块 =")+numInput("simR",S.sim.r,"右块 =")+
-       '<div class="inrow"><button class="btn" data-act="submit-sim">提交仿真</button>'+
-       (S.sim.done?'<span>仿真已通过 ✓</span>':"")+"</div>";
+    const simDone=(k,label)=>S[k].done?'<span id="sim-done-'+k+'">'+label+"已通过 ✓</span>":"";
+    if(id==="exitA"){
+      h+='<div class="task"><p>家长同构异数仿真 A（反求底比，非正式题，独立草稿）：'+
+         '梯形 AB ∥ CD，上块 △AOB = 9、下块 △COD = 25，反求 AB : CD。</p></div>'+
+         numInput("simAra",S.simA.ra,"AB 的份数 =")+numInput("simArb",S.simA.rb,"CD 的份数 =")+
+         '<div class="inrow"><button class="btn" data-act="submit-sim" data-sim="simA">提交仿真 A</button>'+
+         simDone("simA","仿真 A ")+"</div>"; }
+    else if(id==="exitB"){
+      h+='<div class="task"><p>家长同构异数仿真 B（大三角形平行截线，非正式题，独立草稿）：'+
+         '△ABC 中 DE ∥ BC，AD : DB = 3 : 1，△ADE = 9，求 △ABC 与余下部分。</p></div>'+
+         numInput("simBabc",S.simB.abc,"△ABC =")+numInput("simBrest",S.simB.rest,"余下部分 =")+
+         '<div class="inrow"><button class="btn" data-act="submit-sim" data-sim="simB">提交仿真 B</button>'+
+         simDone("simB","仿真 B ")+"</div>"; }
+    else{
+      h+='<div class="task"><p>家长同构异数仿真 D+1（周长反例，非正式题，独立草稿）：'+
+         '甲三角形三边 3、4、5，乙三角形三边 5、5、6。先填两三角形面积，再判断'+
+         '只知周长比时能否断定面积比。</p></div>'+
+         numInput("simD1sa",S.simD1.sa,"甲面积 =")+numInput("simD1sb",S.simD1.sb,"乙面积 =");
+      h+=qHtml("simD1","simD1q","只知道周长比是 3 : 4，能否断定面积比是 9 : 16？");
+      h+='<div class="inrow"><button class="btn" data-act="submit-sim" data-sim="simD1">提交仿真 D+1</button>'+
+         simDone("simD1","仿真 D+1 ")+"</div>";
+      h+='<div class="task"><p>家长同构异数仿真 D+7（垂足两解，非正式题，独立草稿）：'+
+         '直角三角形斜边长 25，斜边上的高长 12。垂足分成的两段各多长？顺序不限。</p></div>'+
+         numInput("simD7x",S.simD7.x,"一段 =")+numInput("simD7y",S.simD7.y,"另一段 =");
+      h+=qHtml("simD7","simD7q","为什么有两种填法？");
+      h+='<div class="inrow"><button class="btn" data-act="submit-sim" data-sim="simD7">提交仿真 D+7</button>'+
+         simDone("simD7","仿真 D+7 ")+"</div>"; }
     if(feedback) h+='<div class="feedback show '+feedback.kind+'">'+feedback.text+"</div>";
     return h; }
   if(id==="s1"){
@@ -677,14 +760,25 @@ function panelHtml(id){
     h+='<div class="inrow"><button class="btn" data-act="frame-s1">保存当前一帧</button>'+
        '<button class="btn" data-act="frame-del" data-stage="s1"'+(S.s1.frames.length?"":" disabled")+
        '>删除最后一帧</button><span>已存 '+S.s1.frames.length+" 帧</span></div>";
-    if(S.s1.frames.length) h+='<div class="readout">已存帧：'+S.s1.frames.map(f=>
-      "AB:CD="+f.r.toFixed(2)+":1"+(S.s1.revealed&&f.AOB!=null?
-      "（上 "+f.AOB.toFixed(2)+"、下 "+f.COD.toFixed(2)+"、左 "+f.AOD.toFixed(2)+"、右 "+f.BOC.toFixed(2)+"）":"")).join("；")+"</div>";
+    if(S.s1.frames.length) h+='<div class="readout">已存帧：'+S.s1.frames.map(f=>{
+      const exact=Math.abs(f.r-2/3)<0.001;
+      let t="AB:CD="+ratioLabel(f.r);
+      if(S.s1.revealed&&f.AOB!=null){
+        if(exact&&!S.done.s1) t+="（题设帧：上 "+f.AOB.toFixed(2)+"，其余三块待交卷后显示）";
+        else t+="（上 "+f.AOB.toFixed(2)+"、下 "+f.COD.toFixed(2)+"、左 "+f.AOD.toFixed(2)+"、右 "+f.BOC.toFixed(2)+"）"; }
+      return t; }).join("；")+"</div>";
     if(!S.s1.revealed) h+='<div class="inrow"><button class="btn" data-act="reveal-s1">我已填预测，展开四块对照</button></div>';
+    else h+='<div class="readout">已展开对照（看过对照，已记录）。第一次有效猜想：下 '+
+      S.s1.firstGuess.cod+"、左 "+S.s1.firstGuess.aod+"、右 "+S.s1.firstGuess.boc+
+      "。题设帧三块交卷前遮蔽，其他探索帧可对照。</div>";
     h+="<h3>把底比调到 2 : 3，填出你算出或估计的三块面积（允许误差 ±0.05，可填分数）</h3>";
     h+=numInput("s1cod",S.s1.cod,"△COD =")+numInput("s1aod",S.s1.aod,"△AOD =")+
        numInput("s1boc",S.s1.boc,"△BOC =");
     h+=qHtml("s1","s1rel","左右两块 △AOD 与 △BOC 的关系是？");
+    if(S.s1.looked){
+      h+="<h3>异数独立验证（展开过对照，须独立完成）：另一梯形 AB : CD = 1 : 2，上块 = 5，求下块与左块</h3>"+
+        numInput("s1altCod",S.s1.altCod,"异数下块 =")+numInput("s1altSide",S.s1.altSide,"异数左块 =")+
+        (S.s1.altDone?'<div class="readout">异数独立验证已通过 ✓</div>':""); }
     h+='<div class="inrow"><button class="btn primary" data-act="submit-s1">提交判断</button></div>'; }
   if(id==="s2"){
     h+='<div class="task"><p>目标仍是求其余三块面积。下一笔画在哪里，由你决定。</p>'+
@@ -724,7 +818,20 @@ function panelHtml(id){
       "上 "+f.AOB.toFixed(2)+"、下 "+f.COD.toFixed(2)+"、左 "+f.AOD.toFixed(2)+"、右 "+f.BOC.toFixed(2)).join("；")+"</div>";
     if(S.s4.frames.filter(f=>f.valid).length>=2){
       h+=qHtml("s4","s4inv","两帧都支持哪一条保留下来的规律？");
-      h+=qHtml("s4","s4why","这条规律为什么成立？");
+      h+="<h3>在图上点两对同高三角形，亲手拼比：先点第一对的两块（顺序即比的前后），再点第二对</h3>";
+      [["U","上块 △AOB"],["V","下块 △COD"],["L","左块 △AOD"],["R","右块 △BOC"]].forEach(([k,t])=>{
+        const i=(S.s4.pairSeq||[]).indexOf(k);
+        h+='<button class="opt'+(i>=0?" sel":"")+'" data-act="pairblock" data-val="'+k+'">'+
+          (i>=0?("第 "+(i+1)+" 块："):"")+t+"</button>"; });
+      const NM={U:"上",V:"下",L:"左",R:"右"}, ps=S.s4.pairSeq||[];
+      h+='<div class="readout">你拼的比：'+(ps.length?
+        ps.map(k=>NM[k]).join("、"):"尚未点")+
+        (ps.length===4?("，即 "+NM[ps[0]]+"/"+NM[ps[1]]+" = "+NM[ps[2]]+"/"+NM[ps[3]]):"")+"</div>";
+      h+="<h3>这个比等于哪一组对角线段比？</h3><div class=\"inrow\">"+
+        ["AO/OC","OC/AO","BO/OD","OD/BO"].map(seg=>
+          '<button class="chip'+(S.s4.pairSeg===seg?" sel":"")+
+          '" data-act="pairseg" data-val="'+seg+'">'+seg+"</button>").join("")+"</div>";
+      h+='<div class="inrow"><button class="btn" data-act="pair-clear">清空拼比</button></div>';
       h+=qHtml("s4","s4cond","原来的左右相等，靠的是哪一条条件？"); }
     h+='<div class="inrow"><button class="btn primary" data-act="submit-s4">提交判断</button></div>'; }
   if(id==="s5"){
@@ -753,18 +860,46 @@ function panelHtml(id){
       h+="<h3>斜边长固定 13。CD 在 AD 为多少时最大？最大值是多少？</h3>"+
         numInput("s5maxAt",S.s5.maxAt,"AD =")+numInput("s5maxCd",S.s5.maxCd,"CD 最大值 =");
       h+=qHtml("s5","s5quad","把 AD 记作 x，CD² 与 x 的关系是？");
-      h+=qHtml("s5","s5link","为什么最大值出现在那里？这与梯形里 12² = 8×18 的共同点是什么？"); }
+      h+=qHtml("s5","s5link","为什么最大值出现在那里？这与梯形里 12² = 8×18 的共同点是什么？");
+      h+=qHtml("s5","s5sym","你存的 AD = 4 与 AD = 9 两帧，高为什么相等？");
+      h+="<h3>独立提问：把梯形中的左块换成斜边高 CD，哪两个量分别扮演上、下块？（点选两个）</h3>";
+      ["AD","DB","AC","BC","AB"].forEach(k=>{
+        const sel=(S.s5.rolePick||[]).indexOf(k)>=0;
+        h+='<button class="opt'+(sel?" sel":"")+'" data-act="role" data-val="'+k+'">'+(sel?"✓ ":"")+k+"</button>"; });
+      h+="<h3>亲手拼出两式（每式两数顺序不限）</h3>"+
+        numInput("s5eq1a",S.s5.eq1a,"12² = ")+numInput("s5eq1b",S.s5.eq1b,"× ")+
+        numInput("s5eq2a",S.s5.eq2a,"6² = ")+numInput("s5eq2b",S.s5.eq2b,"× "); }
     h+='<div class="inrow"><button class="btn primary" data-act="submit-s5">提交判断</button></div>'; }
   if(id==="s6"){
     h+='<div class="task"><p>陌生图：梯形 ABCD，AB ∥ CD，对角线交于 O。只标出上块 △AOB = 4、'+
        "左块 △AOD = 10，底比没有给出。先选你能确定的，再反求下块、右块与 AB : CD。</p>"+
        "<p>然后设想解除平行，只保留上块 4 与左块 10：右块与下块还能确定到什么程度？</p></div>";
     h+=readoutHtml(id);
-    h+=numInput("s6cod",S.s6.cod,"下块 △COD =")+numInput("s6boc",S.s6.boc,"右块 △BOC =");
-    h+="<h3>AB : CD =</h3>"+numInput("s6ra",S.s6.ra,"AB 的份数 =")+numInput("s6rb",S.s6.rb,"CD 的份数 =");
-    h+="<h3>解除平行后，右块 : 下块 =（只能确定比时填这个比）</h3>"+
-       numInput("s6rr",S.s6.rr,"右块的份数 =")+numInput("s6rv",S.s6.rv,"下块的份数 =");
-    h+='<div class="inrow"><button class="btn primary" data-act="submit-s6">提交判断</button></div>'; }
+    h+="<h3>先锁定：平行时，哪些量能确定？（多选，锁定后才开输入）</h3>";
+    [["cod","下块的数值"],["boc","右块的数值"],["ratio","AB : CD"],
+     ["bases","两底的实际长度"],["diag","对角线的长度"]].forEach(([k,t])=>{
+      const sel=(S.s6.lock1||[]).indexOf(k)>=0;
+      h+='<button class="opt'+(sel?" sel":"")+'" data-act="lockpick" data-group="lock1" data-val="'+k+'"'+
+        (S.s6.locked?" disabled":"")+">"+(sel?"✓ ":"")+t+"</button>"; });
+    h+="<h3>解除平行、只保留上块 4 与左块 10 后，哪些量能确定？（多选）</h3>";
+    [["ratio","右块 : 下块的比"],["rv","右块的数值"],["vv","下块的数值"],
+     ["prod","右块与下块的乘积"]].forEach(([k,t])=>{
+      const sel=(S.s6.lock2||[]).indexOf(k)>=0;
+      h+='<button class="opt'+(sel?" sel":"")+'" data-act="lockpick" data-group="lock2" data-val="'+k+'"'+
+        (S.s6.locked?" disabled":"")+">"+(sel?"✓ ":"")+t+"</button>"; });
+    if(!S.s6.locked)
+      h+='<div class="inrow"><button class="btn" data-act="lock-s6">锁定判断，开输入</button></div>';
+    else{
+      h+='<div class="readout">判断已锁定。解除锁定将清空下面输入并撤下完成标记。</div>'+
+         '<div class="inrow"><button class="btn small" data-act="unlock-s6">解除锁定重选</button></div>';
+      h+=numInput("s6cod",S.s6.cod,"下块 △COD =")+numInput("s6boc",S.s6.boc,"右块 △BOC =");
+      h+="<h3>AB : CD =</h3>"+numInput("s6ra",S.s6.ra,"AB 的份数 =")+numInput("s6rb",S.s6.rb,"CD 的份数 =");
+      h+="<h3>解除平行后，右块 : 下块 =</h3>"+
+         numInput("s6rr",S.s6.rr,"右块的份数 =")+numInput("s6rv",S.s6.rv,"下块的份数 =");
+      h+="<h3>构造两组不同的右、下数值（上 4、左 10 不变），说明数值不唯一</h3>"+
+         numInput("s6g1r",S.s6.g1r,"第一组右块 =")+numInput("s6g1v",S.s6.g1v,"第一组下块 =")+
+         numInput("s6g2r",S.s6.g2r,"第二组右块 =")+numInput("s6g2v",S.s6.g2v,"第二组下块 =");
+      h+='<div class="inrow"><button class="btn primary" data-act="submit-s6">提交判断</button></div>'; } }
   if(id==="exitA"){
     h+='<div class="task"><p>出口 A：梯形 ABCD，AB ∥ CD，对角线交于 O。已知 △AOB = 8、'+
        "△COD = 18，独立反求 AB : CD。</p></div>";
@@ -821,14 +956,21 @@ function notesHtml(){
   STAGES.forEach(st=>lines.push(st.name+"："+(S.done[st.id]?"✓ 已完成":
     (S.historyDone&&S.historyDone[st.id]?"◐ 曾通过，当前待核验":"未完成"))+
     ((S.hints[st.id]||0)>0?"（提示 "+S.hints[st.id]+" 级）":"")));
+  if(S.s1.looked) lines.push("实验一：看过对照（已展开四块对照），第一次有效猜想 下 "+
+    S.s1.firstGuess.cod+"、左 "+S.s1.firstGuess.aod+"、右 "+S.s1.firstGuess.boc+
+    "；异数独立验证 "+(S.s1.altDone?"已通过 ✓":"未通过"));
   if(S.rtDue1) lines.push("复测到期：D+1 "+S.rtDue1+"，D+7 "+S.rtDue7);
   lines.push("测试模式进入次数 testUsed："+testUsedCount());
   lines.push("构建 "+BUILD);
   return lines.join("<br>"); }
 const INPUTMAP={s1cod:["s1","cod"],s1aod:["s1","aod"],s1boc:["s1","boc"],
+  s1altCod:["s1","altCod"],s1altSide:["s1","altSide"],
   s5cd:["s5","cd"],s5ac:["s5","ac"],s5bc:["s5","bc"],s5maxAt:["s5","maxAt"],s5maxCd:["s5","maxCd"],
+  s5eq1a:["s5","eq1a"],s5eq1b:["s5","eq1b"],s5eq2a:["s5","eq2a"],s5eq2b:["s5","eq2b"],
   s6cod:["s6","cod"],s6boc:["s6","boc"],s6ra:["s6","ra"],s6rb:["s6","rb"],s6rr:["s6","rr"],s6rv:["s6","rv"],
-  simV:["sim","v"],simR:["sim","r"],
+  s6g1r:["s6","g1r"],s6g1v:["s6","g1v"],s6g2r:["s6","g2r"],s6g2v:["s6","g2v"],
+  simAra:["simA","ra"],simArb:["simA","rb"],simBabc:["simB","abc"],simBrest:["simB","rest"],
+  simD1sa:["simD1","sa"],simD1sb:["simD1","sb"],simD7x:["simD7","x"],simD7y:["simD7","y"],
   exitAra:["exitA","ra"],exitArb:["exitA","rb"],
   exitBabc:["exitB","abc"],exitBrest:["exitB","rest"],
   rtX:["rt","x"],rtY:["rt","y"]};
@@ -850,6 +992,7 @@ function renderGraphOnly(){
   bindDrag(); }
 function render(keepScroll){
   harvest();
+  $("#buildTag").textContent="构建 "+BUILD;
   const y=window.scrollY;
   $("#notesBtn").disabled=exitLocked(); $("#exportBtn").disabled=exitLocked();
   $("#testBtn").classList.toggle("hidden",!(parentRevealed||S.test));
@@ -967,10 +1110,14 @@ document.addEventListener("click",e=>{
     if(el){ const v=el.value.trim();
       el.value=v.startsWith("-")||v.startsWith("−")?v.slice(1):("-"+v);
       harvest(); const m=INPUTMAP[b.dataset.target]; if(m)invalidate(m[0]);
-      if(b.dataset.target==="simV"||b.dataset.target==="simR")S.sim.done=false;
+      if(m&&m[0].indexOf("sim")===0){ S[m[0]].done=false;
+        const sd=document.getElementById("sim-done-"+m[0]); if(sd)sd.remove();
+        document.querySelectorAll("#panel .feedback").forEach(x=>x.remove()); }
       save(); el.focus({preventScroll:true}); }
     return; }
-  if(act==="opt"){ if(S[stage].ans[b.dataset.q]!==Number(b.dataset.i)) invalidate(stage); S[stage].ans[b.dataset.q]=Number(b.dataset.i); save(); render(true); return; }
+  if(act==="opt"){ if(S[stage].ans[b.dataset.q]!==Number(b.dataset.i)){ invalidate(stage);
+      if(stage.indexOf("sim")===0)S[stage].done=false; }
+    S[stage].ans[b.dataset.q]=Number(b.dataset.i); save(); render(true); return; }
   if(act==="proof"){ invalidate("s3"); const seq=S.s3.proof, v=b.dataset.val;
     const i=seq.indexOf(v); if(i>=0) seq.splice(i,1); else if(seq.length<4) seq.push(v);
     save(); render(true); return; }
@@ -979,17 +1126,49 @@ document.addEventListener("click",e=>{
     invalidate("s2");
     if(i>=0){ S.s2.strokes.splice(i,1);
       S.s2.basis=(S.s2.basis||[]).filter(k=>k!==v);
-      if(!judgeConstruct(S.s2.basis).ok) invalidate("s3"); }
+      if(!basisValid(S.s2.basis).ok) invalidate("s3"); }
     else S.s2.strokes.push(v);
     save(); render(true); return; }
   if(act==="basis"){ const v=b.dataset.val, i=S.s2.basis.indexOf(v);
     invalidate("s2"); if(i>=0)S.s2.basis.splice(i,1); else S.s2.basis.push(v);
-    if(!judgeConstruct(S.s2.basis).ok) invalidate("s3");
+    if(!basisValid(S.s2.basis).ok) invalidate("s3");
     save(); render(true); return; }
   if(act==="exact-s1"){ S.s1.r=2/3; setFb("info","已回到题设图：AB = 6，CD = 9，上块 = 8。"); save(); render(true); return; }
   if(act==="reveal-s1"){ harvest();
-    if(!S.s1.cod||!S.s1.aod||!S.s1.boc){ setFb("bad","先填三块面积的预测，再展开对照。"); render(true); return; }
-    S.s1.revealed=true; recordAttempt("s1","reveal"); save(); render(true); return; }
+    const fields=[[S.s1.cod,"△COD"],[S.s1.aod,"△AOD"],[S.s1.boc,"△BOC"]], vals=[];
+    for(const [v,label] of fields){ const pn=parseNum(v);
+      if(!pn.ok){ setFb("bad",label+" 的预测格式不对（空白、字母、分母为零都不能展开对照），"+
+        "先填一个数再展开。"); render(true); return; }
+      if(!(pn.value>0)){ setFb("bad",label+" 的预测须是正数，面积不能为负或零。改填再展开。");
+        render(true); return; }
+      vals.push(pn.value); }
+    if(!S.s1.firstGuess) S.s1.firstGuess={cod:S.s1.cod,aod:S.s1.aod,boc:S.s1.boc};
+    S.s1.revealed=true; S.s1.looked=true;
+    if(S.done.s1&&!S.s1.altDone) invalidate("s1");
+    recordAttempt("s1","reveal"+vals.join("/"));
+    setFb("info","已展开对照并记录为看过对照：题设帧三块交卷前遮蔽，其他探索帧可对照；"+
+      "提交时须另过异数独立验证。");
+    save(); render(true); return; }
+  if(act==="pairblock"){ invalidate("s4"); const v=b.dataset.val, i=S.s4.pairSeq.indexOf(v);
+    if(i>=0)S.s4.pairSeq.splice(i,1); else if(S.s4.pairSeq.length<4)S.s4.pairSeq.push(v);
+    save(); render(true); return; }
+  if(act==="pairseg"){ invalidate("s4"); S.s4.pairSeg=b.dataset.val; save(); render(true); return; }
+  if(act==="pair-clear"){ invalidate("s4"); S.s4.pairSeq=[]; S.s4.pairSeg=""; save(); render(true); return; }
+  if(act==="role"){ invalidate("s5"); const v=b.dataset.val, i=S.s5.rolePick.indexOf(v);
+    if(i>=0)S.s5.rolePick.splice(i,1); else if(S.s5.rolePick.length<2)S.s5.rolePick.push(v);
+    save(); render(true); return; }
+  if(act==="lockpick"){ if(S.s6.locked){ render(true); return; }
+    invalidate("s6"); const arr=S.s6[b.dataset.group], v=b.dataset.val, i=arr.indexOf(v);
+    if(i>=0)arr.splice(i,1); else arr.push(v);
+    save(); render(true); return; }
+  if(act==="lock-s6"){ if(!S.s6.lock1.length||!S.s6.lock2.length){
+      setFb("bad","先在两组里各选出你认为能确定的量，再锁定。"); render(true); return; }
+    S.s6.locked=true; recordAttempt("s6","lock"+S.s6.lock1.join(",")+"|"+S.s6.lock2.join(","));
+    save(); render(true); return; }
+  if(act==="unlock-s6"){ invalidate("s6"); S.s6.locked=false;
+    ["cod","boc","ra","rb","rr","rv","g1r","g1v","g2r","g2v"].forEach(k=>S.s6[k]="");
+    setFb("info","已解除锁定，输入已清空，可重新选择哪些量能定。");
+    save(); render(true); return; }
   if(act==="guess-s4"){ if(!S.s4.guess){ S.s4.guess=b.dataset.val; recordAttempt("s4","guess"+b.dataset.val); }
     save(); render(true); return; }
   if(act==="seq"){ const v=b.dataset.val, i=S.s5.seq.indexOf(v); invalidate("s5");
@@ -999,12 +1178,34 @@ document.addEventListener("click",e=>{
   if(act==="pick"){ const st=S[stage], v=b.dataset.val, i=st.pick.indexOf(v); invalidate(stage);
     if(i>=0)st.pick.splice(i,1); else if(st.pick.length<2)st.pick.push(v);
     save(); render(true); return; }
-  if(act==="submit-sim"){ const vals=parseFields([[S.sim.v,"下块"],[S.sim.r,"右块"]]);
-    if(!vals) return;
-    if(Math.abs(vals[0]-16)<=0.05&&Math.abs(vals[1]-12)<=0.05){ S.sim.done=true;
-      setFb("good","仿真通过：下块 16、右块 12（等价写法接受）。"); }
-    else { S.sim.done=false; setFb("bad","仿真尚未成立，改答后完成标记已撤下。"); }
-    testLog("sim"); render(true); return; }
+  if(act==="submit-sim"){ const k=b.dataset.sim;
+    const fail=msg=>{ S[k].done=false; setFb("bad",msg); testLog("sim-"+k); render(true); };
+    const pass=msg=>{ S[k].done=true; setFb("good",msg); testLog("sim-"+k); render(true); };
+    if(k==="simA"){ const vals=parseFields([[S.simA.ra,"AB 份数"],[S.simA.rb,"CD 份数"]]);
+      if(!vals)return;
+      const j=ratioJudge(vals[0],vals[1],3,5);
+      if(j.ok)pass("仿真 A 通过：AB : CD = 3 : 5（等比例写法接受）。");
+      else fail(j.code==="area-as-base"?"仿真 A 尚未成立：填的是把面积比直接当底比。":
+        "仿真 A 尚未成立，改答后完成标记已撤下。"); return; }
+    if(k==="simB"){ const vals=parseFields([[S.simB.abc,"△ABC"],[S.simB.rest,"余下部分"]]);
+      if(!vals)return;
+      if(Math.abs(vals[0]-16)<=0.05&&Math.abs(vals[1]-7)<=0.05)
+        pass("仿真 B 通过：△ABC = 16，余下部分 = 7。");
+      else fail(Math.abs(vals[0]-12)<=0.05?
+        "仿真 B 尚未成立：大三角形填的是按边比线性放大得到的值。":
+        "仿真 B 尚未成立，改答后完成标记已撤下。"); return; }
+    if(k==="simD1"){ const vals=parseFields([[S.simD1.sa,"甲面积"],[S.simD1.sb,"乙面积"]]);
+      if(!vals)return;
+      if(Math.abs(vals[0]-6)<=0.05&&Math.abs(vals[1]-12)<=0.05&&qCorrect("simD1","simD1q"))
+        pass("仿真 D+1 通过：周长比 3 : 4，面积 6 与 12，面积比不是 9 : 16。");
+      else fail("仿真 D+1 尚未成立：先算两三角形面积，再看结论与面积对不对得上。"); return; }
+    if(k==="simD7"){ const vals=parseFields([[S.simD7.x,"一段"],[S.simD7.y,"另一段"]]);
+      if(!vals)return;
+      const j=judgeFoot2(vals[0],vals[1],9,16);
+      if(j.ok&&qCorrect("simD7","simD7q"))
+        pass("仿真 D+7 通过：两段为 9 与 16，两种填法都成立。");
+      else fail("仿真 D+7 尚未成立：两段之和是斜边长，再核对两解的原因。"); return; }
+    return; }
   if(act==="stroke-clear"){ invalidate("s2"); invalidate("s3");
     S.s2.strokes=[]; S.s2.basis=[]; S.s2.route=null;
     setFb("info","笔画已清除，可重新决定。"); save(); render(true); return; }
@@ -1023,18 +1224,18 @@ document.addEventListener("click",e=>{
     S.hints[id]=gate.level; S.hintAttemptBase[id]=S.attempts[id]||0;
     S.assisted[id]=true; save(); render(true); return; }
   if(act==="frame-del"){ const st=S[stage];
-    if(st.frames) st.frames.pop();
+    if(st.frames&&st.frames.length){ st.frames.pop(); invalidate(stage); }
     setFb("info","已删除最后一帧。"); save(); render(true); return; }
   if(act==="frame-s1"){ const a=trapAreas(S.s1.r,0);
     S.s1.frames.push({r:S.s1.r,AOB:a.AOB,COD:a.COD,AOD:a.AOD,BOC:a.BOC});
     recordAttempt("s1","frame"+S.s1.r.toFixed(2));
-    setFb("good","已存帧：AB : CD = "+S.s1.r.toFixed(2)+" : 1。"); save(); render(true); return; }
+    setFb("good","已存帧：AB : CD = "+ratioLabel(S.s1.r)+"。"); save(); render(true); return; }
   if(act==="frame-s5"){ const cd=Math.sqrt(S.s5.p*(13-S.s5.p));
     S.s5.frames.push({p:S.s5.p,cd:cd}); recordAttempt("s5","frame"+S.s5.p.toFixed(1));
     setFb("good","已存帧：AD = "+S.s5.p.toFixed(1)+" 时 CD = "+cd.toFixed(2)+"。");
     save(); render(true); return; }
   if(act==="submit-s1"){
-    const miss=missing("s1").filter(x=>x.indexOf("提交")<0&&x.indexOf("填三块")<0);
+    const miss=missing("s1").filter(x=>x.indexOf("提交")<0&&x.indexOf("填三块")<0&&x.indexOf("异数")<0);
     if(miss.length){ setFb("bad","还差："+miss.join("；")+"。"); render(true); return; }
     if(Math.abs(S.s1.r-2/3)>0.001){ setFb("bad","当前图不是题设图（AB = "+(9*S.s1.r).toFixed(2)+
       "，上块 = "+trapAreas(S.s1.r,0).AOB.toFixed(2)+"）。点「回到题设图」使 AB = 6、上块 = 8 后再提交。");
@@ -1049,6 +1250,13 @@ document.addEventListener("click",e=>{
     if(!j.ok){ setFb("bad",AREA_MSG[j.code]); render(true); return; }
     if(!qCorrect("s1","s1rel")){ setFb("bad","左右两块的关系判断尚未成立。比较你填的两个数，再改选。");
       render(true); return; }
+    if(S.s1.looked){ const av=parseFields([[S.s1.altCod,"异数下块"],[S.s1.altSide,"异数左块"]]);
+      if(!av) return;
+      if(!(Math.abs(av[0]-20)<=0.05&&Math.abs(av[1]-10)<=0.05)){
+        S.s1.altDone=false;
+        setFb("bad","异数独立验证尚未成立：底比 1 : 2、上块 5 时，下块与左块再独立推一次。");
+        render(true); return; }
+      S.s1.altDone=true; }
     S.done.s1=true;
     setFb("good","数值成立：△COD = 18，△AOD = △BOC = 12。下一步自己决定下一笔画在哪里，证明它不是巧合。");
     save(); render(true); return; }
@@ -1057,10 +1265,10 @@ document.addEventListener("click",e=>{
       render(true); return; }
     if(!(S.s2.basis||[]).length){ setFb("bad","还差：圈出你真正用到的依据，多画的线可以不圈。");
       render(true); return; }
-    if(S.s2.basis.length>3){ setFb("bad","圈出的依据太多：只圈真正用到的，多画的线不必圈。");
-      render(true); return; }
     recordAttempt("s2",JSON.stringify(S.s2.basis.slice().sort()));
-    const j=judgeConstruct(S.s2.basis);
+    const j=basisValid(S.s2.basis);
+    if(j.code==="too-many"){ setFb("bad","圈出的依据太多：只圈真正用到的，多画的线不必圈。");
+      render(true); return; }
     if(!j.ok){ const MSG={
       "only-vertical":"构造尚未成立：只标对顶角还没用到 AB ∥ CD，角的关系定不下来。再决定下一笔。",
       "only-one-angle":"构造尚未成立：一对角还不够定下两块的关系。再决定下一笔。",
@@ -1074,7 +1282,10 @@ document.addEventListener("click",e=>{
     setFb("good","构造通过条件检验。下一步把理由按顺序写完整。");
     save(); render(true); return; }
   if(act==="submit-s3"){
-    if(!judgeConstruct(S.s2.basis||[]).ok){ setFb("bad","图上圈出的依据已不足，先回第二步重新指认依据，再交理由。");
+    const bv=basisValid(S.s2.basis||[]);
+    if(!bv.ok){ setFb("bad",bv.code==="too-many"?
+      "圈出的依据太多：与构造检验同一标准，只圈真正用到的依据，先回第二步重新指认，再交理由。":
+      "图上圈出的依据已不足，先回第二步重新指认依据，再交理由。");
       render(true); return; }
     if((S.s3.proof||[]).length<4){ setFb("bad","还差：理由拼句选满 4 步，再提交。");
       render(true); return; }
@@ -1102,7 +1313,18 @@ document.addEventListener("click",e=>{
   if(act==="submit-s4"){
     const miss=missing("s4").filter(x=>x.indexOf("提交")<0);
     if(miss.length){ setFb("bad","还差："+miss.join("；")+"。"); render(true); return; }
-    submitQuestions("s4",["s4inv","s4why","s4cond"],()=>{
+    if((S.s4.pairSeq||[]).length<4||!S.s4.pairSeg){
+      setFb("bad","还差：在图上点两对同高三角形，并选出拼出的线段比，再提交。");
+      render(true); return; }
+    recordAttempt("s4","pair"+S.s4.pairSeq.join(",")+"="+S.s4.pairSeg);
+    const pj=judgePairing(S.s4.pairSeq,S.s4.pairSeg,
+      S.s4.frames.filter(f=>f.valid));
+    if(!pj.ok){ setFb("bad",pj.code==="left-right"?
+      "拼比尚未成立：左、右两块不能直接当同高的一对——取 AO、OC 作底时，顶点 D、B 到 AC 的距离一般不等。沿一条对角线找共用同一条高的两块。":
+      pj.code==="seg-mismatch"?"拼比尚未成立：你点的两对与所选线段比对不上。沿对角线看每对共用哪条高、底是哪两段。":
+      "拼比尚未成立：沿一条对角线找共用同一条高的两对三角形，再拼比。");
+      render(true); return; }
+    submitQuestions("s4",["s4inv","s4cond"],()=>{
       S.done.s4=true;
       setFb("good","成立：平行消失后倍数与左右相等都可能消失，但上×下 = 左×右保留；"+
         "平行时左右相等，于是左² = 上×下。");
@@ -1111,8 +1333,8 @@ document.addEventListener("click",e=>{
     if(!S.s5.pair){ setFb("bad","还差：先选一对你决定比较的三角形。"); render(true); return; }
     if(!judgePropSeq(S.s5.seq)){ setFb("bad","对应线段的顺序尚未成立：把你选的三角形对的对应边按顺序点出来。");
       render(true); return; }
-    if((S.s5.frames||[]).length<3){ setFb("bad","还差：拖 D 到三个不同位置各存一帧，看高怎样变。");
-      render(true); return; }
+    if(!s5FramesOk()){ setFb("bad","还差峰值两侧对照：拖 D 到 AD=4 存一帧、AD=9 存一帧、"+
+      "两段接近相等处存一帧，只看上升段不够。"); render(true); return; }
     if(Math.abs(S.s5.p-4)>0.06&&Math.abs(S.s5.p-9)>0.06){
       setFb("bad","先把 AD 调到 4 或 9（当前 AD = "+S.s5.p.toFixed(1)+"），再填数。");
       render(true); return; }
@@ -1144,16 +1366,40 @@ document.addEventListener("click",e=>{
       "最大值尚未成立。看三帧里高随 AD 怎样变，再改。"); render(true); return; }
     if(!qCorrect("s5","s5quad")||!qCorrect("s5","s5link")){
       setFb("bad","跨模型关系判断尚未成立：CD² 与两段乘积、乘积何时最大，再核对。"); render(true); return; }
+    if(!qCorrect("s5","s5sym")){
+      setFb("bad","等高双帧的解释尚未成立：比较 AD = 4 与 AD = 9 两帧的两段乘积，再改选。");
+      render(true); return; }
+    if((S.s5.rolePick||[]).slice().sort().join(",")!=="AD,DB"){
+      setFb("bad","角色判断尚未成立：左块换成斜边高时，扮演上、下块的是斜边被垂足分成的哪两量？");
+      render(true); return; }
+    const ev=parseFields([[S.s5.eq1a,"12² 一式"],[S.s5.eq1b,"12² 二式"],
+      [S.s5.eq2a,"6² 一式"],[S.s5.eq2b,"6² 二式"]]);
+    if(!ev) return;
+    const pairEq=(x,y,a,b)=>(Math.abs(x-a)<=0.05&&Math.abs(y-b)<=0.05)||
+      (Math.abs(x-b)<=0.05&&Math.abs(y-a)<=0.05);
+    if(!pairEq(ev[0],ev[1],8,18)||!pairEq(ev[2],ev[3],4,9)){
+      setFb("bad","拼式尚未成立：梯形里左块与上下块、斜边高与两段，分别拼成哪两个乘积式？");
+      render(true); return; }
     S.done.s5=true;
     setFb("good","成立：CD = 6（6² = 4×9，与梯形 12² = 8×18 同为几何平均）；"+
       "AD = 6.5 时 CD 最大，为 6.5。");
     save(); render(true); return; }
   if(act==="submit-s6"){
-    if(!sincereSubmit([S.s6.cod,S.s6.boc,S.s6.ra,S.s6.rb,S.s6.rr,S.s6.rv].map(v=>v===""?null:v))){
-      setFb("bad","还差：填下块、右块、底比与去平行后的右:下，再提交。"); render(true); return; }
-    recordAttempt("s6",JSON.stringify([S.s6.cod,S.s6.boc,S.s6.ra,S.s6.rb,S.s6.rr,S.s6.rv]));
+    if(!S.s6.locked){ setFb("bad","先锁定哪些量能定，再开输入。"); render(true); return; }
+    if(!sincereSubmit([S.s6.cod,S.s6.boc,S.s6.ra,S.s6.rb,S.s6.rr,S.s6.rv,
+        S.s6.g1r,S.s6.g1v,S.s6.g2r,S.s6.g2v].map(v=>v===""?null:v))){
+      setFb("bad","还差：填下块、右块、底比、去平行后的右:下，并构造两组右、下，再提交。");
+      render(true); return; }
+    recordAttempt("s6",JSON.stringify([S.s6.lock1,S.s6.lock2,S.s6.cod,S.s6.boc,
+      S.s6.ra,S.s6.rb,S.s6.rr,S.s6.rv,S.s6.g1r,S.s6.g1v,S.s6.g2r,S.s6.g2v]));
+    const setEq=(a,b)=>a.slice().sort().join(",")===b.slice().sort().join(",");
+    if(!setEq(S.s6.lock1,["cod","boc","ratio"])||!setEq(S.s6.lock2,["ratio"])){
+      setFb("bad","锁定判断尚未成立：平行时哪些量能定、去平行后只剩什么能定，解除锁定重新选。");
+      render(true); return; }
     const vals=parseFields([[S.s6.cod,"下块"],[S.s6.boc,"右块"],[S.s6.ra,"AB 份数"],
-      [S.s6.rb,"CD 份数"],[S.s6.rr,"右块份数"],[S.s6.rv,"下块份数"]]);
+      [S.s6.rb,"CD 份数"],[S.s6.rr,"右块份数"],[S.s6.rv,"下块份数"],
+      [S.s6.g1r,"第一组右块"],[S.s6.g1v,"第一组下块"],
+      [S.s6.g2r,"第二组右块"],[S.s6.g2v,"第二组下块"]]);
     if(!vals) return;
     if(Math.abs(vals[1]-10)>0.05){ setFb("bad","右块尚未成立：平行时左右两块是什么关系？"); render(true); return; }
     if(Math.abs(vals[0]-25)>0.05){ setFb("bad","下块尚未成立：用保留下来的乘积关系反求。"); render(true); return; }
@@ -1161,8 +1407,14 @@ document.addEventListener("click",e=>{
     if(!rj.ok){ setFb("bad","底比尚未成立：面积比与底比隔着一层平方。"); render(true); return; }
     if(!(vals[4]>0&&vals[5]>0&&Math.abs(vals[4]/vals[5]-2/5)<=0.01)){
       setFb("bad","去平行后右:下尚未成立：只能确定比，不能单独定数值。"); render(true); return; }
+    const gj=judgeNonUnique(vals[6],vals[7],vals[8],vals[9]);
+    if(!gj.ok){ setFb("bad",gj.code==="same-group"?
+      "两组构造相同，说明不了不唯一：再构造一组不同的右、下。":
+      gj.code==="parallel-group"?"其中一组是平行时的数值，换一组去平行后仍成立的右、下。":
+      "两组构造尚未成立：每组右:下须与你锁定的比一致。"); render(true); return; }
     S.done.s6=true;
-    setFb("good","成立：下块 25、右块 10、底比 2:5；去平行后只能确定右:下 = 2:5。");
+    setFb("good","成立：下块 25、右块 10、底比 2:5；去平行后只能确定右:下 = 2:5，"+
+      "你构造的两组右、下说明数值不唯一。");
     save(); render(true); return; }
   if(act==="submit-exitA"){
     if(S.test){ setFb("info","测试模式：正式出口题面已遮蔽，不计正式。"); render(true); return; }
@@ -1254,7 +1506,10 @@ document.addEventListener("click",e=>{
 });
 document.addEventListener("input",e=>{ const m=INPUTMAP[e.target.id]; if(!m)return;
   harvest(); const was=S.done[m[0]]; invalidate(m[0]);
-  if(e.target.id==="simV"||e.target.id==="simR")S.sim.done=false;
+  if(m[0].indexOf("sim")===0&&S[m[0]].done){ S[m[0]].done=false;
+    const sd=document.getElementById("sim-done-"+m[0]); if(sd)sd.remove();
+    document.querySelectorAll("#panel .feedback").forEach(x=>x.remove()); }
+  else if(m[0].indexOf("sim")===0)S[m[0]].done=false;
   save();
   if(was){ const pr=document.querySelector(".progress");
     if(pr)pr.outerHTML=progressHtml(S.cur);
@@ -1266,7 +1521,7 @@ document.addEventListener("input",e=>{ const m=INPUTMAP[e.target.id]; if(!m)retu
   el.addEventListener("pointerdown",start);
   ["pointerup","pointerleave","pointercancel"].forEach(ev=>el.addEventListener(ev,stop));
 })();
-window.__geo05={V,triArea,intersectLines,trapPts,trapAreas,quadAreasFromPts,invariantRatio,judgeAltMax,judgePropSeq,judgeConstruct,
+window.__geo05={V,triArea,intersectLines,trapPts,trapAreas,quadAreasFromPts,invariantRatio,judgeAltMax,judgePropSeq,judgeConstruct,basisValid,judgePairing,judgeNonUnique,judgeFoot2,ratioLabel,
   proofJudgePartial,judgeAreas,altAnswers,judgeAlt,judgeAltPair,ratioJudge,
   judgeExitB,CANDS,candInfo,candSimilar,judgeCounter,footJudge,
   QUESTIONS,shuffledOpts,correctPos,dateGate,addDaysStr,hintGate,parseNum,

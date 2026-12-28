@@ -1,0 +1,1353 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+<meta name="color-scheme" content="light dark" />
+<link rel="icon" href="data:,">
+<title>几何探究 · 距离一样远，为什么有时找不到最近点？</title>
+<style>
+  :root{ --bg:#e8eef2; --card:#ffffff; --card2:#f3f7fa; --ink:#1c2b33; --muted:#5b6f7a;
+    --line:#c3d4de; --line2:#dce7ee; --accent:#0e6e8c; --accent-ink:#ffffff; --accent-soft:#e0f0f5;
+    --orig:#1d4ed8; --curve:#ea580c; --target:#7c3aed; --predict:#64748b;
+    --good:#1c7c3f; --good-soft:#e4f4e9; --bad:#c0392b; --bad-soft:#fbeae7;
+    --warn:#9a6a00; --warn-soft:#fdf3d7; --shadow:0 2px 10px rgba(20,50,66,.08); --radius:14px; }
+  @media (prefers-color-scheme: dark){ :root{ --bg:#121a1f; --card:#1d282f; --card2:#24323b;
+    --ink:#e6eef2; --muted:#a3b6c0; --line:#3a4d59; --line2:#2d3e49; --accent:#2ba3c7;
+    --accent-soft:#15303d; --orig:#60a5fa; --curve:#f07a3f; --target:#a78bfa; --predict:#94a3b8;
+    --good:#5cc97e; --good-soft:#173325; --bad:#ef8a7d; --bad-soft:#3d201b;
+    --warn:#e3b94e; --warn-soft:#3a3013; --shadow:0 2px 10px rgba(0,0,0,.35); } }
+  *{ box-sizing:border-box; }
+  html{ -webkit-text-size-adjust:100%; touch-action:manipulation; overflow-anchor:none; }
+  body{ margin:0; background:var(--bg); color:var(--ink);
+    font-family:"PingFang SC","Hiragino Sans GB","Microsoft YaHei",system-ui,-apple-system,sans-serif;
+    font-size:16px; line-height:1.55; }
+  button{ font:inherit; cursor:pointer; }
+  .topbar{ position:sticky; top:0; z-index:40; background:var(--card); border-bottom:1px solid var(--line);
+    display:flex; align-items:center; gap:8px; padding:8px 14px; flex-wrap:wrap; }
+  .topbar .crumb{ font-size:13px; color:var(--muted); user-select:none; -webkit-user-select:none; }
+  .topbar .crumb b{ color:var(--ink); font-size:15px; }
+  .topbar .spacer{ flex:1; }
+  .btn{ border:1.5px solid var(--line); background:var(--card); color:var(--ink); border-radius:10px;
+    padding:8px 14px; font-size:15px; min-height:44px; min-width:44px; }
+  .btn.primary{ background:var(--accent); border-color:var(--accent); color:var(--accent-ink); font-weight:600; }
+  .btn.small{ padding:6px 12px; font-size:14px; }
+  .btn:disabled{ opacity:.45; cursor:not-allowed; }
+  .btn.sel{ border-color:var(--accent); background:var(--accent-soft); font-weight:700; }
+  .btn.danger{ border-color:var(--bad); color:var(--bad); }
+  .wrap{ max-width:1240px; margin:0 auto; padding:12px 14px 44px; }
+  .nav{ display:flex; gap:6px; flex-wrap:wrap; margin-bottom:12px; }
+  .nav button{ min-height:44px; padding:6px 12px; border-radius:999px; border:1.5px solid var(--line);
+    background:var(--card); color:var(--ink); font-size:14px; }
+  .nav button.cur{ border-color:var(--accent); background:var(--accent-soft); font-weight:700; }
+  .nav button.locked{ opacity:.55; }
+  .nav button .st{ color:var(--good); font-weight:700; }
+  .stage-grid{ display:grid; grid-template-columns:1fr; gap:14px; align-items:start; }
+  @media (orientation:landscape) and (min-width:760px){
+    .stage-grid{ grid-template-columns:minmax(0,1.55fr) minmax(330px,1fr); }
+    .graphcol{ position:sticky; top:62px; max-height:calc(100vh - 74px); overflow-y:auto; overscroll-behavior:contain; } }
+  .graphbox{ background:var(--card); border:1px solid var(--line2); border-radius:var(--radius);
+    box-shadow:var(--shadow); padding:8px; margin-bottom:12px; }
+  .graphbox svg{ display:block; width:100%; height:auto; touch-action:none; }
+  @media (orientation:portrait){ .graphcol{ position:sticky; top:58px; z-index:20; }
+    .graphbox{ max-height:54vh; overflow-y:auto; overscroll-behavior:contain; }
+    .graphbox svg{ max-height:44vh; } }
+  .caption{ font-size:13.5px; color:var(--muted); margin-top:6px; line-height:1.6; }
+  .card{ background:var(--card); border:1px solid var(--line2); border-radius:var(--radius);
+    box-shadow:var(--shadow); padding:18px; margin-bottom:14px; }
+  h1{ font-size:23px; margin:4px 0 6px; } h2{ font-size:19px; margin:2px 0 10px; }
+  h3{ font-size:16px; margin:16px 0 6px; } .sub{ color:var(--muted); font-size:14px; }
+  .task{ background:var(--accent-soft); border-radius:10px; padding:12px 14px; margin:10px 0; line-height:1.7; font-size:16.5px; }
+  .task p{ margin:0; } .task p+p{ margin-top:8px; }
+  .progress{ background:var(--card2); border:1px solid var(--line2); border-radius:10px;
+    padding:9px 14px; margin:10px 0; font-size:14.5px; line-height:1.7; }
+  .progressbar{ height:10px; background:var(--line2); border-radius:999px; overflow:hidden; margin:6px 0; }
+  .progressbar i{ display:block; height:100%; background:var(--accent); }
+  .inrow{ display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin:8px 0; }
+  .slot-num{ width:104px; height:48px; font-size:18px; text-align:center; border:2px solid var(--line);
+    border-radius:8px; background:var(--card); color:var(--ink); font-variant-numeric:tabular-nums; }
+  .slot-num:focus{ border-color:var(--accent); outline:none; }
+  .chip{ min-width:44px; min-height:44px; padding:8px 14px; border:1.5px solid var(--line);
+    border-radius:999px; background:var(--card); color:var(--ink); font-size:15px; }
+  .chip.sel{ border-color:var(--accent); background:var(--accent-soft); font-weight:700; }
+  .opt{ display:block; width:100%; text-align:left; min-height:44px; padding:10px 14px; margin:6px 0;
+    border:1.5px solid var(--line); border-radius:10px; background:var(--card); color:var(--ink); font-size:15.5px; }
+  .opt.sel{ border-color:var(--accent); background:var(--accent-soft); font-weight:700; }
+  .feedback{ border-radius:10px; padding:11px 14px; margin:10px 0; line-height:1.65; display:none; }
+  .feedback.show{ display:block; position:sticky; bottom:10px; z-index:35; box-shadow:0 4px 18px rgba(20,50,66,.22); }
+  .feedback.good{ background:var(--good-soft); color:var(--good); }
+  .feedback.bad{ background:var(--bad-soft); color:var(--bad); }
+  .feedback.info{ background:var(--warn-soft); color:var(--warn); }
+  input[type=range]{ width:100%; height:44px; accent-color:var(--accent); }
+  .readout{ font-variant-numeric:tabular-nums; background:var(--card2); border:1px solid var(--line2);
+    border-radius:10px; padding:9px 14px; margin:10px 0; line-height:1.8; }
+  .notebook{ line-height:1.8; font-size:15px; }
+  .hidden{ display:none !important; }
+</style>
+</head>
+<body>
+<div class="topbar">
+  <span class="crumb" id="crumb" title="几何探究">几何探究 · <b>距离一样远，为什么有时找不到最近点？</b></span>
+  <span class="sub" id="buildTag">构建 geo09-20261228-r1</span><span class="spacer"></span>
+  <button class="btn small hidden" data-act="toggle-test" id="testBtn">测试模式</button>
+  <button class="btn small" data-act="toggle-notes" id="notesBtn">实验手记</button>
+  <button class="btn small" data-act="export" id="exportBtn">导出记录</button>
+  <button class="btn small" data-act="reset" id="resetBtn">重置重做</button>
+</div>
+<div class="wrap">
+  <div class="nav" id="nav"></div>
+  <div class="stage-grid">
+    <div class="graphcol">
+      <div class="graphbox"><div id="main"></div><div class="caption" id="caption"></div></div>
+      <div class="card hidden" id="notesCard"><h2>实验手记</h2><div class="notebook" id="notes"></div></div>
+    </div>
+    <div><div class="card" id="panel"></div></div>
+  </div>
+</div>
+<script>
+"use strict";
+const $=s=>document.querySelector(s);
+/*CORE-BEGIN*/
+/* 数学验算（坐标 y 向上，教师解不渲染给学生）：
+   A=(-3,0)、B=(3,0)、O=(0,0)，AB=6。P 满足 ∠APB=90°（P≠A、B）。
+   双向：∠APB=90° 时 O 是直角三角形斜边 AB 的中点，OP=OA=OB=3；
+   反之 OP=3 且 P≠A、B 时 OA=OB=OP，∠APB=90°（直径所对圆周角）。
+   故轨迹是以 AB 为直径的圆 x²+y²=9 去掉 A、B 两点（在 A、B 处角无定义）。
+   Q=(5,0)：OQ=5，|OQ-OP|≤PQ≤OQ+OP 即 2≤PQ≤8，等号在 P 在直线 OQ
+   上时取，下端等号点 B、上端等号点 A 均不合法，故 PQ∈(2,8)；
+   P 沿上半圆连续移动 PQ 连续（或以 Q 为圆心、t 为半径的圆与轨迹相交），
+   中间每个值都取到。P=3(cosθ,sinθ) 时 PQ²=34-30cosθ，θ∈(0,π) 给 (2,8)。
+   Q=(0,5)：下端等号点 (0,3)、上端等号点 (0,-3) 均合法，PQ∈[2,8]；
+   PQ²=34-30sinθ，sinθ∈[-1,1]。两种 Q 下界上界数值相同，取舍不同。
+   去条件不变量：OQ=5 固定、Q 绕 O 转动时下界 2、上界 8 数值不变，
+   OP≡3 不变；两端取舍只取决于等号点是否落在 A、B（Q 在直线 AB 上时
+   两端都取不到，否则都取得到）。限制定义域/去掉实现点，值域端点随之
+   开闭——贯通函数值域：定义域缺实现端点的点，值域缺该端点，
+   没有最小值不等于没有下界。
+   出口 B：P 限上半圆（y>0，A、B 本已去掉）、Q=(0,5)，
+   sinθ∈(0,1]，PQ²=34-30sinθ∈[4,34)，PQ∈[2,√34)，√34≈5.83；
+   下端在 (0,3) 取到，上端在 P→A 或 P→B 时逼近、取不到。
+   D+1：Q=O 时 PQ=OP=3 对每个合法 P 成立，值域单元素集 {3}，
+   不是只有一个最近点。D+7：AB=10 半径 5，OQ=8，Q 在直线 AB 外，
+   PQ∈[3,13]，等号点在直线 OQ 与轨迹的交点处（不在 A、B），均合法。
+   加深：锐角 △ABC，BD⊥AC、CE⊥AB 交 H。∠BDC=∠BEC=90°，
+   B、C、D、E 共圆直径 BC；∠AEH=∠ADH=90°，A、E、H、D 共圆直径 AH；
+   ∠AED=∠AHB 的补角关系给出 ∠AED=∠ACB（同弧/四边形外角）。 */
+const V={
+  sub:(p,q)=>[p[0]-q[0],p[1]-q[1]], add:(p,q)=>[p[0]+q[0],p[1]+q[1]],
+  mul:(p,k)=>[p[0]*k,p[1]*k], dot:(p,q)=>p[0]*q[0]+p[1]*q[1],
+  cross:(p,q)=>p[0]*q[1]-p[1]*q[0], len:p=>Math.hypot(p[0],p[1]),
+  dist:(p,q)=>Math.hypot(p[0]-q[0],p[1]-q[1])};
+const A_PT=[-3,0], B_PT=[3,0], O_PT=[0,0];
+function locusPoint(angDeg,r){ const t=angDeg*Math.PI/180, R=r==null?3:r;
+  return [R*Math.cos(t),R*Math.sin(t)]; }
+function pFromPhi(phiDeg){ /* 过 A 方向 phi 的直线与过 B 的垂线交点 */
+  const t=phiDeg*Math.PI/180, u=[Math.cos(t),Math.sin(t)], v=[-u[1],u[0]];
+  const den=V.cross(u,V.mul(v,-1));
+  if(Math.abs(den)<1e-12) return null;
+  const w=V.sub(B_PT,A_PT), k=V.cross(w,V.mul(v,-1))/den;
+  return V.add(A_PT,V.mul(u,k)); }
+function angleAPB(P){ const a=V.sub(A_PT,P), b=V.sub(B_PT,P);
+  if(V.len(a)<1e-9||V.len(b)<1e-9) return null;
+  return Math.acos(Math.max(-1,Math.min(1,V.dot(a,b)/(V.len(a)*V.len(b)))))*180/Math.PI; }
+function isLegalP(P,r){ const R=r==null?3:r;
+  return Math.abs(V.len(P)-R)<1e-6&&V.dist(P,[ -R,0])>1e-6&&V.dist(P,[R,0])>1e-6; }
+function pqOf(angDeg,Q,r){ return V.dist(locusPoint(angDeg,r),Q); }
+function rangeFull(r,oq,qOnLine){ return {low:Math.abs(oq-r),high:oq+r,
+  lowClosed:!qOnLine,highClosed:!qOnLine}; }
+function rangeUpperQTop(){ return {low:2,high:Math.sqrt(34),lowClosed:true,highClosed:false}; }
+function circleJudge(center,radius){
+  return center==="O"&&typeof radius==="number"&&isFinite(radius)&&Math.abs(radius-3)<=0.06; }
+function excludedJudge(set){ if(!Array.isArray(set)) return false;
+  return set.slice().sort().join(",")==="A,B"; }
+function endpointJudge(low,high,lowType,highType,target){
+  const pl=parseNum(low), ph=parseNum(high);
+  return {formatOk:pl.ok&&ph.ok,
+    lowOk:pl.ok&&Math.abs(pl.value-target.low)<=0.06+1e-9,
+    highOk:ph.ok&&Math.abs(ph.value-target.high)<=0.06+1e-9,
+    typeOk:lowType===(target.lowClosed?"closed":"open")&&
+           highType===(target.highClosed?"closed":"open")}; }
+function traceJudge(frames){ const up=(frames||[]).filter(f=>f&&f.P&&f.P[1]>0.5),
+    down=(frames||[]).filter(f=>f&&f.P&&f.P[1]<-0.5);
+  const distinct=list=>{ const seen=[];
+    list.forEach(f=>{ if(!seen.some(p=>V.dist(p,f.P)<0.8)) seen.push(f.P); });
+    return seen.length; };
+  return {up:distinct(up),down:distinct(down),
+    ok:distinct(up)>=2&&distinct(down)>=2}; }
+function frameCats(frames){ const pqs=(frames||[]).map(f=>f.pq);
+  return {nearLow:pqs.some(x=>x<2.7),nearHigh:pqs.some(x=>x>7.3),
+    mid:pqs.some(x=>x>=4&&x<=6),
+    exactLow:pqs.some(x=>x<=2.01),exactHigh:pqs.some(x=>x>=7.995)}; }
+function sampleJudge(samples){ const th=(samples||[]).map(s=>s.theta);
+  const distinct=[]; th.forEach(t=>{ if(!distinct.some(x=>Math.abs(x-t)<10)) distinct.push(t); });
+  return {n:distinct.length,left:th.some(t=>t<=20),right:th.some(t=>t>=160),
+    mid:th.some(t=>t>=70&&t<=110),
+    ok:distinct.length>=5&&th.some(t=>t<=20)&&th.some(t=>t>=160)&&
+       th.some(t=>t>=70&&t<=110)}; }
+function footOn(P,X,Y){ const u=V.sub(Y,X), k=V.dot(V.sub(P,X),u)/V.dot(u,u);
+  return V.add(X,V.mul(u,k)); }
+function segIntersect(P,Q,R,S){ const u=V.sub(Q,P), v=V.sub(S,R), den=V.cross(u,v);
+  if(Math.abs(den)<1e-12) return null;
+  return V.add(P,V.mul(u,V.cross(V.sub(R,P),v)/den)); }
+function altInfo(){ const A=[0,4.5],B=[-3.5,0],C=[4,0];
+  const D=footOn(B,A,C), E=footOn(C,A,B), H=segIntersect(B,D,C,E);
+  return {A:A,B:B,C:C,D:D,E:E,H:H,
+    bcMid:V.mul(V.add(B,C),0.5), ahMid:V.mul(V.add(A,H),0.5)}; }
+const QUESTIONS={
+  s1guess:{pos:2,opts:["都有最近点和最远点","只有最近点，没有最远点",
+    "只有最远点，没有最近点","都没有"],correct:3},
+  s1locus:{pos:0,opts:["以 O 为圆心、半径为 3 的圆，去掉 A、B 两点",
+    "以 O 为圆心、半径为 3 的整个圆","上半圆，去掉 A、B 两点",
+    "以 Q 为圆心、半径为 5 的圆"],correct:0},
+  s2attain:{pos:1,opts:["两端都取得到","只下端取得到","两端都取不到",
+    "只上端取得到"],correct:2},
+  s2inter:{pos:3,opts:["只能取到采样过的那些值","只能取整数值",
+    "中间值都取不到","中间每个值都能取到"],correct:3},
+  s4attain:{pos:0,opts:["两端都取得到","两端都取不到","只下端取得到",
+    "只上端取得到"],correct:0},
+  s4invariant:{pos:1,opts:["下界、上界的数值和取舍都不变",
+    "下界、上界的数值不变，取舍随 Q 的方向改变",
+    "下界、上界的数值改变，取舍不变","数值和取舍都改变"],correct:1},
+  s4op:{pos:2,opts:["OP 随 P 的位置改变","OP 只在上侧恒定",
+    "OP 对每个合法 P 都相同","OP 恒等于 PQ"],correct:2},
+  s5range:{pos:3,opts:["值域永远是开区间","因为 PQ 不能取整数",
+    "因为图象画不全","定义域缺了实现端点的点，值域也缺该端点"],correct:3},
+  s5min:{pos:0,opts:["没有最小值，但 PQ 可以任意接近下界",
+    "最小值就是下界","没有下界","有最小值、没有下界"],correct:0},
+  s5func:{pos:1,opts:["值域不变",
+    "值域变成闭区间，但补上的点在几何上不合法",
+    "值域变成单元素集","函数没有定义域"],correct:1},
+  s6angle:{pos:2,opts:["互余","互补","相等","没有固定关系"],correct:2},
+  exitAlocus:{pos:3,opts:["只有上侧，去掉 A、B","上下两侧都有，含 A、B",
+    "只有下侧，去掉 A、B","上下两侧都有，去掉 A、B"],correct:3},
+  exitBsup:{pos:0,opts:["P 逼近 A 或 B 时，但 A、B 都不合法",
+    "P 在最高点时","P 与 O 重合时","P 与 Q 重合时"],correct:0},
+  rtd1:{pos:1,opts:["只有一个最近点，其余点都更远",
+    "每个合法 P 的 PQ 都相同","PQ 随 P 的位置改变","没有合法的 P"],correct:1},
+  rtd7eq:{pos:3,opts:["在 A、B 两处","在最高点和最低点",
+    "任意位置都取等","在直线 OQ 与轨迹的两个交点处"],correct:3}
+};
+function shuffledOpts(qid){ const q=QUESTIONS[qid];
+  const others=q.opts.map((t,i)=>i).filter(i=>i!==q.correct);
+  const order=others.slice(0,q.pos).concat([q.correct],others.slice(q.pos));
+  return order.map(i=>({orig:i,text:q.opts[i]})); }
+function correctPos(qid){ return shuffledOpts(qid).findIndex(o=>o.orig===QUESTIONS[qid].correct); }
+function dateGate(dueStr,todayStr){ if(!dueStr) return {open:false,reason:"尚未排定"};
+  return {open:todayStr>=dueStr,reason:todayStr>=dueStr?"已到期":"到期日 "+dueStr}; }
+function addDaysStr(baseStr,n){ const d=new Date(baseStr+"T12:00:00");
+  d.setDate(d.getDate()+n);
+  const p=x=>String(x).padStart(2,"0");
+  return d.getFullYear()+"-"+p(d.getMonth()+1)+"-"+p(d.getDate()); }
+function sincereSubmit(parts){ return parts.every(x=>x!==null&&x!==undefined&&x!==""&&
+  !(typeof x==="number"&&!isFinite(x))); }
+function parseNum(v){
+  if(v===null||v===undefined) return {ok:false,error:"empty"};
+  const s=String(v).trim().replace(/−/g,"-").replace(/\s+/g,"");
+  if(s==="") return {ok:false,error:"empty"};
+  const parts=s.split("/");
+  if(parts.length>2) return {ok:false,error:"format"};
+  const numRe=/^-?(\d+\.?\d*|\.\d+)$/;
+  if(!numRe.test(parts[0])) return {ok:false,error:"format"};
+  if(parts.length===2){
+    if(parts[1]===""||!numRe.test(parts[1])) return {ok:false,error:"format"};
+    const den=Number(parts[1]);
+    if(den===0) return {ok:false,error:"zero-denominator"};
+    return {ok:true,value:Number(parts[0])/den}; }
+  return {ok:true,value:Number(parts[0])}; }
+function valueJudge(v,target,tol){ const p=parseNum(v);
+  return p.ok&&Math.abs(p.value-target)<=(tol==null?0.06:tol)+1e-9; }
+function proofJudgePartial(seq,correct,precedence){
+  if(!Array.isArray(seq)||seq.length!==correct.length) return false;
+  const pos={}; seq.forEach((x,i)=>pos[x]=i);
+  if(!correct.every(x=>x in pos)) return false;
+  return precedence.every(pr=>pos[pr[0]]<pos[pr[1]]); }
+function hintGate(attemptsSinceHint,level,maxLevel){
+  if(level>=maxLevel) return {ok:false,reason:"提示已到本阶段上限"};
+  if(attemptsSinceHint<1) return {ok:false,reason:"先留下一次自己的尝试（留一帧、画一次或提交一次判断），再看提示"};
+  return {ok:true,level:level+1}; }
+/*CORE-END*/
+
+const BUILD="geo09-20261228-r1";
+const SANDBOX=/[?&]archive=sandbox(&|$)/.test(location.search);
+const KEY=SANDBOX?"geo09-v1-sandbox":"geo09-v1";
+const LOGKEY=SANDBOX?"geo09-test-log-v1-sandbox":"geo09-test-log-v1";
+const USEDKEY=SANDBOX?"geo09-test-used-v1-sandbox":"geo09-test-used-v1";
+const STAGES=[
+ {id:"s1",name:"一 留痕找轨迹",steps:["锁定首猜","上下两侧各留痕","提出猜想并画出","标不可取点并提交"]},
+ {id:"s2",name:"二 Q 在射线上",steps:["拖 P 存三类帧","指出实现端点的点","填范围并提交"]},
+ {id:"s3",name:"三 写下理由",steps:["按顺序拼出理由链","提交"]},
+ {id:"s4",name:"四 换 Q 的位置",steps:["锁定首猜","拖 P 存两端帧","转动 Q 存两帧","提交判断"]},
+ {id:"s5",name:"五 函数的值域",steps:["逐点采样","提交开闭判断"]},
+ {id:"s6",name:"加深 两个直角",steps:["自己选两条直径","提交判断"],optional:true},
+ {id:"exitA",name:"出口 A",steps:["独立画全轨迹","标缺点并存上下帧","提交"],exit:true},
+ {id:"exitB",name:"出口 B",steps:["拖 P 存两类帧","填范围并提交"],exit:true},
+ {id:"rt",name:"延迟复测",steps:["D+1 摆两个 P 判断","D+7 摆取等点填范围"],exit:true}
+];
+function fresh(){ return {cur:"s1",test:false,notesOpen:false,done:{},historyDone:{},
+  hints:{},hintAttemptBase:{},attempts:{},attemptSigs:{},assisted:{},
+  rtDue1:null,rtDue7:null,exitDoneDate:null,
+  s1:{phi:30,frames:[],sel:{measure:"PQ"},radius:"",drawn:false,excluded:[],
+      ans:{},guess:null,guessDraft:{}},
+  s2:{ang:60,frames:[],sel:{},low:"",high:"",ans:{}},
+  s3:{proof:[],ans:{}},
+  s4:{view:"qtop",ang:60,qdir:60,frames:[],rotFrames:[],sel:{},low:"",high:"",
+      ans:{},guess:null,guessDraft:{}},
+  s5:{theta:60,samples:[],ans:{}},
+  s6:{sel:{},drawn:false,ans:{}},
+  exitA:{sel:{},radius:"",drawn:false,excluded:[],ang:60,frames:[],ans:{}},
+  exitB:{ang:60,frames:[],sel:{},low:"",high:"",ans:{}},
+  rt:{view:"d1",ang:60,d1Frames:[],d1Val:"",d1Done:false,
+      d7Frames:[],d7Low:"",d7High:"",sel:{},ans:{}}}; }
+let S=fresh(), snapshot=null, feedback=null,
+  parentRevealed=/[?&]parent=1(&|$)/.test(location.search);
+try{ const raw=localStorage.getItem(KEY);
+  if(raw){ const p=JSON.parse(raw); if(p&&p.s1){ const f=fresh(); S=Object.assign(f,p);
+    ["s1","s2","s3","s4","s5","s6","exitA","exitB","rt"].forEach(k=>{
+      S[k]=Object.assign(fresh()[k],p[k]||{}); });
+    S.done=p.done||{}; S.hints=p.hints||{}; S.historyDone=p.historyDone||{}; } } }catch(e){}
+function dropDone(id){ if(S.done[id]){ S.historyDone=S.historyDone||{};
+  S.historyDone[id]=true; delete S.done[id]; } }
+function invalidate(id){ dropDone(id);
+  if(id==="s1"||id==="s2") dropDone("s3"); }
+function ansOk(stage,qid){ const ans=(S[stage].ans||{})[qid];
+  return ans!=null&&shuffledOpts(qid)[ans]&&
+    shuffledOpts(qid)[ans].orig===QUESTIONS[qid].correct; }
+function proofOk(){ return proofJudgePartial(S.s3.proof,["f1","f2","f3","f4"],
+  [["f1","f3"],["f2","f3"],["f3","f4"]]); }
+function evidenceOk(id){
+  if(id==="s1") return !!(S.s1.guess&&traceJudge(S.s1.frames).ok&&
+    circleJudge(S.s1.sel.center,parseNum(S.s1.radius).value)&&S.s1.drawn&&
+    excludedJudge(S.s1.excluded)&&ansOk("s1","s1locus"));
+  if(id==="s2"){ const c=frameCats(S.s2.frames), e=endpointJudge(S.s2.low,S.s2.high,
+      S.s2.sel.lowType,S.s2.sel.highType,rangeFull(3,5,true));
+    return c.nearLow&&c.nearHigh&&c.mid&&S.s2.sel.minPt==="B"&&S.s2.sel.maxPt==="A"&&
+      e.formatOk&&e.lowOk&&e.highOk&&e.typeOk&&
+      ansOk("s2","s2attain")&&ansOk("s2","s2inter"); }
+  if(id==="s3") return proofOk()&&evidenceOk("s1")&&evidenceOk("s2");
+  if(id==="s4"){ const c=frameCats(S.s4.frames), e=endpointJudge(S.s4.low,S.s4.high,
+      S.s4.sel.lowType,S.s4.sel.highType,rangeFull(3,5,false));
+    const rot=S.s4.rotFrames||[];
+    return !!(S.s4.guess&&c.exactLow&&c.exactHigh&&
+      S.s4.sel.minPt==="top"&&S.s4.sel.maxPt==="bottom"&&
+      e.formatOk&&e.lowOk&&e.highOk&&e.typeOk&&
+      rot.some(f=>f.onLine)&&rot.some(f=>!f.onLine)&&
+      ansOk("s4","s4attain")&&ansOk("s4","s4invariant")&&ansOk("s4","s4op")); }
+  if(id==="s5") return sampleJudge(S.s5.samples).ok&&
+    ansOk("s5","s5range")&&ansOk("s5","s5min")&&ansOk("s5","s5func");
+  if(id==="s6") return S.s6.sel.dia1==="BC"&&S.s6.sel.dia2==="AH"&&S.s6.drawn&&
+    ansOk("s6","s6angle");
+  if(id==="exitA"){ const up=S.exitA.frames.some(f=>f.P&&f.P[1]>0.5),
+      down=S.exitA.frames.some(f=>f.P&&f.P[1]<-0.5);
+    return circleJudge(S.exitA.sel.center,parseNum(S.exitA.radius).value)&&
+      S.exitA.drawn&&excludedJudge(S.exitA.excluded)&&up&&down&&
+      ansOk("exitA","exitAlocus"); }
+  if(id==="exitB"){ const pqs=S.exitB.frames.map(f=>f.pq),
+      e=endpointJudge(S.exitB.low,S.exitB.high,S.exitB.sel.lowType,
+        S.exitB.sel.highType,rangeUpperQTop());
+    return pqs.some(x=>x<=2.01)&&pqs.some(x=>x>=5.5)&&
+      e.formatOk&&e.lowOk&&e.highOk&&e.typeOk&&ansOk("exitB","exitBsup"); }
+  if(id==="rt"){ const e=endpointJudge(S.rt.d7Low,S.rt.d7High,S.rt.sel.lowType,
+        S.rt.sel.highType,rangeFull(5,8,false));
+    const pqs=S.rt.d7Frames.map(f=>f.pq);
+    return !!(S.rt.d1Done&&ansOk("rt","rtd1")&&valueJudge(S.rt.d1Val,3,0.06)&&
+      pqs.some(x=>x<=3.01)&&pqs.some(x=>x>=12.99)&&
+      e.formatOk&&e.lowOk&&e.highOk&&e.typeOk&&ansOk("rt","rtd7eq")); }
+  return false; }
+/* 旧档迁移：完成勾无新证据标待核验，不继承、不清整节；延迟到期日不重置 */
+STAGES.forEach(st=>{ if(S.done[st.id]&&!evidenceOk(st.id)) dropDone(st.id); });
+(function(){ const firstReq=STAGES.find(st=>!st.optional&&!S.done[st.id]);
+  const curIdx=STAGES.findIndex(st=>st.id===S.cur);
+  if(firstReq&&curIdx>STAGES.indexOf(firstReq)&&!S.done[S.cur]) S.cur=firstReq.id; })();
+function save(){ if(!S.test){ try{localStorage.setItem(KEY,JSON.stringify(S));}catch(e){} } }
+function testUsedCount(){ try{return Number(localStorage.getItem(USEDKEY)||0);}catch(e){return 0;} }
+function testLog(act){ try{
+  const arr=JSON.parse(localStorage.getItem(LOGKEY)||"[]");
+  arr.push({t:new Date().toISOString(),act:act,stage:S.cur});
+  localStorage.setItem(LOGKEY,JSON.stringify(arr.slice(-300))); }catch(e){} }
+function esc(s){ return String(s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;"); }
+function todayStr(){ const d=new Date(),p=x=>String(x).padStart(2,"0");
+  return d.getFullYear()+"-"+p(d.getMonth()+1)+"-"+p(d.getDate()); }
+function setFb(kind,text){ feedback={kind,text}; }
+function recordAttempt(stage,sig){
+  if(S.attemptSigs[stage]!==sig){ S.attemptSigs[stage]=sig;
+    S.attempts[stage]=(S.attempts[stage]||0)+1; } }
+const HINTS={
+  s1:["P 能否走到你说的那个位置？先在上下两侧多留几帧，看留痕的形状。",
+      "哪些点到某个定点等距？自己选一条线段量一量，换几个位置再量。",
+      "只提出试连 OP——连上以后量什么，由你决定。"],
+  s2:["PQ 最小时 P 往哪里靠？靠到的那个位置合法吗？最大时呢？",
+      "比较 OQ 与 OP，想三角不等式的等号在什么时候成立。",
+      "把 P 拖到直线 OQ 与轨迹的交点附近，看那两个交点分别是谁。"],
+  s3:["先双向说明轨迹：满足直角的点在哪里、在轨迹上的点为什么满足直角；再写范围与等号。",
+      "等号点合法性决定开闭；中间值靠 P 连续移动或两圆相交说明。"],
+  s4:["这次实现最近、最远的 P 分别在哪里？那两个位置合法吗？",
+      "让 Q 绕 O 转动：什么数值不变，什么随方向改变？"],
+  s5:["定义域缺了哪个点，值域就缺哪一端？先采样到两端附近再判断。",
+      "没有最小值和没有下界是两回事：PQ 能不能任意接近下界？"],
+  s6:["直角所对的边是哪一条？两组直角分别看。",
+      "一组看 B、C 两点，另一组看 A、H 两点。"],
+  exitA:["上下两侧和不可取点都查一遍，再提交。"],
+  exitB:["上端是 P 靠近谁时逼近的？那个点合法吗？"],
+  rt:["先摆两个不同的 P 再判断；取等点与 O、Q 的位置关系自己摆出来。"]
+};
+function missing(id){
+  const m=[];
+  if(id==="s1"){ if(!S.s1.guess)m.push("先锁定首猜");
+    const t=traceJudge(S.s1.frames);
+    if(!t.ok)m.push("上下两侧各留至少两帧不同的 P（已上 "+t.up+"、下 "+t.down+"）");
+    else if(!(circleJudge(S.s1.sel.center,parseNum(S.s1.radius).value)&&S.s1.drawn))
+      m.push("提出你的轨迹猜想并画出");
+    else if(!excludedJudge(S.s1.excluded))m.push("标出不可取点");
+    if(!S.done.s1)m.push("提交判断"); }
+  if(id==="s2"){ const c=frameCats(S.s2.frames);
+    if(!c.nearLow)m.push("拖 P 存一帧 PQ 接近最小的");
+    if(!c.nearHigh)m.push("拖 P 存一帧 PQ 接近最大的");
+    if(!c.mid)m.push("存一帧 PQ 在中间的");
+    if(c.nearLow&&c.nearHigh&&c.mid&&!S.done.s2)m.push("指出实现端点的点、填范围并提交"); }
+  if(id==="s3"&&!S.done.s3)m.push("拼出理由链并提交");
+  if(id==="s4"){ if(!S.s4.guess)m.push("先锁定首猜");
+    const c=frameCats(S.s4.frames);
+    if(S.s4.guess&&!c.exactLow)m.push("拖 P 存一帧 PQ 取到最小的");
+    if(S.s4.guess&&!c.exactHigh)m.push("拖 P 存一帧 PQ 取到最大的");
+    if(!(S.s4.rotFrames.some(f=>f.onLine)&&S.s4.rotFrames.some(f=>!f.onLine)))
+      m.push("转动 Q：在线上、线外各存一帧");
+    if(!S.done.s4)m.push("填范围并提交判断"); }
+  if(id==="s5"){ const s=sampleJudge(S.s5.samples);
+    if(!s.ok)m.push("逐点采样至少 5 个不同位置（含两端附近与中间，已采 "+s.n+" 个）");
+    if(!S.done.s5)m.push("提交开闭判断"); }
+  if(id==="s6"&&!S.done.s6)m.push("自己选两条直径画出并提交判断");
+  if(id==="exitA"){ if(!(circleJudge(S.exitA.sel.center,
+        parseNum(S.exitA.radius).value)&&S.exitA.drawn))m.push("独立画出全轨迹");
+    if(!excludedJudge(S.exitA.excluded))m.push("标出缺点");
+    if(!(S.exitA.frames.some(f=>f.P&&f.P[1]>0.5)&&
+         S.exitA.frames.some(f=>f.P&&f.P[1]<-0.5)))m.push("上下两侧各存一帧 P");
+    if(!S.done.exitA)m.push("提交"); }
+  if(id==="exitB"){ const pqs=S.exitB.frames.map(f=>f.pq);
+    if(!pqs.some(x=>x<=2.01))m.push("拖 P 存一帧 PQ 取到最小的");
+    if(!pqs.some(x=>x>=5.5))m.push("拖 P 存一帧 PQ 接近最大的");
+    if(!S.done.exitB)m.push("填范围并提交"); }
+  if(id==="rt"&&!S.done.rt)m.push("完成到期复测题");
+  return m; }
+function exitLocked(){
+  if(S.test) return false;
+  const cur=STAGES.find(s=>s.id===S.cur);
+  if(!cur||!cur.exit||S.done[S.cur]) return false;
+  if(S.cur==="rt") return !S.done.rt&&((dateGate(S.rtDue1,todayStr()).open&&!S.rt.d1Done)||
+    dateGate(S.rtDue7,todayStr()).open);
+  return true; }
+function stageLocked(id){
+  if(exitLocked()&&id!==S.cur) return "导航已锁定："+(S.cur==="rt"?"延迟复测":"出口")+
+    "进行中不能切换实验，手记与导出也锁定。完成本页，或点面板顶部「放弃本次，返回学习」离开。";
+  if(S.test) return null;
+  const idx=STAGES.findIndex(s=>s.id===id);
+  for(let i=0;i<idx;i++){ if(STAGES[i].optional) continue;
+    if(!S.done[STAGES[i].id]) return "先完成「"+STAGES[i].name+"」，再进入这一阶段。"; }
+  if(id==="rt"&&!S.done.rt){ const g1=dateGate(S.rtDue1,todayStr()),g7=dateGate(S.rtDue7,todayStr());
+    if(!S.rt.d1Done&&!g1.open) return "延迟复测未到期："+g1.reason+"（D+1）。";
+    if(S.rt.d1Done&&!g7.open) return "D+1 已完成；D+7 未到期："+g7.reason+"。"; }
+  return null; }
+function proofFrags(){ return {correct:["f1","f2","f3","f4"],
+  precedence:[["f1","f3"],["f2","f3"],["f3","f4"]],frags:[
+  {id:"f3",text:"Q = (5,0) 时由三角不等式 |OQ − OP| ≤ PQ ≤ OQ + OP，等号在 P 在直线 OQ 上时成立"},
+  {id:"d1",text:"A、B 也在轨迹上，所以两端都能取到"},
+  {id:"f1",text:"∠APB = 90° 且 P ≠ A、B 时，O 是斜边 AB 的中点，故 OP = OA = OB = 3"},
+  {id:"f4",text:"两端等号点分别是 B 与 A，都不合法，故 2 < PQ < 8；P 连续移动时 PQ 连续变化，中间每个值都取到"},
+  {id:"d2",text:"采样足够多帧，就证明了 PQ 的全部取值"},
+  {id:"f2",text:"反之，P 在以 O 为圆心、半径为 3 的圆上且 P ≠ A、B 时，OA = OB = OP，故 ∠APB = 90°"}]}; }
+function proofHtml(){
+  const P=proofFrags(), seq=S.s3.proof||[];
+  let h="<h3>理由拼句：点选 4 个片段，按证明顺序排列（再点一次可取消；双向说明的先后可换）</h3>";
+  P.frags.forEach(f=>{ const i=seq.indexOf(f.id);
+    h+='<button class="opt'+(i>=0?" sel":"")+'" data-act="proof" data-val="'+f.id+'">'+
+      (i>=0?("第 "+(i+1)+" 步："):"")+f.text+"</button>"; });
+  h+='<div class="inrow"><button class="btn" data-act="proof-clear">清空顺序</button>'+
+     "<span>已选 "+seq.length+" / 4 步</span></div>";
+  return h; }
+function qHtml(stage,qid,label){
+  const ans=(S[stage].ans||{})[qid];
+  let h="<h3>"+label+"</h3>";
+  shuffledOpts(qid).forEach((o,i)=>{
+    h+='<button class="opt'+(ans===i?" sel":"")+'" data-act="opt" data-stage="'+stage+
+      '" data-q="'+qid+'" data-i="'+i+'">'+"ABCD"[i]+". "+o.text+"</button>"; });
+  return h; }
+function qCorrect(stage,qid){ const ans=(S[stage].ans||{})[qid];
+  return ans!=null&&shuffledOpts(qid)[ans].orig===QUESTIONS[qid].correct; }
+const GUESS_QS={s1:["s1guess"],s4:["s4attain"]};
+function guessHtml(stage,labels){
+  const st=S[stage];
+  if(st.guess){ let h='<div class="readout">首猜已锁定（不能改）：';
+    h+=GUESS_QS[stage].map(q=>labels[q]+"「"+
+      shuffledOpts(q)[st.guess[q]].text+"」").join("；");
+    return h+"</div>"; }
+  let h="<h3>先锁定首猜（锁定后不能改，猜错不扣分）</h3>";
+  GUESS_QS[stage].forEach(q=>{ h+="<h3>"+labels[q]+"</h3>";
+    shuffledOpts(q).forEach((o,i)=>{
+      h+='<button class="opt'+((st.guessDraft||{})[q]===i?" sel":"")+
+        '" data-act="guess-opt" data-stage="'+stage+'" data-q="'+q+'" data-i="'+i+'">'+
+        "ABCD"[i]+". "+o.text+"</button>"; }); });
+  h+='<div class="inrow"><button class="btn primary" data-act="lock-guess" data-stage="'+
+     stage+'">锁定首猜，再开始探索</button></div>';
+  return h; }
+function progressHtml(id){
+  const st=STAGES.find(s=>s.id===id),
+    req=STAGES.filter(s=>!s.optional), doneN=req.filter(s=>S.done[s.id]).length;
+  const miss=missing(id);
+  return '<div class="progress"><b>'+st.name+(st.optional?"（选做，不阻塞出口）":"")+
+    "</b>　全节进度 "+doneN+" / "+req.length+
+    (S.done[id]?'　<span style="color:var(--good);font-weight:700">✓ 本阶段已完成</span>':
+      (S.historyDone&&S.historyDone[id]?'　<span style="color:var(--warn);font-weight:700">◐ 曾通过，当前待核验</span>':""))+
+    '<div class="progressbar"><i style="width:'+Math.round(doneN/req.length*100)+'%"></i></div>'+
+    "本阶段步骤："+st.steps.join(" → ")+"<br>"+
+    (miss.length?("还差："+miss.join("；")):"本阶段证据已齐。")+
+    (S.assisted[id]?"<br>本阶段用过提示，已标记求助。":"")+"</div>"; }
+function hintHtml(id){
+  const lv=S.hints[id]||0, max=HINTS[id].length;
+  let h='<div class="inrow"><button class="btn" data-act="hint" data-stage="'+id+
+    '">提示（已看 '+lv+" / "+max+"）</button></div>";
+  for(let i=0;i<lv;i++) h+='<div class="feedback info show">提示 '+(i+1)+"："+HINTS[id][i]+"</div>";
+  return h; }
+function numInput(id,val,label){
+  return '<div class="inrow"><span>'+label+'</span><input class="slot-num" id="'+id+
+    '" inputmode="decimal" value="'+esc(val)+'">'+
+    '<button class="btn small" data-act="sign" data-target="'+id+'">±</button></div>'; }
+function slider(path,min,max,step,val,label){
+  return "<h3>"+label+'</h3><input type="range" data-slider="'+path+'" min="'+min+
+    '" max="'+max+'" step="'+step+'" value="'+val+'">'; }
+function chipGroup(stage,key,label,opts){
+  const sel=S[stage].sel?S[stage].sel[key]:null;
+  let h="<h3>"+label+'</h3><div class="inrow">';
+  opts.forEach(([v,t])=>{ h+='<button class="chip'+(sel===v?" sel":"")+
+    '" data-act="sel" data-stage="'+stage+'" data-key="'+key+'" data-val="'+v+'">'+t+"</button>"; });
+  return h+"</div>"; }
+function typeChips(stage,key,label){
+  return chipGroup(stage,key,label,[["open","开（取不到）"],["closed","闭（取得到）"]]); }
+function excludedHtml(stage){
+  const set=S[stage].excluded||[];
+  let h="<h3>标出不可取点（点选切换，可多选）</h3><div class=\"inrow\">";
+  ["A","B","O","Q"].forEach(nm=>{
+    h+='<button class="chip'+(set.includes(nm)?" sel":"")+
+      '" data-act="toggle-excl" data-stage="'+stage+'" data-val="'+nm+'">'+nm+"</button>"; });
+  return h+"</div>"; }
+function vbFor(id){
+  if(id==="s5") return [0,0,10,7];
+  if(id==="s6") return [-5.5,-5.6,11,6.4];
+  if(id==="rt"&&S.rt.view==="d7") return [-9.5,-7.6,19,15.2];
+  return [-6.8,-4.9,13.6,9.8]; }
+function pt(p,label,color,halo,hollow){
+  return (halo?'<circle cx="'+p[0]+'" cy="'+(-p[1])+'" r="0.62" style="fill:transparent"/>':"")+
+    '<circle cx="'+p[0]+'" cy="'+(-p[1])+'" r="'+(halo?0.17:0.13)+
+    '" style="fill:'+(hollow?"var(--card)":color)+";stroke:"+(hollow?"var(--bad)":"var(--card)")+
+    ';stroke-width:'+(hollow?0.07:0.05)+'"/>'+
+    (label?'<text x="'+(p[0]+0.26)+'" y="'+(-p[1]-0.2)+
+    '" font-size="0.5" font-weight="700" style="fill:var(--ink)">'+label+"</text>":""); }
+function line(p,q,style,dash,op){ return '<line x1="'+p[0]+'" y1="'+(-p[1])+'" x2="'+q[0]+
+  '" y2="'+(-q[1])+'" style="'+style+'"'+(dash?' stroke-dasharray="0.22 0.16"':"")+
+  (op!=null?' opacity="'+op+'"':"")+' stroke-linecap="round"/>'; }
+function circleEl(c,r,style,dash){ return '<circle cx="'+c[0]+'" cy="'+(-c[1])+'" r="'+r+
+  '" style="fill:none;'+style+'"'+(dash?' stroke-dasharray="0.3 0.2"':"")+'/>'; }
+function gridSvg(x0,x1,y0,y1){ let s="";
+  for(let x=Math.ceil(x0);x<=x1;x++) s+=line([x,y0],[x,y1],"stroke:var(--line2);stroke-width:0.03");
+  for(let y=Math.ceil(y0);y<=y1;y++) s+=line([x0,y],[x1,y],"stroke:var(--line2);stroke-width:0.03");
+  return s; }
+const CENTER_PTS={A:A_PT,B:B_PT,O:O_PT,Q:[5,0]};
+function baseSvg(opts){
+  opts=opts||{}; const R=opts.r||3, A=[-R,0], B=[R,0];
+  let s=gridSvg(-6.5,6.5,-4.5,4.5);
+  s+=line([-6.5,0],[6.5,0],"stroke:var(--line);stroke-width:0.04");
+  if(opts.circle) s+=circleEl(O_PT,R,"stroke:var(--orig);stroke-width:0.07");
+  if(opts.proposed&&opts.proposed.center&&opts.proposed.radius>0)
+    s+=circleEl(CENTER_PTS[opts.proposed.center]||O_PT,opts.proposed.radius,
+      "stroke:var(--target);stroke-width:0.08",true);
+  (opts.traces||[]).forEach(p=>{
+    s+='<circle cx="'+p[0]+'" cy="'+(-p[1])+'" r="0.11" style="fill:var(--target)"/>'; });
+  if(opts.Q) s+=line(O_PT,opts.Q,"stroke:var(--predict);stroke-width:0.045",true);
+  if(opts.P){ s+=line(A,opts.P,"stroke:var(--accent);stroke-width:0.06");
+    s+=line(B,opts.P,"stroke:var(--accent);stroke-width:0.06");
+    if(opts.Q) s+=line(opts.P,opts.Q,"stroke:var(--curve);stroke-width:0.08",true); }
+  s+=pt(A,"A","var(--orig)",false,!!opts.hollowAB);
+  s+=pt(B,"B","var(--orig)",false,!!opts.hollowAB);
+  s+=pt(O_PT,"O","var(--predict)",false);
+  if(opts.Q) s+=pt(opts.Q,"Q","var(--curve)",!!opts.dragQ);
+  if(opts.P) s+=pt(opts.P,"P","var(--target)",true,!!opts.pIllegal);
+  return s; }
+function plotSvg(){
+  const x0=1.2,x1=9.2,y0=6.1,y1=0.8; /* svg 坐标：theta 0..180, PQ 0..9 */
+  const X=t=>x0+(x1-x0)*t/180, Y=v=>y0-(y0-y1)*v/9;
+  let s='<line x1="'+x0+'" y1="'+y0+'" x2="'+x1+'" y2="'+y0+'" style="stroke:var(--line);stroke-width:0.05"/>';
+  s+='<line x1="'+x0+'" y1="'+y0+'" x2="'+x0+'" y2="'+y1+'" style="stroke:var(--line);stroke-width:0.05"/>';
+  [0,90,180].forEach(t=>{ s+='<text x="'+(X(t)-0.35)+'" y="'+(y0+0.55)+
+    '" font-size="0.42" style="fill:var(--muted)">'+t+"°</text>"; });
+  [0,4,8].forEach(v=>{ s+='<text x="'+(x0-0.55)+'" y="'+(Y(v)+0.15)+
+    '" font-size="0.42" style="fill:var(--muted)">'+v+"</text>";
+    s+='<line x1="'+x0+'" y1="'+Y(v)+'" x2="'+x1+'" y2="'+Y(v)+
+      '" style="stroke:var(--line2);stroke-width:0.03"/>'; });
+  s+='<text x="'+(x1-1.6)+'" y="'+(y0+0.55)+'" font-size="0.42" style="fill:var(--muted)">P 的位置角</text>';
+  s+='<text x="0.15" y="'+(y1+0.2)+'" font-size="0.42" style="fill:var(--muted)">PQ</text>';
+  S.s5.samples.forEach(sm=>{
+    s+='<circle cx="'+X(sm.theta)+'" cy="'+Y(sm.pq)+'" r="0.13" style="fill:var(--target)"/>'; });
+  const cur=pqOf(S.s5.theta,[5,0],3);
+  s+='<circle cx="'+X(S.s5.theta)+'" cy="'+Y(cur)+'" r="0.19" style="fill:none;stroke:var(--curve);stroke-width:0.06"/>';
+  return s; }
+function altSvg(){
+  const a=altInfo(); let s=gridSvg(-5,5,-0.5,5);
+  if(S.s6.drawn){
+    if(S.s6.sel.dia1) s+=circleEl(a.bcMid,V.dist(a.B,a.C)/2,
+      "stroke:var(--target);stroke-width:0.06",true);
+    if(S.s6.sel.dia2) s+=circleEl(a.ahMid,V.dist(a.A,a.H)/2,
+      "stroke:var(--curve);stroke-width:0.06",true); }
+  s+=line(a.A,a.B,"stroke:var(--orig);stroke-width:0.09")+
+     line(a.B,a.C,"stroke:var(--orig);stroke-width:0.09")+
+     line(a.C,a.A,"stroke:var(--orig);stroke-width:0.09");
+  s+=line(a.B,a.D,"stroke:var(--accent);stroke-width:0.06",true);
+  s+=line(a.C,a.E,"stroke:var(--accent);stroke-width:0.06",true);
+  s+=pt(a.A,"A","var(--orig)",false)+pt(a.B,"B","var(--orig)",false)+
+     pt(a.C,"C","var(--orig)",false)+pt(a.D,"D","var(--accent)",false)+
+     pt(a.E,"E","var(--accent)",false)+pt(a.H,"H","var(--target)",false);
+  return s; }
+function svgHtml(id){
+  const stg=STAGES.find(s=>s.id===id), vb=vbFor(id);
+  const open='<svg id="cv" viewBox="'+vb.join(" ")+
+    '" preserveAspectRatio="xMidYMid meet" role="img" aria-label="几何图形">';
+  if(S.test&&stg&&stg.exit) return open+
+    '<text x="-6" y="-3" font-size="0.55" style="fill:var(--muted)">测试模式：正式出口 / 延迟题面已遮蔽</text></svg>';
+  let s=open;
+  if(id==="s1"){ const P=S.s1.guess?pFromPhi(S.s1.phi):null;
+    const rad=parseNum(S.s1.radius);
+    s+=baseSvg({Q:[5,0],P:P,traces:S.s1.frames.map(f=>f.P),
+      proposed:S.s1.drawn?{center:S.s1.sel.center,radius:rad.ok?rad.value:0}:null}); }
+  else if(id==="s2"){ const P=locusPoint(S.s2.ang,3);
+    s+=baseSvg({circle:true,hollowAB:true,Q:[5,0],P:P,
+      pIllegal:S.s2.ang%180===0}); }
+  else if(id==="s3") s+=baseSvg({circle:true,hollowAB:true,Q:[5,0]});
+  else if(id==="s4"){
+    if(S.s4.view==="qtop") s+=baseSvg({circle:true,hollowAB:true,Q:[0,5],
+      P:locusPoint(S.s4.ang,3),pIllegal:S.s4.ang%180===0});
+    else { const Q=locusPoint(S.s4.qdir,5);
+      s+=baseSvg({circle:true,hollowAB:true,Q:Q,dragQ:true}); } }
+  else if(id==="s5") s+=plotSvg();
+  else if(id==="s6") s+=altSvg();
+  else if(id==="exitA"){ const rad=parseNum(S.exitA.radius);
+    const drawn=S.exitA.drawn;
+    s+=baseSvg({Q:[5,0],hollowAB:drawn,
+      P:drawn?locusPoint(S.exitA.ang,3):null,
+      pIllegal:S.exitA.ang%180===0,
+      proposed:drawn?{center:S.exitA.sel.center,radius:rad.ok?rad.value:0}:null}); }
+  else if(id==="exitB") s+=baseSvg({circle:true,hollowAB:true,Q:[0,5],
+    P:locusPoint(S.exitB.ang,3),pIllegal:S.exitB.ang%180===0});
+  else if(id==="rt"){
+    const g1=dateGate(S.rtDue1,todayStr()), g7=dateGate(S.rtDue7,todayStr());
+    if(S.rt.view==="d7"&&g7.open){
+      let inner=gridSvg(-9,9,-7,7);
+      inner+=line([-9,0],[9,0],"stroke:var(--line);stroke-width:0.05");
+      inner+=circleEl(O_PT,5,"stroke:var(--orig);stroke-width:0.09");
+      const Q=locusPoint(60,8), P=locusPoint(S.rt.ang,5);
+      inner+=line(O_PT,Q,"stroke:var(--predict);stroke-width:0.05",true);
+      inner+=line(P,Q,"stroke:var(--curve);stroke-width:0.09",true);
+      inner+=pt([-5,0],"A","var(--orig)",false,true)+pt([5,0],"B","var(--orig)",false,true)+
+        pt(O_PT,"O","var(--predict)",false)+pt(Q,"Q","var(--curve)",false)+
+        pt(P,"P","var(--target)",true,S.rt.ang%180===0);
+      s+=inner;
+    }else if(g1.open||g7.open)
+      s+=baseSvg({circle:true,hollowAB:true,Q:[0,0],
+        P:locusPoint(S.rt.ang,3),pIllegal:S.rt.ang%180===0});
+    else s+='<text x="-6" y="-3" font-size="0.55" style="fill:var(--muted)">复测图形到期后显示</text>'; }
+  return s+"</svg>"; }
+function readoutHtml(id){
+  let h="";
+  if(id==="s1"){ if(!S.s1.guess) h="先锁定首猜，再开始留痕。";
+    else { const P=pFromPhi(S.s1.phi), pts={A:A_PT,B:B_PT,O:O_PT,Q:[5,0],P:P};
+      const seg=S.s1.sel.measure||"PQ", a=pts[seg[0]], b=pts[seg[1]];
+      h="∠APB = 90°（两条垂线交于 P）。你选的 "+seg+" = "+V.dist(a,b).toFixed(2)+
+        "。拖 P 或滑杆转动垂线，上下两侧各留帧。"; } }
+  else if(id==="s2"){ const pq=pqOf(S.s2.ang,[5,0],3);
+    h=(S.s2.ang%180===0?"P 与 A 或 B 重合：∠APB 无定义，这个位置不合法，不能存帧。<br>":"")+
+      "当前 PQ = "+pq.toFixed(2)+"。拖 P 沿轨迹移动，存接近最小、接近最大与中间各一帧。"; }
+  else if(id==="s3") h="图中是你已发现的轨迹（A、B 为空心不可取点）。把理由按顺序拼完整。";
+  else if(id==="s4"){
+    if(S.s4.view==="qtop"){ const pq=pqOf(S.s4.ang,[0,5],3);
+      h=(S.s4.ang%180===0?"P 与 A 或 B 重合：这个位置不合法，不能存帧。<br>":"")+
+        "Q 在过 O 的垂线上，OQ 仍为 5。当前 PQ = "+pq.toFixed(2)+
+        "。拖 P 存取到最小、取到最大各一帧。"; }
+    else h="Q 绕 O 转动，OQ 保持 5。当前 Q 方向角 "+S.s4.qdir+
+      "°（0°、180° 在直线 AB 上）。在线上、线外各存一帧。"; }
+  else if(id==="s5"){ const pq=pqOf(S.s5.theta,[5,0],3);
+    h="P 在上侧、Q = (5,0) 时，把 PQ 看成位置角的函数。当前角 "+
+      S.s5.theta+"°，PQ = "+pq.toFixed(2)+"。逐点采样，系统不替你连线。"; }
+  else if(id==="s6") h="BD ⊥ AC、CE ⊥ AB，两高交于 H。自己选哪两条线段作直径，再画出你猜的圆。";
+  else if(id==="exitA") h=S.exitA.drawn?
+    "拖 P 在你画的轨迹上移动，上下两侧各存一帧；A、B 处不合法。":
+    "留痕已隐去。独立提出轨迹并画出，再标缺点。";
+  else if(id==="exitB"){ const pq=pqOf(S.exitB.ang,[0,5],3);
+    h=(S.exitB.ang%180===0?"P 与 A 或 B 重合：这个位置不合法，不能存帧。<br>":"")+
+      "P 只在上侧，Q = (0,5)。当前 PQ = "+pq.toFixed(2)+
+      "。存取到最小与接近最大各一帧。"; }
+  else if(id==="rt"){
+    const g1=dateGate(S.rtDue1,todayStr()), g7=dateGate(S.rtDue7,todayStr());
+    if(S.rt.view==="d7"&&g7.open){ const pq=pqOf(S.rt.ang,locusPoint(60,8),5);
+      h=(S.rt.ang%180===0?"P 与 A 或 B 重合：这个位置不合法，不能存帧。<br>":"")+
+        "当前 PQ = "+pq.toFixed(2)+"。亲手摆出两个取等点各存一帧。"; }
+    else if(g1.open||g7.open){ const pq=pqOf(S.rt.ang,[0,0],3);
+      h=(S.rt.ang%180===0?"P 与 A 或 B 重合：这个位置不合法，不能存帧。<br>":"")+
+        "当前 PQ = "+pq.toFixed(2)+"。摆两个不同位置的 P 各存一帧。"; }
+    else h="到期部分才显示题面与读数。"; }
+  return '<div class="readout" id="readout">'+h+"</div>"; }
+function rangeInputs(stage,lowId,highId){
+  return numInput(lowId,S[stage].low,"下界 =")+typeChips(stage,"lowType","下界开闭")+
+    numInput(highId,S[stage].high,"上界 =")+typeChips(stage,"highType","上界开闭"); }
+function panelHtml(id){
+  let h=exitLocked()?('<div class="task"><p><b>导航已锁定：</b>'+(id==="rt"?"延迟复测":"出口")+
+    '进行中不能切换实验，手记、导出与重置也锁定。完成本页，或点下面「放弃本次，返回学习」即可离开。</p></div>'+
+    '<div class="inrow"><button class="btn small danger" data-act="abandon">放弃本次，返回学习</button></div>'):"";
+  h+=progressHtml(id);
+  const stg=STAGES.find(s=>s.id===id);
+  if(S.test&&stg&&stg.exit){
+    h+='<div class="task"><p><b>测试模式：独立命名空间。</b>正式出口与延迟复测的题面已遮蔽，'+
+       '不能预看、不能练题，也不计正式成绩；测试作答只记入测试日志，与正式档隔离，退出后恢复正式记录。</p></div>';
+    if(feedback) h+='<div class="feedback show '+feedback.kind+'">'+feedback.text+"</div>";
+    return h; }
+  if(id==="s1"){
+    h+='<div class="task"><p>固定 A、B，AB = 6，O 为 AB 中点，Q 在射线 OB 上且 OQ = 5。'+
+       "P 满足 ∠APB = 90°。求 PQ 的取值范围。</p>"+
+       "<p>先锁定首猜，再留痕探索：下一笔画在哪里、量哪条线段，由你决定。</p></div>";
+    h+=guessHtml("s1",{s1guess:"PQ 有最近点和最远点吗？"});
+    if(S.s1.guess){
+      h+=slider("s1.phi",-80,80,2.5,S.s1.phi,"转动过 A 的直线（过 B 的垂线随之转动，交于 P；也可拖 P）");
+      h+=chipGroup("s1","measure","量一量（自己选线段）",
+        [["PA","PA"],["PB","PB"],["OP","OP"],["OQ","OQ"],["AQ","AQ"],["BQ","BQ"],["PQ","PQ"]]);
+      h+=readoutHtml(id);
+      const t=traceJudge(S.s1.frames);
+      h+='<div class="inrow"><button class="btn" data-act="frame-s1">保存当前 P 一帧</button>'+
+         "<span>已留痕：上侧 "+t.up+" 处、下侧 "+t.down+" 处</span></div>";
+      if(t.ok){
+        h+="<h3>提出你的轨迹猜想：选圆心、填半径，画出来与留痕对照</h3>";
+        h+=chipGroup("s1","center","圆心（自己选）",
+          [["A","A"],["B","B"],["O","O"],["Q","Q"]]);
+        h+=numInput("s1radius",S.s1.radius,"半径 =");
+        h+='<div class="inrow"><button class="btn" data-act="draw-s1">画出我猜的圆</button></div>';
+        if(S.s1.drawn){
+          h+=excludedHtml("s1");
+          h+=qHtml("s1","s1locus","P 的轨迹是什么？");
+          h+='<div class="inrow"><button class="btn primary" data-act="submit-s1">提交判断</button></div>'; }
+      }
+    } else h+=readoutHtml(id); }
+  if(id==="s2"){
+    h+='<div class="task"><p>轨迹已确定（A、B 空心不可取）。Q = (5,0) 不变，拖 P 沿轨迹移动，'+
+       "研究 PQ 能取哪些值。</p><p>先存接近最小、接近最大与中间各一帧，再填范围。</p></div>";
+    h+=readoutHtml(id);
+    const c=frameCats(S.s2.frames);
+    h+='<div class="inrow"><button class="btn" data-act="frame-s2">保存当前 P 一帧</button>'+
+       "<span>已存 "+S.s2.frames.length+" 帧（近最小 "+(c.nearLow?"✓":"…")+
+       "、近最大 "+(c.nearHigh?"✓":"…")+"、中间 "+(c.mid?"✓":"…")+"）</span></div>";
+    if(c.nearLow&&c.nearHigh&&c.mid){
+      h+=chipGroup("s2","minPt","PQ 下界的等号点是哪一点？",
+        [["A","A"],["B","B"],["O","O"],["top","最高点"],["bottom","最低点"]]);
+      h+=chipGroup("s2","maxPt","PQ 上界的等号点是哪一点？",
+        [["A","A"],["B","B"],["O","O"],["top","最高点"],["bottom","最低点"]]);
+      h+=rangeInputs("s2","s2low","s2high");
+      h+=qHtml("s2","s2attain","探索后判断：PQ 范围两端取舍如何？");
+      h+=qHtml("s2","s2inter","中间的值能取到吗？");
+      h+='<div class="inrow"><button class="btn primary" data-act="submit-s2">提交范围</button></div>'; } }
+  if(id==="s3"){
+    h+='<div class="task"><p>把轨迹与范围的理由写完整：为什么轨迹是它、为什么两端那样取舍、中间为什么都取到。</p></div>';
+    h+=readoutHtml(id)+proofHtml();
+    h+='<div class="inrow"><button class="btn primary" data-act="submit-s3">提交理由链</button></div>'; }
+  if(id==="s4"){
+    h+='<div class="task"><p>把 Q 移到过 O 且垂直 AB 的直线上，仍令 OQ = 5（图中 Q 在上侧）。'+
+       "PQ 的取值范围重新判断。</p><p>先锁定首猜，再拖 P 验证；然后让 Q 绕 O 转动看什么不变。</p></div>";
+    h+=guessHtml("s4",{s4attain:"这次 PQ 范围两端取舍如何？"});
+    if(S.s4.guess){
+      h+='<div class="inrow"><button class="btn'+(S.s4.view==="qtop"?" sel":"")+
+         '" data-act="s4-view" data-val="qtop">Q 在垂线上</button>'+
+         '<button class="btn'+(S.s4.view==="qrot"?" sel":"")+
+         '" data-act="s4-view" data-val="qrot">Q 绕 O 转动</button></div>';
+      if(S.s4.view==="qrot")
+        h+=slider("s4.qdir",0,355,5,S.s4.qdir,"Q 的方向角（也可拖 Q；OQ 保持 5）");
+      h+=readoutHtml(id);
+      if(S.s4.view==="qtop"){
+        const c=frameCats(S.s4.frames);
+        h+='<div class="inrow"><button class="btn" data-act="frame-s4">保存当前 P 一帧</button>'+
+           "<span>已存 "+S.s4.frames.length+" 帧（取到最小 "+(c.exactLow?"✓":"…")+
+           "、取到最大 "+(c.exactHigh?"✓":"…")+"）</span></div>"; }
+      else h+='<div class="inrow"><button class="btn" data-act="frame-s4rot">保存当前 Q 方向一帧</button>'+
+           "<span>已存：线上 "+(S.s4.rotFrames.some(f=>f.onLine)?"✓":"…")+
+           "、线外 "+(S.s4.rotFrames.some(f=>!f.onLine)?"✓":"…")+"</span></div>";
+      const c=frameCats(S.s4.frames);
+      if(c.exactLow&&c.exactHigh){
+        h+=chipGroup("s4","minPt","这次 PQ 最小在 P 位于哪一点时取到？",
+          [["A","A"],["B","B"],["top","最高点"],["bottom","最低点"]]);
+        h+=chipGroup("s4","maxPt","这次 PQ 最大在 P 位于哪一点时取到？",
+          [["A","A"],["B","B"],["top","最高点"],["bottom","最低点"]]);
+        h+=rangeInputs("s4","s4low","s4high");
+        h+=qHtml("s4","s4attain","探索后判断：这次两端取舍如何？");
+        h+=qHtml("s4","s4invariant","OQ = 5 不变、Q 绕 O 转动时，什么不变、什么改变？");
+        h+=qHtml("s4","s4op","P 在轨迹上移动时，OP 怎样？");
+        h+='<div class="inrow"><button class="btn primary" data-act="submit-s4">提交判断</button></div>'; }
+    } else h+=readoutHtml(id); }
+  if(id==="s5"){
+    h+='<div class="task"><p>贯通函数：P 在上侧、Q = (5,0)，把 PQ 看成 P 的位置角的函数。'+
+       "逐点采样画出图象上的点，再判断它的值域为什么那样开闭。</p></div>";
+    h+=slider("s5.theta",5,175,5,S.s5.theta,"P 的位置角（度）");
+    h+=readoutHtml(id);
+    const sj=sampleJudge(S.s5.samples);
+    h+='<div class="inrow"><button class="btn" data-act="sample-s5">保存这个采样点</button>'+
+       "<span>已采 "+sj.n+" 个不同位置（左端附近 "+(sj.left?"✓":"…")+
+       "、中间 "+(sj.mid?"✓":"…")+"、右端附近 "+(sj.right?"✓":"…")+"）</span></div>";
+    if(sj.ok){
+      h+=qHtml("s5","s5range","值域端点为什么缺失？");
+      h+=qHtml("s5","s5min","这个函数有最小值吗？");
+      h+=qHtml("s5","s5func","若把定义域补上两端点，值域会怎样？");
+      h+='<div class="inrow"><button class="btn primary" data-act="submit-s5">提交判断</button></div>'; } }
+  if(id==="s6"){
+    h+='<div class="task"><p>加深：锐角 △ABC 中 BD ⊥ AC、CE ⊥ AB，两高交于 H。'+
+       "独立找两组四点共圆，并判断 ∠AED 与 ∠ACB 的关系。</p>"+
+       "<p>哪条线段作直径，由你自己选。</p></div>";
+    h+=readoutHtml(id);
+    h+=chipGroup("s6","dia1","B、C、D、E 四点共圆的直径是？",
+      [["BC","BC"],["AH","AH"],["AB","AB"],["AC","AC"]]);
+    h+=chipGroup("s6","dia2","A、E、H、D 四点共圆的直径是？",
+      [["BC","BC"],["AH","AH"],["AB","AB"],["AC","AC"]]);
+    h+='<div class="inrow"><button class="btn" data-act="draw-s6">画出我选的两圆</button></div>';
+    if(S.s6.drawn){
+      h+=qHtml("s6","s6angle","∠AED 与 ∠ACB 的关系是？");
+      h+='<div class="inrow"><button class="btn primary" data-act="submit-s6">提交判断</button></div>'; } }
+  if(id==="exitA"){
+    h+='<div class="task"><p>出口 A：留痕已隐去。A、B、O、Q 位置同前，P 满足 ∠APB = 90°。'+
+       "独立画出 P 的全轨迹、标出缺点，上下两侧各存一帧 P。</p></div>";
+    h+=readoutHtml(id);
+    h+=chipGroup("exitA","center","圆心（自己选）",
+      [["A","A"],["B","B"],["O","O"],["Q","Q"]]);
+    h+=numInput("exitAradius",S.exitA.radius,"半径 =");
+    h+='<div class="inrow"><button class="btn" data-act="draw-exitA">画出轨迹</button></div>';
+    if(S.exitA.drawn){
+      h+=excludedHtml("exitA");
+      h+='<div class="inrow"><button class="btn" data-act="frame-exitA">保存当前 P 一帧</button>'+
+         "<span>已存 "+S.exitA.frames.length+" 帧</span></div>";
+      h+=qHtml("exitA","exitAlocus","轨迹包含哪两侧、去掉哪两点？");
+      h+='<div class="inrow"><button class="btn primary" data-act="submit-exitA">提交出口 A</button></div>'; } }
+  if(id==="exitB"){
+    h+='<div class="task"><p>出口 B：P 只限在上侧（上半圆，A、B 仍不可取），Q = (0,5)。'+
+       "求 PQ 的取值范围。</p><p>先拖 P 存取到最小与接近最大各一帧，再填范围（上界填小数，保留两位）。</p></div>";
+    h+=readoutHtml(id);
+    const pqs=S.exitB.frames.map(f=>f.pq);
+    h+='<div class="inrow"><button class="btn" data-act="frame-exitB">保存当前 P 一帧</button>'+
+       "<span>已存 "+S.exitB.frames.length+" 帧（取到最小 "+
+       (pqs.some(x=>x<=2.01)?"✓":"…")+"、接近最大 "+(pqs.some(x=>x>=5.5)?"✓":"…")+"）</span></div>";
+    if(pqs.some(x=>x<=2.01)&&pqs.some(x=>x>=5.5)){
+      h+=rangeInputs("exitB","exitBlow","exitBhigh");
+      h+=qHtml("exitB","exitBsup","PQ 上界在 P 靠近哪里时逼近？");
+      h+='<div class="inrow"><button class="btn primary" data-act="submit-exitB">提交出口 B</button></div>'; } }
+  if(id==="rt"){
+    const g1=dateGate(S.rtDue1,todayStr()), g7=dateGate(S.rtDue7,todayStr());
+    h+='<div class="task"><p>延迟复测：D+1 到期日 '+(S.rtDue1||"未排定")+"，D+7 到期日 "+
+       (S.rtDue7||"未排定")+"。未到期的部分题面不显示，也不能提前提交。</p></div>";
+    h+='<div class="inrow"><button class="btn'+(S.rt.view==="d1"?" sel":"")+
+       '" data-act="rt-view" data-val="d1">D+1 图</button>'+
+       '<button class="btn'+(S.rt.view==="d7"?" sel":"")+
+       '" data-act="rt-view" data-val="d7">D+7 图</button></div>';
+    if(S.rt.d1Done) h+='<div class="readout">D+1 已完成 ✓</div>';
+    else if(g1.open){
+      h+="<h3>D+1：A、B、O 同前，Q 改为 O。P 满足 ∠APB = 90°，PQ 的值域是什么？</h3>"+
+         "<p>亲手摆两个不同位置的 P 各存一帧，再填 PQ 的值并判断。</p>";
+      h+='<div class="inrow"><button class="btn" data-act="frame-rtd1">保存当前 P 一帧</button>'+
+         "<span>已存 "+S.rt.d1Frames.length+" 帧</span></div>";
+      h+=numInput("rtd1val",S.rt.d1Val,"PQ 的值 =");
+      h+=qHtml("rt","rtd1","哪个说法成立？");
+    }else h+='<div class="readout">D+1 未到期（'+g1.reason+"），到期后再做。</div>";
+    if(g7.open){
+      h+="<h3>D+7：AB = 10，O 为中点，OQ = 8，Q 在直线 AB 外。P 满足 ∠APB = 90°，求 PQ 的取值范围。</h3>"+
+         "<p>亲手摆出两个取等点各存一帧，再填范围。</p>";
+      h+='<div class="inrow"><button class="btn" data-act="frame-rtd7">保存当前 P 一帧</button>'+
+         "<span>已存 "+S.rt.d7Frames.length+" 帧</span></div>";
+      h+=numInput("rtd7low",S.rt.d7Low,"下界 =")+typeChips("rt","lowType","下界开闭")+
+         numInput("rtd7high",S.rt.d7High,"上界 =")+typeChips("rt","highType","上界开闭");
+      h+=qHtml("rt","rtd7eq","两个取等点在哪里？");
+    }else h+='<div class="readout">D+7 未到期（'+g7.reason+"），到期后再做。</div>";
+    h+=readoutHtml(id);
+    h+='<div class="inrow"><button class="btn primary" data-act="submit-rt">提交复测</button></div>'; }
+  h+=hintHtml(id);
+  if(feedback) h+='<div class="feedback show '+feedback.kind+'">'+feedback.text+"</div>";
+  return h; }
+function notesHtml(){
+  const lines=[];
+  STAGES.forEach(st=>lines.push(st.name+"："+(S.done[st.id]?"✓ 已完成":
+    (S.historyDone&&S.historyDone[st.id]?"◐ 曾通过，当前待核验":"未完成"))+
+    ((S.hints[st.id]||0)>0?"（提示 "+S.hints[st.id]+" 级）":"")));
+  if(S.rtDue1) lines.push("复测到期：D+1 "+S.rtDue1+"，D+7 "+S.rtDue7);
+  lines.push("测试模式进入次数 testUsed："+testUsedCount());
+  lines.push("构建 "+BUILD);
+  return lines.join("<br>"); }
+const INPUTMAP={s1radius:["s1","radius"],s2low:["s2","low"],s2high:["s2","high"],
+  s4low:["s4","low"],s4high:["s4","high"],exitAradius:["exitA","radius"],
+  exitBlow:["exitB","low"],exitBhigh:["exitB","high"],
+  rtd1val:["rt","d1Val"],rtd7low:["rt","d7Low"],rtd7high:["rt","d7High"]};
+function harvest(){ Object.keys(INPUTMAP).forEach(id=>{ const el=document.getElementById(id);
+  if(el) S[INPUTMAP[id][0]][INPUTMAP[id][1]]=el.value; }); }
+function captionFor(id){
+  const stg=STAGES.find(s=>s.id===id);
+  if(S.test&&stg&&stg.exit) return "测试模式：正式题面已遮蔽。";
+  if(id==="s1") return "两条互相垂直的直线分别过 A、B，交于 P；紫点是你的留痕。";
+  if(id==="s5") return "采样点由你逐点保存，系统不替你连线。";
+  if(id==="s6") return "两高交于 H；虚线圆是你自己选的。";
+  return "拖 P 沿轨迹移动；空心点不可取，读数随操作更新。"; }
+function renderGraphOnly(){
+  $("#main").innerHTML=svgHtml(S.cur);
+  $("#caption").textContent=captionFor(S.cur);
+  const r=$("#readout"); if(r) r.outerHTML=readoutHtml(S.cur);
+  bindDrag(); }
+function navHtml(){
+  return STAGES.map(st=>{
+    const locked=stageLocked(st.id);
+    return '<button data-act="nav" data-id="'+st.id+'" class="'+(st.id===S.cur?"cur":"")+
+      (locked?" locked":"")+'" aria-disabled="'+(!!locked)+'">'+st.name+
+      (S.done[st.id]?' <span class="st">✓</span>':
+        (S.historyDone&&S.historyDone[st.id]?' <span style="color:var(--warn)">◐</span>':""))+"</button>"; }).join(""); }
+function render(keepScroll){
+  harvest();
+  const y=window.scrollY;
+  ["notesBtn","exportBtn","resetBtn"].forEach(id=>{
+    const el=document.getElementById(id);
+    el.setAttribute("aria-disabled",String(!!exitLocked()));
+    el.classList.toggle("locked",!!exitLocked()); });
+  $("#testBtn").classList.toggle("hidden",!(parentRevealed||S.test));
+  $("#testBtn").textContent=S.test?"退出测试模式":"测试模式";
+  $("#nav").innerHTML=navHtml();
+  $("#main").innerHTML=svgHtml(S.cur);
+  $("#caption").textContent=captionFor(S.cur);
+  $("#panel").innerHTML=panelHtml(S.cur);
+  $("#notesCard").classList.toggle("hidden",!S.notesOpen||exitLocked());
+  $("#notes").innerHTML=notesHtml();
+  bindDrag(); bindSliders(); bindInputs();
+  if(keepScroll) window.scrollTo(0,y); }
+function bindInputs(){
+  Object.keys(INPUTMAP).forEach(id=>{ const el=document.getElementById(id);
+    if(!el) return;
+    el.addEventListener("input",()=>{ harvest();
+      const st=INPUTMAP[id][0];
+      if(id==="rtd1val") S.rt.d1Done=false;
+      invalidate(st); save();
+      $("#nav").innerHTML=navHtml();
+      const pr=document.querySelector(".progress");
+      if(pr) pr.outerHTML=progressHtml(S.cur); }); }); }
+function setPath(path,val){ const p=path.split("."); S[p[0]][p[1]]=val; }
+function bindSliders(){
+  document.querySelectorAll("[data-slider]").forEach(sl=>{
+    sl.addEventListener("input",()=>{ /* 拖滑杆只刷图与读数，松手刷面板 */
+      setPath(sl.dataset.slider,Number(sl.value));
+      invalidate(sl.dataset.slider.split(".")[0]);
+      save(); renderGraphOnly(); });
+    sl.addEventListener("change",()=>{ save(); render(true); }); }); }
+function svgPoint(evt){
+  const svg=$("#cv"); if(!svg) return [0,0];
+  const r=svg.getBoundingClientRect(); if(!r.width||!r.height) return [0,0];
+  const vb=vbFor(S.cur);
+  const scale=Math.min(r.width/vb[2],r.height/vb[3]); /* letterbox 换算，扣留边 */
+  const ox=(r.width-vb[2]*scale)/2, oy=(r.height-vb[3]*scale)/2;
+  const sx=vb[0]+(evt.clientX-r.left-ox)/scale;
+  const sy=vb[1]+(evt.clientY-r.top-oy)/scale;
+  return [sx,-sy]; }
+let dragState=null;
+function dragTargets(){
+  const id=S.cur, t=[];
+  if(id==="s1"&&S.s1.guess) t.push({kind:"phi",pt:pFromPhi(S.s1.phi)});
+  if(id==="s2") t.push({kind:"ang",stage:"s2",pt:locusPoint(S.s2.ang,3)});
+  if(id==="s4"&&S.s4.guess&&S.s4.view==="qtop")
+    t.push({kind:"ang",stage:"s4",pt:locusPoint(S.s4.ang,3)});
+  if(id==="s4"&&S.s4.guess&&S.s4.view==="qrot")
+    t.push({kind:"qdir",pt:locusPoint(S.s4.qdir,5)});
+  if(id==="exitA"&&S.exitA.drawn)
+    t.push({kind:"ang",stage:"exitA",pt:locusPoint(S.exitA.ang,3)});
+  if(id==="exitB") t.push({kind:"angUpper",stage:"exitB",pt:locusPoint(S.exitB.ang,3)});
+  if(id==="rt"&&S.rt.view==="d7"&&dateGate(S.rtDue7,todayStr()).open)
+    t.push({kind:"ang",stage:"rt",pt:locusPoint(S.rt.ang,5)});
+  else if(id==="rt"&&(dateGate(S.rtDue1,todayStr()).open||dateGate(S.rtDue7,todayStr()).open))
+    t.push({kind:"ang",stage:"rt",pt:locusPoint(S.rt.ang,3)});
+  return t; }
+function bindDrag(){
+  const svg=$("#cv"); if(!svg) return;
+  svg.addEventListener("pointerdown",e=>{
+    const p=svgPoint(e); /* 先出点，再捕获 */
+    let best=null,bd=1e9;
+    dragTargets().forEach(t=>{ const d=V.dist(p,t.pt); if(d<bd){bd=d;best=t;} });
+    if(best&&bd<0.9){ dragState=best;
+      try{ svg.setPointerCapture(e.pointerId); }catch(err){} }
+  });
+  svg.addEventListener("pointermove",e=>{
+    if(!dragState) return;
+    const p=svgPoint(e), t=dragState;
+    const snap5=v=>Math.round(v/5)*5;
+    if(t.kind==="phi"){
+      let deg=Math.atan2(p[1]-0,p[0]+3)*180/Math.PI;
+      if(deg>90)deg-=180; if(deg<-90)deg+=180;
+      S.s1.phi=Math.max(-80,Math.min(80,Math.round(deg/2.5)*2.5));
+      invalidate("s1");
+    }else if(t.kind==="qdir"){
+      let deg=Math.atan2(p[1],p[0])*180/Math.PI; if(deg<0)deg+=360;
+      S.s4.qdir=snap5(deg)%360; invalidate("s4");
+    }else{
+      let deg=Math.atan2(p[1],p[0])*180/Math.PI; if(deg<0)deg+=360;
+      deg=snap5(deg)%360;
+      if(t.kind==="angUpper"&&deg>180) deg=p[0]>=0?0:180;
+      S[t.stage].ang=deg; invalidate(t.stage); }
+    save(); renderGraphOnly(); });
+  const end=()=>{ if(dragState){ dragState=null; save(); render(true); } };
+  svg.addEventListener("pointerup",end);
+  svg.addEventListener("pointercancel",end); }
+
+function submitQuestions(stage,qids,onOk){
+  const un=qids.filter(q=>S[stage].ans[q]==null);
+  if(un.length){ setFb("bad","还有未选的问，先选完再提交。"); render(true); return; }
+  recordAttempt(stage,JSON.stringify(qids.map(q=>S[stage].ans[q])));
+  const wrong=qids.filter(q=>!qCorrect(stage,q));
+  if(wrong.length){ setFb("bad","判断尚未成立。回到图上逐问核对所指的对象，再改选——不直接给出正确选项。");
+    render(true); return; }
+  onOk(); }
+function rangeCheck(stage,low,high,target,label){
+  const e=endpointJudge(low,high,S[stage].sel.lowType,S[stage].sel.highType,target);
+  if(!e.formatOk) return label+" 的输入格式不对（可填小数或分数，如 2.5 或 5/2），这不是数学错误，改格式再交。";
+  if(!e.lowOk||!e.highOk) return label+" 的下界或上界数值还不对。回到图上比较 OQ 与 OP，再改错的那一格。";
+  if(!e.typeOk) return label+" 的数值对了，但开闭不对。回到实现端点的点：它合法吗？再改开闭。";
+  return null; }
+document.addEventListener("click",e=>{
+  const b=e.target.closest("[data-act]"); if(!b) return;
+  const act=b.dataset.act, stage=b.dataset.stage;
+  harvest(); feedback=null;
+  if(S.test&&act!=="toggle-test") testLog(act);
+  if(act==="nav"){ const id=b.dataset.id, locked=stageLocked(id);
+    if(locked){ setFb("info",locked); render(true); return; }
+    S.cur=id; save(); render(false); window.scrollTo(0,0); return; }
+  if(act==="abandon"){ const id=S.cur;
+    if(id==="exitA"){ S.exitA.ans={}; S.exitA.frames=[]; S.exitA.excluded=[];
+      S.exitA.drawn=false; S.exitA.sel={}; S.exitA.radius=""; }
+    if(id==="exitB"){ S.exitB.ans={}; S.exitB.frames=[]; S.exitB.sel={};
+      S.exitB.low=""; S.exitB.high=""; }
+    if(id==="rt"){ if(S.rt.view==="d7"&&S.rt.d1Done){
+        S.rt.d7Frames=[]; S.rt.d7Low=""; S.rt.d7High=""; S.rt.sel={};
+        delete S.rt.ans.rtd7eq; }
+      else { S.rt.ans={}; S.rt.d1Frames=[]; S.rt.d1Val=""; S.rt.d7Frames=[];
+        S.rt.d7Low=""; S.rt.d7High=""; S.rt.sel={}; } }
+    S.cur="s5"; setFb("info","已放弃本次出口/复测，草稿已清除，返回学习。");
+    save(); render(false); return; }
+  if(act==="toggle-notes"){ if(exitLocked()){
+      setFb("info","手记已锁定：出口/复测进行中不能查看手记。完成本页，或点面板顶部「放弃本次，返回学习」离开。");
+      render(true); return; }
+    S.notesOpen=!S.notesOpen; save(); render(true); return; }
+  if(act==="export"){ if(exitLocked()){
+      setFb("info","导出已锁定：出口/复测进行中不能导出。完成本页，或点面板顶部「放弃本次，返回学习」离开。");
+      render(true); return; } const rec=Object.assign({},S,{build:BUILD,testUsed:testUsedCount()});
+    const blob=new Blob([JSON.stringify(rec,null,2)],{type:"application/json"});
+    const a=document.createElement("a"); a.href=URL.createObjectURL(blob);
+    a.download="geo09-record.json"; a.click();
+    setTimeout(()=>URL.revokeObjectURL(a.href),2000); return; }
+  if(act==="reset"){ if(S.test){
+      setFb("info","测试模式不能重置：重置会清除正式存档，已拦截。退出测试模式后再重置。");
+      render(true); return; }
+    if(exitLocked()){
+      setFb("info","重置已锁定：出口/复测进行中不能重置。完成本页，或点面板顶部「放弃本次，返回学习」离开。");
+      render(true); return; }
+    let okReset=false;
+    try{ okReset=window.confirm("重置重做将清除本节存档并重新开始，确定吗？"); }catch(err){}
+    if(okReset){ try{localStorage.removeItem(KEY);}catch(err){}
+      location.reload(); }
+    return; }
+  if(act==="toggle-test"){
+    if(!S.test&&exitLocked()){
+      setFb("info","出口/复测进行中不能进入测试模式。完成本页，或先放弃本次返回学习。");
+      render(true); return; }
+    if(!S.test){ snapshot=JSON.stringify(S); const keep=S.cur;
+      try{localStorage.setItem(USEDKEY,String(testUsedCount()+1));}catch(err){}
+      S=fresh(); S.test=true; S.cur=keep; testLog("enter-test");
+      setFb("info","测试模式：独立命名空间，可直达学习阶段；正式出口与延迟题面遮蔽、不预看不练题，测试作答只记测试日志；退出后恢复正式记录。"); }
+    else{ testLog("exit-test"); S=JSON.parse(snapshot); snapshot=null;
+      setFb("info","已退出测试模式，正式记录已恢复，正式延迟门控不变。"); }
+    render(true); return; }
+  if(act==="sign"){ const el=document.getElementById(b.dataset.target);
+    if(el){ const v=el.value.trim();
+      el.value=v.startsWith("-")||v.startsWith("−")?v.slice(1):("-"+v);
+      harvest(); const m=INPUTMAP[b.dataset.target];
+      if(m){ if(b.dataset.target==="rtd1val")S.rt.d1Done=false;
+        invalidate(m[0]); save(); }
+      el.focus({preventScroll:true}); }
+    return; }
+  if(act==="opt"){ if(S[stage].ans[b.dataset.q]!==Number(b.dataset.i)){
+      S[stage].ans[b.dataset.q]=Number(b.dataset.i); invalidate(stage);
+      if(stage==="rt"&&b.dataset.q==="rtd1") S.rt.d1Done=false; }
+    save(); render(true); return; }
+  if(act==="guess-opt"){ S[stage].guessDraft=S[stage].guessDraft||{};
+    S[stage].guessDraft[b.dataset.q]=Number(b.dataset.i); save(); render(true); return; }
+  if(act==="lock-guess"){ const qs=GUESS_QS[stage]||[];
+    if(qs.some(q=>(S[stage].guessDraft||{})[q]==null)){
+      setFb("bad","还差：首猜每一问都选完，再锁定。"); render(true); return; }
+    S[stage].guess=Object.assign({},S[stage].guessDraft); S[stage].guessDraft={};
+    recordAttempt(stage,"guess"+JSON.stringify(S[stage].guess));
+    setFb("info","首猜已锁定。现在开始探索，猜错没关系，探索后判断可以改。");
+    save(); render(true); return; }
+  if(act==="sel"){ S[stage].sel[b.dataset.key]=b.dataset.val;
+    if(b.dataset.key!=="measure") invalidate(stage);
+    if(stage==="s6") S.s6.drawn=false;
+    save(); render(true); return; }
+  if(act==="toggle-excl"){ const set=S[stage].excluded, v=b.dataset.val;
+    const i=set.indexOf(v); if(i>=0)set.splice(i,1); else set.push(v);
+    invalidate(stage); save(); render(true); return; }
+  if(act==="proof"){ invalidate("s3"); const seq=S.s3.proof, v=b.dataset.val;
+    const i=seq.indexOf(v); if(i>=0) seq.splice(i,1); else if(seq.length<4) seq.push(v);
+    save(); render(true); return; }
+  if(act==="proof-clear"){ invalidate("s3"); S.s3.proof=[]; save(); render(true); return; }
+  if(act==="rt-view"){ S.rt.view=b.dataset.val; save(); render(true); return; }
+  if(act==="s4-view"){ S.s4.view=b.dataset.val; save(); render(true); return; }
+  if(act==="hint"){ const id=stage, lv=S.hints[id]||0;
+    const since=(S.attempts[id]||0)-(S.hintAttemptBase[id]||0);
+    const gate=hintGate(since,lv,HINTS[id].length);
+    if(!gate.ok){ setFb("info",gate.reason+"。"); render(true); return; }
+    S.hints[id]=gate.level; S.hintAttemptBase[id]=S.attempts[id]||0;
+    S.assisted[id]=true; save(); render(true); return; }
+  if(act==="frame-s1"){ if(!S.s1.guess){
+      setFb("bad","还差：先锁定首猜，再留痕。"); render(true); return; }
+    const P=pFromPhi(S.s1.phi);
+    recordAttempt("s1","frame"+S.s1.phi);
+    if(S.s1.frames.some(f=>V.dist(f.P,P)<0.8)){
+      setFb("info","这一处已经留过痕了。换一个明显不同的位置再存，上下两侧都要。");
+      render(true); return; }
+    invalidate("s1");
+    S.s1.frames.push({phi:S.s1.phi,P:P});
+    const t=traceJudge(S.s1.frames);
+    setFb("good","已留痕一处（上侧 "+t.up+"、下侧 "+t.down+"）。"+
+      (t.ok?"留痕已够，提出你的轨迹猜想。":"继续在另一侧也留痕。"));
+    save(); render(true); return; }
+  if(act==="draw-s1"||act==="draw-exitA"){ const st=act==="draw-s1"?"s1":"exitA";
+    const rad=parseNum(S[st].radius);
+    recordAttempt(st,"draw"+S[st].sel.center+S[st].radius);
+    if(!S[st].sel.center){ setFb("bad","还差：先选圆心，再画。"); render(true); return; }
+    if(!rad.ok){ setFb("bad","半径的输入格式不对（可填小数或分数），这不是数学错误，改格式再画。");
+      render(true); return; }
+    invalidate(st); S[st].drawn=true;
+    if(circleJudge(S[st].sel.center,rad.value))
+      setFb("good","你画的圆与留痕重合。再标出不可取点。");
+    else setFb("info","已画出你猜的圆，它与留痕还没有重合。比较留痕各点到你选的圆心的距离，再改圆心或半径。");
+    save(); render(true); return; }
+  if(act==="submit-s1"){
+    const miss=missing("s1").filter(x=>x.indexOf("提交")<0);
+    if(miss.length){ setFb("bad","还差："+miss.join("；")+"。"); render(true); return; }
+    submitQuestions("s1",["s1locus"],()=>{
+      S.done.s1=true;
+      setFb("good","成立：轨迹是以 O 为圆心、半径为 3 的圆去掉 A、B——在 A、B 处 ∠APB 无定义。下一步看 PQ 能取哪些值。");
+      save(); render(true); }); return; }
+  if(act==="frame-s2"||act==="frame-s4"||act==="frame-exitB"){
+    const st=act==="frame-s2"?"s2":(act==="frame-s4"?"s4":"exitB");
+    const Q=st==="s2"?[5,0]:[0,5], ang=S[st].ang;
+    recordAttempt(st,"frame"+ang);
+    if(ang%180===0){ setFb("bad","P 与 A 或 B 重合：∠APB 无定义，这个位置不合法，不能存帧。靠近它可以，落在它上面不行。");
+      render(true); return; }
+    invalidate(st);
+    S[st].frames.push({ang:ang,P:locusPoint(ang,3),pq:pqOf(ang,Q,3)});
+    setFb("good","已存一帧，PQ = "+pqOf(ang,Q,3).toFixed(2)+"。");
+    save(); render(true); return; }
+  if(act==="submit-s2"){
+    const miss=missing("s2").filter(x=>x.indexOf("提交")<0);
+    if(miss.length){ setFb("bad","还差："+miss.join("；")+"。"); render(true); return; }
+    if(!sincereSubmit([S.s2.low===""?null:S.s2.low,S.s2.high===""?null:S.s2.high,
+        S.s2.sel.lowType,S.s2.sel.highType,S.s2.sel.minPt,S.s2.sel.maxPt,
+        S.s2.ans.s2attain,S.s2.ans.s2inter])){
+      setFb("bad","还差：等号点、上下界与开闭都选填完，再提交。"); render(true); return; }
+    recordAttempt("s2",JSON.stringify([S.s2.low,S.s2.high,S.s2.sel]));
+    if(S.s2.sel.minPt!=="B"||S.s2.sel.maxPt!=="A"){
+      setFb("bad","等号点指认尚未成立。PQ 最小、最大时 P 分别逼近轨迹上的哪一点？回到图上再指。");
+      render(true); return; }
+    const rc=rangeCheck("s2",S.s2.low,S.s2.high,rangeFull(3,5,true),"PQ 范围");
+    if(rc){ setFb("bad",rc); render(true); return; }
+    if(!(qCorrect("s2","s2attain")&&qCorrect("s2","s2inter"))){
+      setFb("bad","范围对了，判断尚未成立。两端等号点合法吗？中间值靠什么取到？再改选。");
+      render(true); return; }
+    S.done.s2=true;
+    setFb("good","成立：Q = (5,0) 时 PQ ∈ (2, 8)——2 与 8 都能写出，但等号点 B、A 都不合法，所以没有最近点、也没有最远点；中间每个值都取到。");
+    save(); render(true); return; }
+  if(act==="submit-s3"){
+    if((S.s3.proof||[]).length<4){ setFb("bad","还差：理由拼句选满 4 步，再提交。");
+      render(true); return; }
+    if(!(evidenceOk("s1")&&evidenceOk("s2"))){
+      setFb("bad","还差：证明要用到你亲手留痕与存帧的证据，前两阶段证据还不齐。回去补齐再提交。");
+      render(true); return; }
+    recordAttempt("s3",JSON.stringify(S.s3.proof));
+    const P=proofFrags();
+    if(!proofJudgePartial(S.s3.proof,P.correct,P.precedence)){
+      setFb("bad","理由链尚未成立。检查双向说明是否齐全、等号与开闭的先后，再改。");
+      render(true); return; }
+    S.done.s3=true;
+    setFb("good","理由链完整：轨迹双向说明、三角不等式等号条件、等号点不合法、中间值连续取到，四步齐全。");
+    save(); render(true); return; }
+  if(act==="frame-s4rot"){ const onLine=S.s4.qdir%180===0;
+    recordAttempt("s4","rot"+S.s4.qdir);
+    invalidate("s4");
+    S.s4.rotFrames.push({dir:S.s4.qdir,onLine:onLine});
+    setFb("good","已存一帧：Q 在直线 AB "+(onLine?"上":"外")+"。"+
+      (S.s4.rotFrames.some(f=>f.onLine)&&S.s4.rotFrames.some(f=>!f.onLine)?
+        "线上、线外两帧已齐。":"再存另一类一帧。"));
+    save(); render(true); return; }
+  if(act==="submit-s4"){
+    const miss=missing("s4").filter(x=>x.indexOf("提交")<0);
+    if(miss.length){ setFb("bad","还差："+miss.join("；")+"。"); render(true); return; }
+    if(!sincereSubmit([S.s4.low===""?null:S.s4.low,S.s4.high===""?null:S.s4.high,
+        S.s4.sel.lowType,S.s4.sel.highType,S.s4.sel.minPt,S.s4.sel.maxPt,
+        S.s4.ans.s4attain,S.s4.ans.s4invariant,S.s4.ans.s4op])){
+      setFb("bad","还差：取等点、上下界、开闭与判断都选填完，再提交。"); render(true); return; }
+    recordAttempt("s4",JSON.stringify([S.s4.low,S.s4.high,S.s4.sel]));
+    if(S.s4.sel.minPt!=="top"||S.s4.sel.maxPt!=="bottom"){
+      setFb("bad","取等点指认尚未成立。你存的两帧里 P 分别在哪里？回到图上再指。");
+      render(true); return; }
+    const rc=rangeCheck("s4",S.s4.low,S.s4.high,rangeFull(3,5,false),"PQ 范围");
+    if(rc){ setFb("bad",rc); render(true); return; }
+    if(!(qCorrect("s4","s4attain")&&qCorrect("s4","s4invariant")&&qCorrect("s4","s4op"))){
+      setFb("bad","范围对了，判断尚未成立。比较两次 Q 的位置：数值变没变、取舍变没变？再改选。");
+      render(true); return; }
+    S.done.s4=true;
+    setFb("good","成立：Q = (0,5) 时 PQ ∈ [2, 8]，最近点 (0,3)、最远点 (0,-3) 都合法。OQ 不变时下界上界数值不变，取舍随 Q 方向改变；OP 恒为 3 是保留下来的不变量。");
+    save(); render(true); return; }
+  if(act==="sample-s5"){ recordAttempt("s5","sample"+S.s5.theta);
+    if(S.s5.samples.some(s=>Math.abs(s.theta-S.s5.theta)<10)){
+      setFb("info","这个位置附近已经采过点了。换一个明显不同的位置再采。");
+      render(true); return; }
+    invalidate("s5");
+    S.s5.samples.push({theta:S.s5.theta,pq:pqOf(S.s5.theta,[5,0],3)});
+    setFb("good","已保存采样点（"+S.s5.theta+"°，PQ = "+
+      pqOf(S.s5.theta,[5,0],3).toFixed(2)+"）。");
+    save(); render(true); return; }
+  if(act==="submit-s5"){
+    const miss=missing("s5").filter(x=>x.indexOf("提交")<0);
+    if(miss.length){ setFb("bad","还差："+miss.join("；")+"。"); render(true); return; }
+    submitQuestions("s5",["s5range","s5min","s5func"],()=>{
+      S.done.s5=true;
+      setFb("good","成立：这正是函数值域的开闭——定义域缺了实现端点的点，值域就缺该端点；没有最小值不等于没有下界，PQ 可以任意接近下界。");
+      save(); render(true); }); return; }
+  if(act==="draw-s6"){ recordAttempt("s6","draw"+S.s6.sel.dia1+S.s6.sel.dia2);
+    if(!S.s6.sel.dia1||!S.s6.sel.dia2){
+      setFb("bad","还差：两条直径都选完，再画。"); render(true); return; }
+    invalidate("s6"); S.s6.drawn=true;
+    setFb("info","已画出你选的两圆。看四个点是否都落在圆上，再判断角的关系。");
+    save(); render(true); return; }
+  if(act==="submit-s6"){
+    if(!S.s6.drawn){ setFb("bad","还差：先选两条直径并画出，再提交。"); render(true); return; }
+    recordAttempt("s6",JSON.stringify([S.s6.sel,S.s6.ans.s6angle]));
+    if(S.s6.sel.dia1!=="BC"||S.s6.sel.dia2!=="AH"){
+      setFb("bad","直径选择尚未成立。直角所对的边是哪一条？两组分别回到图上看。");
+      render(true); return; }
+    if(!qCorrect("s6","s6angle")){
+      setFb("bad","两组共圆对了，角的关系尚未成立。同弧所对的角怎样？再改选。");
+      render(true); return; }
+    S.done.s6=true;
+    setFb("good","成立：B、C、D、E 共圆直径 BC，A、E、H、D 共圆直径 AH，且 ∠AED = ∠ACB——同一个直角轨迹在三角形里出现两次。");
+    save(); render(true); return; }
+  if(act==="frame-exitA"){ const ang=S.exitA.ang;
+    recordAttempt("exitA","frame"+ang);
+    if(ang%180===0){ setFb("bad","P 与 A 或 B 重合：这个位置不合法，不能存帧。");
+      render(true); return; }
+    invalidate("exitA");
+    S.exitA.frames.push({ang:ang,P:locusPoint(ang,3)});
+    setFb("good","已存一帧（"+(locusPoint(ang,3)[1]>0?"上":"下")+"侧）。");
+    save(); render(true); return; }
+  if(act==="submit-exitA"){
+    if(S.test){ setFb("info","测试模式：正式出口题面已遮蔽，不计正式。"); render(true); return; }
+    const miss=missing("exitA").filter(x=>x.indexOf("提交")<0);
+    if(miss.length){ setFb("bad","还差："+miss.join("；")+"。"); render(true); return; }
+    submitQuestions("exitA",["exitAlocus"],()=>{
+      S.done.exitA=true;
+      setFb("good","出口 A 通过：全轨迹上下两侧都有，A、B 两点去掉。");
+      save(); render(true); }); return; }
+  if(act==="submit-exitB"){
+    if(S.test){ setFb("info","测试模式：正式出口题面已遮蔽，不计正式。"); render(true); return; }
+    const miss=missing("exitB").filter(x=>x.indexOf("提交")<0);
+    if(miss.length){ setFb("bad","还差："+miss.join("；")+"。"); render(true); return; }
+    if(!sincereSubmit([S.exitB.low===""?null:S.exitB.low,
+        S.exitB.high===""?null:S.exitB.high,S.exitB.sel.lowType,
+        S.exitB.sel.highType,S.exitB.ans.exitBsup])){
+      setFb("bad","还差：上下界、开闭与判断都选填完，再提交。"); render(true); return; }
+    recordAttempt("exitB",JSON.stringify([S.exitB.low,S.exitB.high,S.exitB.sel]));
+    const rc=rangeCheck("exitB",S.exitB.low,S.exitB.high,rangeUpperQTop(),"PQ 范围");
+    if(rc){ setFb("bad",rc); render(true); return; }
+    if(!qCorrect("exitB","exitBsup")){
+      setFb("bad","范围对了，上界逼近位置的判断尚未成立。P 靠近哪里时 PQ 最大？再改选。");
+      render(true); return; }
+    S.done.exitB=true;
+    if(!S.exitDoneDate){ S.exitDoneDate=todayStr();
+      S.rtDue1=addDaysStr(S.exitDoneDate,1); S.rtDue7=addDaysStr(S.exitDoneDate,7); }
+    setFb("good","出口 B 通过：PQ ∈ [2, √34)，下端在最高点取到，上端在 P 逼近 A 或 B 时逼近、取不到。复测已排定：D+1 "+
+      S.rtDue1+"，D+7 "+S.rtDue7+"，未到期不能提前提交。");
+    save(); render(true); return; }
+  if(act==="frame-rtd1"){ const ang=S.rt.ang;
+    recordAttempt("rt","d1frame"+ang);
+    if(ang%180===0){ setFb("bad","P 与 A 或 B 重合：这个位置不合法，不能存帧。");
+      render(true); return; }
+    if(S.rt.d1Frames.some(f=>Math.abs(f.ang-ang)<20)){
+      setFb("info","这个位置附近已经摆过了。换一个明显不同的位置再存。");
+      render(true); return; }
+    invalidate("rt"); S.rt.d1Done=false;
+    S.rt.d1Frames.push({ang:ang,P:locusPoint(ang,3),pq:3});
+    setFb("good","已摆一帧，PQ = 3.00。");
+    save(); render(true); return; }
+  if(act==="frame-rtd7"){ const ang=S.rt.ang;
+    recordAttempt("rt","d7frame"+ang);
+    if(ang%180===0){ setFb("bad","P 与 A 或 B 重合：这个位置不合法，不能存帧。");
+      render(true); return; }
+    invalidate("rt");
+    S.rt.d7Frames.push({ang:ang,P:locusPoint(ang,5),
+      pq:pqOf(ang,locusPoint(60,8),5)});
+    setFb("good","已摆一帧，PQ = "+pqOf(ang,locusPoint(60,8),5).toFixed(2)+"。");
+    save(); render(true); return; }
+  if(act==="submit-rt"){
+    if(S.test){ setFb("info","测试模式：正式延迟题面已遮蔽，不计正式，也不能同日交正式延迟。");
+      render(true); return; }
+    const g1=dateGate(S.rtDue1,todayStr()), g7=dateGate(S.rtDue7,todayStr());
+    const canD1=g1.open&&!S.rt.d1Done, canD7=g7.open&&!S.done.rt;
+    if(!canD1&&!canD7){
+      setFb("info",S.done.rt?"延迟复测已完成。":
+        "延迟复测未到期，不能提前提交：D+1 "+(S.rtDue1||"未排定")+"，D+7 "+(S.rtDue7||"未排定")+"。");
+      render(true); return; }
+    const parts=[];
+    if(canD1) parts.push(S.rt.d1Val===""?null:S.rt.d1Val,S.rt.ans.rtd1);
+    if(canD7) parts.push(S.rt.d7Low===""?null:S.rt.d7Low,
+      S.rt.d7High===""?null:S.rt.d7High,S.rt.sel.lowType,S.rt.sel.highType,
+      S.rt.ans.rtd7eq);
+    if(!sincereSubmit(parts)){
+      setFb("bad","还差：把到期部分的数值填完、判断选完，再提交。"); render(true); return; }
+    recordAttempt("rt",JSON.stringify([S.rt.d1Val,S.rt.d7Low,S.rt.d7High,canD1,canD7]));
+    if(canD1){
+      if(S.rt.d1Frames.length<2){
+        setFb("bad","还差：亲手摆两个不同位置的 P 各存一帧，再提交。");
+        render(true); return; }
+      const p=parseNum(S.rt.d1Val);
+      if(!p.ok){ setFb("bad","PQ 值的输入格式不对（可填小数或分数），这不是数学错误，改格式再交。");
+        render(true); return; }
+      if(!valueJudge(S.rt.d1Val,3,0.06)){
+        setFb("bad","PQ 的数值还不对。看你摆的两帧读数，再改。"); render(true); return; }
+      if(!qCorrect("rt","rtd1")){
+        setFb("bad","数值对了，判断尚未成立。每个合法 P 的 PQ 都怎样？再改选。");
+        render(true); return; } }
+    if(canD7){
+      const pqs=S.rt.d7Frames.map(f=>f.pq);
+      if(!(pqs.some(x=>x<=3.01)&&pqs.some(x=>x>=12.99))){
+        setFb("bad","还差：亲手摆出两个取等点各存一帧（PQ 分别接近最小与最大），再提交。");
+        render(true); return; }
+      const rc=rangeCheck("rt",S.rt.d7Low,S.rt.d7High,rangeFull(5,8,false),"PQ 范围");
+      if(rc){ setFb("bad",rc); render(true); return; }
+      if(!qCorrect("rt","rtd7eq")){
+        setFb("bad","范围对了，取等点位置的判断尚未成立。你摆的两帧 P 在哪条线上？再改选。");
+        render(true); return; } }
+    if(canD1) S.rt.d1Done=true;
+    if(canD7){ S.done.rt=true;
+      setFb("good","复测通过：Q = O 时值域是单元素集 {3}，每个合法 P 都一样远；AB = 10、OQ = 8 且 Q 在直线外时 PQ ∈ [3, 13]，两端在直线 OQ 与轨迹交点处取到。"); }
+    else setFb("good","D+1 已通过；D+7 到 "+S.rtDue7+" 再做，未到期不能提前提交。");
+    save(); render(true); return; }
+});
+/* 长按标题 2 秒揭示测试模式（家长入口） */
+(function(){ let timer=null; const el=$("#crumb");
+  const start=()=>{ timer=setTimeout(()=>{ parentRevealed=true; render(true); },2000); };
+  const stop=()=>{ if(timer)clearTimeout(timer); timer=null; };
+  el.addEventListener("pointerdown",start);
+  ["pointerup","pointerleave","pointercancel"].forEach(ev=>el.addEventListener(ev,stop));
+})();
+window.__geo09={V,pFromPhi,angleAPB,isLegalP,locusPoint,pqOf,rangeFull,rangeUpperQTop,
+  circleJudge,excludedJudge,endpointJudge,traceJudge,frameCats,sampleJudge,altInfo,
+  QUESTIONS,shuffledOpts,correctPos,dateGate,addDaysStr,hintGate,parseNum,
+  sincereSubmit,valueJudge,proofJudgePartial,BUILD:BUILD,state:()=>S};
+render(false);
+</script>
+</body>
+</html>

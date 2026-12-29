@@ -88,7 +88,7 @@
 <body>
 <div class="topbar">
   <span class="crumb" id="crumb" title="几何探究">几何探究 · <b>陌生图二</b></span>
-  <span class="sub" id="buildTag">构建 geom2-20261229-r3</span><span class="spacer"></span>
+  <span class="sub" id="buildTag">构建 geom2-20261229-r4</span><span class="spacer"></span>
   <button class="btn small hidden" data-act="toggle-test" id="testBtn">测试模式</button>
   <button class="btn small" data-act="toggle-notes" id="notesBtn">实验手记</button>
   <button class="btn small" data-act="export" id="exportBtn">导出记录</button>
@@ -328,7 +328,7 @@ function hintGate(attemptsSinceHint,level,maxLevel){
 
 /*CORE-END*/
 
-const BUILD="geom2-20261229-r3";
+const BUILD="geom2-20261229-r4";
 const SANDBOX=/[?&]archive=sandbox(&|$)/.test(location.search);
 const KEY=SANDBOX?"geom2-v1-sandbox":"geom2-v1";
 const LOGKEY=SANDBOX?"geom2-test-log-v1-sandbox":"geom2-test-log-v1";
@@ -355,10 +355,10 @@ function fresh(){ return {cur:"s1",test:false,notesOpen:false,done:{},historyDon
   s2:{ans:{},tool:null,sel:{},evidence:null,proof:[],simSel:[],ratio1:"",ratio2:"",
       paramS:"",paramU:"",selfCert:"",selfPending:false},
   s3:{guess:null,guessDraft:{},ans:{},t:0.25,frames:[],r1:"",r2:"",bp1:"",bp2:""},
-  s4:{ans:{},t:0.5,ax:-3,frames:[],val:"",pred:"",predLocked:false,verified:false},
+  s4:{ans:{},t:0.5,ax:-3,frames:[],val:"",pred:"",predLocked:false,verified:false,verifiedAx:null},
   s5:{ans:{},t:0.2,frames:[]},
   exitA:{ans:{},apA:"",apB:"",bpA:"",bpB:""},
-  exitB:{ans:{},apA:"",apB:"",bpA:"",bpB:""},
+  exitB:{ans:{},apA:"",apB:"",bpA:"",bpB:"",selfWrite:""},
   rt:{view:"d1",ans:{},apA:"",apB:"",bpA:"",bpB:"",d1Done:false,t:0.25,frames:[],r1:"",r2:""}}; }
 let S=fresh();
 try{ const raw=localStorage.getItem(KEY);
@@ -379,8 +379,8 @@ const HINTS={
       "记 t = AE / AC。预测时把你构造位置的 t 与 BP / PE 放在一起看，t 变大时 BP / PE 怎样变？"],
   s5:["E 越靠近 C，交点 P 越靠近哪条线段的端点？",
       "把三帧按 t 从小到大排序，比较 AP / PD 的大小顺序；样本只支持猜想，严格单调性还需另证。"],
-  exitA:["两条线都是中线时，交点把每条线分成什么比？"],
-  exitB:["先判断谁长谁短，再算具体的比，别把前后项写反。"],
+  exitA:["先用你阶段二的路线（连线、平行线或建系）把两个分比都用上，再填比。"],
+  exitB:["把阶段四的公式思路搬过来：先定 t，再算两个比，最后核对长短。"],
   rt:["D+1 用你自己的路线重算；D+7 让 E 换两个明显不同的位置。"]
 };
 function fragsFor(stage){ if(stage!=="s2") return null;
@@ -396,11 +396,29 @@ function s2ExtraOk(){
   return true; }
 function s2ExtraMissing(){
   const ev=S.s2.evidence||{};
-  if(S.s2.tool==="parallel"&&ev.through==="E"&&ev.par==="AD"&&!s2ExtraOk())
-    return "先点出两组相似三角形，再填对应比例 CF / CD 与 BP / BE（精确值，分数也可以）";
-  if(S.s2.tool==="coords"&&!s2ExtraOk())
-    return "先自己确定参数 s 与 u（P 在 AD 上 AP = s·AD，在 BE 上 BP = u·BE，精确值，分数也可以）";
+  if(S.s2.tool==="parallel"&&ev.through==="E"&&ev.par==="AD"&&!s2ExtraOk()){
+    const sel=(S.s2.simSel||[]).slice().sort().join(",");
+    if(sel!=="bdp,cef") return "相似三角形还没点对：要两组都同时用上两个分比（已选 "+(S.s2.simSel||[]).length+" 组）";
+    const r1=valueJudge(S.s2.ratio1,2/3), r2=valueJudge(S.s2.ratio2,6/7);
+    if(valueJudge(S.s2.ratio1,6/7)&&valueJudge(S.s2.ratio2,2/3))
+      return "CF / CD 与 BP / BE 两个对应比例填反了，换回来再交";
+    if(!r1&&r2) return "BP / BE 已对，CF / CD 还不对：回到 △CEF 与 △CAD 的对应边再算这一格";
+    if(r1&&!r2) return "CF / CD 已对，BP / BE 还不对：回到 △BDP 与 △BFE 的对应边再算这一格";
+    return "两组相似已点对，CF / CD 与 BP / BE 两个对应比例都还不对（精确值，分数也可以）"; }
+  if(S.s2.tool==="coords"&&!s2ExtraOk()){
+    const so=valueJudge(S.s2.paramS,3/7), uo=valueJudge(S.s2.paramU,6/7);
+    if(valueJudge(S.s2.paramS,6/7)&&valueJudge(S.s2.paramU,3/7))
+      return "s 与 u 填反了：s 是 P 在 AD 上的份额（AP = s·AD），u 是 P 在 BE 上的份额（BP = u·BE），换回来再交";
+    if(!so&&uo) return "u 已对，s 还不对：s 只看 AD 这一条线，P 把 AD 分成的份额再算这一格";
+    if(so&&!uo) return "s 已对，u 还不对：u 只看 BE 这一条线，P 把 BE 分成的份额再算这一格";
+    return "先自己确定参数 s 与 u（P 在 AD 上 AP = s·AD，在 BE 上 BP = u·BE，精确值，分数也可以）"; }
   return null; }
+function proofDiag(seq,P){
+  const wrong=seq.filter(x=>P.correct.indexOf(x)<0);
+  if(wrong.length) return "理由链里有 "+wrong.length+" 步与你的证据对不上（干扰片段），先换掉那一步再交";
+  for(const pr of P.precedence){ if(seq.indexOf(pr[0])>seq.indexOf(pr[1]))
+    return "理由链顺序还不对：第 "+(seq.indexOf(pr[1])+1)+" 步用到了还没推出的结论，把它的依据排到它前面"; }
+  return "理由链尚未成立。检查每一步的依据与先后、是否与你画的证据对应，再改"; }
 function twoFramesDiff(frames,key,gap){
   for(let i=0;i<frames.length;i++)for(let j=i+1;j<frames.length;j++)
     if(Math.abs(frames[i][key]-frames[j][key])>=gap) return true;
@@ -418,7 +436,7 @@ function doneOk(id){
       ansOk("s3","s3judge")); }
   if(id==="s4"){ const f=S.s4.frames[0];
     return !!(f&&Math.abs(apPdOfT(f.t)-1)<=1e-9&&S.s4.predLocked&&
-      valueJudge(S.s4.pred,5)&&S.s4.verified&&valueJudge(S.s4.val,5)&&
+      valueJudge(S.s4.pred,5)&&S.s4.verified&&(S.s4.verifiedAx==null||Math.abs(S.s4.verifiedAx+3)>=1)&&valueJudge(S.s4.val,5)&&
       ansOk("s4","s4formulaBP")&&ansOk("s4","s4formulaAP")); }
   if(id==="s5") return !!(s5EvidenceOk(S.s5.frames)&&ansOk("s5","s5trend"));
   if(id==="exitA") return ratioJudge(S.exitA.apA,S.exitA.apB,2,1).ok&&
@@ -459,7 +477,7 @@ function missing(id){
     if(!S.done.s3)m.push("填两帧的 AP / PD 与 BP / PE 并提交判断"); }
   if(id==="s4"){ if(!S.s4.frames.length)m.push("移动 E 构造 AP = PD 的位置并保存");
     else if(!S.s4.predLocked)m.push("在 BP、PE 读数隐藏时锁定 BP : PE 的预测");
-    else if(!S.s4.verified)m.push("拖动 A 换一个形状，保存验证帧");
+    else if(!(S.s4.verified&&(S.s4.verifiedAx==null||Math.abs(S.s4.verifiedAx+3)>=1)))m.push("拖动 A 换一个形状，保存验证帧");
     if(!S.done.s4)m.push("填验证后的精确 BP / PE 并提交公式判断"); }
   if(id==="s5"){ if(!s5EvidenceOk(S.s5.frames))
       m.push("在三个不同 E 位置各保存一帧且跨度至少 0.4（重复同点不计，已有不同位置 "+
@@ -527,7 +545,8 @@ function lensText(P){
 function readoutHtml(id){
   let h="";
   if(id==="s1"){ if(!S.s1.guess) h="先锁定首猜，再看读数。";
-    else h="BD : DC = 2 : 1，AE : EC = 1 : 2 保持不变。"+lensText(geom2Pts(S.s1.ax,2/3,1/3))+"。"; }
+    else { const P1=geom2Pts(S.s1.ax,2/3,1/3);
+      h="BD : DC = 2 : 1，AE : EC = 1 : 2 保持不变。AP ≈ "+P1.AP.toFixed(1)+"，PD ≈ "+P1.PD.toFixed(1)+"，BP ≈ "+P1.BP.toFixed(1)+"，PE ≈ "+P1.PE.toFixed(1)+"（一位小数估计，精确比自己推）。"; } }
   else if(id==="s2") h="紫色虚线是你画的证据。下一笔画在哪里，由你决定。";
   else if(id==="s3"){ if(!S.s3.guess) h="先锁定首猜，再移动 E 看读数。";
     else h="BD : DC = 2 : 1 不变，E 的位置由你决定（AE / AC = "+S.s3.t.toFixed(2)+"）。"+
@@ -587,7 +606,8 @@ function panelHtml(id){
       h+="<h3>连线终点（自己选）</h3>"+chips("s2","to",["A","B","C","D","E","P"],S.s2.sel.to);
       h+='<div class="inrow"><button class="btn primary" data-act="draw-evidence">连下这条线</button>'+
          '<button class="btn" data-act="clear-evidence">清除连线</button>'+
-         "<span>已连 "+((S.s2.evidence&&S.s2.evidence.lines)||[]).map(l=>l.from+l.to).join("、")+"</span></div>"; }
+         "<span>"+(((S.s2.evidence&&S.s2.evidence.lines)||[]).length?
+         "已连 "+S.s2.evidence.lines.map(l=>l.from+" — "+l.to).join("、"):"尚未连线")+"</span></div>"; }
     if(S.s2.tool==="parallel"){
       h+="<h3>过哪个点？</h3>"+chips("s2","through",["A","B","C","D","E"],S.s2.sel.through);
       h+="<h3>与哪条线平行？</h3>"+chips("s2","par",["AD","BE","AC","BC","DE"],S.s2.sel.par);
@@ -654,8 +674,9 @@ function panelHtml(id){
       h+=slider("s4.ax",-4,1,0.5,S.s4.ax==null?-3:S.s4.ax,"A 的横向位置（换形状验证，t 不变）");
       h+=readoutHtml(id);
       h+='<div class="readout">你的预测 BP / PE = '+esc(S.s4.pred)+"（已锁定）。"+
-        (S.s4.verified?"已保存换形状验证帧。":"拖动 A 换一个明显不同的形状，再保存验证帧。")+"</div>";
+        (S.s4.verified?"已保存换形状验证帧（A 在 "+(S.s4.verifiedAx==null?"旧档":S.s4.verifiedAx)+"）。":"拖动 A 换一个明显不同的形状，再保存验证帧。")+"</div>";
       h+='<div class="inrow"><button class="btn" data-act="verify-s4">保存换形状验证帧</button>'+
+         '<button class="btn" data-act="redo-pred">只重做预测（保留构造与验证）</button>'+
          '<button class="btn" data-act="redo-s4">重新构造并预测</button></div>';
       h+=numInput("s4val",S.s4.val,"验证后 BP / PE 的精确值 =");
       h+=qHtml("s4","s4formulaBP","BP / PE 用 t 表示是？");
@@ -684,6 +705,9 @@ function panelHtml(id){
     h+=ratioInput("exitBapA",S.exitB.apA,"exitBapB",S.exitB.apB,"AP : PD =");
     h+=ratioInput("exitBbpA",S.exitB.bpA,"exitBbpB",S.exitB.bpB,"BP : PE =");
     h+=qHtml("exitB","exitBjudge","先判断谁长谁短：");
+    h+='<h3>用自己的话写一句（不判分，记入手记）：两个分比都定下后，为什么两个比就定下来了？</h3>'+
+       '<div class="inrow"><textarea id="exitBself" rows="2" style="width:100%;font:inherit" '+
+       'placeholder="例如：分比定下，交点在两条线上的份额就被方程定死……">'+esc(S.exitB.selfWrite||"")+"</textarea></div>";
     h+='<div class="inrow"><button class="btn primary" data-act="submit-exitB">提交出口 B</button></div>'; }
   if(id==="rt"){
     const g1=dateGate(S.rtDue1,todayStr()), g7=dateGate(S.rtDue7,todayStr());
@@ -807,7 +831,7 @@ function handleAct(act,b,stage){
     }
     save(); render(true); return true; }
   if(act==="clear-evidence"){ invalidate("s2");
-    S.s2.evidence=null; S.s2.proof=[]; S.s2.simSel=[]; S.s2.selfPending=false;
+    S.s2.evidence=null; S.s2.proof=[]; S.s2.simSel=[]; S.s2.selfPending=false; S.s2.sel={};
     setFb("info","连线已清除，依赖它的理由一并撤销，可重新选一条连。");
     save(); render(true); return true; }
   if(act==="sim"){ invalidate("s2"); const v=b.dataset.val;
@@ -868,7 +892,7 @@ function handleAct(act,b,stage){
     recordAttempt("s2",JSON.stringify(S.s2.proof));
     const P=fragsFor("s2");
     if(!proofJudgePartial(S.s2.proof,P.correct,P.precedence)){
-      setFb("bad","理由链尚未成立。检查每一步的依据与先后、是否与你画的证据对应，再改。");
+      setFb("bad",proofDiag(S.s2.proof,P)+"。");
       render(true); return true; }
     S.done.s2=true;
     setFb("good","理由链完整：AP : PD = 3 : 4，BP : PE = 6 : 1。下一步删去一个分比，看信息还够不够。");
@@ -913,12 +937,16 @@ function handleAct(act,b,stage){
     save(); render(true); return true; }
   if(act==="frame-s4"){
     if(Math.abs(apPdOfT(S.s4.t)-1)>1e-9){
-      setFb("bad","这一帧 AP 与 PD 还不相等（估计读数）。继续移动 E，构造 AP = PD 再保存。");
-      render(true); return true; }
+      const P0=geom2Pts(S.s4.ax==null?-3:S.s4.ax,2/3,S.s4.t);
+      recordAttempt("s4","construct-fail"+S.s4.t);
+      setFb("bad","这一帧还不能存：t = "+S.s4.t.toFixed(2)+" 时 AP ≈ "+P0.AP.toFixed(2)+
+        "，PD ≈ "+P0.PD.toFixed(2)+"，"+(P0.AP<P0.PD?"AP 比 PD 短，把 E 往 C 的方向移（t 变大）":
+        "AP 比 PD 长，把 E 往 A 的方向移（t 变小）")+"，构造 AP = PD 再保存。这次尝试已记录，提示可以打开了。");
+      save(); render(true); return true; }
     invalidate("s4");
     const P=geom2Pts(S.s4.ax==null?-3:S.s4.ax,2/3,S.s4.t);
     S.s4.frames=[{t:S.s4.t,ap:P.AP,pd:P.PD,bp:P.BP,pe:P.PE}];
-    S.s4.pred=""; S.s4.predLocked=false; S.s4.verified=false; S.s4.val="";
+    S.s4.pred=""; S.s4.predLocked=false; S.s4.verified=false; S.s4.verifiedAx=null; S.s4.val="";
     recordAttempt("s4","construct"+S.s4.t);
     setFb("good","已构造 AP = PD。BP、PE 读数仍隐藏，先预测 BP : PE 并锁定。");
     save(); render(true); return true; }
@@ -932,13 +960,20 @@ function handleAct(act,b,stage){
     save(); render(true); return true; }
   if(act==="verify-s4"){
     if(Math.abs((S.s4.ax==null?-3:S.s4.ax)-(-3))<1){
-      setFb("bad","还差：先拖动 A 换一个明显不同的形状（横向位置至少改变 1），再保存验证帧。");
-      render(true); return true; }
-    S.s4.verified=true; recordAttempt("s4","verify"+S.s4.ax);
+      recordAttempt("s4","verify-fail"+S.s4.ax);
+      setFb("bad","这一帧还不能存：A 还在原形状附近（横向位置 "+(S.s4.ax==null?-3:S.s4.ax)+
+        "，与构造时 -3 相差不到 1）。先拖动 A 换一个明显不同的形状，再保存验证帧。这次尝试已记录。");
+      save(); render(true); return true; }
+    S.s4.verified=true; S.s4.verifiedAx=(S.s4.ax==null?-3:S.s4.ax);
+    recordAttempt("s4","verify"+S.s4.ax);
     setFb("good","已保存换形状验证帧。估计读数相除只是近似，填 BP / PE 的精确值再提交公式判断。");
     save(); render(true); return true; }
+  if(act==="redo-pred"){ invalidate("s4");
+    S.s4.pred=""; S.s4.predLocked=false;
+    setFb("info","只重做预测：构造帧、验证帧与公式选择都保留，BP、PE 读数重新隐藏，锁定新预测后再提交。");
+    save(); render(true); return true; }
   if(act==="redo-s4"){ invalidate("s4");
-    S.s4.frames=[]; S.s4.pred=""; S.s4.predLocked=false; S.s4.verified=false;
+    S.s4.frames=[]; S.s4.pred=""; S.s4.predLocked=false; S.s4.verified=false; S.s4.verifiedAx=null;
     S.s4.val=""; S.s4.ans={}; S.s4.ax=-3;
     setFb("info","已回到构造阶段：重新构造 AP = PD、隐藏读数预测、再验证。");
     save(); render(true); return true; }
@@ -951,11 +986,14 @@ function handleAct(act,b,stage){
     if(nc){ if(nc.kind!=="format") recordAttempt("s4","val"+S.s4.val);
       setFb("bad",nc.msg); render(true); return true; }
     recordAttempt("s4","val"+S.s4.val);
-    if(!valueJudge(S.s4.pred,5)){
-      setFb("bad","验证后的精确值对了，但你锁定的预测与它不一致。点「重新构造并预测」，在隐藏读数时重新预测。");
-      render(true); return true; }
-    if(!(qCorrect("s4","s4formulaBP")&&qCorrect("s4","s4formulaAP"))){
-      setFb("bad","构造、预测与验证都对了，公式判断尚未成立。把你构造位置的 t 与原题 t = 1/3 分别代入检验，再改选。");
+    const predOk=valueJudge(S.s4.pred,5),
+      bpOk=qCorrect("s4","s4formulaBP"), apOk=qCorrect("s4","s4formulaAP");
+    if(!(predOk&&bpOk&&apOk)){
+      const parts=["精确值 ✓",
+        predOk?"预测 ✓":"预测 ✗（锁定的预测与验证值不一致，点「只重做预测」在隐藏读数时重猜，构造与验证不用重做）",
+        bpOk?"BP / PE 公式 ✓":"BP / PE 公式 ✗（把构造位置的 t 与原题 t = 1/3 代入检验）",
+        apOk?"AP / PD 公式 ✓":"AP / PD 公式 ✗（把构造位置的 t 与原题 t = 1/3 代入检验）"];
+      setFb("bad","逐项核对："+parts.join("；")+"。只改没过的那一项，再提交。");
       render(true); return true; }
     S.done.s4=true;
     setFb("good","成立：你构造 AP = PD、隐藏读数预测并换形状验证了 BP : PE；公式为 BP / PE = 2 / t，AP / PD = 3t / (2(1 − t))。选中公式本身不记为独立推导，证据在构造与预测。");
@@ -1076,8 +1114,9 @@ function handleAct(act,b,stage){
   return false; }
 
 
-let snapshot=null, feedback=null,
-  parentRevealed=/[?&]parent=1(&|$)/.test(location.search);
+let snapshot=null, feedback=null;
+const parentParam=/[?&]parent=1(&|$)/.test(location.search);
+let parentRevealed=parentParam;
 function save(){ if(!S.test){ try{localStorage.setItem(KEY,JSON.stringify(S));}catch(e){} } }
 function testUsedCount(){ try{return Number(localStorage.getItem(USEDKEY)||0);}catch(e){return 0;} }
 function testLog(act){ try{
@@ -1140,7 +1179,8 @@ function guessHtml(stage,labels){
      stage+'">锁定首猜，再开始探索</button></div>';
   return h; }
 function progressHtml(id){
-  const st=STAGES.find(s=>s.id===id),
+  const st=STAGES.find(s=>s.id===id);
+  if(S.test&&st&&st.exit) return '<div class="progress"><b>测试模式</b>　正式题面已遮蔽，步骤与进度不显示。</div>';
     req=STAGES.filter(s=>!s.optional), doneN=req.filter(s=>S.done[s.id]).length;
   const miss=missing(id);
   return '<div class="progress"><b>'+st.name+(st.optional?"（选做，不阻塞出口）":"")+
@@ -1151,11 +1191,23 @@ function progressHtml(id){
     "本阶段步骤："+st.steps.join(" → ")+"<br>"+
     (miss.length?("还差："+miss.join("；")):"本阶段证据已齐。")+
     (S.assisted[id]?"<br>本阶段用过提示，已标记求助。":"")+"</div>"; }
+function hintText(id,lv){
+  if(id==="s4"){ if(!S.s4.frames.length)
+      return lv===0?"构造子步：AP = PD 就是 AP / PD = 1。看读数里 AP 与 PD 谁长，t 往哪边移能让它们相等，先移再存。":
+        "构造子步：结合阶段三两帧，AP / PD 随 t 增大而增大；t = 1/3 时它小于 1，所以要把 t 往大移。";
+    if(!S.s4.predLocked)
+      return "预测子步：BP、PE 读数隐藏正是要你先承诺。记 t = AE / AC，用你构造的 t 想 BP / PE，不要等读数。";
+    if(!S.s4.verified)
+      return "验证子步：t 不动、只拖 A 换形状。BP 与 PE 各自会变，看它们的比变不变。";
+    return "公式子步：把你构造位置的 t 与原题 t = 1/3 分别代入候选公式，哪条两处都对得上？"; }
+  if(id==="s2"&&S.s2.tool&&routeJudge2(S.s2.tool,S.s2.evidence)&&s2ExtraMissing())
+    return "当前子步还没齐："+s2ExtraMissing()+"。";
+  return HINTS[id][Math.min(lv,HINTS[id].length-1)]; }
 function hintHtml(id){
   const lv=S.hints[id]||0, max=HINTS[id].length;
   let h='<div class="inrow"><button class="btn" data-act="hint" data-stage="'+id+
     '">提示（已看 '+lv+" / "+max+")</button></div>";
-  for(let i=0;i<lv;i++) h+='<div class="feedback info show">提示 '+(i+1)+"："+HINTS[id][i]+"</div>";
+  for(let i=0;i<lv;i++) h+='<div class="feedback info show">提示 '+(i+1)+"："+hintText(id,i)+"</div>";
   return h; }
 function numInput(id,val,label){
   return '<div class="inrow"><span>'+label+'</span><input class="slot-num" id="'+id+
@@ -1201,12 +1253,16 @@ function notesHtml(){
     (S.historyDone&&S.historyDone[st.id]?"◐ 曾通过，当前待核验":"未完成"))+
     ((S.hints[st.id]||0)>0?"（提示 "+S.hints[st.id]+" 级）":"")));
   if(S.rtDue1) lines.push("复测到期：D+1 "+S.rtDue1+"，D+7 "+S.rtDue7);
+  if(S.exitB.selfWrite) lines.push("出口 B 自写一句："+S.exitB.selfWrite);
   lines.push("测试模式进入次数 testUsed："+testUsedCount());
   lines.push("构建 "+BUILD);
   return lines.join("<br>"); }
-function harvest(){ Object.keys(INPUTMAP).forEach(id=>{ const el=document.getElementById(id);
+let skipHarvest=false;
+function harvest(){ if(skipHarvest){ skipHarvest=false; return; }
+  Object.keys(INPUTMAP).forEach(id=>{ const el=document.getElementById(id);
   if(el) S[INPUTMAP[id][0]][INPUTMAP[id][1]]=el.value; });
-  const sc=document.getElementById("s2self"); if(sc) S.s2.selfCert=sc.value; }
+  const sc=document.getElementById("s2self"); if(sc) S.s2.selfCert=sc.value;
+  const ew=document.getElementById("exitBself"); if(ew) S.exitB.selfWrite=ew.value; }
 function clearMainFb(){ feedback=null; const el=document.getElementById("mainFb");
   if(el) el.remove(); }
 function renderGraphOnly(){
@@ -1329,7 +1385,11 @@ document.addEventListener("click",e=>{
     S.notesOpen=!S.notesOpen; save(); render(true); return; }
   if(act==="export"){ if(exitLocked()){
       setFb("info","导出已锁定：出口/复测进行中不能导出。完成本页，或点面板顶部「放弃本次，返回学习」离开。");
-      render(true); return; } const rec=Object.assign({},S,{build:BUILD,testUsed:testUsedCount()});
+      render(true); return; }
+    let rec=Object.assign({},S,{build:BUILD,testUsed:testUsedCount()});
+    if(S.test){ rec=JSON.parse(JSON.stringify(rec));
+      ["exitA","exitB","rt"].forEach(k=>{ rec[k]={masked:true}; });
+      rec.rtDue1=rec.rtDue7=rec.exitDoneDate=null; }
     const blob=new Blob([JSON.stringify(rec,null,2)],{type:"application/json"});
     const a=document.createElement("a"); a.href=URL.createObjectURL(blob);
     a.download=EXPORT_FILE; a.click();
@@ -1349,11 +1409,13 @@ document.addEventListener("click",e=>{
     if(!S.test&&exitLocked()){
       setFb("info","出口/复测进行中不能进入测试模式。完成本页，或先放弃本次返回学习。");
       render(true); return; }
+    skipHarvest=true;
     if(!S.test){ snapshot=JSON.stringify(S); const keep=S.cur;
       try{localStorage.setItem(USEDKEY,String(testUsedCount()+1));}catch(err){}
       S=fresh(); S.test=true; S.cur=keep; testLog("enter-test");
       setFb("info","测试模式：独立命名空间，可直达学习阶段；正式出口与延迟题面遮蔽、不预看不练题，测试作答只记测试日志；退出后恢复正式记录。"); }
     else{ testLog("exit-test"); S=JSON.parse(snapshot); snapshot=null;
+      parentRevealed=parentParam; /* 长按揭示只用一次，退出后测试按钮重新隐藏 */
       setFb("info","已退出测试模式，正式记录已恢复，正式延迟门控不变。"); }
     render(true); return; }
   if(act==="sign"){ const el=document.getElementById(b.dataset.target);

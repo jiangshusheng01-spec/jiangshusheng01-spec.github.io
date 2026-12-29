@@ -90,7 +90,7 @@
 <body>
 <div class="topbar">
   <span class="crumb" id="crumb" title="几何探究">几何探究 · <b>同一个直角，换一条基线还能算吗？</b></span>
-  <span class="sub" id="buildTag">构建 geo06-20261228-r4</span><span class="spacer"></span>
+  <span class="sub" id="buildTag">构建 geo06-20261229-r5</span><span class="spacer"></span>
   <button class="btn small hidden" data-act="toggle-test" id="testBtn">测试模式</button>
   <button class="btn small" data-act="toggle-notes" id="notesBtn">实验手记</button>
   <button class="btn small" data-act="export" id="exportBtn">导出记录</button>
@@ -193,7 +193,7 @@ function judgeRotScale(k,mirror,center,dir,scale,map){
   const src=pts[m[1]], dst=pts[m[2]];
   const rot=dir==="cw"?[src[1],-src[0]]:[-src[1],src[0]];
   const got=[rot[0]*scale,rot[1]*scale];
-  return {ok:Math.hypot(got[0]-dst[0],got[1]-dst[1])<=0.06,
+  return {ok:Math.hypot(got[0]-dst[0],got[1]-dst[1])<=1e-9, /* 倍率是填的精确值 */
     got:got,want:dst}; }
 function classifyK(k){ /* 精确比值分类：3k-2 符号；0.67 是右侧样本不是 2/3 */
   const d=3*k-2;
@@ -204,6 +204,13 @@ function kRational(k){ /* 记录精确比值 p/q（正整数） */
   let p=Math.round(k*1000),q=1000;
   const g=(a,b)=>b?g(b,a%b):a, d=g(Math.abs(p),q)||1;
   return {p:p/d,q:q/d}; }
+function isDupFrame(frames,val,eps,get){ /* 同一位置重复存帧不算新证据 */
+  return (frames||[]).some(f=>{ const v=get(f);
+    return isFinite(v)&&Math.abs(v-val)<eps; }); }
+function dedupeFrames(frames,eps,get){ const eff=[]; let dup=0;
+  (frames||[]).forEach(f=>{ const v=get(f);
+    if(isFinite(v)&&isDupFrame(eff,v,eps,get)) dup++; else eff.push(f); });
+  return {frames:eff,duplicates:dup}; }
 function frameEvidence(frames){ /* 三类帧证据：左/重合/右，近邻方向有效、近似不算重合 */
   const cls=(frames||[]).map(f=>classifyK(f.k));
   return {left:cls.includes("left"),coincide:cls.includes("coincide"),
@@ -211,12 +218,12 @@ function frameEvidence(frames){ /* 三类帧证据：左/重合/右，近邻方�
     ok:cls.includes("left")&&cls.includes("coincide")&&cls.includes("right")}; }
 function judgeSlope(k,sAB,sAC){
   return {ok:isFinite(sAB)&&isFinite(sAC)&&
-    Math.abs(sAB-(-4/(9*k)))<=0.03&&Math.abs(sAC-(9*k/4))<=0.03&&
-    Math.abs(sAB*sAC+1)<=0.05,
+    Math.abs(sAB-(-4/(9*k)))<=1e-9&&Math.abs(sAC-(9*k/4))<=1e-9&&
+    Math.abs(sAB*sAC+1)<=1e-9,
     wantAB:-4/(9*k),wantAC:9*k/4}; }
 function judgeArea(k,a1,a2){
   return {ok:isFinite(a1)&&isFinite(a2)&&
-    Math.abs(a1-18*k)<=0.05&&Math.abs(a2-18/k)<=0.05,
+    Math.abs(a1-18*k)<=1e-9&&Math.abs(a2-18/k)<=1e-9,
     want1:18*k,want2:18/k}; }
 function freeRotate(thetaDeg){ /* B、C 固定，转过 A 的基线；高度为当前值 */
   const B=[-9,4], C=[4,9], A=[0,0];
@@ -277,8 +284,8 @@ function d7Judge(rows){
   const used=[false,false];
   for(const r of rows){ let hit=-1;
     want.forEach((w,i)=>{ if(!used[i]&&isFinite(r.k)&&isFinite(r.ad)&&isFinite(r.ae)&&
-      Math.abs(r.k-w.k)<=0.02&&Math.abs(r.ad-w.ad)<=0.05&&
-      Math.abs(r.ae-w.ae)<=0.05) hit=i; });
+      Math.abs(r.k-w.k)<=1e-9&&Math.abs(r.ad-w.ad)<=1e-9&&
+      Math.abs(r.ae-w.ae)<=1e-9) hit=i; });
     if(hit<0) return {ok:false}; used[hit]=true; }
   return {ok:true}; }
 function seedShuffle(n,seed){ const idx=[...Array(n).keys()]; let s=seed>>>0;
@@ -345,15 +352,15 @@ function parseNum(v){ /* 接受 3、12.5、25/2、−3、√194、sqrt(194)、2�
     if(den===0) return {ok:false,error:"zero-denominator"};
     return {ok:true,value:a/den}; }
   return {ok:true,value:a}; }
-function valueJudge(v,target,tol){ const p=parseNum(v);
-  return p.ok&&Math.abs(p.value-target)<=(tol==null?0.05:tol)+1e-9; }
+function valueJudge(v,target,tol){ const p=parseNum(v); /* 精确填空默认 1e-9，与作图容差分离 */
+  return p.ok&&Math.abs(p.value-target)<=(tol==null?0:tol)+1e-9; }
 function hintGate(attemptsSinceHint,level,maxLevel){
   if(level>=maxLevel) return {ok:false,reason:"提示已到本阶段上限"};
   if(attemptsSinceHint<1) return {ok:false,reason:"先留下一次自己的尝试（画一笔、存一帧或提交一次判断），再看提示"};
   return {ok:true,level:level+1}; }
 /*CORE-END*/
 
-const BUILD="geo06-20261228-r4";
+const BUILD="geo06-20261229-r5";
 const SANDBOX=/[?&]archive=sandbox(&|$)/.test(location.search);
 const KEY=SANDBOX?"geo06-v1-sandbox":"geo06-v1";
 const LOGKEY=SANDBOX?"geo06-test-log-v1-sandbox":"geo06-test-log-v1";
@@ -372,8 +379,8 @@ function fresh(){ return {cur:"s1",test:false,simStudent:false,notesOpen:false,d
   s1:{selPts:[],strokes:[],equalEdge:"",angles:[],ad:"",ae:"",de:"",ans:{}},
   s2:{routeType:"sim",angles:[],tri1:[],tri2:[],rot:{},scale:"",
       slopeAB:"",slopeAC:"",area1:"",area2:"",ad:"",ae:"",de:"",ans:{}},
-  s3:{k:1,frames:[],guessK:"",guessDone:false,de23:"",invProduct:"",triPair:[],sameMin:"",migK:"",migAd:"",migAe:"",migSame:"",migOpp:"",ans:{}},
-  s4:{theta:0,frames:[],predMode:false,predDone:false,extMin:"",extMax:"",extGuessDone:false,extFrames:[],dropMode:false,dropFrames:[],dropChallenge:{judge:"",locked:false,done:false},ans:{}},
+  s3:{k:1,frames:[],dupFrames:0,guessK:"",guessDone:false,de23:"",invProduct:"",triPair:[],sameMin:"",migK:"",migAd:"",migAe:"",migSame:"",migOpp:"",ans:{}},
+  s4:{theta:0,frames:[],dupFrames:0,predMode:false,predDone:false,extMin:"",extMax:"",extGuessDone:false,extFrames:[],dupExtFrames:0,dropMode:false,dropFrames:[],dupDropFrames:0,dropChallenge:{judge:"",locked:false,done:false},ans:{}},
   exitA:{routeType:"sim",angles:[],tri1:[],tri2:[],rot:{},scale:"",ad:"",ae:"",de:"",ans:{}},
   exitB:{ad:"",ae:"",de:"",ans:{}},
   rt:{view:"d1",ans:{},deJia:"",deYi:"",d1Done:false,d7Done:false,
@@ -386,7 +393,28 @@ try{ const raw=localStorage.getItem(KEY);
       S[k]=Object.assign(fresh()[k],p[k]||{}); });
     S.done=p.done||{}; S.hints=p.hints||{}; } } }catch(e){}
 /* 旧档迁移：历史完成若缺新证据，降为待重新验证，不发明证据、到期日不重置 */
-(function sanitize(){ const useful=(S.s1.strokes||[]).filter(x=>judgeStroke(x[0],x[1]).useful);
+(function sanitize(){ /* 旧档重复帧只计一次有效证据，重复次数单独记 */
+  const d3=dedupeFrames(S.s3.frames,0.005,f=>f.k);
+  S.s3.frames=d3.frames; S.s3.dupFrames=(S.s3.dupFrames||0)+d3.duplicates;
+  const d4=dedupeFrames(S.s4.frames,0.5,f=>f.theta);
+  S.s4.frames=d4.frames; S.s4.dupFrames=(S.s4.dupFrames||0)+d4.duplicates;
+  const dd=dedupeFrames(S.s4.dropFrames,0.5,f=>f.theta);
+  S.s4.dropFrames=dd.frames; S.s4.dupDropFrames=(S.s4.dupDropFrames||0)+dd.duplicates;
+  const seenKind={}; let dupExt=0;
+  S.s4.extFrames=(S.s4.extFrames||[]).filter(f=>{
+    if(seenKind[f.kind]){ dupExt++; return false; } seenKind[f.kind]=1; return true; });
+  S.s4.dupExtFrames=(S.s4.dupExtFrames||0)+dupExt;
+  /* 旧档已填的近似值不再冒充精确结论：完成勾转待核验（空字段不发明证据也不误伤） */
+  const exactOrEmpty=(v,t)=>v===""||v==null||valueJudge(v,t);
+  if(S.done.s1&&!(exactOrEmpty(S.s1.ad,9)&&exactOrEmpty(S.s1.ae,4)&&exactOrEmpty(S.s1.de,13)))
+    S.done.s1=false;
+  if(S.done.s2&&!(exactOrEmpty(S.s2.ad,6)&&exactOrEmpty(S.s2.ae,6)&&exactOrEmpty(S.s2.de,12)))
+    S.done.s2=false;
+  if(S.done.exitA&&!(exactOrEmpty(S.exitA.ad,4.5)&&exactOrEmpty(S.exitA.ae,8)&&exactOrEmpty(S.exitA.de,12.5)))
+    S.done.exitA=false;
+  if(S.done.exitB&&!(exactOrEmpty(S.exitB.ad,9)&&exactOrEmpty(S.exitB.ae,4)&&exactOrEmpty(S.exitB.de,5)))
+    S.done.exitB=false;
+  const useful=(S.s1.strokes||[]).filter(x=>judgeStroke(x[0],x[1]).useful);
   if(S.done.s1&&!(useful.length>=2&&S.s1.equalEdge==="CE"&&judgeEqualAngles(S.s1.angles||[]).ok))
     S.done.s1=false;
   if(S.done.s3&&!(S.s3.guessDone&&frameEvidence(S.s3.frames).ok&&S.s3.migK&&
@@ -796,7 +824,8 @@ function panelHtml(id){
        '<button class="btn" data-act="frame-s3">保存当前一帧</button>'+
        '<button class="btn" data-act="frame-del" data-stage="s3">删除最后一帧</button></div>';
     h+=readoutHtml(id);
-    if(S.s3.frames.length) h+='<div class="readout">已存帧：'+S.s3.frames.map(f=>
+    if(S.s3.frames.length||S.s3.dupFrames) h+='<div class="readout">有效帧 '+S.s3.frames.length+
+      ' 张（重复保存 '+(S.s3.dupFrames||0)+' 次不计证据）：'+S.s3.frames.map(f=>
       "k="+(classifyK(f.k)==="coincide"?"2/3":f.k.toFixed(3))+"、DE="+fmt2(f.DE)+"、"+f.order).join("；")+"</div>";
     if(!S.s3.guessDone){
       h+=numInput("s3guessK",S.s3.guessK,"我猜测的临界 k =");
@@ -829,7 +858,8 @@ function panelHtml(id){
     h+=readoutHtml(id);
     if(!S.s4.predMode&&!S.s4.dropMode) h+='<div class="inrow"><button class="btn" data-act="frame-s4">保存当前一帧</button>'+
        '<button class="btn" data-act="frame-del" data-stage="s4">删除最后一帧</button></div>';
-    if(S.s4.frames.length) h+='<div class="readout">已存帧：'+S.s4.frames.map(f=>
+    if(S.s4.frames.length||S.s4.dupFrames) h+='<div class="readout">有效帧 '+S.s4.frames.length+
+      ' 张（重复保存 '+(S.s4.dupFrames||0)+' 次不计证据）：'+S.s4.frames.map(f=>
       (f.same?"同侧":"异侧")+" BD="+fmt2(f.BD)+"、CE="+fmt2(f.CE)+
       "、DE="+fmt2(f.DE)).join("；")+"</div>";
     h+=qHtml("s4","s4same","B、C 在基线同侧时，DE 与当前两高度的关系是？");
@@ -845,7 +875,7 @@ function panelHtml(id){
       '<div class="inrow"><button class="btn" data-act="pred-enter">重做陌生方向预测</button></div>';
     h+="<h3>临界与最值：转动基线，DE 能多小、多大？先猜，再精确构造。</h3>";
     h+=numInput("s4extMin",S.s4.extMin,"DE 的最小值 =")+
-       numInput("s4extMax",S.s4.extMax,"DE 的最大值 ≈");
+       numInput("s4extMax",S.s4.extMax,"DE 的最大值 =");
     h+=qHtml("s4","s4extcond","最小、最大分别在什么位置出现？");
     if(!S.s4.extGuessDone)
       h+='<div class="inrow"><button class="btn" data-act="submit-extguess">提交最值猜测</button></div>';
@@ -853,7 +883,8 @@ function panelHtml(id){
       h+='<div class="inrow"><button class="btn" data-act="ext-locate" data-val="min">精确构造：基线与 BC 垂直</button>'+
          '<button class="btn" data-act="ext-locate" data-val="max">精确构造：基线与 BC 平行</button>'+
          '<button class="btn" data-act="frame-ext">保存极值帧</button></div>';
-      if(S.s4.extFrames.length) h+='<div class="readout">极值帧：'+S.s4.extFrames.map(f=>
+      if(S.s4.extFrames.length||S.s4.dupExtFrames) h+='<div class="readout">极值有效帧 '+S.s4.extFrames.length+
+        ' 张（重复保存 '+(S.s4.dupExtFrames||0)+' 次不计证据）：'+S.s4.extFrames.map(f=>
         (f.kind==="min"?"最小":"最大")+" DE="+fmt2(f.DE)).join("；")+"</div>"; }
     h+="<h3>去掉条件，自己造：∠BAC 不再是 90°，AB 不再等于 AC</h3>";
     if(!S.s4.dropMode)
@@ -863,7 +894,8 @@ function panelHtml(id){
       h+='<div class="inrow"><button class="btn" data-act="frame-drop">保存去条件一帧</button>'+
          '<button class="btn" data-act="frame-del-drop">删除最后一帧</button>'+
          '<button class="btn" data-act="drop-exit">回到原条件</button></div>'; }
-    if((S.s4.dropFrames||[]).length) h+='<div class="readout">去条件帧：'+S.s4.dropFrames.map(f=>{
+    if((S.s4.dropFrames||[]).length||S.s4.dupDropFrames) h+='<div class="readout">去条件有效帧 '+
+      (S.s4.dropFrames||[]).length+' 张（重复保存 '+(S.s4.dupDropFrames||0)+' 次不计证据）：'+S.s4.dropFrames.map(f=>{
       const r=dropFrameRel(f);
       return (f.challenge?"挑战帧 ":"")+"B/C"+(r.bcSide==="same"?"同侧":"异侧")+
       "、D/E"+(r.deRelA==="opposite"?"分居A两侧":"在A同侧")+
@@ -1040,8 +1072,10 @@ function numCheck(fields){ /* fields: [[value,target,label],...] 格式错与数
   for(const [v,target,label] of fields){
     const p=parseNum(v);
     if(!p.ok) return {kind:"format",msg:label+" 的输入格式不对（可填小数、分数或根式，如 12.5、25/2 或 √194），这不是数学错误，改格式再交。"};
-    if(Math.abs(p.value-target)>0.05+1e-9)
-      return {kind:"math",msg:label+" 的数值还不对。回到图上重新估计或计算，再改这一格。"}; }
+    if(Math.abs(p.value-target)>1e-9)
+      return {kind:"math",msg:label+(Math.abs(p.value-target)<=0.05?
+        " 只是接近，近似值不能当精确结论。用分数或根式给出精确值，再改这一格。":
+        " 的数值还不对。回到图上重新估计或计算，再改这一格。")}; }
   return null; }
 document.addEventListener("click",e=>{
   const b=e.target.closest("[data-act]"); if(!b) return;
@@ -1167,6 +1201,10 @@ document.addEventListener("click",e=>{
     if(f.degenerate){ setFb("info","当前接近退化位置，换一个方向再存帧。");
       render(true); return; }
     const rel=dropFrameRel({order:f.order,same:f.sameSide,opp:f.oppSide});
+    if(isDupFrame(S.s4.dropFrames,S.s4.theta,0.5,x=>x.theta)){
+      S.s4.dupDropFrames=(S.s4.dupDropFrames||0)+1;
+      setFb("info","这个方向已经存过，重复保存不算新证据（去条件有效帧仍 "+
+        S.s4.dropFrames.length+" 张）。转一个方向再存。"); save(); render(true); return; }
     S.s4.dropFrames.push({theta:S.s4.theta,same:f.sameSide,opp:f.oppSide,
       bcSide:rel.bcSide,deRelA:rel.deRelA,relation:rel.relation,
       BD:f.BD,CE:f.CE,AD:f.AD,AE:f.AE,DE:f.DE,order:f.order});
@@ -1195,6 +1233,10 @@ document.addEventListener("click",e=>{
       jc.kind==="still-sum"?"挑战帧尚未成立：D、E 还分居 A 两侧，加法还没失效。继续转基线。":
       "挑战帧尚未成立：当前接近退化位置，换一个方向再存。");
       render(true); return; }
+    if(S.s4.dropFrames.some(x=>x.challenge&&Math.abs(x.theta-S.s4.theta)<0.5)){
+      S.s4.dupDropFrames=(S.s4.dupDropFrames||0)+1;
+      setFb("info","这个方向的挑战帧已经存过，重复保存不算新证据。");
+      save(); render(true); return; }
     S.s4.dropFrames.push({theta:S.s4.theta,same:false,opp:true,challenge:true,
       bcSide:"opp",deRelA:"same-side",relation:"diff",
       BD:f.BD,CE:f.CE,AD:f.AD,AE:f.AE,DE:f.DE,order:f.order});
@@ -1215,7 +1257,7 @@ document.addEventListener("click",e=>{
     const pg=parseNum(S.s3.guessK);
     if(!pg.ok){ setFb("bad","临界 k 的输入格式不对（可填分数），这不是数学错误，改格式再交。");
       render(true); return; }
-    if(Math.abs(pg.value-2/3)>0.001){ const ad=9*pg.value,ae=4/pg.value;
+    if(Math.abs(pg.value-2/3)>1e-9){ const ad=9*pg.value,ae=4/pg.value;
       setFb("bad","在这个 k 下 AD = "+ad.toFixed(2)+"，AE = "+ae.toFixed(2)+
         "，两段还不相等，D 还没走到 E 处。用分数给出精确临界值再交。");
       render(true); return; }
@@ -1257,11 +1299,17 @@ document.addEventListener("click",e=>{
     const kind=f.DE<0.05?"min":(Math.abs(f.DE-Math.sqrt(194))<0.05?"max":null);
     if(!kind){ setFb("bad","当前位置不是极值位置。用精确构造按钮定位后再存极值帧。");
       render(true); return; }
-    if(!S.s4.extFrames.some(x=>x.kind===kind)) S.s4.extFrames.push({kind:kind,theta:S.s4.theta,DE:f.DE});
+    if(S.s4.extFrames.some(x=>x.kind===kind)){ S.s4.dupExtFrames=(S.s4.dupExtFrames||0)+1;
+      setFb("info","这个极值帧已经存过，重复保存不算新证据（极值有效帧仍 "+
+        S.s4.extFrames.length+" 张）。"); save(); render(true); return; }
+    S.s4.extFrames.push({kind:kind,theta:S.s4.theta,DE:f.DE});
     recordAttempt("s4","extframe"+kind);
     setFb("good","已存"+(kind==="min"?"最小":"最大")+"值帧：DE = "+f.DE.toFixed(2)+"。");
     save(); render(true); return; }
   if(act==="frame-s3"){ const c=cfgFor("s3");
+    if(isDupFrame(S.s3.frames,c.k,0.005,f=>f.k)){ S.s3.dupFrames=(S.s3.dupFrames||0)+1;
+      setFb("info","这个位置已经存过，重复保存不算新证据（有效帧仍 "+S.s3.frames.length+
+        " 张）。把 k 换一个位置再存。"); save(); render(true); return; }
     const kr=kRational(c.k); S.s3.frames.push({k:c.k,p:kr.p,q:kr.q,DE:c.DE,order:c.order});
     recordAttempt("s3","frame"+c.k.toFixed(3));
     setFb("good","已存帧：k = "+c.k.toFixed(3)+"，DE = "+c.DE.toFixed(2)+"，点序 "+c.order+"。");
@@ -1269,6 +1317,9 @@ document.addEventListener("click",e=>{
   if(act==="frame-s4"){ const f=freeRotate(S.s4.theta);
     if(f.degenerate){ setFb("info","当前接近退化位置（高度或 DE 接近 0），换一个方向再存帧。");
       render(true); return; }
+    if(isDupFrame(S.s4.frames,S.s4.theta,0.5,x=>x.theta)){ S.s4.dupFrames=(S.s4.dupFrames||0)+1;
+      setFb("info","这个方向已经存过，重复保存不算新证据（有效帧仍 "+S.s4.frames.length+
+        " 张）。转一个方向再存。"); save(); render(true); return; }
     S.s4.frames.push({theta:S.s4.theta,same:f.sameSide,opp:f.oppSide,
       BD:f.BD,CE:f.CE,DE:f.DE});
     recordAttempt("s4","frame"+S.s4.theta.toFixed(0));
@@ -1406,7 +1457,7 @@ document.addEventListener("click",e=>{
       if(S.exitA.rot.center==="A"&&mm&&mm[1]!==mm[2]){
         const src=pts[mm[1]], dst=pts[mm[2]];
         const rv=S.exitA.rot.dir==="cw"?[src[1],-src[0]]:[-src[1],src[0]];
-        rotOk=Math.hypot(rv[0]*ps.value-dst[0],rv[1]*ps.value-dst[1])<=0.06; }
+        rotOk=Math.hypot(rv[0]*ps.value-dst[0],rv[1]*ps.value-dst[1])<=1e-9; }
       if(!rotOk){ invalidate("exitA");
         setFb("bad","旋转缩放尚未成立。镜像图转向与原图相反，核对中心、转向、送到的点与倍数（正逆均可），再改。");
         render(true); return; } }
@@ -1465,8 +1516,8 @@ document.addEventListener("click",e=>{
       const wantR=[{k:1,ad:8,ae:2},{k:1/4,ad:2,ae:8}], usedR=[false,false]; let okR=true;
       [{k:vals[0].value,ad:vals[1].value,ae:vals[2].value},
        {k:vals[3].value,ad:vals[4].value,ae:vals[5].value}].forEach(r=>{
-        let hit=-1; wantR.forEach((w,i)=>{ if(!usedR[i]&&Math.abs(r.k-w.k)<=0.02&&
-          Math.abs(r.ad-w.ad)<=0.05&&Math.abs(r.ae-w.ae)<=0.05) hit=i; });
+        let hit=-1; wantR.forEach((w,i)=>{ if(!usedR[i]&&Math.abs(r.k-w.k)<=1e-9&&
+          Math.abs(r.ad-w.ad)<=1e-9&&Math.abs(r.ae-w.ae)<=1e-9) hit=i; });
         if(hit<0) okR=false; else usedR[hit]=true; });
       if(!okR){ setFb("bad","仿真两组构造尚未成立。k 有两个值，每组 AD、AE 要与 k 对应，再改。");
         render(true); return; }
@@ -1523,7 +1574,7 @@ document.addEventListener("input",e=>{ const id=e.target&&e.target.id;
   ["pointerup","pointerleave","pointercancel"].forEach(ev=>el.addEventListener(ev,stop));
 })();
 window.__geo06={V,projOnLine,angleAt,pointOrder,config,judgeStroke,classifyK,kRational,frameEvidence,
-  judgeEqualAngles,judgeCorrespondence,judgeRotScale,judgeSlope,judgeArea,
+  judgeEqualAngles,judgeCorrespondence,judgeRotScale,judgeSlope,judgeArea,isDupFrame,dedupeFrames,
   freeRotate,dropRotate,dropFrameRel,judgeDropChallenge,dropEvidence,judgeTriPair,d7Judge,QUESTIONS,shuffledOpts,correctPos,dateGate,addDaysStr,
   hintGate,parseNum,sincereSubmit,valueJudge,BUILD:BUILD,state:()=>S};
 render(false);

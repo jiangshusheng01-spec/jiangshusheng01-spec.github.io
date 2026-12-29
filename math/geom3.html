@@ -88,7 +88,7 @@
 <body>
 <div class="topbar">
   <span class="crumb" id="crumb" title="几何探究">几何探究 · <b>删掉一条边也能算吗？</b></span>
-  <span class="sub" id="buildTag">构建 geom3-20261229-r2</span><span class="spacer"></span>
+  <span class="sub" id="buildTag">构建 geom3-20261229-r3</span><span class="spacer"></span>
   <button class="btn small hidden" data-act="toggle-test" id="testBtn">测试模式</button>
   <button class="btn small" data-act="toggle-notes" id="notesBtn">实验手记</button>
   <button class="btn small" data-act="export" id="exportBtn">导出记录</button>
@@ -139,8 +139,12 @@ function framesAngleDiff(frames,minDiff){
   for(let i=0;i<frames.length;i++)for(let j=i+1;j<frames.length;j++)
     if(angleDiff360(frames[i].angle,frames[j].angle)>=(minDiff||30)) return true;
   return false; }
-function nearVertex(angle){
-  return [36.87,143.13,216.87,323.13].some(v=>angleDiff360(angle,v)<6); }
+/* 数学重合只按实际坐标判：距离为 0（1e-9 内）才算重合。
+   标签避让与触控热区与此分离，靠近顶点但不重合的合法点必须能存帧。 */
+function exactCoincide(P,pts){
+  return (pts||[]).some(q=>V.dist(P,q)<1e-9); }
+function nearVertex(angle){ /* 仅保留旧导出名，不再用于拒绝存帧 */
+  return [36.87,143.13,216.87,323.13].some(v=>angleDiff360(angle,v)<1e-9); }
 function evidenceRoute(evidence){
   const set=(evidence||[]).map(e=>[e.from,e.to].sort().join(""));
   const has=x=>set.indexOf(x)>=0;
@@ -170,7 +174,11 @@ const QUESTIONS={
   s3need:{pos:0,opts:["A 与 C 仍是直径的两端","矩形的四条边都还在","AB 的长仍是 8","P 仍靠近 B"],correct:0},
   s4guess:{pos:3,opts:["仍等于圆上的值","比圆上的值大","与 OP 无关","比圆上的值小，且随 OP 改变"],correct:3},
   s4formula:{pos:1,opts:["100 − OP²","50 + 2OP²","50 + OP²","2OP²"],correct:1},
-  s5proof:{pos:2,opts:["PA = PC 恒成立","PA+PC 不变，所以乘积最大","(PA−PC)² ≥ 0，故 2·PA·PC ≤ PA²+PC²","P 在圆上时乘积恒定"],correct:2},
+  s3two:{pos:2,opts:["两帧相同就证明一直恒定","因为 P 不能再移动","只测了两个位置，其他位置可能不同","因为 C 还在圆上"],correct:2},
+  s4why:{pos:0,opts:["展开后含方向的交叉项正负抵消，只剩与 OP 有关的部分","PA 与 PC 各自不变","因为 P 必须在圆心","因为 PA = PC 恒成立"],correct:0},
+  s5equal:{pos:3,opts:["P 与 A 重合时","PA 最大时","PC 最小时","PA = PC 时（上下两个位置都可以）"],correct:3},
+  s5proofAlg:{pos:2,opts:["PA = PC 恒成立","PA+PC 不变，所以乘积最大","(PA−PC)² ≥ 0，故 2·PA·PC ≤ PA²+PC²","P 在圆上时乘积恒定"],correct:2},
+  s5proofArea:{pos:1,opts:["三角形面积恒定，所以乘积恒定","以 AC 为底，面积既是 PA·PC/2，也是 AC·h/2，而 h 不超过半径","底 AC 越长，乘积越大","h 等于 PA 时乘积最大"],correct:1},
   exitAneed:{pos:3,opts:["PA = PC","矩形面积不变","P 必须靠近顶点","对角线是直径，平方和等于对角线的平方"],correct:3},
   exitB:{pos:0,opts:["小于圆上的值，用保留的关系算","仍等于圆上的值","大于圆上的值","无法确定"],correct:0},
   rtd1:{pos:1,opts:["随 P 位置改变","一直不变，等于对角线的平方","只在顶点处成立","等于矩形周长"],correct:1},
@@ -229,9 +237,9 @@ function hintGate(attemptsSinceHint,level,maxLevel){
 const STAGES=[
  {id:"s1",name:"一 移动 P",steps:["锁定首猜","移动 P 存两帧","算出两帧的平方和","提交判断"]},
  {id:"s2",name:"二 写下理由",steps:["自己决定下一笔画什么","拼理由链","提交"]},
- {id:"s3",name:"三 删去两边",steps:["锁定首猜","移动 P 存两帧","算平方和并提交"]},
- {id:"s4",name:"四 P 进圆内",steps:["锁定首猜","圆心与圆内各存一帧","算平方和并提交"]},
- {id:"s5",name:"陌生图二",steps:["移动 P 存两帧","填最大值并提交"],optional:true},
+ {id:"s3",name:"三 删去两边",steps:["原位隐去矩形","拖 C 离开对径点","固定 A、C 换 P 找第三点","拖 C 回对径点恢复条件"]},
+ {id:"s4",name:"四 P 进圆内",steps:["固定 OP 换方向取证","换 OP 先预测再测","圆心帧与解释"]},
+ {id:"s5",name:"陌生图二",steps:["采样并标可能极值点","锁定上界与取等条件","选证明路线提交"],optional:true},
  {id:"exitA",name:"出口 A 新矩形",steps:["独立算出平方和"],exit:true},
  {id:"exitB",name:"出口 B 圆内一点",steps:["独立算出平方和"],exit:true},
  {id:"rt",name:"延迟复测",steps:["D+1 新矩形","D+7 圆内一点"],exit:true}
@@ -241,11 +249,11 @@ const GUESS_QS={s1:["s1guess"],s3:["s3guess"],s4:["s4guess"]};
 function fresh(){ return {cur:"s1",test:false,notesOpen:false,done:{},historyDone:{},
   hints:{},hintAttemptBase:{},attempts:{},attemptSigs:{},assisted:{},
   rtDue1:null,rtDue7:null,exitDoneDate:null,
-  s1:{guess:null,guessDraft:{},ans:{},angle:40,frames:[],sum1:"",sum2:""},
+  s1:{guess:null,guessDraft:{},ans:{},angle:75,frames:[]},
   s2:{ans:{},sel:{},evidence:[],proof:[]},
-  s3:{guess:null,guessDraft:{},ans:{},angle:40,frames:[],sum1:"",sum2:""},
-  s4:{guess:null,guessDraft:{},ans:{},op:0,angle:90,frames:[],sumC:"",sumO:""},
-  s5:{ans:{},angle:90,frames:[],maxProd:"",sq:""},
+  s3:{guess:null,guessDraft:{},ans:{},angle:75,cAngle:0,phase:0,frames:[]},
+  s4:{guess:null,guessDraft:{},ans:{},op:3,angle:30,frames:[],predOp:4,predSum:"",predLocked:false,predAngle:null,predVerified:false},
+  s5:{ans:{},angle:30,frames:[],maxProd:"",sq:"",route:null,marked:-1,boundLocked:false},
   exitA:{ans:{},ac:"",val:""}, exitB:{ans:{},val:""},
   rt:{view:"d1",ans:{},d1val:"",d7val:"",d1Done:false}}; }
 const A1=[-4,-3],B1=[4,-3],C1=[4,3],D1=[-4,3],O0=[0,0],AA=[-5,0],CC=[5,0];
@@ -253,21 +261,95 @@ const A1=[-4,-3],B1=[4,-3],C1=[4,3],D1=[-4,3],O0=[0,0],AA=[-5,0],CC=[5,0];
    PA、PC 读数只到两位小数，平方和由舍入读数算出、公式尚未建立，
    显示数据不足以精确算出该帧平方和，硬收紧会使按读数计算无法通过。
    提交判分与 validateDone 同源同容差。 */
+function frameGeom(stage,f){
+  if(stage==="s1") return {P:polar(5,f.angle),A:A1,C:C1};
+  if(stage==="s3"){ if(f.kind==="orig") return {P:polar(5,f.angle),A:A1,C:C1};
+    return {P:polar(5,f.angle),A:AA,C:polar(5,f.cAngle||0)}; }
+  if(stage==="s4") return {P:polar(f.op,f.angle),A:AA,C:CC};
+  return {P:polar(5,f.angle),A:AA,C:CC}; }
+function frameSumOk(stage,f){
+  const g=frameGeom(stage,f);
+  return valueJudge(f.sum,sumSq(g.P,g.A,g.C),0.6); }
+function selectedPair(stage){
+  const sel=(S[stage].frames||[]).filter(f=>f.sel);
+  return sel.length===2?sel:null; }
+function s3Check(){
+  const fr=S.s3.frames||[];
+  const orig=fr.find(f=>f.kind==="orig"&&frameSumOk("s3",f));
+  if(!orig) return "先在原位隐去矩形的位置保存一帧，并算对它的平方和";
+  const broken=fr.filter(f=>f.kind==="broken"&&
+    angleDiff360(f.cAngle||0,0)>=30&&angleDiff360(f.cAngle||0,180)>=30);
+  const byC={};
+  broken.forEach(f=>{ const k=String(f.cAngle); (byC[k]=byC[k]||[]).push(f); });
+  const grp=Object.values(byC).find(g0=>{
+    const g=g0.filter(f=>frameSumOk("s3",f));
+    const angs=[...new Set(g.map(f=>f.angle))];
+    if(angs.length<3) return false;
+    const sums=g.map(f=>{const q=frameGeom("s3",f);return sumSq(q.P,q.A,q.C);});
+    return Math.max(...sums)-Math.min(...sums)>10; });
+  if(!grp) return "固定 A、C（C 已离开对径点）后，在三个不同 P 位置各存一帧、算对平方和，并找到平方和明显不同的一帧";
+  if(!ansOk("s3","s3two")) return "判断：两个位置平方和相同，为什么还不能证明恒定";
+  const restored=fr.find(f=>f.kind==="restored"&&
+    angleDiff360(f.cAngle||0,0)<1e-9&&frameSumOk("s3",f));
+  if(!restored) return "把 C 拖回与 A 对径的位置，保存一帧并算对平方和";
+  if(!ansOk("s3","s3need")) return "判断真正需要恢复保留的条件";
+  return null; }
+function s4Check(){
+  const fr=S.s4.frames||[];
+  const op3=fr.filter(f=>Math.abs(f.op-3)<1e-9&&frameSumOk("s4",f));
+  if(new Set(op3.map(f=>f.angle)).size<3)
+    return "固定 OP=3，在三个不同方向各存一帧并算对平方和";
+  const pa=f=>V.dist(polar(f.op,f.angle),AA), pc=f=>V.dist(polar(f.op,f.angle),CC);
+  if(!op3.some(f=>Math.abs(pa(f)-pc(f))<=0.35))
+    return "在 OP=3 时找一个 PA 与 PC 相等（接近）的位置存帧";
+  if(!op3.some(f=>Math.abs(pa(f)-pc(f))>=2))
+    return "在 OP=3 时找一个 PA 与 PC 明显不同的位置存帧";
+  if(!op3.some(f=>[0,90,180,270].every(a=>angleDiff360(f.angle,a)>=20)))
+    return "在 OP=3 时再存一个斜向位置（不在横、竖方向上）";
+  if(!framesAngleDiff(op3,60))
+    return "同 OP 的两帧方向要明显不同（至少相差 60°）";
+  if(!S.s4.predVerified)
+    return "锁定方向、换一个 OP，先写下预测的平方和，再保存该位置的一帧验证";
+  const pf=fr.find(f=>f.pred&&frameSumOk("s4",f));
+  if(!pf) return "算对预测位置那一帧的平方和";
+  if(!fr.some(f=>f.op<=0.5&&frameSumOk("s4",f)))
+    return "把 P 放到圆心附近保存一帧并算对平方和";
+  if(!ansOk("s4","s4formula")) return "判断保留下来的关系";
+  if(!ansOk("s4","s4why")) return "解释为什么换方向平方和不变、只与 OP 有关";
+  return null; }
+function s5Check(){
+  const fr=S.s5.frames||[];
+  const top=fr.find(f=>angleDiff360(f.angle,90)<=15&&Math.abs(f.pa-f.pc)<=0.35);
+  const bot=fr.find(f=>angleDiff360(f.angle,270)<=15&&Math.abs(f.pa-f.pc)<=0.35);
+  if(!top||!bot) return "在上下两个 PA 与 PC 相等（接近）的位置各保存一帧";
+  const farAll=fr.filter(f=>Math.abs(f.pa-f.pc)>=1.5);
+  if(!farAll.length) return "再保存一帧 PA 与 PC 相差明显的位置";
+  const far=farAll.find(f=>valueJudge(f.prod,f.pa*f.pc,0.6))||farAll[0];
+  const marked=fr[S.s5.marked];
+  if(!marked||Math.abs(marked.pa-marked.pc)>0.35)
+    return "把你判断的可能极值点那一帧标出来";
+  if(!valueJudge(marked.prod,marked.pa*marked.pc,0.6))
+    return "自己算出所标极值帧的 PA·PC，填在该帧一行（仪器不替你算乘积）";
+  if(!valueJudge(far.prod,far.pa*far.pc,0.6))
+    return "自己算出相差明显那一帧的 PA·PC，填在该帧一行";
+  if(!S.s5.boundLocked) return "填上界与取等时 PA²、选取等条件，并锁定你的判断";
+  if(!valueJudge(S.s5.maxProd,50)||!valueJudge(S.s5.sq,50))
+    return "你锁定的上界或取等时 PA² 还不对，解锁后改";
+  if(!ansOk("s5","s5equal")) return "取等条件还不对，解锁后改选";
+  if(!S.s5.route) return "选一条证明路线：几何面积法或代数法";
+  if(!ansOk("s5",S.s5.route==="area"?"s5proofArea":"s5proofAlg"))
+    return "所选路线的证明理由尚未成立，再改选";
+  return null; }
 function validateDone(id){
-  if(id==="s1") return !!(S.s1.guess&&framesAngleDiff(S.s1.frames)&&
-    valueJudge(S.s1.sum1,100,0.6)&&valueJudge(S.s1.sum2,100,0.6));
+  if(id==="s1"){ const sel=selectedPair("s1");
+    return !!(S.s1.guess&&sel&&framesAngleDiff(sel)&&
+      sel.every(f=>frameSumOk("s1",f))); }
   if(id==="s2"){ const r=evidenceRoute(S.s2.evidence); if(!r) return false;
     const P=proofFragsFor(r);
     return proofJudgePartial(S.s2.proof,P.correct,P.precedence); }
-  if(id==="s3") return !!(S.s3.guess&&framesAngleDiff(S.s3.frames)&&
-    valueJudge(S.s3.sum1,100,0.6)&&valueJudge(S.s3.sum2,100,0.6)&&ansOk("s3","s3need"));
-  if(id==="s4"){ const fc=S.s4.frames.find(f=>f.op<=0.5),
-      fo=S.s4.frames.find(f=>f.op>=2);
-    return !!(S.s4.guess&&fc&&fo&&valueJudge(S.s4.sumC,sumInside(fc.op),0.6)&&
-      valueJudge(S.s4.sumO,sumInside(fo.op),0.6)&&ansOk("s4","s4formula")); }
-  if(id==="s5") return !!(S.s5.frames.some(f=>Math.abs(f.pa-f.pc)<=0.35)&&
-    S.s5.frames.some(f=>Math.abs(f.pa-f.pc)>=1.5)&&
-    valueJudge(S.s5.maxProd,50)&&valueJudge(S.s5.sq,50)&&ansOk("s5","s5proof"));
+  if(id==="s3") return !!(S.s3.guess&&!s3Check());
+  if(id==="s4") return !!(S.s4.guess&&!s4Check());
+  if(id==="s5") return !s5Check();
   if(id==="exitA") return valueJudge(S.exitA.ac,13)&&
     valueJudge(S.exitA.val,169)&&ansOk("exitA","exitAneed");
   if(id==="exitB") return valueJudge(S.exitB.val,68)&&ansOk("exitB","exitB");
@@ -280,12 +362,12 @@ const HINTS={
       "想想哪两个点始终不动，P 绕着什么在动。"],
   s2:["下一笔由你决定：哪条线能把 A、C 和圆的关系说清？",
       "也可以从圆心出发，把三条半径都画出来再想。"],
-  s3:["删去的是边，A、C 和圆的位置变了吗？",
-      "真正起作用的是 A、C 之间的什么关系？"],
-  s4:["先把 P 放到圆心算一帧，再放到圆内别处算一帧。",
-      "比较两帧：平方和随 OP 怎样变？到圆上时应回到多少？"],
-  s5:["先找 PA 与 PC 相等的位置，再找相差很大的位置，比较乘积。",
-      "想想 (PA−PC)² 的符号能给出什么上界。"],
+  s3:["先原位隐去矩形算一帧；再拖 C 离开与 A 对径的位置，固定 A、C 换 P。",
+      "两个位置相同先别下结论，主动找第三个 P；最后把 C 拖回去看什么恢复。"],
+  s4:["先固定 OP=3 只换方向：找 PA=PC、PA≠PC 与斜向三个位置比较平方和。",
+      "再锁定一个方向换 OP，先预测平方和再保存验证；最后看圆心处。"],
+  s5:["上下两个 PA 与 PC 相等的位置都采样，再采样相差明显的位置，自己算乘积比较。",
+      "证明可走面积法（以 AC 为底看高），也可走代数法（看 (PA−PC)² 的符号）。"],
   exitA:["先算新矩形的对角线，再想平方和等于什么。"],
   exitB:["P 在圆内，用第四阶段保留下来的关系。"],
   rt:["D+1 先算对角线；D+7 用圆内保留的关系。"]
@@ -293,28 +375,25 @@ const HINTS={
 function missing(id){
   const m=[];
   if(id==="s1"){ if(!S.s1.guess)m.push("先锁定首猜");
-    if(!framesAngleDiff(S.s1.frames))m.push("把 P 移到两个明显不同的位置各保存一帧");
-    if(!S.done.s1)m.push("算出两帧的 PA²+PC² 并提交"); }
+    const sel=selectedPair("s1");
+    if(!sel)m.push("保存帧后勾选两帧比较");
+    else if(!framesAngleDiff(sel))m.push("勾选的两帧位置太接近（角度至少相差 30°，重复帧不算）");
+    if(!S.done.s1)m.push("在勾选两帧各自行内算出 PA²+PC² 并提交"); }
   if(id==="s2"){ if(!evidenceRoute(S.s2.evidence))m.push("自己决定下一笔，画下能说明理由的线");
     if(!S.done.s2)m.push("拼出理由链并提交"); }
   if(id==="s3"){ if(!S.s3.guess)m.push("先锁定首猜");
-    if(!framesAngleDiff(S.s3.frames))m.push("把 P 移到两个明显不同的位置各保存一帧");
-    if(!S.done.s3)m.push("算平方和并提交判断"); }
+    const c=s3Check(); if(c&&!S.done.s3)m.push(c); }
   if(id==="s4"){ if(!S.s4.guess)m.push("先锁定首猜");
-    if(!S.s4.frames.some(f=>f.op<=0.5))m.push("把 P 放到圆心附近保存一帧");
-    if(!S.s4.frames.some(f=>f.op>=2))m.push("把 P 放到圆内别处保存一帧");
-    if(!S.done.s4)m.push("算两帧平方和并提交判断"); }
-  if(id==="s5"){ if(!S.s5.frames.some(f=>Math.abs(f.pa-f.pc)<=0.35))m.push("保存一帧 PA 与 PC 接近的位置");
-    if(!S.s5.frames.some(f=>Math.abs(f.pa-f.pc)>=1.5))m.push("保存一帧 PA 与 PC 相差明显的位置");
-    if(!S.done.s5)m.push("填最大值并提交"); }
+    const c=s4Check(); if(c&&!S.done.s4)m.push(c); }
+  if(id==="s5"){ const c=s5Check(); if(c&&!S.done.s5)m.push(c); }
   if(id==="exitA"&&!S.done.exitA)m.push("独立算出对角线与平方和并提交");
   if(id==="exitB"&&!S.done.exitB)m.push("独立算出平方和并提交");
   if(id==="rt"&&!S.done.rt)m.push("完成到期复测题");
   return m; }
-function vbFor(id){
-  if(id==="exitA") return [-8,-5.5,16,11];
-  if(id==="rt") return [-8.5,-6,17,12];
-  return [-7,-5.5,14,11]; }
+function vbFor(id){ /* viewBox 覆盖图形与外置标签 */
+  if(id==="exitA") return [-8.6,-6.6,17.2,13.2];
+  if(id==="rt") return [-9.2,-8.8,18.4,17.6];
+  return [-7.3,-6.3,14.6,12.6]; }
 function rectSvg(A,B,C,D,r,P,opts){
   opts=opts||{};
   let s=gridSvg()+circ(O0,r,"stroke:var(--orig);stroke-width:0.09");
@@ -328,8 +407,9 @@ function rectSvg(A,B,C,D,r,P,opts){
   if(opts.segs){ s+=line(P,A,"stroke:var(--curve);stroke-width:0.06",true,0.8)+
                      line(P,C,"stroke:var(--curve);stroke-width:0.06",true,0.8); }
   s+=pt(A,"A","var(--orig)",false)+pt(C,"C","var(--orig)",false);
-  if(opts.showO) s+=pt(O0,"O","var(--orig)",false);
-  if(P) s+=pt(P,"P","var(--target)",!!opts.dragP);
+  const pAtO=P&&V.dist(P,O0)<0.01;
+  if(opts.showO&&!pAtO) s+=pt(O0,"O","var(--orig)",false);
+  if(P) s+=pt(P,pAtO?"P=O":"P","var(--target)",!!opts.dragP);
   return s; }
 function svgHtml(id){
   const stg=STAGES.find(s=>s.id===id), vb=vbFor(id);
@@ -341,8 +421,11 @@ function svgHtml(id){
   if(id==="s1") s+=rectSvg(A1,B1,C1,D1,5,polar(5,S.s1.angle),{segs:true,dragP:!!S.s1.guess});
   else if(id==="s2") s+=rectSvg(A1,B1,C1,D1,5,polar(5,60),
     {evidence:S.s2.evidence,showO:true});
-  else if(id==="s3") s+=rectSvg(AA,null,CC,null,5,polar(5,S.s3.angle),
-    {rect:false,segs:true,dragP:!!S.s3.guess});
+  else if(id==="s3"){
+    if(S.s3.phase===0) s+=rectSvg(A1,B1,C1,D1,5,polar(5,S.s3.angle),
+      {rect:false,segs:true,dragP:!!S.s3.guess});
+    else s+=rectSvg(AA,null,polar(5,S.s3.cAngle),null,5,polar(5,S.s3.angle),
+      {rect:false,segs:true,dragP:!!S.s3.guess,showO:true}); }
   else if(id==="s4") s+=rectSvg(AA,null,CC,null,5,polar(S.s4.op,S.s4.angle),
     {rect:false,segs:true,showO:true,dragP:!!S.s4.guess});
   else if(id==="s5") s+=rectSvg(AA,null,CC,null,5,polar(5,S.s5.angle),
@@ -361,14 +444,20 @@ function svgHtml(id){
   return s+"</svg>"; }
 function readoutHtml(id){
   let h="";
-  const lens=(P,A,C)=>"PA = "+V.dist(P,A).toFixed(2)+"，PC = "+V.dist(P,C).toFixed(2)+
-    "（平方和自己算，系统不替你算）";
-  if(id==="s1") h="矩形两边 6、8，P 在外接圆上、异于四顶点。"+lens(polar(5,S.s1.angle),A1,C1);
+  const lens=(P,A,C,what)=>"仪器读数 PA ≈ "+V.dist(P,A).toFixed(2)+"，PC ≈ "+
+    V.dist(P,C).toFixed(2)+"（保留两位小数，是近似值；"+what+"由你算，系统不替你算）";
+  if(id==="s1") h="矩形两边 6、8，P 在外接圆上、异于四顶点。已连 PA、PC。"+
+    lens(polar(5,S.s1.angle),A1,C1,"平方和");
   else if(id==="s2") h="紫色虚线是你画的线。画什么、画在哪里，由你决定；换线后理由一并撤销。";
-  else if(id==="s3") h="只保留 A、C 和圆。"+lens(polar(5,S.s3.angle),AA,CC);
-  else if(id==="s4") h="P 在圆内，OP = "+S.s4.op.toFixed(1)+"。"+
-    lens(polar(S.s4.op,S.s4.angle),AA,CC);
-  else if(id==="s5") h="P 在圆上。"+lens(polar(5,S.s5.angle),AA,CC);
+  else if(id==="s3"){
+    if(S.s3.phase===0) h="矩形已原位隐去，A、C 还在原来的位置。"+
+      lens(polar(5,S.s3.angle),A1,C1,"平方和");
+    else h="A 固定在左端，C 在圆上（当前角度 "+S.s3.cAngle+"°），P 在圆上。"+
+      lens(polar(5,S.s3.angle),AA,polar(5,S.s3.cAngle),"平方和"); }
+  else if(id==="s4") h="P 在圆内，OP = "+S.s4.op.toFixed(1)+"，方向 "+S.s4.angle+"°。"+
+    lens(polar(S.s4.op,S.s4.angle),AA,CC,"平方和");
+  else if(id==="s5") h="乘积任务：P 在圆上，A、C 是直径两端。"+
+    lens(polar(5,S.s5.angle),AA,CC,"乘积 PA·PC");
   else if(id==="exitA") h="新矩形两边 5、12，P 在外接圆上、异于四顶点（图不按比例读数）。";
   else if(id==="exitB") h="圆半径 5，A、C 是直径两端，P 在圆内且 OP = 3。";
   else if(id==="rt"){
@@ -382,20 +471,61 @@ function captionFor(id){
   const stg=STAGES.find(s=>s.id===id);
   if(S.test&&stg&&stg.exit) return "测试模式：正式题面已遮蔽。";
   if(id==="s2") return "紫色虚线是你画的线，下一笔由你决定。";
-  if(id==="s4") return "拖 P 在圆内移动，OP 随之改变。";
-  return "拖 P 沿圆移动；P 不能与顶点重合。"; }
+  if(id==="s3"&&S.s3.phase===1) return "拖 C 沿圆离开与 A 对径的位置。";
+  if(id==="s3"&&S.s3.phase===3) return "拖 C 回到与 A 对径的位置，再保存一帧。";
+  if(id==="s4") return "拖 P 在圆内移动，OP 与方向随之改变；P 与圆心重合时标 P=O。";
+  return "拖 P 沿圆移动；靠近顶点可以保存，只有与顶点真正重合才不行。"; }
+
+function frameUse(stage,f){
+  const g=frameGeom(stage,f), pa=V.dist(g.P,g.A), pc=V.dist(g.P,g.C), tags=[];
+  if(stage==="s3") tags.push(f.kind==="orig"?"原位帧":f.kind==="broken"?"删条件后帧":"恢复后帧");
+  if(stage==="s4"){
+    if(f.op<=0.5) tags.push("圆心帧");
+    if(Math.abs(f.op-3)<1e-9){
+      if(Math.abs(pa-pc)<=0.35) tags.push("OP=3 且 PA=PC");
+      if(Math.abs(pa-pc)>=2) tags.push("OP=3 且 PA≠PC");
+      if([0,90,180,270].every(a=>angleDiff360(f.angle,a)>=20)) tags.push("OP=3 斜向"); }
+    if(f.pred) tags.push("预测验证帧"); }
+  if(stage==="s5"){
+    if(Math.abs(pa-pc)<=0.35) tags.push(angleDiff360(f.angle,90)<=15?"上侧 PA=PC":
+      angleDiff360(f.angle,270)<=15?"下侧 PA=PC":"PA=PC");
+    if(Math.abs(pa-pc)>=1.5) tags.push("PA 与 PC 相差明显");
+    if(S.s5.marked===S.s5.frames.indexOf(f)) tags.push("★ 你标的可能极值点"); }
+  return tags; }
+function framesHtml(stage){
+  const fr=S[stage].frames||[];
+  if(!fr.length) return '<div class="readout">还没有存帧。移动到一个位置后保存，帧会记在这里，可勾选比较、点击回放。</div>';
+  let h='<div class="readout"><b>已存帧（仪器读数是近似值，你的计算填在每帧一行）</b>';
+  fr.forEach((f,i)=>{
+    const g=frameGeom(stage,f), pa=V.dist(g.P,g.A), pc=V.dist(g.P,g.C);
+    const field=stage==="s5"?"prod":"sum";
+    const label=stage==="s5"?"你算 PA·PC =":"你算 PA²+PC² =";
+    h+='<div style="border-top:1px solid var(--line2);padding:6px 0">'+
+      "<b>帧 "+(i+1)+"</b>　角度 "+f.angle+"°"+
+      (stage==="s4"?"，OP = "+Number(f.op).toFixed(1):"")+
+      (stage==="s3"&&f.kind!=="orig"?"，C 角度 "+(f.cAngle||0)+"°":"")+
+      "　仪器读数 PA ≈ "+pa.toFixed(2)+"，PC ≈ "+pc.toFixed(2)+
+      (f.dup?'　<span style="color:var(--warn);font-weight:700">重复帧（与前面同位置，不算新证据）</span>':"")+
+      (frameUse(stage,f).length?'　<span style="color:var(--good)">采用：'+frameUse(stage,f).join("、")+"</span>":"")+
+      '<div class="inrow"><label><input type="checkbox" data-act="frame-sel" data-stage="'+stage+
+      '" data-i="'+i+'"'+(f.sel?" checked":"")+' style="width:22px;height:22px;vertical-align:middle"> 勾选比较</label>'+
+      '<button class="btn small" data-act="frame-replay" data-stage="'+stage+'" data-i="'+i+'">回放这一帧</button>'+
+      (stage==="s5"?'<button class="btn small" data-act="s5-mark" data-i="'+i+'">标为可能极值点</button>':"")+
+      "<span>"+label+'</span><input class="slot-num" data-frame-input="'+stage+":"+i+":"+field+
+      '" inputmode="decimal" value="'+esc(f[field]||"")+'"></div></div>'; });
+  return h+"</div>"; }
+
 function panelHtml(id){
   let h="";
   if(id==="s1"){
-    h+='<div class="task"><p>矩形 ABCD 两边为 6、8。P 在它的外接圆上，异于四顶点。</p>'+
-       "<p>先锁定首猜，再移动 P（拖 P 或用滑杆），在两个明显不同的位置各保存一帧，算出 PA²+PC²。下一笔由你决定。</p></div>";
+    h+='<div class="task"><p>矩形 ABCD 两边为 6、8。P 在它的外接圆上，异于四顶点。图上只连了 PA、PC。</p>'+
+       "<p>先锁定首猜，再移动 P（拖 P 或用滑杆），在两个明显不同的位置各保存一帧，勾选两帧比较，算出 PA²+PC²。</p></div>";
     h+=guessHtml("s1",{s1guess:"P 移动时，PA²+PC² 会怎样？"});
     if(S.s1.guess) h+=slider("s1.angle",0,355,5,S.s1.angle,"P 的位置（角度）");
     h+=readoutHtml(id);
     h+='<div class="inrow"><button class="btn" data-act="frame-s1">保存当前一帧</button>'+
        "<span>已存 "+S.s1.frames.length+" 帧</span></div>";
-    if(S.s1.frames.length>=1) h+=numInput("s1sum1",S.s1.sum1,"第一帧 PA²+PC² =");
-    if(S.s1.frames.length>=2) h+=numInput("s1sum2",S.s1.sum2,"第二帧 PA²+PC² =");
+    h+=framesHtml("s1");
     h+='<div class="inrow"><button class="btn primary" data-act="submit-s1">提交判断</button></div>'; }
   if(id==="s2"){
     h+='<div class="task"><p>把理由写完整。下一笔由你决定：选两个端点画一条线，画到能说明为什么，再拼理由链。系统不预先告诉你画哪条。</p></div>';
@@ -409,46 +539,82 @@ function panelHtml(id){
        "<span>已画 "+S.s2.evidence.map(e=>e.from+e.to).join("、")+"</span></div>";
     const route=evidenceRoute(S.s2.evidence);
     if(route) h+=proofHtml("s2",proofFragsFor(route));
-    else h+='<div class="readout">你画的线还说明不了这个量为什么不变。想想哪条线能把 A、C 与圆联系起来，或从圆心出发。</div>';
+    else if(S.s2.evidence.length) h+='<div class="readout">你画的线还说明不了这个量为什么不变。想想哪条线能把 A、C 与圆联系起来，或从圆心出发。</div>';
+    else h+='<div class="readout">先画下你选的第一条线，再看它能不能说明理由。</div>';
     h+='<div class="inrow"><button class="btn primary" data-act="submit-s2">提交理由链</button></div>'; }
   if(id==="s3"){
-    h+='<div class="task"><p>删去矩形的两条边，只保留 A、C 和圆，P 仍在圆上、异于 A 和 C。原来的结论还成立吗？</p>'+
-       "<p>先锁定首猜，再移动 P 保存两帧并算平方和。</p></div>";
-    h+=guessHtml("s3",{s3guess:"删去两边后，原结论怎样？"});
-    if(S.s3.guess) h+=slider("s3.angle",0,355,5,S.s3.angle,"P 的位置（角度）");
+    const ph=S.s3.phase;
+    h+='<div class="task"><p>删掉一条边也能算吗？先分清：删去的是图形，还是结论成立的条件？</p>';
+    if(ph===0) h+="<p>第一步：矩形已原位隐去，A、C 还在原位置。移动 P 保存一帧，算平方和。</p></div>";
+    else if(ph===1) h+="<p>第二步：把整图转到 A 在左端。现在拖 C 沿圆离开与 A 对径的位置（不要停在对径点，也不要与 A 重合），再固定 A、C。</p></div>";
+    else if(ph===2) h+="<p>第三步：A、C 已固定。换 P 的位置保存至少三帧并算平方和：先试两个位置，再主动找第三个。两帧相同先别下结论。</p></div>";
+    else h+="<p>第四步：把 C 拖回与 A 对径的位置，保存一帧，判断真正需要恢复保留的条件。</p></div>";
+    h+=guessHtml("s3",{s3guess:"删去矩形的边后，原结论怎样？"});
+    if(S.s3.guess){
+      if(ph===1||ph===3) h+=slider("s3.cAngle",0,355,5,S.s3.cAngle,"C 的位置（角度，0° 是与 A 对径）");
+      if(ph!==1) h+=slider("s3.angle",0,355,5,S.s3.angle,"P 的位置（角度）"); }
     h+=readoutHtml(id);
-    h+='<div class="inrow"><button class="btn" data-act="frame-s3">保存当前一帧</button>'+
+    if(ph!==1) h+='<div class="inrow"><button class="btn" data-act="frame-s3">保存当前一帧</button>'+
        "<span>已存 "+S.s3.frames.length+" 帧</span></div>";
-    if(S.s3.frames.length>=1) h+=numInput("s3sum1",S.s3.sum1,"第一帧 PA²+PC² =");
-    if(S.s3.frames.length>=2) h+=numInput("s3sum2",S.s3.sum2,"第二帧 PA²+PC² =");
-    if(S.s3.guess) h+=qHtml("s3","s3need","探索后判断：真正需要保留的是什么？");
-    h+='<div class="inrow"><button class="btn primary" data-act="submit-s3">提交判断</button></div>'; }
+    h+=framesHtml("s3");
+    if(ph===2&&S.s3.frames.filter(f=>f.kind==="broken").length>=3)
+      h+=qHtml("s3","s3two","探索后判断：两个位置平方和相同，为什么还不能证明恒定？");
+    if(ph===3&&S.s3.frames.some(f=>f.kind==="restored"))
+      h+=qHtml("s3","s3need","探索后判断：真正需要恢复保留的是什么？");
+    h+='<div class="inrow">';
+    if(ph>0) h+='<button class="btn" data-act="s3-back">回到上一步</button>';
+    if(ph<3) h+='<button class="btn primary" data-act="s3-advance">'+
+      ["下一步：拖 C 离开对径点","固定 A、C，开始换 P","下一步：拖 C 回对径点"][ph]+"</button>";
+    else h+='<button class="btn primary" data-act="submit-s3">提交判断</button>';
+    h+="</div>"; }
   if(id==="s4"){
     h+='<div class="task"><p>把 P 放进圆内（A、C 与圆不变）。原来的结论还成立吗？若不成立，还有什么规律保留下来？</p>'+
-       "<p>先锁定首猜，再把 P 放到圆心附近和圆内别处各保存一帧。</p></div>";
+       "<p>先锁定首猜。固定 OP=3 只换方向取证；再锁定方向换 OP，先预测再测；最后看圆心。</p></div>";
     h+=guessHtml("s4",{s4guess:"P 进圆内后，PA²+PC² 会怎样？"});
     if(S.s4.guess){ h+=slider("s4.op",0,4.5,0.5,S.s4.op,"OP 的长");
       h+=slider("s4.angle",0,355,5,S.s4.angle,"P 的方向（角度）"); }
     h+=readoutHtml(id);
     h+='<div class="inrow"><button class="btn" data-act="frame-s4">保存当前一帧</button>'+
        "<span>已存 "+S.s4.frames.length+" 帧</span></div>";
-    const fc=S.s4.frames.find(f=>f.op<=0.5), fo=S.s4.frames.find(f=>f.op>=2);
-    if(fc) h+=numInput("s4sumC",S.s4.sumC,"圆心帧（OP="+fc.op.toFixed(1)+"）PA²+PC² =");
-    if(fo) h+=numInput("s4sumO",S.s4.sumO,"圆内帧（OP="+fo.op.toFixed(1)+"）PA²+PC² =");
-    if(S.s4.guess) h+=qHtml("s4","s4formula","探索后判断：保留下来的关系是？");
+    h+=framesHtml("s4");
+    if(S.s4.guess){
+      h+="<h3>换 OP 预测（先预测，再测）</h3>";
+      if(S.s4.predVerified) h+='<div class="readout">预测已验证：方向 '+S.s4.predAngle+
+        "°、OP = "+Number(S.s4.predOp).toFixed(1)+" 时，你预测的平方和 "+esc(S.s4.predSum)+" 与保存帧一致。</div>";
+      else if(S.s4.predLocked) h+='<div class="readout">预测已锁定：方向 '+S.s4.predAngle+
+        "° 不变，把 OP 改到 "+Number(S.s4.predOp).toFixed(1)+
+        "，保存一帧验证你预测的平方和 "+esc(S.s4.predSum)+"。</div>";
+      else { h+=slider("s4.predOp",0.5,4.5,0.5,S.s4.predOp,"要换到的 OP（不要选已测过的 3）");
+        h+='<div class="readout">当前方向 '+S.s4.angle+"° 将被锁定。先写下你预测的平方和，锁定后再改 OP 保存验证。</div>";
+        h+=numInput("s4pred",S.s4.predSum,"我预测平方和 =");
+        h+='<div class="inrow"><button class="btn" data-act="s4-lockpred">锁定预测</button></div>'; } }
+    if(S.s4.predVerified){
+      h+=qHtml("s4","s4formula","探索后判断：保留下来的关系是？");
+      h+=qHtml("s4","s4why","为什么换方向平方和不变、只与 OP 有关？"); }
     h+='<div class="inrow"><button class="btn primary" data-act="submit-s4">提交判断</button></div>'; }
   if(id==="s5"){
-    h+='<div class="task"><p>陌生图二（选做）：P 仍在圆上，A、C 是直径两端。PA·PC 能有多大？</p>'+
-       "<p>移动 P，自己取样：一帧 PA 与 PC 接近，一帧相差明显，再填最大值。</p></div>";
+    h+='<div class="task"><p>陌生图二（选做，乘积任务）：P 仍在圆上，A、C 是直径两端。PA·PC 能有多大？</p>'+
+       "<p>先采样：上下两个 PA 与 PC 相等的位置、一个相差明显的位置，自己算乘积，标出你判断的可能极值点。提交你的上界与取等条件之前，系统不显示乘积核验值。</p></div>";
     h+=slider("s5.angle",0,355,5,S.s5.angle,"P 的位置（角度）");
     h+=readoutHtml(id);
     h+='<div class="inrow"><button class="btn" data-act="frame-s5">保存当前一帧</button>'+
        "<span>已存 "+S.s5.frames.length+" 帧</span></div>";
-    if(S.s5.frames.length) h+='<div class="readout">已存帧乘积（你算）：'+
-      S.s5.frames.map(f=>(f.pa*f.pc).toFixed(1)).join("、")+"</div>";
-    h+=numInput("s5max",S.s5.maxProd,"PA·PC 的最大值 =");
-    h+=numInput("s5sq",S.s5.sq,"取最大值时 PA² =");
-    h+=qHtml("s5","s5proof","为什么这是最大值？");
+    h+=framesHtml("s5");
+    h+="<h3>你的上界判断（学生输入，与仪器读数分开）</h3>";
+    if(S.s5.boundLocked){
+      h+='<div class="readout">已锁定你的判断：PA·PC 最大 '+esc(S.s5.maxProd)+
+        "，取等时 PA² = "+esc(S.s5.sq)+"。现在选证明路线提交，提交后才显示系统核验。</div>";
+      h+='<div class="inrow"><button class="btn" data-act="s5-unlock">解锁改上界</button></div>';
+      h+="<h3>证明路线（两条都认可）</h3><div class=\"inrow\">"+
+        '<button class="chip'+(S.s5.route==="area"?" sel":"")+'" data-act="s5-route" data-val="area">几何面积法</button>'+
+        '<button class="chip'+(S.s5.route==="alg"?" sel":"")+'" data-act="s5-route" data-val="alg">代数法</button></div>';
+      if(S.s5.route) h+=qHtml("s5",S.s5.route==="area"?"s5proofArea":"s5proofAlg",
+        S.s5.route==="area"?"用面积法为什么乘积有上界？":"用代数法为什么乘积有上界？");
+    }else{
+      h+=numInput("s5max",S.s5.maxProd,"我判断 PA·PC 的最大值 =");
+      h+=numInput("s5sq",S.s5.sq,"取最大值时 PA² =");
+      h+=qHtml("s5","s5equal","什么时候取等？");
+      h+='<div class="inrow"><button class="btn" data-act="s5-lockbound">锁定我的上界与取等条件</button></div>'; }
     h+='<div class="inrow"><button class="btn primary" data-act="submit-s5">提交判断</button></div>'; }
   if(id==="exitA"){
     h+='<div class="task"><p>出口 A：矩形两边为 5、12，P 在外接圆上、异于四顶点。独立求 PA²+PC²。</p></div>';
@@ -485,8 +651,7 @@ function panelHtml(id){
     h+=readoutHtml(id);
     h+='<div class="inrow"><button class="btn primary" data-act="submit-rt">提交复测</button></div>'; }
   return panelShell(id,h); }
-const INPUTMAP={s1sum1:["s1","sum1"],s1sum2:["s1","sum2"],s3sum1:["s3","sum1"],
-  s3sum2:["s3","sum2"],s4sumC:["s4","sumC"],s4sumO:["s4","sumO"],
+const INPUTMAP={s4pred:["s4","predSum"],
   s5max:["s5","maxProd"],s5sq:["s5","sq"],exitAac:["exitA","ac"],
   exitAval:["exitA","val"],exitBval:["exitB","val"],
   rtd1val:["rt","d1val"],rtd7val:["rt","d7val"]};
@@ -494,11 +659,15 @@ function sliderLocked(path){
   if(path.indexOf("s1.")===0&&!S.s1.guess) return true;
   if(path.indexOf("s3.")===0&&!S.s3.guess) return true;
   if(path.indexOf("s4.")===0&&!S.s4.guess) return true;
+  if(path==="s4.predOp"&&S.s4.predLocked) return true;
   return false; }
 function dragTargets(){
   const id=S.cur, t=[];
   if(id==="s1"&&S.s1.guess) t.push({kind:"angle",path:"s1.angle",center:O0,pt:polar(5,S.s1.angle)});
-  if(id==="s3"&&S.s3.guess) t.push({kind:"angle",path:"s3.angle",center:O0,pt:polar(5,S.s3.angle)});
+  if(id==="s3"&&S.s3.guess){
+    if(S.s3.phase===1||S.s3.phase===3)
+      t.push({kind:"angle",path:"s3.cAngle",center:O0,pt:polar(5,S.s3.cAngle)});
+    else t.push({kind:"angle",path:"s3.angle",center:O0,pt:polar(5,S.s3.angle)}); }
   if(id==="s4"&&S.s4.guess) t.push({kind:"polar",path:"s4.angle",opPath:"s4.op",
     maxOp:4.5,pt:polar(S.s4.op,S.s4.angle)});
   if(id==="s5") t.push({kind:"angle",path:"s5.angle",center:O0,pt:polar(5,S.s5.angle)});
@@ -509,35 +678,153 @@ function abandonReset(){
   if(id==="exitB"){ S.exitB.ans={}; S.exitB.val=""; }
   if(id==="rt"){ S.rt.ans={}; S.rt.d1val=""; S.rt.d7val=""; }
   S.cur="s4"; }
-function frameAngle(stage,angle,checkVertex){
-  if(!S[stage].guess){ setFb("bad","还差：先锁定首猜，再保存帧。"); render(true); return false; }
-  if(checkVertex&&nearVertex(angle)){
-    setFb("bad","P 不能与顶点重合。把 P 移开顶点再保存这一帧。"); render(true); return false; }
-  if(angleDiff360(angle,0)<6||angleDiff360(angle,180)<6){
-    if(stage==="s3"||stage==="s5"){
-      setFb("bad","P 不能与 A 或 C 重合。把 P 移开再保存这一帧。"); render(true); return false; } }
-  invalidate(stage);
-  S[stage].frames.push({angle:angle});
-  recordAttempt(stage,"frame"+angle);
-  setFb("good","已保存一帧。把 PA、PC 分别平方再相加，填在下面。");
-  save(); render(true); return true; }
+
+function pushFrame(stage,f){
+  const fr=S[stage].frames;
+  f.dup=fr.some(g=>g.angle===f.angle&&(g.op||0)===(f.op||0)&&
+    (g.cAngle||0)===(f.cAngle||0)&&(g.kind||"")===(f.kind||""));
+  f.sel=false; if(stage==="s5") f.prod=""; else f.sum="";
+  invalidate(stage); fr.push(f);
+  recordAttempt(stage,"frame"+JSON.stringify([f.angle,f.op,f.cAngle,f.kind]));
+  return fr.length-1; }
 function pageAction(act,b,stage){
-  if(act==="frame-s1"){ frameAngle("s1",S.s1.angle,true); return true; }
-  if(act==="frame-s3"){ frameAngle("s3",S.s3.angle,false); return true; }
-  if(act==="frame-s5"){ const P=polar(5,S.s5.angle);
-    if(angleDiff360(S.s5.angle,0)<6||angleDiff360(S.s5.angle,180)<6){
-      setFb("bad","P 不能与 A 或 C 重合。把 P 移开再保存这一帧。"); render(true); return true; }
-    invalidate("s5");
-    S.s5.frames.push({angle:S.s5.angle,pa:V.dist(P,AA),pc:V.dist(P,CC)});
-    recordAttempt("s5","frame"+S.s5.angle);
-    setFb("good","已保存一帧。乘积自己算，比较不同位置的乘积。");
+  if(act==="frame-sel"){
+    const f=S[stage].frames[Number(b.dataset.i)];
+    if(f){ if(!f.sel&&S[stage].frames.filter(x=>x.sel).length>=2){
+        setFb("info","已勾选两帧比较。先取消一帧，再勾选这一帧。"); render(true); return true; }
+      f.sel=!f.sel; invalidate(stage); save(); render(true); }
+    return true; }
+  if(act==="frame-replay"){
+    const f=S[stage].frames[Number(b.dataset.i)];
+    if(f){ if(stage==="s1") S.s1.angle=f.angle;
+      if(stage==="s3"){ S.s3.angle=f.angle;
+        if(f.kind==="orig") S.s3.phase=0;
+        else { S.s3.cAngle=f.cAngle||0; S.s3.phase=f.kind==="restored"?3:2; } }
+      if(stage==="s4"){ S.s4.op=f.op; S.s4.angle=f.angle; }
+      if(stage==="s5") S.s5.angle=f.angle;
+      setFb("info","正在回放帧 "+(Number(b.dataset.i)+1)+"（角度 "+f.angle+
+        "°）。回放只看位置，不改变已存帧与你的计算。");
+      save(); render(true); }
+    return true; }
+  if(act==="frame-s1"){
+    if(!S.s1.guess){ setFb("bad","还差：先锁定首猜，再保存帧。"); render(true); return true; }
+    const P=polar(5,S.s1.angle);
+    if(exactCoincide(P,[A1,B1,C1,D1])){
+      setFb("bad","P 与顶点真正重合，不能保存。把 P 移开顶点再保存。"); render(true); return true; }
+    const i=pushFrame("s1",{angle:S.s1.angle});
+    setFb("good","已保存帧 "+(i+1)+"（"+S.s1.angle+"°）"+
+      (S.s1.frames[i].dup?"，这是重复帧，不算新证据":"")+
+      "。在该帧一行算出平方和，再勾选两帧明显不同的帧比较。");
     save(); render(true); return true; }
-  if(act==="frame-s4"){ if(!S.s4.guess){
-      setFb("bad","还差：先锁定首猜，再保存帧。"); render(true); return true; }
-    invalidate("s4");
-    S.s4.frames.push({op:S.s4.op,angle:S.s4.angle});
-    recordAttempt("s4","frame"+S.s4.op+","+S.s4.angle);
-    setFb("good","已保存 OP="+S.s4.op.toFixed(1)+" 一帧。平方和自己算，填在下面。");
+  if(act==="s3-back"){ S.s3.phase=Math.max(0,S.s3.phase-1);
+    setFb("info","已回到上一步，已存帧保留。"); save(); render(true); return true; }
+  if(act==="s3-advance"){
+    const ph=S.s3.phase;
+    if(ph===0){
+      if(!S.s3.frames.some(f=>f.kind==="orig"&&frameSumOk("s3",f))){
+        setFb("bad","还差：先保存原位帧，并在该帧一行算对平方和，再下一步。");
+        render(true); return true; }
+      S.s3.phase=1; S.s3.cAngle=0; S.s3.angle=40;
+      setFb("info","整图已转到 A 在左端、C 与 A 对径。现在拖 C 离开对径点。"); }
+    else if(ph===1){
+      if(angleDiff360(S.s3.cAngle,180)<1e-9){
+        setFb("bad","C 与 A 重合了。把 C 拖到圆上其他位置，离开对径点但不要与 A 重合。");
+        render(true); return true; }
+      if(angleDiff360(S.s3.cAngle,0)<30||angleDiff360(S.s3.cAngle,180)<30){
+        setFb("bad","C 还在对径点附近（或 A 附近）。把 C 拖得更远，明显离开对径点再固定。");
+        render(true); return true; }
+      S.s3.phase=2;
+      setFb("info","A、C 已固定（C 在 "+S.s3.cAngle+"°，已离开对径点）。换 P 保存至少三帧：先试两个位置，再找第三个。"); }
+    else if(ph===2){
+      const c=s3Check();
+      /* 此步只查删条件后证据与两帧判断，恢复部分下一步再查 */
+      const brokenOk=!c||c.indexOf("把 C 拖回")===0||c.indexOf("真正需要恢复")===0;
+      if(!brokenOk){ setFb("bad","还差："+c+"。"); render(true); return true; }
+      S.s3.phase=3;
+      setFb("info","已找到平方和不同的位置，旧结论被推翻。现在把 C 拖回与 A 对径的位置。"); }
+    save(); render(true); return true; }
+  if(act==="frame-s3"){
+    if(!S.s3.guess){ setFb("bad","还差：先锁定首猜，再保存帧。"); render(true); return true; }
+    const ph=S.s3.phase;
+    const kind=ph===0?"orig":(angleDiff360(S.s3.cAngle,0)<1e-9?"restored":"broken");
+    const g=frameGeom("s3",{angle:S.s3.angle,cAngle:S.s3.cAngle,kind:kind});
+    if(exactCoincide(g.P,[g.A,g.C])){
+      setFb("bad","P 与 A 或 C 真正重合，不能保存。把 P 移开再保存这一帧。");
+      render(true); return true; }
+    const i=pushFrame("s3",{angle:S.s3.angle,cAngle:S.s3.cAngle,kind:kind});
+    setFb("good","已保存帧 "+(i+1)+"（"+(kind==="orig"?"原位":kind==="broken"?"删条件后":"恢复后")+
+      "，P 在 "+S.s3.angle+"°）"+(S.s3.frames[i].dup?"，这是重复帧，不算新证据":"")+
+      "。在该帧一行算出平方和。"+
+      (ph===3&&kind==="broken"?"注意：C 还没回到对径点，这帧记为删条件后帧。":""));
+    save(); render(true); return true; }
+  if(act==="frame-s4"){
+    if(!S.s4.guess){ setFb("bad","还差：先锁定首猜，再保存帧。"); render(true); return true; }
+    const f={op:S.s4.op,angle:S.s4.angle};
+    let predMsg="";
+    if(S.s4.predLocked&&!S.s4.predVerified){
+      if(Math.abs(f.op-S.s4.predOp)<1e-9&&angleDiff360(f.angle,S.s4.predAngle)<=10){
+        if(valueJudge(S.s4.predSum,sumInside(f.op))){
+          f.pred=true; S.s4.predVerified=true; S.s4.predLocked=false;
+          predMsg="预测成立：你先写下的平方和与这一帧一致。";
+        }else{ S.s4.predLocked=false;
+          predMsg="预测与这一帧不一致，预测已解锁：换一个未测过的 OP，重新先预测再测。"; }
+      }else if(Math.abs(f.op-S.s4.predOp)<1e-9)
+        predMsg="这一帧方向与锁定方向不同，不算预测验证帧。把方向转回 "+S.s4.predAngle+"° 再保存。"; }
+    const i=pushFrame("s4",f);
+    const tags=frameUse("s4",S.s4.frames[i]);
+    setFb(tags.length||predMsg?"good":"info","已保存帧 "+(i+1)+"（OP="+
+      f.op.toFixed(1)+"，方向 "+f.angle+"°）"+
+      (S.s4.frames[i].dup?"，这是重复帧，不算新证据":"")+
+      (tags.length?"。采用："+tags.join("、")+"。":
+        "。这帧不计入当前任务：OP 不是 3，也不是圆心或已锁定的预测位置；或方向与已有同 OP 帧太接近。")+
+      predMsg+"在该帧一行算出平方和。");
+    save(); render(true); return true; }
+  if(act==="s4-lockpred"){
+    const parts=[S.s4.predSum===""?null:S.s4.predSum];
+    if(!sincereSubmit(parts)||!parseNum(S.s4.predSum).ok){
+      setFb("bad","还差：先写下你预测的平方和（数字、分数或根式），再锁定。空白不能锁定。");
+      render(true); return true; }
+    if(Math.abs(S.s4.predOp-3)<1e-9){
+      setFb("bad","OP=3 已经测过了。换一个 OP 再预测。"); render(true); return true; }
+    if(S.s4.frames.some(f=>Math.abs(f.op-S.s4.predOp)<1e-9&&
+        angleDiff360(f.angle,S.s4.angle)<=10)){
+      setFb("bad","这个 OP 与方向已经测过了，预测要在测量之前。换一个未测过的 OP 或方向。");
+      render(true); return true; }
+    S.s4.predLocked=true; S.s4.predAngle=S.s4.angle;
+    recordAttempt("s4","pred"+S.s4.predOp+","+S.s4.predAngle);
+    setFb("info","预测已锁定：方向 "+S.s4.predAngle+"° 不变，把 OP 改到 "+
+      Number(S.s4.predOp).toFixed(1)+" 保存一帧验证。");
+    save(); render(true); return true; }
+  if(act==="frame-s5"){
+    const P=polar(5,S.s5.angle);
+    if(exactCoincide(P,[AA,CC])){
+      setFb("bad","P 与 A 或 C 真正重合，不能保存。把 P 移开再保存这一帧。");
+      render(true); return true; }
+    const i=pushFrame("s5",{angle:S.s5.angle,pa:V.dist(P,AA),pc:V.dist(P,CC)});
+    const tags=frameUse("s5",S.s5.frames[i]);
+    setFb("good","已保存帧 "+(i+1)+"（"+S.s5.angle+"°）"+
+      (S.s5.frames[i].dup?"，这是重复帧，不算新证据":"")+
+      (tags.length?"。采用："+tags.join("、")+"。":"。这帧既不是 PA=PC，也不是相差明显的位置，可作普通采样。")+
+      "乘积自己算，填在该帧一行；系统不显示乘积。");
+    save(); render(true); return true; }
+  if(act==="s5-mark"){ S.s5.marked=Number(b.dataset.i); invalidate("s5");
+    setFb("info","已把帧 "+(S.s5.marked+1)+" 标为你判断的可能极值点。");
+    save(); render(true); return true; }
+  if(act==="s5-lockbound"){
+    if(!sincereSubmit([S.s5.maxProd===""?null:S.s5.maxProd,
+        S.s5.sq===""?null:S.s5.sq,S.s5.ans.s5equal])){
+      setFb("bad","还差：最大值、取等时 PA² 填完、取等条件选完，再锁定。空白不能生成你的判断记录。");
+      render(true); return true; }
+    const nc=numCheck([[S.s5.maxProd,parseNum(S.s5.maxProd).value,"最大值"],
+      [S.s5.sq,parseNum(S.s5.sq).value,"取等时 PA²"]]);
+    if(nc){ setFb("bad",nc.msg); render(true); return true; }
+    S.s5.boundLocked=true; recordAttempt("s5","bound"+S.s5.maxProd+","+S.s5.sq);
+    setFb("info","你的上界与取等条件已锁定。现在选证明路线，提交后才显示系统核验值。");
+    save(); render(true); return true; }
+  if(act==="s5-unlock"){ S.s5.boundLocked=false; S.s5.route=null;
+    delete S.s5.ans.s5proofArea; delete S.s5.ans.s5proofAlg; invalidate("s5");
+    setFb("info","已解锁，可改上界；证明路线需重新选择。"); save(); render(true); return true; }
+  if(act==="s5-route"){ S.s5.route=b.dataset.val; invalidate("s5");
     save(); render(true); return true; }
   if(act==="draw-evidence"){
     const f=S.s2.sel.from, t=S.s2.sel.to;
@@ -552,24 +839,20 @@ function pageAction(act,b,stage){
     S.s2.evidence=[]; S.s2.proof=[];
     setFb("info","所画的线已清除，依赖它的理由一并撤销，可重新决定下一笔。");
     save(); render(true); return true; }
-  if(act==="submit-s1"||act==="submit-s3"){
-    const st=act==="submit-s1"?"s1":"s3";
-    const miss=missing(st).filter(x=>x.indexOf("提交")<0&&x.indexOf("算")<0);
-    if(miss.length){ setFb("bad","还差："+miss.join("；")+"。"); render(true); return true; }
-    const parts=[S[st].sum1===""?null:S[st].sum1,S[st].sum2===""?null:S[st].sum2];
-    if(st==="s3") parts.push(S.s3.ans.s3need);
-    if(!sincereSubmit(parts)){
-      setFb("bad","还差：把两帧平方和填完"+(st==="s3"?"、判断选完":"")+"，再提交。");
+  if(act==="submit-s1"){
+    if(!S.s1.guess){ setFb("bad","还差：先锁定首猜。"); render(true); return true; }
+    const sel=selectedPair("s1");
+    if(!sel){ setFb("bad","还差：保存帧后勾选两帧比较，再提交。"); render(true); return true; }
+    if(!framesAngleDiff(sel)){
+      setFb("bad","勾选的两帧位置太接近（角度至少相差 30°，重复帧不算新证据）。换一帧明显不同的位置。");
       render(true); return true; }
-    recordAttempt(st,JSON.stringify([S[st].sum1,S[st].sum2]));
-    const nc=numCheck([[S[st].sum1,100,"第一帧平方和"],[S[st].sum2,100,"第二帧平方和"]],0.6);
-    if(nc){ setFb("bad",nc.msg); render(true); return true; }
-    if(st==="s3"&&!qCorrect("s3","s3need")){
-      setFb("bad","两帧平方和对了，判断尚未成立。删去的是边，保留下来的是什么关系？再改选。");
-      render(true); return true; }
-    S.done[st]=true;
-    setFb("good",st==="s1"?"成立：PA²+PC² = 100，P 移动时一直不变。下一步写下理由。":
-      "成立：删去矩形两条边、只保留 A、C 和圆，PA²+PC² 仍是 100——只要 A、C 仍是直径两端就够了。");
+    if(!sincereSubmit(sel.map(f=>f.sum===""?null:f.sum))){
+      setFb("bad","还差：在勾选两帧各自行内算出平方和，再提交。"); render(true); return true; }
+    recordAttempt("s1",JSON.stringify(sel.map(f=>f.sum)));
+    for(const f of sel){ const nc=numCheck([[f.sum,100,"帧（"+f.angle+"°）平方和"]],0.6);
+      if(nc){ setFb("bad",nc.msg); render(true); return true; } }
+    S.done.s1=true;
+    setFb("good","成立：PA²+PC² = 100，P 移动时一直不变。下一步写下理由。");
     save(); render(true); return true; }
   if(act==="submit-s2"){
     const route=evidenceRoute(S.s2.evidence);
@@ -587,37 +870,28 @@ function pageAction(act,b,stage){
       "理由链完整：O 是中点且三条半径相等，展开得 PA²+PC² = 100。":
       "理由链完整：AC 是直径，∠APC = 90°，PA²+PC² = AC² = 100。");
     save(); render(true); return true; }
+  if(act==="submit-s3"){
+    if(!S.s3.guess){ setFb("bad","还差：先锁定首猜。"); render(true); return true; }
+    recordAttempt("s3","submit"+S.s3.frames.length);
+    const c=s3Check();
+    if(c){ setFb("bad","还差："+c+"。"); render(true); return true; }
+    S.done.s3=true;
+    setFb("good","成立：删去矩形的边、原位隐去图形，结论还在；但 C 一离开对径点，平方和就不再恒定——真正需要保留的是 A、C 仍是直径两端。");
+    save(); render(true); return true; }
   if(act==="submit-s4"){
-    const miss=missing("s4").filter(x=>x.indexOf("提交")<0&&x.indexOf("算两帧")<0);
-    if(miss.length){ setFb("bad","还差："+miss.join("；")+"。"); render(true); return true; }
-    if(!sincereSubmit([S.s4.sumC===""?null:S.s4.sumC,S.s4.sumO===""?null:S.s4.sumO,
-        S.s4.ans.s4formula])){
-      setFb("bad","还差：两帧平方和填完、判断选完，再提交。"); render(true); return true; }
-    recordAttempt("s4",JSON.stringify([S.s4.sumC,S.s4.sumO]));
-    const fc=S.s4.frames.find(f=>f.op<=0.5), fo=S.s4.frames.find(f=>f.op>=2);
-    const nc=numCheck([[S.s4.sumC,sumInside(fc.op),"圆心帧平方和"],
-      [S.s4.sumO,sumInside(fo.op),"圆内帧平方和"]],0.6);
-    if(nc){ setFb("bad",nc.msg); render(true); return true; }
-    if(!qCorrect("s4","s4formula")){
-      setFb("bad","两帧平方和对了，保留的关系尚未成立。比较 OP 与平方和，再改选。");
-      render(true); return true; }
+    if(!S.s4.guess){ setFb("bad","还差：先锁定首猜。"); render(true); return true; }
+    recordAttempt("s4","submit"+S.s4.frames.length);
+    const c=s4Check();
+    if(c){ setFb("bad","还差："+c+"。"); render(true); return true; }
     S.done.s4=true;
-    setFb("good","成立：P 进圆内原结论失效，平方和小于 100；保留的是 PA²+PC² = 50 + 2OP²，圆心处 50，回到圆上才又是 100。");
+    setFb("good","成立：P 进圆内原结论失效，平方和小于 100；同 OP 换方向平方和不变，保留的是 PA²+PC² = 50 + 2OP²，圆心处 50，回到圆上才又是 100。");
     save(); render(true); return true; }
   if(act==="submit-s5"){
-    const miss=missing("s5").filter(x=>x.indexOf("提交")<0&&x.indexOf("填最大值")<0);
-    if(miss.length){ setFb("bad","还差："+miss.join("；")+"。"); render(true); return true; }
-    if(!sincereSubmit([S.s5.maxProd===""?null:S.s5.maxProd,S.s5.sq===""?null:S.s5.sq,
-        S.s5.ans.s5proof])){
-      setFb("bad","还差：最大值与 PA² 填完、判断选完，再提交。"); render(true); return true; }
-    recordAttempt("s5",JSON.stringify([S.s5.maxProd,S.s5.sq]));
-    const nc=numCheck([[S.s5.maxProd,50,"PA·PC 最大值"],[S.s5.sq,50,"取最大值时 PA²"]]);
-    if(nc){ setFb("bad",nc.msg); render(true); return true; }
-    if(!qCorrect("s5","s5proof")){
-      setFb("bad","数值对了，理由尚未成立。想想哪条不等式给出上界，再改选。");
-      render(true); return true; }
+    recordAttempt("s5","submit"+S.s5.frames.length);
+    const c=s5Check();
+    if(c){ setFb("bad","还差："+c+"。"); render(true); return true; }
     S.done.s5=true;
-    setFb("good","成立：PA·PC 最大 50，PA = PC = 5√2 时取等；令 x = PA²，(PA·PC)² = x(100−x)，是二次函数在 x = 50 处最大。");
+    setFb("good","系统核验：PA·PC 最大 50，与你锁定的上界一致；PA = PC = 5√2 时取等，上下两个位置都可以。令 x = PA²，(PA·PC)² = x(100−x)，是二次函数在 x = 50 处最大。");
     save(); render(true); return true; }
   if(act==="submit-exitA"){
     if(S.test){ setFb("info","测试模式：正式出口题面已遮蔽，不计正式。"); render(true); return true; }
@@ -678,7 +952,7 @@ function pageAction(act,b,stage){
   return false; }
 
 
-const BUILD="geom3-20261229-r2";
+const BUILD="geom3-20261229-r3";
 const SANDBOX=/[?&]archive=sandbox(&|$)/.test(location.search);
 const KEY=SANDBOX?"geom3-v1-sandbox":"geom3-v1";
 const LOGKEY=SANDBOX?"geom3-test-log-v1-sandbox":"geom3-test-log-v1";
@@ -691,7 +965,10 @@ try{ const raw=localStorage.getItem(KEY);
     S.done=p.done||{}; S.hints=p.hints||{}; S.historyDone=p.historyDone||{}; } } }catch(e){}
 function dropDone(id){ if(S.done[id]){ S.historyDone=S.historyDone||{};
   S.historyDone[id]=true; delete S.done[id]; } }
-function invalidate(id){ dropDone(id); }
+function invalidate(id){ dropDone(id);
+  if(feedback&&feedback.kind==="good") feedback=null; }
+function clearFeedbackDom(){
+  document.querySelectorAll(".feedback.good").forEach(el=>el.remove()); }
 function ansOk(stage,qid){ const ans=(S[stage].ans||{})[qid];
   return ans!=null&&shuffledOpts(qid)[ans]&&
     shuffledOpts(qid)[ans].orig===QUESTIONS[qid].correct; }
@@ -791,11 +1068,13 @@ function proofHtml(stage,P){
      '">清空顺序</button><span>已选 '+seq.length+" / 4 步</span></div>";
   return h; }
 function pt(p,label,color,halo){
+  const L=Math.hypot(p[0],p[1]);
+  const off=L<0.1?[0.55,0.35]:[p[0]/L*0.48,p[1]/L*0.48];
   return (halo?'<circle cx="'+p[0]+'" cy="'+(-p[1])+'" r="0.62" style="fill:transparent"/>':"")+
     '<circle cx="'+p[0]+'" cy="'+(-p[1])+'" r="'+(halo?0.17:0.13)+
     '" style="fill:'+color+';stroke:var(--card);stroke-width:0.05"/>'+
-    (label?'<text x="'+(p[0]+0.26)+'" y="'+(-p[1]-0.2)+
-    '" font-size="0.5" font-weight="700" style="fill:var(--ink)">'+label+"</text>":""); }
+    (label?'<text x="'+(p[0]+off[0])+'" y="'+(-(p[1]+off[1])+0.18)+
+    '" font-size="0.5" font-weight="700" text-anchor="middle" style="fill:var(--ink)">'+label+"</text>":""); }
 function hollowPt(p,label){
   return '<circle cx="'+p[0]+'" cy="'+(-p[1])+'" r="0.17" style="fill:var(--card);stroke:var(--bad);stroke-width:0.07"/>'+
     (label?'<text x="'+(p[0]+0.26)+'" y="'+(-p[1]-0.2)+
@@ -819,7 +1098,11 @@ function notesHtml(){
   lines.push("构建 "+BUILD);
   return lines.join("<br>"); }
 function harvest(){ Object.keys(INPUTMAP).forEach(id=>{ const el=document.getElementById(id);
-  if(el) S[INPUTMAP[id][0]][INPUTMAP[id][1]]=el.value; }); }
+  if(el) S[INPUTMAP[id][0]][INPUTMAP[id][1]]=el.value; });
+  document.querySelectorAll("[data-frame-input]").forEach(el=>{
+    const parts=el.dataset.frameInput.split(":");
+    const f=S[parts[0]].frames[Number(parts[1])];
+    if(f) f[parts[2]]=el.value; }); }
 function renderGraphOnly(){
   $("#main").innerHTML=svgHtml(S.cur);
   $("#caption").textContent=captionFor(S.cur);
@@ -865,15 +1148,17 @@ function render(keepScroll){
   bindDrag(); bindSliders(); bindInputs();
   if(keepScroll) window.scrollTo(0,y); }
 function bindInputs(){
+  const onChange=st=>{ harvest();
+    if(st==="rt") S.rt.d1Done=false;
+    invalidate(st); save(); clearFeedbackDom();
+    $("#nav").innerHTML=navHtml();
+    const pr=document.querySelector(".progress");
+    if(pr) pr.outerHTML=progressHtml(S.cur); };
   Object.keys(INPUTMAP).forEach(id=>{ const el=document.getElementById(id);
     if(!el) return;
-    el.addEventListener("input",()=>{ harvest();
-      const st=INPUTMAP[id][0];
-      if(st==="rt"&&INPUTMAP[id][1].indexOf("d1")===0) S.rt.d1Done=false;
-      invalidate(st); save();
-      $("#nav").innerHTML=navHtml();
-      const pr=document.querySelector(".progress");
-      if(pr) pr.outerHTML=progressHtml(S.cur); }); }); }
+    el.addEventListener("input",()=>onChange(INPUTMAP[id][0])); });
+  document.querySelectorAll("[data-frame-input]").forEach(el=>{
+    el.addEventListener("input",()=>onChange(el.dataset.frameInput.split(":")[0])); }); }
 function setPath(path,val){ const p=path.split("."); S[p[0]][p[1]]=val; }
 function bindSliders(){
   document.querySelectorAll("[data-slider]").forEach(sl=>{
@@ -881,7 +1166,7 @@ function bindSliders(){
       if(sliderLocked(sl.dataset.slider)){ render(true); return; }
       setPath(sl.dataset.slider,Number(sl.value));
       invalidate(sl.dataset.slider.split(".")[0]);
-      save(); renderGraphOnly(); });
+      save(); renderGraphOnly(); clearFeedbackDom(); });
     sl.addEventListener("change",()=>{ save(); render(true); }); }); }
 function svgPoint(evt){
   const svg=$("#cv"); if(!svg) return [0,0];
@@ -915,7 +1200,7 @@ function bindDrag(){
       setPath(t.opPath,op); setPath(t.path,Math.round(deg/5)*5%360);
     }
     invalidate(t.path.split(".")[0]);
-    save(); renderGraphOnly(); });
+    save(); renderGraphOnly(); clearFeedbackDom(); });
   const end=()=>{ if(dragState){ dragState=null; save(); render(true); } };
   svg.addEventListener("pointerup",end);
   svg.addEventListener("pointercancel",end); }
@@ -982,7 +1267,8 @@ document.addEventListener("click",e=>{
     if(el){ const v=el.value.trim();
       el.value=v.startsWith("-")||v.startsWith("−")?v.slice(1):("-"+v);
       harvest(); const m=INPUTMAP[b.dataset.target];
-      if(m){ invalidate(m[0]); save(); }
+      if(m){ invalidate(m[0]); save(); clearFeedbackDom();
+        $("#nav").innerHTML=navHtml(); }
       el.focus({preventScroll:true}); }
     return; }
   if(act==="opt"){ if(S[stage].ans[b.dataset.q]!==Number(b.dataset.i)){
@@ -1020,7 +1306,7 @@ document.addEventListener("click",e=>{
   ["pointerup","pointerleave","pointercancel"].forEach(ev=>el.addEventListener(ev,stop));
 })();
 
-window.__geom3={V,polar,sumSq,sumOnCircle,sumInside,productMax,angleDiff360,framesAngleDiff,nearVertex,evidenceRoute,proofFragsFor,QUESTIONS,shuffledOpts,correctPos,dateGate,addDaysStr,hintGate,parseNum,sincereSubmit,valueJudge,proofJudgePartial,vbFor,BUILD:BUILD,state:()=>S};
+window.__geom3={V,polar,sumSq,sumOnCircle,sumInside,productMax,angleDiff360,framesAngleDiff,nearVertex,exactCoincide,evidenceRoute,proofFragsFor,QUESTIONS,shuffledOpts,correctPos,dateGate,addDaysStr,hintGate,parseNum,sincereSubmit,valueJudge,proofJudgePartial,vbFor,BUILD:BUILD,state:()=>S};
 render(false);
 </script>
 </body>

@@ -88,7 +88,7 @@
 <body>
 <div class="topbar">
   <span class="crumb" id="crumb" title="几何探究">几何探究 · <b>距离比固定，点一定走直线吗？</b></span>
-  <span class="sub" id="buildTag">构建 geoe04-20261228-r1</span><span class="spacer"></span>
+  <span class="sub" id="buildTag">构建 geoe04-20261229-r2</span><span class="spacer"></span>
   <button class="btn small hidden" data-act="toggle-test" id="testBtn">测试模式</button>
   <button class="btn small" data-act="toggle-notes" id="notesBtn">实验手记</button>
   <button class="btn small" data-act="export" id="exportBtn">导出记录</button>
@@ -216,22 +216,36 @@ function addDaysStr(baseStr,n){ const d=new Date(baseStr+"T12:00:00");
   return d.getFullYear()+"-"+p(d.getMonth()+1)+"-"+p(d.getDate()); }
 function sincereSubmit(parts){ return parts.every(x=>x!==null&&x!==undefined&&x!==""&&
   !(typeof x==="number"&&!isFinite(x))); }
-function parseNum(v){
+function parseNum(v){ /* 精确值解析：小数、分数、根式及加减组合，如 5/2、√3/3、2√5−1、3−1/√3、sqrt(3)；格式错不是数学错 */
   if(v===null||v===undefined) return {ok:false,error:"empty"};
-  const s=String(v).trim().replace(/−/g,"-").replace(/\s+/g,"");
+  const s=String(v).trim().replace(/−/g,"-").replace(/\s+/g,"").replace(/×/g,"*");
   if(s==="") return {ok:false,error:"empty"};
-  const parts=s.split("/");
-  if(parts.length>2) return {ok:false,error:"format"};
-  const numRe=/^-?(\d+\.?\d*|\.\d+)$/;
-  if(!numRe.test(parts[0])) return {ok:false,error:"format"};
-  if(parts.length===2){
-    if(parts[1]===""||!numRe.test(parts[1])) return {ok:false,error:"format"};
-    const den=Number(parts[1]);
-    if(den===0) return {ok:false,error:"zero-denominator"};
-    return {ok:true,value:Number(parts[0])/den}; }
-  return {ok:true,value:Number(parts[0])}; }
-function valueJudge(v,target,tol){ const p=parseNum(v);
-  return p.ok&&Math.abs(p.value-target)<=(tol==null?0.05:tol)+1e-9; }
+  let i=0, bad=false, zeroDen=false;
+  const peek=()=>s[i];
+  function expr(){ let x=term();
+    while(peek()==="+"||peek()==="-"){ const op=s[i++], y=term(); x=op==="+"?x+y:x-y; }
+    return x; }
+  function term(){ let x=factor();
+    for(;;){
+      if(peek()==="*"||peek()==="/"){ const op=s[i++], y=factor();
+        if(op==="/"){ if(y===0) zeroDen=true; x=x/y; } else x=x*y; }
+      else if((peek()!==undefined&&/[√(]/.test(peek()))||s.startsWith("sqrt",i)) x=x*factor();
+      else break; }
+    return x; }
+  function factor(){ if(peek()==="+"){ i++; return factor(); }
+    if(peek()==="-"){ i++; return -factor(); } return primary(); }
+  function primary(){
+    if(peek()==="√"){ i++; const x=primary(); if(x<0) bad=true; return Math.sqrt(x); }
+    if(s.startsWith("sqrt",i)){ i+=4; const x=primary(); if(x<0) bad=true; return Math.sqrt(x); }
+    if(peek()==="("){ i++; const x=expr(); if(peek()!==")") bad=true; else i++; return x; }
+    const m=/^(\d+\.?\d*|\.\d+)/.exec(s.slice(i));
+    if(!m){ bad=true; return NaN; } i+=m[0].length; return Number(m[0]); }
+  const value=expr();
+  if(zeroDen) return {ok:false,error:"zero-denominator"};
+  if(bad||i!==s.length||!isFinite(value)) return {ok:false,error:"format"};
+  return {ok:true,value:value}; }
+function valueJudge(v,target){ const p=parseNum(v); /* 精确填空统一 1e-9，与作图/存帧容差分离 */
+  return p.ok&&Math.abs(p.value-target)<=1e-9; }
 function proofJudgePartial(seq,correct,precedence){
   if(!Array.isArray(seq)||seq.length!==correct.length) return false;
   const pos={}; seq.forEach((x,i)=>pos[x]=i);
@@ -244,7 +258,7 @@ function hintGate(attemptsSinceHint,level,maxLevel){
 
 /*CORE-END*/
 
-const BUILD="geoe04-20261228-r1";
+const BUILD="geoe04-20261229-r2";
 const SANDBOX=/[?&]archive=sandbox(&|$)/.test(location.search);
 const KEY=SANDBOX?"geoe04-v1-sandbox":"geoe04-v1";
 const LOGKEY=SANDBOX?"geoe04-v1-test-log-sandbox":"geoe04-v1-test-log";
@@ -280,34 +294,35 @@ const INPUTMAP={s2vc:["s2","vc"],s2vr:["s2","vr"],s2vmin:["s2","vmin"],s2vmax:["
 function s4FramesOk(){ const f=S.s4.frames;
   return [2,1,0.5].every(r=>f.some(fr=>Math.abs(fr.r-r)<0.01&&
     satisfies([fr.x,fr.y],r,0.09))); }
+/* 旧档迁移（r2 精确判分）：已填近似值的完成勾转 ◐ 待核验，不清整节、延迟到期日不重置、存档键不变 */
 function migrationCheck(){
   if(S.done.s1&&!(S.s1.guess&&framesSpreadPts(S.s1.frames)&&
     S.s1.frames.every(f=>satisfies([f.x,f.y],2,0.09))&&
     ansOk("s1","s1judge"))) dropDone("s1");
   if(S.done.s2&&!(S.s2.frames.some(f=>Math.abs(f.x-4)<=0.11)&&
-    S.s2.frames.some(f=>Math.abs(f.x-12)<=0.11)&&valueJudge(S.s2.vc,8,0.11)&&
-    valueJudge(S.s2.vr,4,0.11)&&valueJudge(S.s2.vmin,4,0.11)&&
-    valueJudge(S.s2.vmax,12,0.11)&&ansOk("s2","s2judge"))) dropDone("s2");
+    S.s2.frames.some(f=>Math.abs(f.x-12)<=0.11)&&valueJudge(S.s2.vc,8)&&
+    valueJudge(S.s2.vr,4)&&valueJudge(S.s2.vmin,4)&&
+    valueJudge(S.s2.vmax,12)&&ansOk("s2","s2judge"))) dropDone("s2");
   if(S.done.s3&&!(S.s3.route&&evidenceJudge(S.s3.route,S.s3.evidence)&&
     proofJudgePartial(S.s3.proof,proofFragsFor(S.s3.route).correct,
       proofFragsFor(S.s3.route).precedence))) dropDone("s3");
-  if(S.done.s4&&!(S.s4.guess&&s4FramesOk()&&valueJudge(S.s4.vline,3,0.11)&&
-    valueJudge(S.s4.vc,-2,0.11)&&valueJudge(S.s4.vr,4,0.11)&&
+  if(S.done.s4&&!(S.s4.guess&&s4FramesOk()&&valueJudge(S.s4.vline,3)&&
+    valueJudge(S.s4.vc,-2)&&valueJudge(S.s4.vr,4)&&
     ansOk("s4","s4judge"))) dropDone("s4");
   if(S.done.s5&&!(S.s5.guess&&
     S.s5.frames.some(f=>regionJudge([f.x,f.y]).inside&&regionJudge([f.x,f.y]).greater)&&
     S.s5.frames.some(f=>regionJudge([f.x,f.y]).outside&&!regionJudge([f.x,f.y]).greater)&&
     ansOk("s5","s5judge"))) dropDone("s5");
   if(S.done.s6&&!(S.s6.frames.some(f=>f.val<=deepenMin()+0.09)&&
-    valueJudge(S.s6.vmin,deepenMin(),0.11)&&ansOk("s6","s6judge")&&
+    valueJudge(S.s6.vmin,deepenMin())&&ansOk("s6","s6judge")&&
     ansOk("s6","s6why"))) dropDone("s6");
-  if(S.done.exitA&&!(valueJudge(S.exitA.vm,4,0.11)&&valueJudge(S.exitA.vn,12,0.11)&&
-    valueJudge(S.exitA.vc,8,0.11)&&valueJudge(S.exitA.vr,4,0.11)&&
-    valueJudge(S.exitA.vmin,4,0.11)&&valueJudge(S.exitA.vmax,12,0.11)&&
+  if(S.done.exitA&&!(valueJudge(S.exitA.vm,4)&&valueJudge(S.exitA.vn,12)&&
+    valueJudge(S.exitA.vc,8)&&valueJudge(S.exitA.vr,4)&&
+    valueJudge(S.exitA.vmin,4)&&valueJudge(S.exitA.vmax,12)&&
     ansOk("exitA","exitAjudge"))) dropDone("exitA");
-  if(S.done.exitB&&!(valueJudge(S.exitB.vratio,2,0.05)&&ansOk("exitB","exitB"))) dropDone("exitB");
-  if(S.done.rt&&!(S.rt.d1Done&&ansOk("rt","rtd1")&&valueJudge(S.rt.vc,12,0.11)&&
-    valueJudge(S.rt.vr,6,0.11)&&ansOk("rt","rtd7"))) dropDone("rt");
+  if(S.done.exitB&&!(valueJudge(S.exitB.vratio,2)&&ansOk("exitB","exitB"))) dropDone("exitB");
+  if(S.done.rt&&!(S.rt.d1Done&&ansOk("rt","rtd1")&&valueJudge(S.rt.vc,12)&&
+    valueJudge(S.rt.vr,6)&&ansOk("rt","rtd7"))) dropDone("rt");
 }
 function missing(id){ const m=[];
   if(id==="s1"){ if(!S.s1.guess)m.push("先锁定首猜");
@@ -643,8 +658,8 @@ function handleAct(act,b){
         S.s2.vmin===""?null:S.s2.vmin,S.s2.vmax===""?null:S.s2.vmax,S.s2.ans.s2judge])){
       setFb("bad","还差：圆心、半径、PA 范围填完、判断选完，再提交。"); render(true); return true; }
     recordAttempt("s2",JSON.stringify([S.s2.vc,S.s2.vr]));
-    const nc=numCheck([[S.s2.vc,8,"候选圆心横坐标",0.11],[S.s2.vr,4,"候选半径",0.11],
-      [S.s2.vmin,4,"PA 最小",0.11],[S.s2.vmax,12,"PA 最大",0.11]]);
+    const nc=numCheck([[S.s2.vc,8,"候选圆心横坐标"],[S.s2.vr,4,"候选半径"],
+      [S.s2.vmin,4,"PA 最小"],[S.s2.vmax,12,"PA 最大"]]);
     if(nc){ setFb("bad",nc.msg); render(true); return true; }
     if(!qCorrect("s2","s2judge")){ setFb("bad","数值对了，判断尚未成立。两个点能证明整条轨迹吗，再改选。"); render(true); return true; }
     S.done.s2=true;
@@ -680,8 +695,8 @@ function handleAct(act,b){
         S.s4.vr===""?null:S.s4.vr,S.s4.ans.s4judge])){
       setFb("bad","还差：直线与新圆填完、判断选完，再提交。"); render(true); return true; }
     recordAttempt("s4",JSON.stringify([S.s4.vline,S.s4.vc,S.s4.vr]));
-    const nc=numCheck([[S.s4.vline,3,"比值 1 时直线 x",0.11],
-      [S.s4.vc,-2,"比值 1/2 时圆心横坐标",0.11],[S.s4.vr,4,"比值 1/2 时半径",0.11]]);
+    const nc=numCheck([[S.s4.vline,3,"比值 1 时直线 x"],
+      [S.s4.vc,-2,"比值 1/2 时圆心横坐标"],[S.s4.vr,4,"比值 1/2 时半径"]]);
     if(nc){ setFb("bad",nc.msg); render(true); return true; }
     if(!qCorrect("s4","s4judge")){ setFb("bad","数值对了，判断尚未成立。分清比值 1 与 P=B，再改选。"); render(true); return true; }
     S.done.s4=true;
@@ -716,7 +731,7 @@ function handleAct(act,b){
     if(!sincereSubmit([S.s6.vmin===""?null:S.s6.vmin,S.s6.ans.s6judge,S.s6.ans.s6why])){
       setFb("bad","还差：最小值填完、判断选完，再提交。"); render(true); return true; }
     recordAttempt("s6","vmin"+S.s6.vmin);
-    const nc=numCheck([[S.s6.vmin,deepenMin(),"PA+2PB 最小值",0.11]]);
+    const nc=numCheck([[S.s6.vmin,deepenMin(),"PA+2PB 最小值"]]);
     if(nc){ setFb("bad",nc.msg); render(true); return true; }
     if(!(qCorrect("s6","s6judge")&&qCorrect("s6","s6why"))){
       setFb("bad","最小值对了，构造判断尚未成立。交点在不在线段上，再改选。"); render(true); return true; }
@@ -732,11 +747,15 @@ function handleAct(act,b){
       setFb("bad","还差：轴上两点、圆与范围填完、判断选完，再提交。"); render(true); return true; }
     recordAttempt("exitA",JSON.stringify([S.exitA.vm,S.exitA.vn,S.exitA.vc]));
     const a=parseNum(S.exitA.vm),bb=parseNum(S.exitA.vn);
-    const pair=a.ok&&bb.ok?[a.value,bb.value].sort((x,y)=>x-y):[];
-    if(!(pair.length===2&&Math.abs(pair[0]-4)<=0.11&&Math.abs(pair[1]-12)<=0.11)){
-      setFb("bad","轴上两点还不对。内分与外分各一个，再改。"); render(true); return true; }
-    const nc=numCheck([[S.exitA.vc,8,"圆心横坐标",0.11],[S.exitA.vr,4,"半径",0.11],
-      [S.exitA.vmin,4,"PA 最小",0.11],[S.exitA.vmax,12,"PA 最大",0.11]]);
+    if(!a.ok||!bb.ok){ setFb("bad","轴上两点的输入格式不对（可填小数、分数或根式，如 √2），这不是数学错误，改格式再交。");
+      render(true); return true; }
+    const pair=[a.value,bb.value].sort((x,y)=>x-y);
+    const pd=Math.max(Math.abs(pair[0]-4),Math.abs(pair[1]-12));
+    if(pd>1e-9){ setFb("bad",pd<=0.11?
+      "轴上两点只是接近，近似值不能当精确结论。给出精确值，再改。":
+      "轴上两点还不对。内分与外分各一个，再改。"); render(true); return true; }
+    const nc=numCheck([[S.exitA.vc,8,"圆心横坐标"],[S.exitA.vr,4,"半径"],
+      [S.exitA.vmin,4,"PA 最小"],[S.exitA.vmax,12,"PA 最大"]]);
     if(nc){ setFb("bad",nc.msg); render(true); return true; }
     if(!qCorrect("exitA","exitAjudge")){
       setFb("bad","数值对了，解释尚未成立。少数点拟合不代证明，再改选。"); render(true); return true; }
@@ -748,7 +767,7 @@ function handleAct(act,b){
     if(!sincereSubmit([S.exitB.vratio===""?null:S.exitB.vratio,S.exitB.ans.exitB])){
       setFb("bad","还差：比值填完、判断选完，再提交。"); render(true); return true; }
     recordAttempt("exitB","ratio"+S.exitB.vratio);
-    const nc=numCheck([[S.exitB.vratio,2,"定比 PA/PB",0.05]]);
+    const nc=numCheck([[S.exitB.vratio,2,"定比 PA/PB"]]);
     if(nc){ setFb("bad",nc.msg); render(true); return true; }
     if(!qCorrect("exitB","exitB")){ setFb("bad","比值对了，验证尚未成立。整圆还是只有两点，再改选。"); render(true); return true; }
     finishExitB("出口 B 通过：定比是 2，整圆每一点都满足 PA=2PB。");
@@ -770,7 +789,7 @@ function handleAct(act,b){
     recordAttempt("rt",JSON.stringify([S.rt.vc,S.rt.vr,canD1,canD7]));
     if(canD1&&!qCorrect("rt","rtd1")){
       setFb("bad","D+1 尚未成立。比值 1 时退化成什么，再改选。"); render(true); return true; }
-    if(canD7){ const nc=numCheck([[S.rt.vc,12,"圆心横坐标",0.11],[S.rt.vr,6,"半径",0.11]]);
+    if(canD7){ const nc=numCheck([[S.rt.vc,12,"圆心横坐标"],[S.rt.vr,6,"半径"]]);
       if(nc){ setFb("bad",nc.msg); render(true); return true; }
       if(!qCorrect("rt","rtd7")){ setFb("bad","D+7 尚未成立。间距变了圆心半径怎样变，再改选。"); render(true); return true; } }
     if(canD1) S.rt.d1Done=true;
@@ -894,7 +913,9 @@ function hintHtml(id){
 function numInput(id,val,label){
   return '<div class="inrow"><span>'+label+'</span><input class="slot-num" id="'+id+
     '" inputmode="decimal" value="'+esc(val)+'">'+
-    '<button class="btn small" data-act="sign" data-target="'+id+'">±</button></div>'; }
+    '<button class="btn small" data-act="sign" data-target="'+id+'">±</button>'+
+    ["√","/","+","−"].map(sym=>'<button class="btn small" data-act="sym" data-target="'+id+
+      '" data-sym="'+sym+'" aria-label="插入 '+sym+'">'+sym+'</button>').join("")+'</div>'; }
 function slider(path,min,max,step,val,label){
   return "<h3>"+label+'</h3><input type="range" data-slider="'+path+'" min="'+min+
     '" max="'+max+'" step="'+step+'" value="'+val+'">'; }
@@ -1009,12 +1030,14 @@ function submitQuestions(stage,qids,onOk){
   if(wrong.length){ setFb("bad","判断尚未成立。回到图上逐问核对所指的对象，再改选——不直接给出正确选项。");
     render(true); return; }
   onOk(); }
-function numCheck(fields){
-  for(const [v,target,label,tol] of fields){
+function numCheck(fields){ /* 精确填空 1e-9；近似值点名，不当精确结论 */
+  for(const [v,target,label] of fields){
     const p=parseNum(v);
-    if(!p.ok) return {kind:"format",msg:label+" 的输入格式不对（可填小数或分数，如 2.5 或 5/2），这不是数学错误，改格式再交。"};
-    if(Math.abs(p.value-target)>(tol==null?0.11:tol)+1e-9)
-      return {kind:"math",msg:label+" 的数值还不对。回到图上重新估计或计算，再改这一格。"}; }
+    if(!p.ok) return {kind:"format",msg:label+" 的输入格式不对（可填小数、分数或根式，如 5/2 或 √2），这不是数学错误，改格式再交。"};
+    if(Math.abs(p.value-target)>1e-9)
+      return {kind:"math",msg:Math.abs(p.value-target)<=0.11?
+        label+" 只是接近，近似值不能当精确结论。用分数或根式给出精确值，再改这一格。":
+        label+" 的数值还不对。回到图上重新估计或计算，再改这一格。"}; }
   return null; }
 function finishExitB(msg){
   S.done.exitB=true;
@@ -1072,6 +1095,16 @@ document.addEventListener("click",e=>{
       harvest(); const m=INPUTMAP[b.dataset.target];
       if(m){ invalidate(m[0]); save(); }
       el.focus({preventScroll:true}); }
+    return; }
+  if(act==="sym"){ const el=document.getElementById(b.dataset.target);
+    if(el){ const sym=b.dataset.sym, st=el.selectionStart==null?el.value.length:el.selectionStart,
+        en=el.selectionEnd==null?st:el.selectionEnd;
+      el.value=el.value.slice(0,st)+sym+el.value.slice(en);
+      harvest(); const m=INPUTMAP[b.dataset.target];
+      if(m){ if(m[0]==="rt"&&m[1].indexOf("d1")===0) S.rt.d1Done=false;
+        invalidate(m[0]); save(); }
+      el.focus({preventScroll:true});
+      try{ el.setSelectionRange(st+sym.length,st+sym.length); }catch(e){} }
     return; }
   if(act==="opt"){ if(S[stage].ans[b.dataset.q]!==Number(b.dataset.i)){
       S[stage].ans[b.dataset.q]=Number(b.dataset.i); invalidate(stage);

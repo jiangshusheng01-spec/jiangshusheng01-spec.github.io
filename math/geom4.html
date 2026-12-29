@@ -88,7 +88,7 @@
 <body>
 <div class="topbar">
   <span class="crumb" id="crumb" title="几何探究">几何探究 · <b>一条弦与两个缺点</b></span>
-  <span class="sub" id="buildTag">构建 geom4-20261228-r1</span><span class="spacer"></span>
+  <span class="sub" id="buildTag">构建 geom4-20261229-r2</span><span class="spacer"></span>
   <button class="btn small hidden" data-act="toggle-test" id="testBtn">测试模式</button>
   <button class="btn small" data-act="toggle-notes" id="notesBtn">实验手记</button>
   <button class="btn small" data-act="export" id="exportBtn">导出记录</button>
@@ -211,20 +211,29 @@ function sincereSubmit(parts){ return parts.every(x=>x!==null&&x!==undefined&&x!
   !(typeof x==="number"&&!isFinite(x))); }
 function parseNum(v){
   if(v===null||v===undefined) return {ok:false,error:"empty"};
-  const s=String(v).trim().replace(/−/g,"-").replace(/\s+/g,"");
+  let s=String(v).trim().replace(/−/g,"-").replace(/\s+/g,"");
   if(s==="") return {ok:false,error:"empty"};
+  s=s.replace(/sqrt\((\d+\.?\d*|\.\d+)\)/g,"√$1")
+     .replace(/sqrt(?=\d)/g,"√").replace(/\*/g,"");
   const parts=s.split("/");
   if(parts.length>2) return {ok:false,error:"format"};
-  const numRe=/^-?(\d+\.?\d*|\.\d+)$/;
-  if(!numRe.test(parts[0])) return {ok:false,error:"format"};
+  const atom=t=>{
+    const pm=/^\((.+)\)(\^2)?$/.exec(t); if(pm) t=pm[1]+(pm[2]||"");
+    const m=/^(-?)(?:(\d+\.?\d*|\.\d+))?(?:√(\d+\.?\d*|\.\d+))?(\^2)?$/.exec(t);
+    if(!m||(m[2]==null&&m[3]==null)) return null;
+    let val=(m[2]==null?1:Number(m[2]))*(m[3]==null?1:Math.sqrt(Number(m[3])));
+    if(m[1]==="-") val=-val;
+    return m[4]?val*val:val; };
+  const num=atom(parts[0]);
+  if(num===null) return {ok:false,error:"format"};
   if(parts.length===2){
-    if(parts[1]===""||!numRe.test(parts[1])) return {ok:false,error:"format"};
-    const den=Number(parts[1]);
+    const den=atom(parts[1]);
+    if(den===null) return {ok:false,error:"format"};
     if(den===0) return {ok:false,error:"zero-denominator"};
-    return {ok:true,value:Number(parts[0])/den}; }
-  return {ok:true,value:Number(parts[0])}; }
+    return {ok:true,value:num/den}; }
+  return {ok:true,value:num}; }
 function valueJudge(v,target,tol){ const p=parseNum(v);
-  return p.ok&&Math.abs(p.value-target)<=(tol==null?0.05:tol)+1e-9; }
+  return p.ok&&Math.abs(p.value-target)<=(tol==null?1e-9:tol)+1e-12; }
 function proofJudgePartial(seq,correct,precedence){
   if(!Array.isArray(seq)||seq.length!==correct.length) return false;
   const pos={}; seq.forEach((x,i)=>pos[x]=i);
@@ -267,9 +276,9 @@ function fresh(){ return {cur:"s1",test:false,notesOpen:false,done:{},historyDon
       d1low:"",d1high:"",d1cLow:"",d1cMid:"",
       d7low:"",d7high:"",d7cLow:"",d7special2:"",d7cSpecial:""}}; }
 function classOk(st,low,high,cLow,cMid,cHigh){
-  return valueJudge(st.low,low,0.11)&&valueJudge(st.high,high,0.11)&&
-    valueJudge(st.cLow,cLow,0.11)&&valueJudge(st.cMid,cMid,0.11)&&
-    valueJudge(st.cHigh,cHigh,0.11); }
+  return valueJudge(st.low,low)&&valueJudge(st.high,high)&&
+    valueJudge(st.cLow,cLow)&&valueJudge(st.cMid,cMid)&&
+    valueJudge(st.cHigh,cHigh); }
 function s1FramesOk(){ const f=S.s1.frames;
   return framesDistinctD(f)>=4&&f.some(x=>x.d<3)&&f.some(x=>x.d>3&&x.d<13)&&
     f.some(x=>x.d>13)&&f.some(x=>Math.abs(x.d-3)<1e-9||Math.abs(x.d-13)<1e-9); }
@@ -278,32 +287,34 @@ function s4FramesOk(){ const f=S.s4.frames, sp=Math.sqrt(89);
     f.some(x=>Math.abs(x.d-13)<1e-9)&&
     f.some(x=>x.d>3&&x.d<13&&Math.abs(x.d-sp)>0.3)&&
     f.some(x=>Math.abs(x.d-sp)<1e-6); }
+/* 判分口径：分类数值与坐标路线 x=(89-d²)/16（d 为 0.5 步长、x 为有理数）
+   均可精确计算，一律精确到 1e-9；提交与 validateDone 同源。 */
 function validateDone(id){
   if(id==="s1") return !!(S.s1.guess&&s1FramesOk()&&classOk(S.s1,3,13,0,2,0)&&
-    valueJudge(S.s1.cOut,0,0.11));
+    valueJudge(S.s1.cOut,0));
   if(id==="s2"){ if(!S.s2.route||!S.s2.evidenceDone) return false;
     const P=proofFragsFor(S.s2.route);
     return proofJudgePartial(S.s2.proof,P.correct,P.precedence); }
   if(id==="s3") return !!(S.s3.guess&&
     S.s3.frames.some(x=>Math.abs(x.d-3)<1e-9)&&
     S.s3.frames.some(x=>x.d>3&&x.d<13)&&
-    valueJudge(S.s3.cLow,1,0.11)&&valueJudge(S.s3.cMid,2,0.11)&&
-    valueJudge(S.s3.cHigh,0,0.11));
+    valueJudge(S.s3.cLow,1)&&valueJudge(S.s3.cMid,2)&&
+    valueJudge(S.s3.cHigh,0));
   if(id==="s4") return !!(S.s4.guess&&s4FramesOk()&&classOk(S.s4,3,13,1,2,1)&&
-    valueJudge(S.s4.special2,89,0.11)&&valueJudge(S.s4.cSpecial,0,0.11));
+    valueJudge(S.s4.special2,89)&&valueJudge(S.s4.cSpecial,0));
   if(id==="s5") return !!(S.s5.frames.some(x=>Math.abs(x.d-Math.sqrt(61))<1e-6)&&
-    valueJudge(S.s5.low,1,0.11)&&valueJudge(S.s5.high,11,0.11)&&
-    valueJudge(S.s5.special2,61,0.11)&&ansOk("s5","s5judge"));
+    valueJudge(S.s5.low,1)&&valueJudge(S.s5.high,11)&&
+    valueJudge(S.s5.special2,61)&&ansOk("s5","s5judge"));
   if(id==="exitA") return classOk(S.exitA,5,15,0,2,0)&&ansOk("exitA","exitAjudge");
   if(id==="exitB") return classOk(S.exitB,5,15,1,2,1)&&
-    valueJudge(S.exitB.special2,125,0.11)&&valueJudge(S.exitB.cSpecial,0,0.11)&&
+    valueJudge(S.exitB.special2,125)&&valueJudge(S.exitB.cSpecial,0)&&
     ansOk("exitB","exitBjudge");
-  if(id==="rt") return !!(S.rt.d1Done&&valueJudge(S.rt.d1low,2,0.11)&&
-    valueJudge(S.rt.d1high,12,0.11)&&valueJudge(S.rt.d1cLow,0,0.11)&&
-    valueJudge(S.rt.d1cMid,2,0.11)&&ansOk("rt","rtd1")&&
-    valueJudge(S.rt.d7low,2,0.11)&&valueJudge(S.rt.d7high,12,0.11)&&
-    valueJudge(S.rt.d7cLow,1,0.11)&&valueJudge(S.rt.d7special2,74,0.11)&&
-    valueJudge(S.rt.d7cSpecial,0,0.11)&&ansOk("rt","rtd7"));
+  if(id==="rt") return !!(S.rt.d1Done&&valueJudge(S.rt.d1low,2)&&
+    valueJudge(S.rt.d1high,12)&&valueJudge(S.rt.d1cLow,0)&&
+    valueJudge(S.rt.d1cMid,2)&&ansOk("rt","rtd1")&&
+    valueJudge(S.rt.d7low,2)&&valueJudge(S.rt.d7high,12)&&
+    valueJudge(S.rt.d7cLow,1)&&valueJudge(S.rt.d7special2,74)&&
+    valueJudge(S.rt.d7cSpecial,0)&&ansOk("rt","rtd7"));
   return false; }
 const HINTS={
   s1:["把 d 从小到大慢慢扫，盯住交点落在何处；A、B 是空心的。",
@@ -596,7 +607,7 @@ function pageAction(act,b,stage){
     recordAttempt("s2","x"+S.s2.d+","+S.s2.x);
     if(!(S.s2.d>3&&S.s2.d<13)){
       setFb("bad","先把 d 取在两分界之间，再核对 x。"); render(true); return true; }
-    const nc=numCheck([[S.s2.x,xForD(S.s2.d),"P 的横坐标 x"]],0.11);
+    const nc=numCheck([[S.s2.x,xForD(S.s2.d),"P 的横坐标 x"]]);
     if(nc){ setFb("bad",nc.msg); render(true); return true; }
     S.s2.evidenceDone=true; invalidate("s2");
     setFb("good","x 核对成立。现在拼理由链，交代 y 的正负与两端。");
@@ -768,7 +779,7 @@ function pageAction(act,b,stage){
   return false; }
 
 
-const BUILD="geom4-20261228-r1";
+const BUILD="geom4-20261229-r2";
 const SANDBOX=/[?&]archive=sandbox(&|$)/.test(location.search);
 const KEY=SANDBOX?"geom4-v1-sandbox":"geom4-v1";
 const LOGKEY=SANDBOX?"geom4-test-log-v1-sandbox":"geom4-test-log-v1";
@@ -785,6 +796,10 @@ function invalidate(id){ dropDone(id); }
 function ansOk(stage,qid){ const ans=(S[stage].ans||{})[qid];
   return ans!=null&&shuffledOpts(qid)[ans]&&
     shuffledOpts(qid)[ans].orig===QUESTIONS[qid].correct; }
+/* 旧档迁移：近似值完成勾转待核验（historyDone），不清整节、不重置到期日。 */
+if(S.rt&&S.rt.d1Done&&!(valueJudge(S.rt.d1low,2)&&valueJudge(S.rt.d1high,12)&&
+    valueJudge(S.rt.d1cLow,0)&&valueJudge(S.rt.d1cMid,2)&&ansOk("rt","rtd1"))){
+  S.rt.d1Done=false; S.historyDone=S.historyDone||{}; S.historyDone.rt=true; }
 STAGES.forEach(st=>{ if(S.done[st.id]&&!validateDone(st.id)) dropDone(st.id); });
 (function(){ const firstReq=STAGES.find(st=>!st.optional&&!S.done[st.id]);
   const curIdx=STAGES.findIndex(st=>st.id===S.cur);
@@ -1006,12 +1021,16 @@ function bindDrag(){
   const end=()=>{ if(dragState){ dragState=null; save(); render(true); } };
   svg.addEventListener("pointerup",end);
   svg.addEventListener("pointercancel",end); }
+/* 不传 tol 即精确判分 1e-9；diff<=0.11 只决定「只是接近」措辞，不是放宽容差。 */
 function numCheck(fields,tol){
   for(const [v,target,label] of fields){
     const p=parseNum(v);
-    if(!p.ok) return {kind:"format",msg:label+" 的输入格式不对（可填小数或分数，如 2.5 或 5/2），这不是数学错误，改格式再交。"};
-    if(Math.abs(p.value-target)>(tol==null?0.11:tol)+1e-9)
-      return {kind:"math",msg:label+" 的数值还不对。回到图上重新估计或计算，再改这一格。"}; }
+    if(!p.ok) return {kind:"format",msg:label+" 的输入格式不对（可填小数、分数或根式，如 2.5、5/2 或 √2），这不是数学错误，改格式再交。"};
+    const diff=Math.abs(p.value-target);
+    if(diff>(tol==null?1e-9:tol)+1e-12)
+      return {kind:"math",msg:(tol==null&&diff<=0.11)?
+        label+" 只是接近，近似值不能当精确结论。算出精确值（分数或根式也可以）再改这一格。":
+        label+" 的数值还不对。回到图上重新估计或计算，再改这一格。"}; }
   return null; }
 function scheduleRt(){
   if(!S.exitDoneDate){ S.exitDoneDate=todayStr();

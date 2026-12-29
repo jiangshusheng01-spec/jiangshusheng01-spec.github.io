@@ -88,7 +88,7 @@
 <body>
 <div class="topbar">
   <span class="crumb" id="crumb" title="几何探究">几何探究 · <b>三个目的地，碰头位置应该选在哪里？</b></span>
-  <span class="sub" id="buildTag">构建 geoe02-20261228-r1</span><span class="spacer"></span>
+  <span class="sub" id="buildTag">构建 geoe02-20261229-r2</span><span class="spacer"></span>
   <button class="btn small hidden" data-act="toggle-test" id="testBtn">测试模式</button>
   <button class="btn small" data-act="toggle-notes" id="notesBtn">实验手记</button>
   <button class="btn small" data-act="export" id="exportBtn">导出记录</button>
@@ -205,22 +205,36 @@ function addDaysStr(baseStr,n){ const d=new Date(baseStr+"T12:00:00");
   return d.getFullYear()+"-"+p(d.getMonth()+1)+"-"+p(d.getDate()); }
 function sincereSubmit(parts){ return parts.every(x=>x!==null&&x!==undefined&&x!==""&&
   !(typeof x==="number"&&!isFinite(x))); }
-function parseNum(v){
+function parseNum(v){ /* 精确值解析：小数、分数、根式及加减组合，如 5/2、√3/3、2√5−1、3−1/√3、sqrt(3)；格式错不是数学错 */
   if(v===null||v===undefined) return {ok:false,error:"empty"};
-  const s=String(v).trim().replace(/−/g,"-").replace(/\s+/g,"");
+  const s=String(v).trim().replace(/−/g,"-").replace(/\s+/g,"").replace(/×/g,"*");
   if(s==="") return {ok:false,error:"empty"};
-  const parts=s.split("/");
-  if(parts.length>2) return {ok:false,error:"format"};
-  const numRe=/^-?(\d+\.?\d*|\.\d+)$/;
-  if(!numRe.test(parts[0])) return {ok:false,error:"format"};
-  if(parts.length===2){
-    if(parts[1]===""||!numRe.test(parts[1])) return {ok:false,error:"format"};
-    const den=Number(parts[1]);
-    if(den===0) return {ok:false,error:"zero-denominator"};
-    return {ok:true,value:Number(parts[0])/den}; }
-  return {ok:true,value:Number(parts[0])}; }
-function valueJudge(v,target,tol){ const p=parseNum(v);
-  return p.ok&&Math.abs(p.value-target)<=(tol==null?0.05:tol)+1e-9; }
+  let i=0, bad=false, zeroDen=false;
+  const peek=()=>s[i];
+  function expr(){ let x=term();
+    while(peek()==="+"||peek()==="-"){ const op=s[i++], y=term(); x=op==="+"?x+y:x-y; }
+    return x; }
+  function term(){ let x=factor();
+    for(;;){
+      if(peek()==="*"||peek()==="/"){ const op=s[i++], y=factor();
+        if(op==="/"){ if(y===0) zeroDen=true; x=x/y; } else x=x*y; }
+      else if((peek()!==undefined&&/[√(]/.test(peek()))||s.startsWith("sqrt",i)) x=x*factor();
+      else break; }
+    return x; }
+  function factor(){ if(peek()==="+"){ i++; return factor(); }
+    if(peek()==="-"){ i++; return -factor(); } return primary(); }
+  function primary(){
+    if(peek()==="√"){ i++; const x=primary(); if(x<0) bad=true; return Math.sqrt(x); }
+    if(s.startsWith("sqrt",i)){ i+=4; const x=primary(); if(x<0) bad=true; return Math.sqrt(x); }
+    if(peek()==="("){ i++; const x=expr(); if(peek()!==")") bad=true; else i++; return x; }
+    const m=/^(\d+\.?\d*|\.\d+)/.exec(s.slice(i));
+    if(!m){ bad=true; return NaN; } i+=m[0].length; return Number(m[0]); }
+  const value=expr();
+  if(zeroDen) return {ok:false,error:"zero-denominator"};
+  if(bad||i!==s.length||!isFinite(value)) return {ok:false,error:"format"};
+  return {ok:true,value:value}; }
+function valueJudge(v,target){ const p=parseNum(v); /* 精确填空统一 1e-9，与作图/存帧容差分离 */
+  return p.ok&&Math.abs(p.value-target)<=1e-9; }
 function proofJudgePartial(seq,correct,precedence){
   if(!Array.isArray(seq)||seq.length!==correct.length) return false;
   const pos={}; seq.forEach((x,i)=>pos[x]=i);
@@ -232,7 +246,7 @@ function hintGate(attemptsSinceHint,level,maxLevel){
   return {ok:true,level:level+1}; }
 /*CORE-END*/
 
-const BUILD="geoe02-20261228-r1";
+const BUILD="geoe02-20261229-r2";
 const KEYBASE="geoe02-v1", LOGBASE="geoe02-test-log-v1", USEDBASE="geoe02-test-used-v1";
 const EXPORTFILE="geoe02-record.json", EXPORT_NAME="__geoe02";
 const STAGES=[
@@ -278,7 +292,10 @@ const HINTS={
   exitB:["两种高度分别与临界值比较，再定 P 的位置。"],
   rt:["D+1 恰好临界时最优点退到哪里？D+7 用顶点候选反驳。"]
 };
+/* 旧档迁移（r2 精确判分）：已填近似值的完成勾转 ◐ 待核验，不清整节、延迟到期日不重置、存档键不变 */
 function validateMigration(){
+  if(S.rt.d1Done&&!(valueJudge(S.rt.d1sum,4/Math.sqrt(3))&&ansOk("rt","rtd1"))){
+    S.rt.d1Done=false; S.historyDone=S.historyDone||{}; S.historyDone.rt=true; }
   if(S.done.s1&&!(S.s1.guess&&framesDistinct(S.s1.frames))) dropDone("s1");
   if(S.done.s2&&!(evidenceJudge(S.s2.center,S.s2.dir,S.s2.evidence)&&
     proofJudgePartial(S.s2.proof,proofFragsFor(S.s2.center).correct,
@@ -286,15 +303,15 @@ function validateMigration(){
   if(S.done.s3&&!(S.s3.guess&&S.s3.frames.some(f=>f.kind==="interior")&&
     S.s3.frames.some(f=>f.kind==="vertex")&&ansOk("s3","s3class"))) dropDone("s3");
   if(S.done.s4&&!(S.s4.guess&&ansOk("s4","s4strict")&&ansOk("s4","s4collinear"))) dropDone("s4");
-  if(S.done.s5&&!(S.s5.route&&valueJudge(S.s5.val,equilSum(6),0.11)&&
+  if(S.done.s5&&!(S.s5.route&&valueJudge(S.s5.val,equilSum(6))&&
     ansOk("s5","s5angle"))) dropDone("s5");
-  if(S.done.s6&&!(valueJudge(S.s6.crit,1/Math.sqrt(3),0.11)&&
+  if(S.done.s6&&!(valueJudge(S.s6.crit,1/Math.sqrt(3))&&
     ansOk("s6","s6class"))) dropDone("s6");
-  if(S.done.exitA&&!(valueJudge(S.exitA.val,equilSum(6),0.11)&&
+  if(S.done.exitA&&!(valueJudge(S.exitA.val,equilSum(6))&&
     ansOk("exitA","exitAloc"))) dropDone("exitA");
-  if(S.done.exitB&&!(valueJudge(S.exitB.py1,1/Math.sqrt(3),0.11)&&
-    valueJudge(S.exitB.py2,0.5,0.11)&&ansOk("exitB","exitBcase"))) dropDone("exitB");
-  if(S.done.rt&&!(S.rt.d1Done&&valueJudge(S.rt.d1sum,4/Math.sqrt(3),0.11)&&
+  if(S.done.exitB&&!(valueJudge(S.exitB.py1,1/Math.sqrt(3))&&
+    valueJudge(S.exitB.py2,0.5)&&ansOk("exitB","exitBcase"))) dropDone("exitB");
+  if(S.done.rt&&!(S.rt.d1Done&&valueJudge(S.rt.d1sum,4/Math.sqrt(3))&&
     ansOk("rt","rtd1")&&ansOk("rt","rtd7"))) dropDone("rt");
 }
 function missing(id){
@@ -802,7 +819,9 @@ function hintHtml(id){
 function numInput(id,val,label){
   return '<div class="inrow"><span>'+label+'</span><input class="slot-num" id="'+id+
     '" inputmode="decimal" value="'+esc(val)+'">'+
-    '<button class="btn small" data-act="sign" data-target="'+id+'">±</button></div>'; }
+    '<button class="btn small" data-act="sign" data-target="'+id+'">±</button>'+
+    ["√","/","+","−"].map(sym=>'<button class="btn small" data-act="sym" data-target="'+id+
+      '" data-sym="'+sym+'" aria-label="插入 '+sym+'">'+sym+'</button>').join("")+'</div>'; }
 function slider(path,min,max,step,val,label){
   return "<h3>"+label+'</h3><input type="range" data-slider="'+path+'" min="'+min+
     '" max="'+max+'" step="'+step+'" value="'+val+'">'; }
@@ -936,19 +955,24 @@ function submitQuestions(stage,qids,onOk){
   if(wrong.length){ setFb("bad","判断尚未成立。回到图上逐问核对所指的对象，再改选——不直接给出正确选项。");
     render(true); return; }
   onOk(); }
-function numCheck(fields){
+function numCheck(fields){ /* 精确填空 1e-9；近似值点名，不当精确结论 */
   for(const [v,target,label] of fields){
     const p=parseNum(v);
-    if(!p.ok) return {kind:"format",msg:label+" 的输入格式不对（可填小数或分数，如 2.5 或 5/2），这不是数学错误，改格式再交。"};
-    if(Math.abs(p.value-target)>0.11+1e-9)
-      return {kind:"math",msg:label+" 的数值还不对。回到图上重新估计或计算，再改这一格。"}; }
+    if(!p.ok) return {kind:"format",msg:label+" 的输入格式不对（可填小数、分数或根式，如 5/2 或 √2），这不是数学错误，改格式再交。"};
+    if(Math.abs(p.value-target)>1e-9)
+      return {kind:"math",msg:Math.abs(p.value-target)<=0.11?
+        label+" 只是接近，近似值不能当精确结论。用分数或根式给出精确值，再改这一格。":
+        label+" 的数值还不对。回到图上重新估计或计算，再改这一格。"}; }
   return null; }
-function pairCheck(v1,v2,t1,t2,label){
+function pairCheck(v1,v2,t1,t2,label){ /* 精确填空 1e-9；近似值点名 */
   const p1=parseNum(v1), p2=parseNum(v2);
-  if(!p1.ok||!p2.ok) return {kind:"format",msg:label+" 的输入格式不对（可填小数或分数），这不是数学错误，改格式再交。"};
+  if(!p1.ok||!p2.ok) return {kind:"format",msg:label+" 的输入格式不对（可填小数、分数或根式，如 √2），这不是数学错误，改格式再交。"};
   const a=[p1.value,p2.value].sort((x,y)=>x-y), t=[t1,t2].sort((x,y)=>x-y);
-  if(Math.abs(a[0]-t[0])>0.11||Math.abs(a[1]-t[1])>0.11)
-    return {kind:"math",msg:label+" 的两个数值还不对（先后顺序可以换）。回到图上重新计算，再改。"};
+  const d=Math.max(Math.abs(a[0]-t[0]),Math.abs(a[1]-t[1]));
+  if(d>1e-9)
+    return {kind:"math",msg:d<=0.11?
+      label+" 只是接近，近似值不能当精确结论。用根式给出精确值，再改。":
+      label+" 的两个数值还不对（先后顺序可以换）。回到图上重新计算，再改。"};
   return null; }
 document.addEventListener("click",e=>{
   const b=e.target.closest("[data-act]"); if(!b) return;
@@ -1000,6 +1024,16 @@ document.addEventListener("click",e=>{
       harvest(); const m=INPUTMAP[b.dataset.target];
       if(m){ invalidate(m[0]); save(); }
       el.focus({preventScroll:true}); }
+    return; }
+  if(act==="sym"){ const el=document.getElementById(b.dataset.target);
+    if(el){ const sym=b.dataset.sym, st=el.selectionStart==null?el.value.length:el.selectionStart,
+        en=el.selectionEnd==null?st:el.selectionEnd;
+      el.value=el.value.slice(0,st)+sym+el.value.slice(en);
+      harvest(); const m=INPUTMAP[b.dataset.target];
+      if(m){ if(m[0]==="rt"&&m[1].indexOf("d1")===0) S.rt.d1Done=false;
+        invalidate(m[0]); save(); }
+      el.focus({preventScroll:true});
+      try{ el.setSelectionRange(st+sym.length,st+sym.length); }catch(e){} }
     return; }
   if(act==="opt"){ if(S[stage].ans[b.dataset.q]!==Number(b.dataset.i)){
       S[stage].ans[b.dataset.q]=Number(b.dataset.i); invalidate(stage);

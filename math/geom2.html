@@ -88,7 +88,7 @@
 <body>
 <div class="topbar">
   <span class="crumb" id="crumb" title="几何探究">几何探究 · <b>陌生图二</b></span>
-  <span class="sub" id="buildTag">构建 geom2-20261228-r1</span><span class="spacer"></span>
+  <span class="sub" id="buildTag">构建 geom2-20261229-r2</span><span class="spacer"></span>
   <button class="btn small hidden" data-act="toggle-test" id="testBtn">测试模式</button>
   <button class="btn small" data-act="toggle-notes" id="notesBtn">实验手记</button>
   <button class="btn small" data-act="export" id="exportBtn">导出记录</button>
@@ -243,28 +243,62 @@ function addDaysStr(baseStr,n){ const d=new Date(baseStr+"T12:00:00");
 function sincereSubmit(parts){ return parts.every(x=>x!==null&&x!==undefined&&x!==""&&
   !(typeof x==="number"&&!isFinite(x))); }
 function parseNum(v){
+  /* 精确写法解析：小数、分数、根式 sqrt(9)/4、√9/4 及四则括号等价式都接受；
+     本页精确目标均为有理数，根式只是等价写法通道。 */
   if(v===null||v===undefined) return {ok:false,error:"empty"};
-  const s=String(v).trim().replace(/−/g,"-").replace(/\s+/g,"");
-  if(s==="") return {ok:false,error:"empty"};
-  const parts=s.split("/");
-  if(parts.length>2) return {ok:false,error:"format"};
-  const numRe=/^-?(\d+\.?\d*|\.\d+)$/;
-  if(!numRe.test(parts[0])) return {ok:false,error:"format"};
-  if(parts.length===2){
-    if(parts[1]===""||!numRe.test(parts[1])) return {ok:false,error:"format"};
-    const den=Number(parts[1]);
-    if(den===0) return {ok:false,error:"zero-denominator"};
-    return {ok:true,value:Number(parts[0])/den}; }
-  return {ok:true,value:Number(parts[0])}; }
+  const str=String(v).trim().replace(/−/g,"-").replace(/√/g,"sqrt").replace(/\s+/g,"");
+  if(str==="") return {ok:false,error:"empty"};
+  if(!/^[0-9.+\-*/()^a-z]+$/.test(str)) return {ok:false,error:"format"};
+  let i=0, bad=false;
+  function peek(){ return str[i]; }
+  function expr(){ let x=term();
+    while(!bad&&(peek()==="+"||peek()==="-")){ const op=str[i++], y=term();
+      x=op==="+"?x+y:x-y; }
+    return x; }
+  function term(){ let x=factor();
+    while(!bad){ const c=peek();
+      if(c==="*"||c==="/"){ i++; const y=factor();
+        if(c==="/"){ if(y===0){ bad=true; return 0; } x=x/y; } else x=x*y; }
+      else if(c==="("||c==="s"||(c>="0"&&c<="9")) x=x*factor(); /* 隐乘 2sqrt(3)、2(3) */
+      else break; }
+    return x; }
+  function factor(){ let x=atom();
+    if(!bad&&peek()==="^"){ i++; const y=factor(); x=Math.pow(x,y); }
+    return x; }
+  function atom(){
+    if(peek()==="+"||peek()==="-"){ const op=str[i++]; const x=atom();
+      return op==="-"?-x:x; }
+    if(str.startsWith("sqrt",i)){ i+=4; let x;
+      if(peek()==="("){ i++; x=expr();
+        if(peek()!==")"){ bad=true; return 0; } i++; }
+      else x=atom(); /* √9 无括号写法 */
+      if(bad||x<0){ bad=true; return 0; }
+      return Math.sqrt(x); }
+    if(peek()==="("){ i++; const x=expr();
+      if(peek()!==")"){ bad=true; return 0; }
+      i++; return x; }
+    const m=/^(\d+\.?\d*|\.\d+)/.exec(str.slice(i));
+    if(!m){ bad=true; return 0; }
+    i+=m[0].length; return Number(m[0]); }
+  const value=expr();
+  if(bad||i!==str.length||!isFinite(value)) return {ok:false,error:"format"};
+  return {ok:true,value:value}; }
+/* 精确填空默认 1e-9，与作图/拖动容差分离。FRAME_RATIO_TOL 只用于帧比近似：
+   s3 填帧比时公式尚未建立、s4 填帧比正是发现公式的证据，两处学生只能由
+   两位小数读数算比，目标虽随所选 t 定、却无从精确算出，故保留近似容差；
+   其余填空（含已学公式的 D+7 帧比，t 在 0.05 网格上可算精确分数）一律精确。 */
+const FRAME_RATIO_TOL=0.11;
 function valueJudge(v,target,tol){ const p=parseNum(v);
-  return p.ok&&Math.abs(p.value-target)<=(tol==null?0.05:tol)+1e-9; }
+  return p.ok&&Math.abs(p.value-target)<=(tol==null?1e-9:tol); }
 function ratioJudge(a,b,ta,tb){
   const pa=parseNum(a), pb=parseNum(b);
   if(!pa.ok||!pb.ok) return {ok:false,reason:"format"};
   if(pa.value<=0||pb.value<=0) return {ok:false,reason:"nonpositive"};
   const got=pa.value/pb.value, want=ta/tb;
-  if(Math.abs(got-want)<=0.02*want+1e-9) return {ok:true,reason:"ok"};
-  if(Math.abs(got-1/want)<=0.02/want+1e-9) return {ok:false,reason:"reciprocal"};
+  if(Math.abs(got-want)<=1e-9) return {ok:true,reason:"ok"};
+  /* 以下 2% 只是错因近失提示带，不作通过判分 */
+  if(Math.abs(got-1/want)<=0.02/want) return {ok:false,reason:"reciprocal"};
+  if(Math.abs(got-want)<=0.02*want) return {ok:false,reason:"near"};
   return {ok:false,reason:"value"}; }
 function proofJudgePartial(seq,correct,precedence){
   if(!Array.isArray(seq)||seq.length!==correct.length) return false;
@@ -278,7 +312,7 @@ function hintGate(attemptsSinceHint,level,maxLevel){
 
 /*CORE-END*/
 
-const BUILD="geom2-20261228-r1";
+const BUILD="geom2-20261229-r2";
 const SANDBOX=/[?&]archive=sandbox(&|$)/.test(location.search);
 const KEY=SANDBOX?"geom2-v1-sandbox":"geom2-v1";
 const LOGKEY=SANDBOX?"geom2-test-log-v1-sandbox":"geom2-test-log-v1";
@@ -286,7 +320,7 @@ const USEDKEY=SANDBOX?"geom2-test-used-v1-sandbox":"geom2-test-used-v1";
 const EXPORT_FILE="geom2-record.json", EXPORT_NAME="__geom2";
 const CORE_EXPORTS={V,intersect,geom2Pts,ratioSolve,apPdOfT,bpPeOfT,routeJudge2,
   proofFrags2,QUESTIONS,shuffledOpts,correctPos,dateGate,addDaysStr,hintGate,
-  parseNum,sincereSubmit,valueJudge,ratioJudge,proofJudgePartial};
+  parseNum,sincereSubmit,valueJudge,ratioJudge,proofJudgePartial,FRAME_RATIO_TOL};
 const STAGES=[
  {id:"s1",name:"一 陌生图二",steps:["锁定首猜","换形状存两帧","填两个比并提交"]},
  {id:"s2",name:"二 自己决定下一笔",steps:["选工具画下证据","拼理由链","提交"]},
@@ -345,10 +379,10 @@ function doneOk(id){
     return !!(P&&proofJudgePartial(S.s2.proof,P.correct,P.precedence)); }
   if(id==="s3"){ const f=S.s3.frames;
     return !!(S.s3.guess&&f.length>=2&&Math.abs(f[0].t-f[1].t)>=0.25&&
-      valueJudge(S.s3.r1,apPdOfT(f[0].t),0.08)&&valueJudge(S.s3.r2,apPdOfT(f[1].t),0.08)&&
+      valueJudge(S.s3.r1,apPdOfT(f[0].t),FRAME_RATIO_TOL)&&valueJudge(S.s3.r2,apPdOfT(f[1].t),FRAME_RATIO_TOL)&&
       ansOk("s3","s3judge")); }
   if(id==="s4"){ const f=S.s4.frames[0];
-    return !!(f&&Math.abs(f.t-1/3)>=0.08&&valueJudge(S.s4.val,bpPeOfT(f.t),0.11)&&
+    return !!(f&&Math.abs(f.t-1/3)>=0.08&&valueJudge(S.s4.val,bpPeOfT(f.t),FRAME_RATIO_TOL)&&
       ansOk("s4","s4formulaBP")&&ansOk("s4","s4formulaAP")); }
   if(id==="s5") return !!(S.s5.frames.length>=3&&
     [0.2,0.5,0.8].every(t=>S.s5.frames.some(f=>Math.abs(f.t-t)<=0.06))&&
@@ -361,7 +395,7 @@ function doneOk(id){
     return !!(S.rt.d1Done&&ratioJudge(S.rt.apA,S.rt.apB,6,1).ok&&
       ratioJudge(S.rt.bpA,S.rt.bpB,3,4).ok&&ansOk("rt","rtd1judge")&&
       f.length>=2&&Math.abs(f[0].t-f[1].t)>=0.25&&
-      valueJudge(S.rt.r1,apPdOfT(f[0].t),0.08)&&valueJudge(S.rt.r2,apPdOfT(f[1].t),0.08)&&
+      valueJudge(S.rt.r1,apPdOfT(f[0].t))&&valueJudge(S.rt.r2,apPdOfT(f[1].t))&&
       ansOk("rt","rtd7judge")); }
   return false; }
 STAGES.forEach(st=>{ if(S.done[st.id]&&!doneOk(st.id)){
@@ -510,7 +544,7 @@ function panelHtml(id){
       else h+='<div class="readout">证据还没有同时用上两个分比，画齐后再拼理由。</div>'; }
     h+='<div class="inrow"><button class="btn primary" data-act="submit-s2">提交理由链</button></div>'; }
   if(id==="s3"){
-    h+='<div class="task"><p>删去 E 的分比 AE : EC = 1 : 2，只保留 BD : DC = 2 : 1。先判断信息是否还充足：锁定首猜，再把 E 放到两个明显不同的位置各保存一帧，自己造证据。</p></div>';
+    h+='<div class="task"><p>删去 E 的分比 AE : EC = 1 : 2，只保留 BD : DC = 2 : 1。先判断信息是否还充足：锁定首猜，再把 E 放到两个明显不同的位置各保存一帧，自己造证据。两帧的比由读数算出，近似值可以。</p></div>';
     h+=guessHtml("s3",{s3guess:"删去 E 的分比后，两个比还能确定吗？"});
     if(S.s3.guess) h+=slider("s3.t",0.1,0.9,0.05,S.s3.t,"E 的位置 AE / AC");
     h+=readoutHtml(id);
@@ -523,7 +557,7 @@ function panelHtml(id){
     h+=qHtml("s3","s3judge","探索后判断：信息是否充足？");
     h+='<div class="inrow"><button class="btn primary" data-act="submit-s3">提交判断</button></div>'; }
   if(id==="s4"){
-    h+='<div class="task"><p>删去分比后两个比定不下来，但规律没有消失。记 t = AE / AC，选一个与原来（t = 1/3）明显不同的位置保存一帧，找出比值随 t 变化的公式。</p></div>';
+    h+='<div class="task"><p>删去分比后两个比定不下来，但规律没有消失。记 t = AE / AC，选一个与原来（t = 1/3）明显不同的位置保存一帧，找出比值随 t 变化的公式。这一帧的比由读数算出，近似值可以。</p></div>';
     h+=slider("s4.t",0.1,0.9,0.05,S.s4.t,"E 的位置 t = AE / AC");
     h+=readoutHtml(id);
     h+='<div class="inrow"><button class="btn" data-act="frame-s4">保存当前一帧</button>'+
@@ -574,7 +608,7 @@ function panelHtml(id){
       h+=qHtml("rt","rtd1judge","先判断谁长谁短：");
     }else h+='<div class="readout">D+1 未到期（'+g1.reason+"），到期后再做。</div>";
     if(g7.open){
-      h+="<h3>D+7：删去 E 的分比。把 E 放到两个明显不同的位置各保存一帧，填出两帧的 AP / PD，再下结论。</h3>";
+      h+="<h3>D+7：删去 E 的分比。把 E 放到两个明显不同的位置各保存一帧，填出两帧 AP / PD 的精确值（分数也可以），再下结论。</h3>";
       h+=slider("rt.t",0.1,0.9,0.05,S.rt.t,"E 的位置 t = AE / AC");
       h+='<div class="inrow"><button class="btn" data-act="frame-rt">保存当前一帧</button>'+
          "<span>已存 "+S.rt.frames.length+" 帧</span></div>";
@@ -730,8 +764,8 @@ function handleAct(act,b,stage){
       setFb("bad","还差：两帧的比填完、判断选完，再提交。"); render(true); return true; }
     recordAttempt("s3",JSON.stringify([S.s3.r1,S.s3.r2]));
     const f=S.s3.frames;
-    const nc=numCheck([[S.s3.r1,apPdOfT(f[0].t),"第一帧 AP / PD"],
-      [S.s3.r2,apPdOfT(f[1].t),"第二帧 AP / PD"]]);
+    const nc=numCheck([[S.s3.r1,apPdOfT(f[0].t),"第一帧 AP / PD",FRAME_RATIO_TOL],
+      [S.s3.r2,apPdOfT(f[1].t),"第二帧 AP / PD",FRAME_RATIO_TOL]]);
     if(nc){ setFb("bad",nc.msg); render(true); return true; }
     if(!qCorrect("s3","s3judge")){
       setFb("bad","两帧的比对了，判断尚未成立。比较两帧的比是否相同，再改选。");
@@ -756,7 +790,7 @@ function handleAct(act,b,stage){
       setFb("bad","还差：比值填完、两个公式选完，再提交。"); render(true); return true; }
     recordAttempt("s4","val"+S.s4.val);
     const t=S.s4.frames[0].t;
-    const nc=numCheck([[S.s4.val,bpPeOfT(t),"BP / PE"]]);
+    const nc=numCheck([[S.s4.val,bpPeOfT(t),"BP / PE",FRAME_RATIO_TOL]]);
     if(nc){ setFb("bad",nc.msg); render(true); return true; }
     if(!(qCorrect("s4","s4formulaBP")&&qCorrect("s4","s4formulaAP"))){
       setFb("bad","比值对了，公式尚未成立。把 t = 1/3 代回原题检验你选的公式，再改选。");
@@ -1073,11 +1107,14 @@ function submitQuestions(stage,qids,onOk){
     render(true); return; }
   onOk(); }
 function numCheck(fields){
-  for(const [v,target,label] of fields){
+  /* 与 doneOk 同源：带 tol 的是帧比近似（s3/s4），不带的一律精确 1e-9 */
+  for(const [v,target,label,tol] of fields){
     const p=parseNum(v);
     if(!p.ok) return {kind:"format",msg:label+" 的输入格式不对（可填小数或分数，如 2.5 或 5/2），这不是数学错误，改格式再交。"};
-    if(Math.abs(p.value-target)>0.11+1e-9)
-      return {kind:"math",msg:label+" 的数值还不对。回到图上重新估计或计算，再改这一格。"}; }
+    if(Math.abs(p.value-target)>(tol==null?1e-9:tol))
+      return {kind:"math",msg:(tol==null&&Math.abs(p.value-target)<=FRAME_RATIO_TOL)?
+        label+" 只是接近，近似值不能当精确结论。算出精确值（分数也可以）再改这一格。":
+        label+" 的数值还不对。回到图上重新估计或计算，再改这一格。"}; }
   return null; }
 function ratioCheck(a,b,ta,tb,label){
   const j=ratioJudge(a,b,ta,tb);
@@ -1086,6 +1123,8 @@ function ratioCheck(a,b,ta,tb,label){
     return label+" 的比要填两个正数（等价比可以，如 6:8），这不是数学错误，改格式再交。";
   if(j.reason==="reciprocal")
     return label+" 的前后项写反了：先想清谁比谁，再改这一格。";
+  if(j.reason==="near")
+    return label+" 只是接近，近似值不能当精确结论。算出精确比（等价比可以）再改这一格。";
   return label+" 的比还不对。回到图上重新估计或计算，再改这一格。"; }
 document.addEventListener("click",e=>{
   const b=e.target.closest("[data-act]"); if(!b) return;

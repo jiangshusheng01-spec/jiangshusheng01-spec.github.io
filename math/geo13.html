@@ -88,7 +88,7 @@
 <body>
 <div class="topbar">
   <span class="crumb" id="crumb" title="几何探究">几何探究 · <b>最短路线为什么可能只走到边界？</b></span>
-  <span class="sub" id="buildTag">构建 geo13-20261228-r1</span><span class="spacer"></span>
+  <span class="sub" id="buildTag">构建 geo13-20261229-r2</span><span class="spacer"></span>
   <button class="btn small hidden" data-act="toggle-test" id="testBtn">测试模式</button>
   <button class="btn small" data-act="toggle-notes" id="notesBtn">实验手记</button>
   <button class="btn small" data-act="export" id="exportBtn">导出记录</button>
@@ -224,20 +224,18 @@ function sincereSubmit(parts){ return parts.every(x=>x!==null&&x!==undefined&&x!
   !(typeof x==="number"&&!isFinite(x))); }
 function parseNum(v){
   if(v===null||v===undefined) return {ok:false,error:"empty"};
-  const s=String(v).trim().replace(/−/g,"-").replace(/\s+/g,"");
-  if(s==="") return {ok:false,error:"empty"};
-  const parts=s.split("/");
-  if(parts.length>2) return {ok:false,error:"format"};
-  const numRe=/^-?(\d+\.?\d*|\.\d+)$/;
-  if(!numRe.test(parts[0])) return {ok:false,error:"format"};
-  if(parts.length===2){
-    if(parts[1]===""||!numRe.test(parts[1])) return {ok:false,error:"format"};
-    const den=Number(parts[1]);
-    if(den===0) return {ok:false,error:"zero-denominator"};
-    return {ok:true,value:Number(parts[0])/den}; }
-  return {ok:true,value:Number(parts[0])}; }
+  let t=String(v).trim().replace(/−/g,"-").replace(/\s+/g,"")
+    .replace(/sqrt\((\d+(?:\.\d+)?)\)/g,"√$1");
+  if(t==="") return {ok:false,error:"empty"};
+  if(!/^[0-9.+\-*/()√]+$/.test(t)) return {ok:false,error:"format"};
+  if(/√(?![0-9(])/.test(t)||/\.\./.test(t)) return {ok:false,error:"format"};
+  t=t.replace(/(\d|\))√/g,"$1*√").replace(/(\d|\))\(/g,"$1*(")
+     .replace(/√(\d+(?:\.\d+)?)/g,"Math.sqrt($1)").replace(/√/g,"Math.sqrt");
+  try{ const val=Function('"use strict";return ('+t+")")();
+    if(typeof val!=="number"||!isFinite(val)) return {ok:false,error:"format"};
+    return {ok:true,value:val}; }catch(e){ return {ok:false,error:"format"}; } }
 function valueJudge(v,target,tol){ const p=parseNum(v);
-  return p.ok&&Math.abs(p.value-target)<=(tol==null?0.05:tol)+1e-9; }
+  return p.ok&&Math.abs(p.value-target)<=(tol==null?1e-9:tol)+1e-12; }
 function proofJudgePartial(seq,correct,precedence){
   if(!Array.isArray(seq)||seq.length!==correct.length) return false;
   const pos={}; seq.forEach((x,i)=>pos[x]=i);
@@ -251,7 +249,7 @@ function hintGate(attemptsSinceHint,level,maxLevel){
 
 const STAGES=[
  {id:"s1",name:"一 无限制最短",steps:["锁定首猜","拖 P 存三帧","自己决定构造并画证据线","填最优点与最短长"]},
- {id:"s2",name:"二 限制路段",steps:["锁定首猜","在可行段内拖 P 存两帧","填端点值与下确界","提交判断"]},
+ {id:"s2",name:"二 限制路段",steps:["锁定首猜","闭段拖 P 存两帧","亲手改空心并逼近","P1P2 比较证明","填端点值与下确界提交"]},
  {id:"s3",name:"三 写下理由",steps:["自己选路线并画证据线","按顺序拼理由链","提交"]},
  {id:"s4",name:"四 改可行段右端",steps:["拖右端 c 存两帧","填临界 c","提交判断"]},
  {id:"s5",name:"五 造桥",steps:["锁定首猜","拖桥脚存三帧","自己决定构造并画证据线","填桥脚与最短总长"]},
@@ -284,7 +282,7 @@ function fresh(){ return {cur:"s1",test:false,notesOpen:false,done:{},historyDon
   hints:{},hintAttemptBase:{},attempts:{},attemptSigs:{},assisted:{},
   rtDue1:null,rtDue7:null,exitDoneDate:null,
   s1:{guess:null,guessDraft:{},ans:{},x:0,frames:[],route:null,sel:{},evidence:[],proof:[],vx:"",vlen:""},
-  s2:{guess:null,guessDraft:{},ans:{},x:0,frames:[],vend:"",vinf:""},
+  s2:{guess:null,guessDraft:{},ans:{},x:0,frames:[],vend:"",vinf:"",openEnd:false,openBuilt:false,approach:[],proof:[]},
   s3:{route:null,sel:{},evidence:[],proof:[],ans:{}},
   s4:{ans:{},c:1,frames:[],vcrit:""},
   s5:{guess:null,guessDraft:{},ans:{},x:1,frames:[],route:null,sel:{},evidence:[],proof:[],vx:"",vlen:""},
@@ -305,25 +303,36 @@ function s1FramesOk(){ const f=S.s1.frames;
   return f.length>=3&&framesSpread(f,"x",5)&&f.some(v=>v.x<=2)&&f.some(v=>v.x>=6); }
 function s5FramesOk(){ const f=S.s5.frames;
   return f.length>=3&&framesSpread(f,"x",4); }
+function s2ApproachOk(){ const a=S.s2.approach||[];
+  if(a.length<2) return false;
+  for(let i=1;i<a.length;i++) if(!(a[i].x>a[i-1].x&&a[i].x<2)) return false;
+  return a[a.length-1].x>=1.99; }
+const S2_PROOF={correct:["c1","c2","c3"],precedence:[["c1","c2"],["c2","c3"]],frags:[
+  {id:"c2",text:"取 P1、P2 都在交点左侧且 P2 在 P1 右侧，则 P2 落在 △A'P1B 内，于是 A'P2+P2B < A'P1+P1B"},
+  {id:"d1",text:"P1、P2 处两段分别相等，所以越靠右越短"},
+  {id:"c1",text:"反射 A 得 A'，对轴上任意 P 都有 PA = A'P"},
+  {id:"c3",text:"所以段上越靠右 PA+PB 越小：闭段最优在右端点；右端空心时只能无限接近端点值，取不到"},
+  {id:"d2",text:"只要读数一次比一次小，就证明了单调"}]};
+function s2ProofOk(){ return proofJudgePartial(S.s2.proof||[],S2_PROOF.correct,S2_PROOF.precedence); }
 function migrate(){
   if(S.done.s1&&!(S.s1.guess&&s1FramesOk()&&evidenceJudge(S.s1.route,S.s1.evidence)&&
-    valueJudge(S.s1.vx,13/4,0.11)&&valueJudge(S.s1.vlen,10,0.11))) dropDone("s1");
+    valueJudge(S.s1.vx,13/4,1e-9)&&valueJudge(S.s1.vlen,10,1e-9))) dropDone("s1");
   if(S.done.s2&&!(S.s2.guess&&framesSpread(S.s2.frames,"x",1)&&
-    valueJudge(S.s2.vend,Math.sqrt(10)+5*Math.sqrt(2),0.11)&&ansOk("s2","s2open"))) dropDone("s2");
+    valueJudge(S.s2.vend,Math.sqrt(10)+5*Math.sqrt(2),1e-9)&&valueJudge(S.s2.vinf,Math.sqrt(10)+5*Math.sqrt(2),1e-9)&&S.s2.openBuilt&&s2ApproachOk()&&s2ProofOk()&&ansOk("s2","s2why")&&ansOk("s2","s2open"))) dropDone("s2");
   if(S.done.s3&&!(S.s3.route&&evidenceJudge(S.s3.route,S.s3.evidence)&&
     proofJudgePartial(S.s3.proof,proofFragsFor(S.s3.route,S.s3.evidence).correct,
       proofFragsFor(S.s3.route,S.s3.evidence).precedence))) dropDone("s3");
   if(S.done.s4&&!(S.s4.frames.some(f=>f.c<3)&&S.s4.frames.some(f=>f.c>4)&&
-    valueJudge(S.s4.vcrit,13/4,0.11)&&ansOk("s4","s4crit"))) dropDone("s4");
+    valueJudge(S.s4.vcrit,13/4,1e-9)&&ansOk("s4","s4crit"))) dropDone("s4");
   if(S.done.s5&&!(S.s5.guess&&s5FramesOk()&&evidenceJudge(S.s5.route,S.s5.evidence)&&
-    valueJudge(S.s5.vx,16/5,0.11)&&valueJudge(S.s5.vlen,2+Math.sqrt(89),0.11))) dropDone("s5");
+    valueJudge(S.s5.vx,16/5,1e-9)&&valueJudge(S.s5.vlen,2+Math.sqrt(89),1e-9))) dropDone("s5");
   if(S.done.s6&&!(S.s6.guess&&S.s6.frames.length>=2&&evidenceJudge("double",S.s6.evidence)&&
-    valueJudge(S.s6.vx1,6/7,0.11)&&valueJudge(S.s6.vx2,30/7,0.11))) dropDone("s6");
+    valueJudge(S.s6.vx1,6/7,1e-9)&&valueJudge(S.s6.vx2,30/7,1e-9))) dropDone("s6");
   if(S.done.exitA&&!(evidenceJudge(S.exitA.route,S.exitA.evidence)&&
-    valueJudge(S.exitA.vx,3,0.11)&&valueJudge(S.exitA.vlen,Math.sqrt(17)+Math.sqrt(29),0.11))) dropDone("exitA");
-  if(S.done.exitB&&!(valueJudge(S.exitB.vx,13/4,0.11)&&ansOk("exitB","exitB"))) dropDone("exitB");
-  if(S.done.rt&&!(S.rt.d1Done&&valueJudge(S.rt.d1a,10,0.11)&&ansOk("rt","rtd1")&&
-    valueJudge(S.rt.p1,4,0.11)&&valueJudge(S.rt.p2,3+4*Math.sqrt(5),0.11)&&ansOk("rt","rtd7"))) dropDone("rt");
+    valueJudge(S.exitA.vx,3,1e-9)&&valueJudge(S.exitA.vlen,Math.sqrt(17)+Math.sqrt(29),1e-9))) dropDone("exitA");
+  if(S.done.exitB&&!(valueJudge(S.exitB.vx,13/4,1e-9)&&ansOk("exitB","exitB"))) dropDone("exitB");
+  if(S.done.rt&&!(S.rt.d1Done&&valueJudge(S.rt.d1a,10,1e-9)&&ansOk("rt","rtd1")&&
+    valueJudge(S.rt.p1,4,1e-9)&&valueJudge(S.rt.p2,3+4*Math.sqrt(5),1e-9)&&ansOk("rt","rtd7"))) dropDone("rt");
 }
 function missing(id){ const m=[];
   if(id==="s1"){ if(!S.s1.guess)m.push("先锁定首猜");
@@ -331,7 +340,10 @@ function missing(id){ const m=[];
     if(!evidenceJudge(S.s1.route,S.s1.evidence))m.push("自己决定构造并画下证据线");
     if(!S.done.s1)m.push("填最优点与最短长并提交"); }
   if(id==="s2"){ if(!S.s2.guess)m.push("先锁定首猜");
-    if(!framesSpread(S.s2.frames,"x",1))m.push("在可行段内拖 P 保存相距明显的两帧");
+    if(!framesSpread(S.s2.frames,"x",1))m.push("闭段内拖 P 保存相距明显的两帧");
+    if(!S.s2.openEnd)m.push("亲手把右端点改成空心");
+    if(!s2ApproachOk())m.push("开区间逼近：输入两个小于 2、越来越近的 x 保存逼近帧（最后一个距 2 不超过 0.01）");
+    if(!s2ProofOk())m.push("拼 P1、P2 比较证明");
     if(!S.done.s2)m.push("填端点值与下确界并提交判断"); }
   if(id==="s3"){ if(!S.s3.route)m.push("先选一条证明路线");
     else if(!evidenceJudge(S.s3.route,S.s3.evidence))m.push("按你选的路线画下证据线");
@@ -390,7 +402,7 @@ function svgHtml(id){
        pt([x,0],"P","var(--target)",id==="s1"&&!!S.s1.guess); }
   else if(id==="s2"){
     s+=line([0,0],[2,0],"stroke:var(--target);stroke-width:0.22");
-    s+=pt([0,0],"0","var(--target)",false)+pt([2,0],"2","var(--target)",false);
+    s+=pt([0,0],"0","var(--target)",false)+pt([2,0],S.s2.openEnd?"2（空心）":"2","var(--target)",false,S.s2.openEnd);
     s+=line(A13,[S.s2.x,0],"stroke:var(--orig);stroke-width:0.09");
     s+=line(B13,[S.s2.x,0],"stroke:var(--curve);stroke-width:0.09");
     s+=pt(A13,"A","var(--orig)",false)+pt(B13,"B","var(--curve)",false)+
@@ -450,11 +462,11 @@ function svgHtml(id){
 function readoutHtml(id){ let h="";
   if(id==="s1") h="P 的横坐标 x = "+S.s1.x.toFixed(1)+"，PA+PB = "+
     distSum(S.s1.x,A13,B13).toFixed(2)+"。自己拖、自己存帧比较，系统不标最短点。";
-  else if(id==="s2") h="可行段 0≤x≤2。当前 x = "+S.s2.x.toFixed(1)+"，PA+PB = "+
-    distSum(S.s2.x,A13,B13).toFixed(2)+"。";
+  else if(id==="s2") h="可行段 "+(S.s2.openEnd?"0≤x<2（右端空心，x=2 取不到）":"0≤x≤2（右端实心）")+
+    "。当前 x = "+S.s2.x.toFixed(3)+"，PA+PB = "+distSum(S.s2.x,A13,B13).toFixed(4)+"。";
   else if(id==="s3") h="紫色虚线是你画的证据线；换路线时旧证据与理由一并撤销。";
-  else if(id==="s4") h="可行段 0≤x≤c，当前 c = "+S.s4.c.toFixed(1)+
-    "。图中 P 是当前可行段上的最优点（位置由你拖 c 决定），PA+PB = "+
+  else if(id==="s4") h="可行段 0≤x≤c，当前 c = "+S.s4.c.toFixed(2)+
+    "。图中 P 是当前可行段上的最优点，PA+PB = "+
     distSum(segOpt(S.s4.c),A13,B13).toFixed(2)+"。";
   else if(id==="s5") h="桥脚横坐标 x = "+S.s5.x.toFixed(1)+"，全程 = "+
     bridgeTotal(S.s5.x,[0,-2],[8,5],2).toFixed(2)+"（含桥长）。";
@@ -473,19 +485,23 @@ function readoutHtml(id){ let h="";
 function framesHtml(stage,fmt){
   const f=S[stage].frames;
   return f.length?'<div class="readout">已存帧：'+f.map(fmt).join("、")+"</div>":""; }
+function candHtml(stage,label){
+  return '<div class="inrow"><span>'+label+'</span><input class="slot-num" id="cand-'+stage+
+    '" inputmode="decimal" placeholder="候选值">'+
+    '<button class="btn small" data-act="apply-cand" data-stage="'+stage+'">用这个值驱动画布</button></div>'; }
 function panelHtml(id){ let h="";
   if(id==="s1"){
     h+='<div class="task"><p>A=(1,3)、B=(7,5)。P 在 x 轴上，怎样选 P 使 PA+PB 最短？</p>'+
        "<p>先锁定首猜，再拖 P（或用滑杆）到明显不同的位置保存三帧，左右都要试；然后自己决定怎样构造、画下证据线。下一笔画在哪里，由你决定。</p></div>";
     h+=guessHtml("s1",{s1guess:"最优点大概在哪里？"});
-    if(S.s1.guess) h+=slider("s1.x",-2,10,0.1,S.s1.x,"P 的横坐标 x");
+    if(S.s1.guess){ h+=slider("s1.x",-2,10,0.01,S.s1.x,"P 的横坐标 x（精细步进）"); h+=candHtml("s1","或输入候选 x ="); }
     h+=readoutHtml(id);
     h+='<div class="inrow"><button class="btn" data-act="frame" data-stage="s1">保存当前一帧</button><span>已存 '+S.s1.frames.length+" 帧</span></div>";
     h+=framesHtml("s1",f=>"x="+f.x.toFixed(1));
     if(s1FramesOk()){
       h+="<h3>自己选反射对象（换对象会撤销旧证据线）</h3>";
-      h+=routeHtml("s1",[["reflA","反射 A"],["reflB","反射 B"]]);
-      if(S.s1.route) h+=evidenceHtml("s1",["A","B","A'","B'"]); }
+      h+=routeHtml("s1",[["reflA","反射 A"],["reflB","反射 B"],["direct","不反射，连 AB"],["perp","作垂线找最近"]]);
+      if(S.s1.route) h+=evidenceHtml("s1",(S.s1.route==="direct"||S.s1.route==="perp")?["A","B"]:["A","B","A'","B'"]); }
     h+=numInput("s1vx",S.s1.vx,"最优点横坐标 x =");
     h+=numInput("s1vlen",S.s1.vlen,"最短 PA+PB =");
     h+=qHtml("s1","s1judge","探索后判断：最短的理由是？");
@@ -494,10 +510,19 @@ function panelHtml(id){ let h="";
     h+='<div class="task"><p>把可走的路段限制为 0≤x≤2（闭段），再判断最优位置；然后把右端去掉，改成 0≤x&lt;2，重新判断。</p>'+
        "<p>先锁定首猜，再在可行段内拖 P 保存相距明显的两帧。</p></div>";
     h+=guessHtml("s2",{s2guess:"闭段 0≤x≤2 上，最优位置在哪里？"});
-    if(S.s2.guess) h+=slider("s2.x",0,2,0.1,S.s2.x,"P 的横坐标 x（可行段内）");
+    if(S.s2.guess){ h+=slider("s2.x",0,2,0.01,S.s2.x,"P 的横坐标 x（精细步进）");
+      h+=candHtml("s2","或输入候选 x ="); }
+    h+='<div class="inrow"><button class="btn" data-act="toggle-open" data-stage="s2">'+
+      (S.s2.openEnd?"右端现在是空心（点此改回实心）":"亲手把右端点改成空心")+"</button></div>";
     h+=readoutHtml(id);
     h+='<div class="inrow"><button class="btn" data-act="frame" data-stage="s2">保存当前一帧</button><span>已存 '+S.s2.frames.length+" 帧</span></div>";
-    h+=framesHtml("s2",f=>"x="+f.x.toFixed(1));
+    h+=framesHtml("s2",f=>"x="+f.x.toFixed(2));
+    if((S.s2.approach||[]).length) h+='<div class="readout">逼近帧（空心端左侧）：'+
+      S.s2.approach.map(f=>"x="+f.x+"，和="+distSum(f.x,A13,B13).toFixed(4)).join("、")+"</div>";
+    h+="<h3>P1、P2 比较证明：点选 3 个片段按顺序排列（再点取消）</h3>";
+    S2_PROOF.frags.forEach(f=>{ const i=(S.s2.proof||[]).indexOf(f.id);
+      h+='<button class="opt'+(i>=0?" sel":"")+'" data-act="s2proof" data-stage="s2" data-val="'+f.id+'">'+
+        (i>=0?("第 "+(i+1)+" 步："):"")+f.text+"</button>"; });
     h+=numInput("s2vend",S.s2.vend,"闭段最优值 PA+PB =");
     h+=numInput("s2vinf",S.s2.vinf,"右端开时下确界 =");
     h+=qHtml("s2","s2why","为什么最优落在端点？");
@@ -505,17 +530,17 @@ function panelHtml(id){ let h="";
     h+='<div class="inrow"><button class="btn primary" data-act="submit-s2">提交判断</button></div>'; }
   if(id==="s3"){
     h+='<div class="task"><p>把理由写完整：无限制时为什么交点最优，限制段够不到交点时为什么端点最优，右端开时为什么取不到。路线由你选。</p></div>';
-    h+=routeHtml("s3",[["reflA","反射 A"],["reflB","反射 B"]]);
+    h+=routeHtml("s3",[["reflA","反射 A"],["reflB","反射 B"],["direct","不反射，连 AB"],["perp","作垂线找最近"]]);
     h+=readoutHtml(id);
-    if(S.s3.route){ h+=evidenceHtml("s3",["A","B","A'","B'"]); h+=proofHtml("s3"); }
+    if(S.s3.route){ h+=evidenceHtml("s3",(S.s3.route==="direct"||S.s3.route==="perp")?["A","B"]:["A","B","A'","B'"]); h+=proofHtml("s3"); }
     h+='<div class="inrow"><button class="btn primary" data-act="submit-s3">提交理由链</button></div>'; }
   if(id==="s4"){
     h+='<div class="task"><p>去掉固定右端：可行段改成 0≤x≤c，c 可以变。拖 c，观察最优点怎样移动，找出最优点停止移动的临界 c。</p>'+
        "<p>把 c 拖小保存一帧、拖大保存一帧，自己选位置。</p></div>";
-    h+=slider("s4.c",0.5,8,0.1,S.s4.c,"可行段右端 c");
+    h+=slider("s4.c",0.5,8,0.01,S.s4.c,"可行段右端 c（精细步进，不自动吸附）"); h+=candHtml("s4","或输入候选 c =");
     h+=readoutHtml(id);
     h+='<div class="inrow"><button class="btn" data-act="frame" data-stage="s4">保存当前 c 一帧</button><span>已存 '+S.s4.frames.length+" 帧</span></div>";
-    h+=framesHtml("s4",f=>"c="+f.c.toFixed(1));
+    h+=framesHtml("s4",f=>"c="+f.c.toFixed(2));
     h+=numInput("s4vcrit",S.s4.vcrit,"临界 c =");
     h+=qHtml("s4","s4left","c 还没到临界时，最优在哪里？");
     h+=qHtml("s4","s4crit","c 继续增大后？");
@@ -530,8 +555,8 @@ function panelHtml(id){ let h="";
     h+=framesHtml("s5",f=>"x="+f.x.toFixed(1));
     if(s5FramesOk()){
       h+="<h3>自己选平移对象（换对象会撤销旧证据线）</h3>";
-      h+=routeHtml("s5",[["shiftB","平移 B"],["shiftA","平移 A"]]);
-      if(S.s5.route) h+=evidenceHtml("s5",["A","B","A1","B1"]); }
+      h+=routeHtml("s5",[["shiftB","平移 B"],["shiftA","平移 A"],["direct","不平移，连 AB"]]);
+      if(S.s5.route) h+=evidenceHtml("s5",S.s5.route==="direct"?["A","B"]:["A","B","A1","B1"]); }
     h+=numInput("s5vx",S.s5.vx,"桥脚横坐标 x =");
     h+=numInput("s5vlen",S.s5.vlen,"最短全程（含桥）=");
     h+=qHtml("s5","s5const","造桥题的关键是？");
@@ -549,7 +574,7 @@ function panelHtml(id){ let h="";
     h+=framesHtml("s6",f=>"("+f.x1.toFixed(1)+","+f.x2.toFixed(1)+")");
     if(S.s6.frames.length>=2){
       h+="<h3>展开路线</h3>";
-      h+=routeHtml("s6",[["double","两个端点各反射一次"]]);
+      h+=routeHtml("s6",[["double","两个端点各反射一次"],["onlyA","只反射 A"]]);
       if(S.s6.route) h+=evidenceHtml("s6",["A","B","A'","B'"]); }
     h+=numInput("s6vx1",S.s6.vx1,"第一个落点横坐标 =");
     h+=numInput("s6vx2",S.s6.vx2,"第二个落点横坐标 =");
@@ -558,9 +583,9 @@ function panelHtml(id){ let h="";
     h+='<div class="inrow"><button class="btn primary" data-act="submit-s6">提交判断</button></div>'; }
   if(id==="exitA"){
     h+='<div class="task"><p>出口 A：A=(2,4)、B=(8,2)，P 在闭段 0≤x≤3 上。独立选一条镜像路线，标出实际可行最优点，求最短长。</p></div>';
-    h+=routeHtml("exitA",[["reflA","反射 A"],["reflB","反射 B"]]);
+    h+=routeHtml("exitA",[["reflA","反射 A"],["reflB","反射 B"],["direct","不反射，连 AB"]]);
     h+=readoutHtml(id);
-    if(S.exitA.route) h+=evidenceHtml("exitA",["A","B","A'","B'"]);
+    if(S.exitA.route) h+=evidenceHtml("exitA",S.exitA.route==="direct"?["A","B"]:["A","B","A'","B'"]);
     h+=numInput("exitAvx",S.exitA.vx,"可行最优点横坐标 x =");
     h+=numInput("exitAvlen",S.exitA.vlen,"最短 PA+PB =");
     h+=qHtml("exitA","exitAjudge","最优位置在哪里？");
@@ -609,9 +634,9 @@ function sliderLocked(path){
   if(GUESS_QS[st]&&!S[st].guess) return true;
   return false; }
 function dragTargets(){ const t=[];
-  if(S.cur==="s1"&&S.s1.guess) t.push({path:"s1.x",pt:[S.s1.x,0],min:-2,max:10,step:0.1,axis:"x"});
-  if(S.cur==="s2"&&S.s2.guess) t.push({path:"s2.x",pt:[S.s2.x,0],min:0,max:2,step:0.1,axis:"x"});
-  if(S.cur==="s4") t.push({path:"s4.c",pt:[S.s4.c,0],min:0.5,max:8,step:0.1,axis:"x"});
+  if(S.cur==="s1"&&S.s1.guess) t.push({path:"s1.x",pt:[S.s1.x,0],min:-2,max:10,step:0.01,axis:"x"});
+  if(S.cur==="s2"&&S.s2.guess) t.push({path:"s2.x",pt:[S.s2.x,0],min:0,max:2,step:0.01,axis:"x"});
+  if(S.cur==="s4") t.push({path:"s4.c",pt:[S.s4.c,0],min:0.5,max:8,step:0.01,axis:"x"});
   if(S.cur==="s5"&&S.s5.guess) t.push({path:"s5.x",pt:[S.s5.x,0],min:0,max:8,step:0.1,axis:"x"});
   if(S.cur==="s6"&&S.s6.guess){
     t.push({path:"s6.x1",pt:[S.s6.x1,0],min:-1,max:7,step:0.1,axis:"x"});
@@ -626,8 +651,24 @@ function pageAction(act,b){
   if(act==="frame"){
     if(GUESS_QS[stage]&&!S[stage].guess){
       setFb("bad","还差：先锁定首猜，再保存帧。"); render(true); return; }
-    invalidate(stage);
     const f=stage==="s4"?{c:S.s4.c}:stage==="s6"?{x1:S.s6.x1,x2:S.s6.x2}:{x:S[stage].x};
+    if(stage==="s2"&&S.s2.openEnd){
+      if(!(f.x<2)){ setFb("bad","空心端 x=2 取不到：逼近帧必须取 x<2 的位置。"); render(true); return; }
+      const ap=S.s2.approach||(S.s2.approach=[]);
+      if(ap.length&&!(f.x>ap[ap.length-1].x)){
+        setFb("bad","逼近帧要一次比一次更靠近空心端：这个 x 没有比上一帧更近，不算新的逼近证据。");
+        render(true); return; }
+      invalidate(stage); ap.push(f);
+      recordAttempt(stage,"approach"+f.x);
+      setFb("good","已保存逼近帧 x="+f.x+"，PA+PB="+distSum(f.x,A13,B13).toFixed(4)+
+        "，仍大于端点值。"+(s2ApproachOk()?"逼近证据已齐。":"再取一个更靠近 2 的 x。"));
+      save(); render(true); return; }
+    const dup=(S[stage].frames||[]).some(g=>stage==="s6"?
+      Math.abs(g.x1-f.x1)<0.05&&Math.abs(g.x2-f.x2)<0.05:
+      Math.abs((g.c!=null?g.c:g.x)-(f.c!=null?f.c:f.x))<0.05);
+    if(dup){ setFb("bad","这个位置和已存帧几乎重合，重复帧不算新的独立证据。换一个明显不同的位置再存。");
+      render(true); return; }
+    invalidate(stage);
     S[stage].frames.push(f);
     recordAttempt(stage,"frame"+JSON.stringify(f));
     setFb("good","已保存一帧。"+(missing(stage).length?"还差："+missing(stage).join("；")+"。":"证据已齐，可以提交。"));
@@ -640,7 +681,7 @@ function pageAction(act,b){
       [7,"x=7 是 B 的垂足：离 B 最近不等于两段和最短。"]]);
     if(nm){ recordAttempt("s1","vx"+S.s1.vx); setFb("bad",nm+"回到你画的证据线，看交点在哪里。");
       render(true); return; }
-    if(!checkSubmit("s1",[[S.s1.vx,13/4,"最优点横坐标"],[S.s1.vlen,10,"最短长"]],["s1judge"])) return;
+    if(!checkSubmit("s1",[[S.s1.vx,13/4,"最优点横坐标"],[S.s1.vlen,10,"最短长",1]],["s1judge"])) return;
     S.done.s1=true;
     setFb("good","成立：反射后拉直，交点 x=13/4 处 PA+PB 最短为 10；最优点处两段并不相等。下一步把路段限制住。");
     save(); render(true); return; }
@@ -649,8 +690,13 @@ function pageAction(act,b){
     if(miss.length){ setFb("bad","还差："+miss.join("；")+"。"); render(true); return; }
     const nm=nearMiss("s2",S.s2.vend,[[10,"10 是无限制最短长，但那个点不在可行段里，取不到。"]]);
     if(nm){ recordAttempt("s2","vend"+S.s2.vend); setFb("bad",nm); render(true); return; }
+    const pv=parseNum(S.s2.vend), pi=parseNum(S.s2.vinf);
+    if(pv.ok&&pi.ok&&Math.abs(pv.value-pi.value)>1e-9){
+      recordAttempt("s2","contra"+S.s2.vend+"/"+S.s2.vinf);
+      setFb("bad","闭、开两个答案互相矛盾：右端改空心不改变能无限接近的那个值，闭段最优值与开段下确界应当相等。改一致再交。");
+      render(true); return; }
     const v=Math.sqrt(10)+5*Math.sqrt(2);
-    if(!checkSubmit("s2",[[S.s2.vend,v,"闭段最优值"],[S.s2.vinf,v,"右端开时下确界"]],
+    if(!checkSubmit("s2",[[S.s2.vend,v,"闭段最优值",1],[S.s2.vinf,v,"右端开时下确界",1]],
         ["s2why","s2open"])) return;
     S.done.s2=true;
     setFb("good","成立：闭段最优在右端点 x=2，值 √10+5√2；右端开后下确界相同但取不到，没有最小值——空心端不能当实点。");
@@ -682,7 +728,7 @@ function pageAction(act,b){
     const nm=nearMiss("s5",S.s5.vx,[[4,"x=4 是中间位置：桥脚不在正中间。"]]);
     if(nm){ recordAttempt("s5","vx"+S.s5.vx); setFb("bad",nm+"回到你画的证据线，看交点在哪里。");
       render(true); return; }
-    if(!checkSubmit("s5",[[S.s5.vx,16/5,"桥脚横坐标"],[S.s5.vlen,2+Math.sqrt(89),"最短全程"]],
+    if(!checkSubmit("s5",[[S.s5.vx,16/5,"桥脚横坐标"],[S.s5.vlen,2+Math.sqrt(89),"最短全程",1]],
         ["s5const","s5limit"])) return;
     S.done.s5=true;
     setFb("good","成立：桥长恒定，平移一端后拉直，桥脚 x=16/5，最短全程 2+√89；岸段受限时最优被推到端点。");
@@ -691,7 +737,7 @@ function pageAction(act,b){
     const miss=missing("s6").filter(x=>x.indexOf("填两落点")<0);
     if(miss.length){ setFb("bad","还差："+miss.join("；")+"。"); render(true); return; }
     if(!checkSubmit("s6",[[S.s6.vx1,6/7,"第一个落点"],[S.s6.vx2,30/7,"第二个落点"],
-        [S.s6.vlen,Math.sqrt(85),"最短全长"]],["s6judge"])) return;
+        [S.s6.vlen,Math.sqrt(85),"最短全长",1]],["s6judge"])) return;
     S.done.s6=true;
     setFb("good","成立：两像点连线依次交 y=0、y=4 于 x=6/7、30/7，全长 √85，落点次序不能交换。");
     save(); render(true); return; }
@@ -702,14 +748,14 @@ function pageAction(act,b){
     const nm=nearMiss("exitA",S.exitA.vx,[[6,"x=6 是无限制交点，但不在可行段 0≤x≤3 里。"],
       [5,"x=5 是横坐标中点，也不在可行段里。"]]);
     if(nm){ recordAttempt("exitA","vx"+S.exitA.vx); setFb("bad",nm); render(true); return; }
-    if(!checkSubmit("exitA",[[S.exitA.vx,3,"可行最优点"],[S.exitA.vlen,Math.sqrt(17)+Math.sqrt(29),"最短长"]],
+    if(!checkSubmit("exitA",[[S.exitA.vx,3,"可行最优点"],[S.exitA.vlen,Math.sqrt(17)+Math.sqrt(29),"最短长",1]],
         ["exitAjudge"])) return;
     S.done.exitA=true;
     setFb("good","出口 A 通过：无限制交点在段外，可行最优在右端点 x=3，最短 √17+√29。");
     save(); render(true); return; }
   if(act==="submit-exitB"){
     if(S.test){ setFb("info","测试模式：正式出口题面已遮蔽，不计正式。"); render(true); return; }
-    if(!checkSubmit("exitB",[[S.exitB.vx,13/4,"最优点"],[S.exitB.vlen,10,"最短长"]],["exitB"])) return;
+    if(!checkSubmit("exitB",[[S.exitB.vx,13/4,"最优点"],[S.exitB.vlen,10,"最短长",1]],["exitB"])) return;
     S.done.exitB=true;
     if(!S.exitDoneDate){ S.exitDoneDate=todayStr();
       S.rtDue1=addDaysStr(S.exitDoneDate,1); S.rtDue7=addDaysStr(S.exitDoneDate,7); }
@@ -726,8 +772,8 @@ function pageAction(act,b){
         "延迟复测未到期，不能提前提交：D+1 "+(S.rtDue1||"未排定")+"，D+7 "+(S.rtDue7||"未排定")+"。");
       render(true); return; }
     const fields=[],qids=[];
-    if(canD1){ fields.push([S.rt.d1a,10,"下确界"]); qids.push("rtd1"); }
-    if(canD7){ fields.push([S.rt.p1,4,"桥脚横坐标"],[S.rt.p2,3+4*Math.sqrt(5),"最短全程"]);
+    if(canD1){ fields.push([S.rt.d1a,10,"下确界",1]); qids.push("rtd1"); }
+    if(canD7){ fields.push([S.rt.p1,4,"桥脚横坐标"],[S.rt.p2,3+4*Math.sqrt(5),"最短全程",1]);
       qids.push("rtd7"); }
     if(!checkSubmit("rt",fields,qids)) return;
     if(canD1) S.rt.d1Done=true;
@@ -740,7 +786,7 @@ const CORE_API={V,distSum,reflectX,crossX,optX,segOpt,bridgeOpt,bridgeTotal,doub
   evidenceJudge,proofFragsFor,QUESTIONS,shuffledOpts,correctPos,dateGate,addDaysStr,
   hintGate,parseNum,sincereSubmit,valueJudge,proofJudgePartial,vbFor};
 
-const BUILD="geo13-20261228-r1";
+const BUILD="geo13-20261229-r2";
 const SANDBOX=/[?&]archive=sandbox(&|$)/.test(location.search);
 const KEY=SANDBOX?"geo13-v1-sandbox":"geo13-v1";
 const LOGKEY=SANDBOX?"geo13-v1-test-log-sandbox":"geo13-v1-test-log";
@@ -772,6 +818,7 @@ function esc(s){ return String(s).replace(/&/g,"&amp;").replace(/</g,"&lt;").rep
 function todayStr(){ const d=new Date(),p=x=>String(x).padStart(2,"0");
   return d.getFullYear()+"-"+p(d.getMonth()+1)+"-"+p(d.getDate()); }
 function setFb(kind,text){ feedback={kind,text}; }
+function clearFb(){ feedback=null; const el=document.getElementById("fb"); if(el) el.remove(); }
 function recordAttempt(stage,sig){
   if(S.attemptSigs[stage]!==sig){ S.attemptSigs[stage]=sig;
     S.attempts[stage]=(S.attempts[stage]||0)+1; } }
@@ -836,7 +883,8 @@ function hintHtml(id){
 function numInput(id,val,label){
   return '<div class="inrow"><span>'+label+'</span><input class="slot-num" id="'+id+
     '" inputmode="decimal" value="'+esc(val)+'">'+
-    '<button class="btn small" data-act="sign" data-target="'+id+'">±</button></div>'; }
+    '<button class="btn small" data-act="sign" data-target="'+id+'">±</button>'+
+    '<button class="btn small" data-act="sqrtkey" data-target="'+id+'">√</button></div>'; }
 function slider(path,min,max,step,val,label){
   return "<h3>"+label+'</h3><input type="range" data-slider="'+path+'" min="'+min+
     '" max="'+max+'" step="'+step+'" value="'+val+'">'; }
@@ -858,7 +906,7 @@ function evidenceHtml(stage,opts){
 function proofHtml(stage){
   const st=S[stage];
   if(!st.route||!evidenceJudge(st.route,st.evidence))
-    return '<div class="readout">证据线还没有围出可用的图形，画齐后再拼理由。</div>';
+    return '<div class="readout">当前路线/证据线还围不出可用的图形，理由链拼不出来。可以继续画，或换一条路线重画。</div>';
   const P=proofFragsFor(st.route,st.evidence), seq=st.proof||[];
   let h="<h3>理由拼句：点选 4 个片段，按证明顺序排列（再点一次可取消）</h3>";
   P.frags.forEach(f=>{ const i=seq.indexOf(f.id);
@@ -901,11 +949,11 @@ function panelShell(id,body){
   if(S.test&&stg&&stg.exit){
     h+='<div class="task"><p><b>测试模式：独立命名空间。</b>正式出口与延迟复测的题面已遮蔽，'+
        '不能预看、不能练题，也不计正式成绩；测试作答只记入测试日志，与正式档隔离，退出后恢复正式记录。</p></div>';
-    if(feedback) h+='<div class="feedback show '+feedback.kind+'">'+feedback.text+"</div>";
+    if(feedback) h+='<div class="feedback show '+feedback.kind+'" id="fb">'+feedback.text+"</div>";
     return h; }
   h+=body;
   h+=hintHtml(id);
-  if(feedback) h+='<div class="feedback show '+feedback.kind+'">'+feedback.text+"</div>";
+  if(feedback) h+='<div class="feedback show '+feedback.kind+'" id="fb">'+feedback.text+"</div>";
   return h; }
 function notesHtml(){
   const lines=[];
@@ -950,7 +998,7 @@ function render(keepScroll){
 function bindInputs(){
   Object.keys(INPUTMAP).forEach(id=>{ const el=document.getElementById(id);
     if(!el) return;
-    el.addEventListener("input",()=>{ harvest();
+    el.addEventListener("input",()=>{ clearFb(); harvest();
       const st=INPUTMAP[id][0];
       if(st==="rt"&&(id==="rtd1a"||id==="rtd1b")) S.rt.d1Done=false;
       invalidate(st); save();
@@ -961,7 +1009,7 @@ function setPath(path,val){ const p=path.split("."); S[p[0]][p[1]]=val; }
 function getPath(path){ const p=path.split("."); return S[p[0]][p[1]]; }
 function bindSliders(){
   document.querySelectorAll("[data-slider]").forEach(sl=>{
-    sl.addEventListener("input",()=>{ /* 拖滑杆只刷图，松手刷面板 */
+    sl.addEventListener("input",()=>{ clearFb(); /* 拖滑杆只刷图，松手刷面板 */
       if(sliderLocked(sl.dataset.slider)){ render(true); return; }
       setPath(sl.dataset.slider,Number(sl.value));
       invalidate(sl.dataset.slider.split(".")[0]);
@@ -988,7 +1036,7 @@ function bindDrag(){
   });
   svg.addEventListener("pointermove",e=>{
     if(!dragState) return;
-    const p=svgPoint(e), t=dragState;
+    clearFb(); const p=svgPoint(e), t=dragState;
     let v=t.axis==="y"?p[1]:p[0];
     if(t.kind==="angle"){ v=Math.atan2(p[1]-t.center[1],p[0]-t.center[0])*180/Math.PI;
       if(v<0)v+=360; }
@@ -1002,11 +1050,13 @@ function bindDrag(){
   svg.addEventListener("pointerup",end);
   svg.addEventListener("pointercancel",end); }
 function numCheck(fields){
-  for(const [v,target,label] of fields){
+  for(const [v,target,label,isLen] of fields){
     const p=parseNum(v);
-    if(!p.ok) return {kind:"format",msg:label+" 的输入格式不对（可填小数或分数，如 2.5 或 5/2），这不是数学错误，改格式再交。"};
-    if(Math.abs(p.value-target)>0.11+1e-9)
-      return {kind:"math",msg:label+" 的数值还不对。回到图上重新估计或计算，再改这一格。"}; }
+    if(!p.ok) return {kind:"format",msg:label+" 的输入格式不对（可填小数、分数或根式），这不是数学错误，改格式再交。"};
+    if(Math.abs(p.value-target)>1e-9){
+      if(isLen&&p.value<target-1e-9)
+        return {kind:"math",msg:label+" 低于理论下界，不可能取到——精确值须与下界相等，近似小数不算。改这一格。"};
+      return {kind:"math",msg:label+" 的精确值还不对（近似小数不算）。回到图上计算精确形式，再改这一格。"}; } }
   return null; }
 function checkSubmit(stage,fields,qids){
   const parts=fields.map(f=>f[0]===""?null:f[0]).concat(qids.map(q=>S[stage].ans[q]));
@@ -1064,7 +1114,7 @@ document.addEventListener("click",e=>{
     else{ testLog("exit-test"); S=JSON.parse(snapshot); snapshot=null;
       setFb("info","已退出测试模式，正式记录已恢复，正式延迟门控不变。"); }
     render(true); return; }
-  if(act==="sign"){ const el=document.getElementById(b.dataset.target);
+  if(act==="sign"){ clearFb(); const el=document.getElementById(b.dataset.target);
     if(el){ const v=el.value.trim();
       el.value=v.startsWith("-")||v.startsWith("−")?v.slice(1):("-"+v);
       harvest(); const m=INPUTMAP[b.dataset.target];
@@ -1095,7 +1145,11 @@ document.addEventListener("click",e=>{
     invalidate(stage); S[stage].proof=[];
     S[stage].evidence.push({from:f,to:t});
     recordAttempt(stage,"evidence"+f+t);
-    setFb("info","已画下 "+f+t+"。"+(evidenceJudge(S[stage].route,S[stage].evidence)?
+    const wrongRoute={direct:"这条线不经过 P，拉不直 PA+PB——走错了可以换路线，旧证据会撤销。",
+      perp:"垂足只让一段最短，另一段随之变长，证明不了两段和最短——可以换路线。",
+      onlyA:"只展开一端，另一段还折着——可以换路线。"}[S[stage].route];
+    setFb(wrongRoute?"bad":"info","已画下 "+f+t+"。"+(wrongRoute?wrongRoute:
+      evidenceJudge(S[stage].route,S[stage].evidence)?
       "证据齐了，现在拼理由链。":"还围不出可用的图形，继续画或清除重画。"));
     save(); render(true); return; }
   if(act==="clear-evidence"){ invalidate(stage);
@@ -1113,6 +1167,36 @@ document.addEventListener("click",e=>{
     if(!gate.ok){ setFb("info",gate.reason+"。"); render(true); return; }
     S.hints[id]=gate.level; S.hintAttemptBase[id]=S.attempts[id]||0;
     S.assisted[id]=true; save(); render(true); return; }
+  if(act==="toggle-open"){ invalidate("s2");
+    S.s2.openEnd=!S.s2.openEnd;
+    if(S.s2.openEnd){ S.s2.openBuilt=true;
+      setFb("info","右端已改成空心：x=2 取不到。现在输入小于 2、越来越近的候选 x，保存逼近帧。"); }
+    else setFb("info","右端已改回实心。提交前须保持空心，并留有逼近证据。");
+    recordAttempt("s2","open"+S.s2.openEnd);
+    save(); render(true); return; }
+  if(act==="s2proof"){ invalidate("s2"); const seq=S.s2.proof||(S.s2.proof=[]), v=b.dataset.val;
+    const i=seq.indexOf(v); if(i>=0) seq.splice(i,1); else if(seq.length<3) seq.push(v);
+    save(); render(true); return; }
+  if(act==="apply-cand"){
+    const el=document.getElementById("cand-"+stage);
+    const pv=parseNum(el?el.value:"");
+    if(!pv.ok){ setFb("bad","候选值格式不对（可填小数或分数），这不是数学错误。"); render(true); return; }
+    const lim={s1:[-2,10,"x"],s2:[0,2,"x"],s4:[0.5,8,"c"]}[stage];
+    if(!lim||pv.value<lim[0]||pv.value>lim[1]){
+      setFb("bad","候选值超出可取范围 "+lim[0]+" 到 "+lim[1]+"，画布不移动。"); render(true); return; }
+    if(stage==="s2"&&S.s2.openEnd&&pv.value>=2){
+      setFb("bad","右端是空心，x=2 取不到：候选 x 必须小于 2。"); render(true); return; }
+    clearFb(); invalidate(stage);
+    if(stage==="s4") S.s4.c=pv.value; else S[stage].x=pv.value;
+    recordAttempt(stage,"cand"+pv.value);
+    setFb("info","画布已按你输入的候选值移动（不自动吸附到任何特殊位置）。看读数，再决定存不存帧。");
+    save(); render(true); return; }
+  if(act==="sqrtkey"){ const el=document.getElementById(b.dataset.target);
+    if(el){ el.value=el.value+"√"; harvest(); clearFb();
+      const m=INPUTMAP[b.dataset.target];
+      if(m){ invalidate(m[0]); save(); }
+      el.focus({preventScroll:true}); }
+    return; }
   pageAction(act,b);
 });
 /* 长按标题 2 秒揭示测试模式（家长入口） */

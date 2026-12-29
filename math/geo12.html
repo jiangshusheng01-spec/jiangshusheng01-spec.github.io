@@ -88,7 +88,7 @@
 <body>
 <div class="topbar">
   <span class="crumb" id="crumb" title="几何探究">几何探究 · <b>圆内、圆外、只碰一下，哪一个量还保留？</b></span>
-  <span class="sub" id="buildTag">构建 geo12-20261228-r1</span><span class="spacer"></span>
+  <span class="sub" id="buildTag">构建 geo12-20261229-r2</span><span class="spacer"></span>
   <button class="btn small hidden" data-act="toggle-test" id="testBtn">测试模式</button>
   <button class="btn small" data-act="toggle-notes" id="notesBtn">实验手记</button>
   <button class="btn small" data-act="export" id="exportBtn">导出记录</button>
@@ -113,7 +113,7 @@ const $=s=>document.querySelector(s);
    PA·PB = PC·PD = |r²−OP²|。圆内 = r²−OP²，圆外 = OP²−r²，
    P 在圆上时一段长为 0、乘积为 0（退化）；直线与圆无交点时
    没有 A、B，这条式子不适用，不能按 0 处理。
-   固定 P 转动方向时乘积恒定；只改 P 的位置（OP 变）乘积随之改变，
+   固定 P 转动方向时乘积恒定；乘积由 |OP²−r²| 决定，不同 P 也可能同乘积，
    OP=r 是临界（带符号量 OP²−r² 在此变号、为零）。
    外点切线 PT²=PA·PB（相切时两交点合并为一个 T，重根只画一点，
    长度乘积仍为平方）；圆外一点有两条切线；圆内点作不出实切线。
@@ -142,10 +142,12 @@ function powerSigned(r,op){ return op*op-r*r; }
 function productAbs(r,op){ return Math.abs(r*r-op*op); }
 function classifyP(r,op){ return Math.abs(op-r)<1e-9?"on":(op<r?"in":"out"); }
 function angleDiff180(a,b){ let d=Math.abs((a-b)%180); if(d>90)d=180-d; return d; }
+function frameUsable(f){ return f&&angleDiff180(f.a1,f.a2)>=10; }
 function framesDirectionDiff(frames){
-  for(let i=0;i<frames.length;i++)for(let j=i+1;j<frames.length;j++)
-    if(angleDiff180(frames[i].a1,frames[j].a1)>=20||
-       angleDiff180(frames[i].a2,frames[j].a2)>=20) return true;
+  const fs=(frames||[]).filter(frameUsable);
+  for(let i=0;i<fs.length;i++)for(let j=i+1;j<fs.length;j++)
+    if(angleDiff180(fs[i].a1,fs[j].a1)>=20||
+       angleDiff180(fs[i].a2,fs[j].a2)>=20) return true;
   return false; }
 function exprJudge(expr,op){
   if(!Array.isArray(expr)||expr.length!==4||expr.some(x=>!x))
@@ -159,17 +161,19 @@ function exprJudge(expr,op){
   if(all==="PA+PB+PC+PD") return {ok:false,reason:"cross"};
   if(new Set(expr).size<expr.length) return {ok:false,reason:"duplicate"};
   return {ok:false,reason:"pair"}; }
+function evidenceSet(evidence){ return new Set((evidence||[]).map(e=>[e.from,e.to].sort().join(""))); }
 function evidenceJudge(route,evidence){
-  const set=(evidence||[]).map(e=>[e.from,e.to].sort().join("")).sort().join(",");
-  if(route==="chord") return set==="AC,BD"||set==="AD,BC";
-  if(route==="perp") return set==="MO"||set==="NO";
+  const set=evidenceSet(evidence);
+  if(route==="chord") return (set.has("AC")&&set.has("BD"))||(set.has("AD")&&set.has("BC"));
+  if(route==="perp") return set.has("MO")||set.has("NO");
   return false; }
 function proofFragsFor(route,evidence){
-  const set=(evidence||[]).map(e=>[e.from,e.to].sort().join("")).sort().join(",");
+  const set=evidenceSet(evidence);
   if(route==="perp"){
-    const M=set==="NO"?"N":"M", chord=set==="NO"?"CD":"AB";
-    const seg=set==="NO"?"PC、PD":"PA、PB", prod=set==="NO"?"PC·PD":"PA·PB";
-    const other=set==="NO"?"PA·PB":"PC·PD";
+    const useN=!set.has("MO")&&set.has("NO");
+    const M=useN?"N":"M", chord=useN?"CD":"AB";
+    const seg=useN?"PC、PD":"PA、PB", prod=useN?"PC·PD":"PA·PB";
+    const other=useN?"PA·PB":"PC·PD";
     return {correct:["f1","f2","f3","f4"],
       precedence:[["f1","f2"],["f2","f3"],["f3","f4"]],frags:[
       {id:"f3",text:M+" 是垂足："+M+chord[0]+"² = r²−O"+M+"²，且 P"+M+"² = OP²−O"+M+"²（勾股定理）"},
@@ -178,7 +182,7 @@ function proofFragsFor(route,evidence){
       {id:"f4",text:"故 "+prod+" = r²−OP²；对另一条线同理，"+other+" 也等于它，两边相等"},
       {id:"d2",text:"故 "+prod+" = OP²−r²（P 在圆内也这样写）"},
       {id:"f2",text:seg+" 可写成 "+M+chord[0]+"−P"+M+" 与 "+M+chord[0]+"+P"+M+"，相乘得 "+M+chord[0]+"²−P"+M+"²"}]}; }
-  if(set==="AD,BC") return {correct:["f1","f2","f3","f4"],
+  if(set.has("AD")&&set.has("BC")&&!(set.has("AC")&&set.has("BD"))) return {correct:["f1","f2","f3","f4"],
     precedence:[["f1","f3"],["f2","f3"],["f3","f4"]],frags:[
     {id:"f3",text:"故 △PAD ∽ △PCB"},
     {id:"d1",text:"故 PA+PB = PC+PD"},
@@ -204,12 +208,13 @@ const QUESTIONS={
   s2seg:{pos:3,opts:["近交点段 × 圆内段","近交点段 × 远交点段",
     "远交点段 × 圆内段","两条外段相加"],correct:1},
   s4move:{pos:3,opts:["所有点的乘积都相同","乘积只与直线方向有关",
-    "乘积随 OP 改变；固定 P 转方向时才恒定","乘积与半径无关"],correct:2},
+    "乘积由 |OP²−25| 决定；固定 P 转方向不变，不同 P 也可能同乘积","乘积与半径无关"],correct:2},
   s4signIn:{pos:2,opts:["r² − OP²","OP² − r²","(r − OP)²","r · OP"],correct:0},
   s4signOut:{pos:0,opts:["r² − OP²","OP² − r²","(r − OP)²","r · OP"],correct:1},
   s4crit:{pos:1,opts:["直线无交点，式子不适用",
     "有一段长为 0，乘积为 0，是退化情形","乘积取最大值","可以作两条切线"],correct:1},
   s5count:{pos:2,opts:["2 条","1 条","0 条","无穷多条"],correct:0},
+  s6count:{pos:2,opts:["只有圆内这一个 OP","无穷多个不同的 OP","恰有两个不同的 OP","一个也没有"],correct:2},
   s6func:{pos:0,opts:["x<5 时为负，x=5 时为 0，x>5 时为正",
     "恒为正","随 x 线性增大","x=25 时为 0"],correct:0},
   s6mean:{pos:3,opts:["PT 是 PA、PB 的算术平均","PT 是 PA、PB 的几何平均",
@@ -250,7 +255,7 @@ function parseNum(v){
     return {ok:true,value:Number(parts[0])/den}; }
   return {ok:true,value:Number(parts[0])}; }
 function valueJudge(v,target,tol){ const p=parseNum(v);
-  return p.ok&&Math.abs(p.value-target)<=(tol==null?0.05:tol)+1e-9; }
+  return p.ok&&Math.abs(p.value-target)<=(tol==null?1e-9:tol)+1e-9; }
 function proofJudgePartial(seq,correct,precedence){
   if(!Array.isArray(seq)||seq.length!==correct.length) return false;
   const pos={}; seq.forEach((x,i)=>pos[x]=i);
@@ -262,7 +267,7 @@ function hintGate(attemptsSinceHint,level,maxLevel){
   return {ok:true,level:level+1}; }
 /*CORE-END*/
 
-const BUILD="geo12-20261228-r1";
+const BUILD="geo12-20261229-r2";
 const SANDBOX=/[?&]archive=sandbox(&|$)/.test(location.search);
 const KEY=SANDBOX?"geo12-v1-sandbox":"geo12-v1";
 const LOGKEY=SANDBOX?"geo12-test-log-v1-sandbox":"geo12-test-log-v1";
@@ -287,7 +292,7 @@ function fresh(){ return {cur:"s1",test:false,notesOpen:false,done:{},historyDon
   s3:{route:null,sel:{},evidence:[],proof:[],ans:{}},
   s4:{guess:null,guessDraft:{},ans:{},op:3,frames:[],vin:"",von:"",vout:""},
   s5:{ans:{},a2:30,frames:[],expr:[null,null,null,null],op:"×",exprOk:false,pt:""},
-  s6:{ans:{},op:3,frames:[],op2:""},
+  s6:{guess:null,guessDraft:{},ans:{},op:3,frames:[],op2:""},
   exitA:{ans:{},val:""}, exitB:{ans:{}},
   rt:{view:"d1",ans:{},d1a:"",d1b:"",d1Done:false,op:3,frames:[],p1:"",p2:""}}; }
 let S=fresh(), snapshot=null, feedback=null,
@@ -307,17 +312,22 @@ function ansOk(stage,qid){ const ans=(S[stage].ans||{})[qid];
 function frameOfCat(frames,cat){ return (frames||[]).find(f=>f&&classifyP(R,f.op)===cat); }
 function s4ValuesOk(){ const fi=frameOfCat(S.s4.frames,"in"),
     fo=frameOfCat(S.s4.frames,"on"), fu=frameOfCat(S.s4.frames,"out");
-  return !!(fi&&fo&&fu&&valueJudge(S.s4.vin,productAbs(R,fi.op),0.11)&&
-    valueJudge(S.s4.von,0,0.11)&&valueJudge(S.s4.vout,productAbs(R,fu.op),0.11)); }
+  return !!(fi&&fo&&fu&&valueJudge(S.s4.vin,productAbs(R,fi.op),1e-9)&&
+    valueJudge(S.s4.von,0,1e-9)&&valueJudge(S.s4.vout,productAbs(R,fu.op),1e-9)); }
 function rtD7Ok(){ const f=S.rt.frames||[];
   return f.length>=2&&Math.abs(f[0].op-f[1].op)>=2&&
-    valueJudge(S.rt.p1,productAbs(R,f[0].op),0.11)&&
-    valueJudge(S.rt.p2,productAbs(R,f[1].op),0.11)&&ansOk("rt","rtd7"); }
+    valueJudge(S.rt.p1,productAbs(R,f[0].op),1e-9)&&
+    valueJudge(S.rt.p2,productAbs(R,f[1].op),1e-9)&&ansOk("rt","rtd7"); }
+/* 旧档帧按原几何参数复验三态：无交点不冒充割线 */
+(S.s5.frames||[]).forEach(f=>{ const k=lineCircle([OP_OUT,0],effA2S5(f.a2),R).kind;
+  f.kind=k==="tangent"?"tangent":k; });
+(S.s2.frames||[]).forEach(f=>{ f.kind=(lineCircle([OP_OUT,0],f.a1,R).kind==="miss"||
+  lineCircle([OP_OUT,0],f.a2,R).kind==="miss")?"miss":"secant"; });
 /* 旧档迁移：无新证据的完成勾标待核验，不继承、不清整节；延迟到期日不重置 */
 if(S.done.s1&&!(S.s1.guess&&framesDirectionDiff(S.s1.frames)&&S.s1.exprOk&&
-  valueJudge(S.s1.val,16,0.11))) dropDone("s1");
+  valueJudge(S.s1.val,16,1e-9))) dropDone("s1");
 if(S.done.s2&&!(S.s2.guess&&S.s2.frames.some(f=>f.kind==="secant")&&
-  S.s2.frames.some(f=>f.kind==="miss")&&S.s2.exprOk&&valueJudge(S.s2.val,16,0.16)&&
+  S.s2.frames.some(f=>f.kind==="miss")&&S.s2.exprOk&&valueJudge(S.s2.val,16,1e-9)&&
   ansOk("s2","s2miss")&&ansOk("s2","s2seg"))) dropDone("s2");
 if(S.done.s3&&!(S.s3.route&&evidenceJudge(S.s3.route,S.s3.evidence)&&
   proofJudgePartial(S.s3.proof,proofFragsFor(S.s3.route,S.s3.evidence).correct,
@@ -327,14 +337,14 @@ if(S.done.s4&&!(S.s4.guess&&s4ValuesOk()&&ansOk("s4","s4move")&&
 if(S.done.s5&&!(S.s5.frames.some(f=>f.kind==="secant")&&
   S.s5.frames.some(f=>f.kind==="tangent"&&f.a2>0)&&
   S.s5.frames.some(f=>f.kind==="tangent"&&f.a2<0)&&S.s5.exprOk&&
-  valueJudge(S.s5.pt,4,0.11)&&ansOk("s5","s5count"))) dropDone("s5");
-if(S.done.s6&&!(frameOfCat(S.s6.frames,"in")&&frameOfCat(S.s6.frames,"on")&&
-  frameOfCat(S.s6.frames,"out")&&valueJudge(S.s6.op2,41,0.11)&&
+  valueJudge(S.s5.pt,4,1e-9)&&ansOk("s5","s5count"))) dropDone("s5");
+if(S.done.s6&&!(S.s6.guess&&frameOfCat(S.s6.frames,"in")&&frameOfCat(S.s6.frames,"on")&&
+  frameOfCat(S.s6.frames,"out")&&valueJudge(S.s6.op2,41,1e-9)&&
   ansOk("s6","s6func")&&ansOk("s6","s6mean"))) dropDone("s6");
-if(S.done.exitA&&!(valueJudge(S.exitA.val,8,0.11)&&ansOk("exitA","exitAexpr"))) dropDone("exitA");
+if(S.done.exitA&&!(valueJudge(S.exitA.val,8,1e-9)&&ansOk("exitA","exitAexpr"))) dropDone("exitA");
 if(S.done.exitB&&!ansOk("exitB","exitB")) dropDone("exitB");
-if(S.done.rt&&!(S.rt.d1Done&&valueJudge(S.rt.d1a,144,0.11)&&
-  valueJudge(S.rt.d1b,144,0.11)&&ansOk("rt","rtd1")&&rtD7Ok())) dropDone("rt");
+if(S.done.rt&&!(S.rt.d1Done&&valueJudge(S.rt.d1a,144,1e-9)&&
+  valueJudge(S.rt.d1b,144,1e-9)&&ansOk("rt","rtd1")&&rtD7Ok())) dropDone("rt");
 (function(){ const firstReq=STAGES.find(st=>!st.optional&&!S.done[st.id]);
   const curIdx=STAGES.findIndex(st=>st.id===S.cur);
   if(firstReq&&curIdx>STAGES.indexOf(firstReq)&&!S.done[S.cur]) S.cur=firstReq.id; })();
@@ -389,12 +399,13 @@ function missing(id){
     if(!frameOfCat(S.s4.frames,"on"))m.push("P 在圆上保存一帧");
     if(!frameOfCat(S.s4.frames,"out"))m.push("P 在圆外保存一帧");
     if(!S.done.s4)m.push("填三处乘积并提交判断"); }
-  if(id==="s5"){ if(!S.s5.frames.some(f=>f.kind==="secant"))m.push("保存一帧割线");
+  if(id==="s5"){ if(!S.s5.frames.some(f=>f.kind==="secant"))m.push("保存一帧第二条线有两个交点的割线（无交点帧不算）");
     if(!S.s5.frames.some(f=>f.kind==="tangent"&&f.a2>0))m.push("一侧转到只碰一点并保存");
     if(!S.s5.frames.some(f=>f.kind==="tangent"&&f.a2<0))m.push("另一侧也转到只碰一点并保存");
     if(!S.s5.exprOk)m.push("拼出含切线段的式子并核对");
     if(!S.done.s5)m.push("填切线长并提交判断"); }
-  if(id==="s6"){ if(!frameOfCat(S.s6.frames,"in"))m.push("OP 小于半径保存一帧");
+  if(id==="s6"){ if(!S.s6.guess)m.push("先锁定首猜");
+    if(!frameOfCat(S.s6.frames,"in"))m.push("OP 小于半径保存一帧");
     if(!frameOfCat(S.s6.frames,"on"))m.push("OP 等于半径保存一帧");
     if(!frameOfCat(S.s6.frames,"out"))m.push("OP 大于半径保存一帧");
     if(!S.done.s6)m.push("填 OP² 并提交判断"); }
@@ -429,7 +440,7 @@ function qHtml(stage,qid,label){
   return h; }
 function qCorrect(stage,qid){ const ans=(S[stage].ans||{})[qid];
   return ans!=null&&shuffledOpts(qid)[ans].orig===QUESTIONS[qid].correct; }
-const GUESS_QS={s1:["s1guess"],s2:["s2miss"],s4:["s4move"]};
+const GUESS_QS={s1:["s1guess"],s2:["s2miss"],s4:["s4move"],s6:["s6count"]};
 function guessHtml(stage,labels){
   const st=S[stage];
   if(st.guess){ let h='<div class="readout">首猜已锁定（不能改）：';
@@ -483,7 +494,7 @@ function exprHtml(stage,segs,withOp){
   const show=st.expr.map(x=>x||"？");
   h+='<div class="readout">你拼的式子：'+show[0]+" "+(st.op||"？")+" "+show[1]+
      " = "+show[2]+" "+(st.op||"？")+" "+show[3]+
-     (st.exprOk?"　✓ 已核对成立":"")+"</div>";
+     (st.exprOk?"　✓ 已核对（与你存的帧符合）":"")+"</div>";
   h+='<div class="inrow"><button class="btn" data-act="check-expr" data-stage="'+stage+
      '">核对我拼的式子</button></div>';
   return h; }
@@ -575,7 +586,7 @@ function svgHtml(id){
     const tang=Math.abs(Math.abs(a2)-tangentAngles(R,OP_OUT)[0])<1e-9;
     s+=secantSvg(P,0,a2,{labels2:tang?["T"]:["C","D"],
       handles:[{pt:handlePt(P,a2)}]}); }
-  else if(id==="s6") s+=parabolaSvg(S.s6.op);
+  else if(id==="s6") s+=S.done.s6?parabolaSvg(Math.min(8,S.s6.op)):secantSvg([S.s6.op,0],0,110,{dragP:!!S.s6.guess});
   else if(id==="exitA"){ const P=[7,0], ta=tangentAngles(R,7)[0];
     s+=secantSvg(P,0,ta,{labels1:["B","A"],labels2:["T"]}); }
   else if(id==="exitB") s+=secantSvg([OP_IN,0],0,90,{});
@@ -597,7 +608,7 @@ function readoutHtml(id){
   let h="";
   if(id==="s1") h="半径 r = 5，P 固定在圆内（OP = 3）。四段长（自己组合，系统不替你算）：<br>"+
     lensText([OP_IN,0],S.s1.a1,S.s1.a2);
-  else if(id==="s2") h="半径 r = 5，P 固定在圆外（OP ≈ 6.40）。四段长：<br>"+
+  else if(id==="s2") h="半径 r = 5，P 固定在圆外，OP² = 41（OP≈6.40，精确值用 OP²）。四段长：<br>"+
     lensText([OP_OUT,0],S.s2.a1,S.s2.a2);
   else if(id==="s3") h="P 在圆内。紫色虚线是你画的证据线；路线换了，旧证据与理由一并撤销。";
   else if(id==="s4"){ const cat=classifyP(R,S.s4.op);
@@ -605,12 +616,16 @@ function readoutHtml(id){
       (cat==="in"?"圆内":cat==="on"?"圆上":"圆外")+"。四段长：<br>"+
       lensText([S.s4.op,0],0,110); }
   else if(id==="s5"){ const a2=effA2S5(S.s5.a2);
-    const tang=Math.abs(Math.abs(a2)-tangentAngles(R,OP_OUT)[0])<1e-9;
-    h="半径 r = 5，P 在圆外。"+(tang?"第二条线只碰一点 T，两个交点已合并为一个。":"")+"<br>"+
-      lensText([OP_OUT,0],0,a2).replace("PC","P"+(tang?"T":"C")); }
-  else if(id==="s6"){ const y=powerSigned(R,S.s6.op);
-    h="OP = "+S.s6.op.toFixed(1)+"，带符号量 OP²−25 = "+y.toFixed(2)+
-      "（负表示 P 在圆内，正表示在圆外，零表示在圆上）。"; }
+    const L2=lineCircle([OP_OUT,0],a2,R);
+    const tang=L2.kind==="tangent";
+    h="半径 r = 5，P 在圆外，OP² = 41。"+(tang?"第二条线只碰一点 T，两个交点已合并为一个。":
+      L2.kind==="miss"?"第二条线与圆无交点（0 个交点），式子不适用。":"第二条线有两个交点。")+"<br>"+
+      lensText([OP_OUT,0],0,a2).split("<br>")[0]+"<br>"+
+      (tang?(S.done.s5?"PT = "+L2.lens[0].toFixed(2):"PT = ？（先自己推算，提交后显示测量值）"):
+        lensText([OP_OUT,0],0,a2).split("<br>")[1]); }
+  else if(id==="s6"){ h="OP = "+S.s6.op.toFixed(2)+"，OP² = "+(S.s6.op*S.s6.op).toFixed(2)+
+      "，P 在"+(classifyP(R,S.s6.op)==="in"?"圆内":classifyP(R,S.s6.op)==="on"?"圆上":"圆外")+
+      "。乘积自己算，系统不替你报。"; }
   else if(id==="exitA") h="图不按比例。PA 是外段，AB 是圆内段，PT 是切线段。";
   else if(id==="exitB") h="P 在圆内，PA = 2，PB = 8，PC = 4，PD = 4（图不按比例）。";
   else if(id==="rt"){
@@ -622,6 +637,17 @@ function readoutHtml(id){
     else h="到期部分才显示题面与读数。"; }
   return '<div class="readout" id="readout">'+h+"</div>"; }
 
+function frameSegText(P,a1,a2){
+  const L1=lineCircle(P,a1,R),L2=lineCircle(P,a2,R);
+  const one=(L,n)=>L.kind==="miss"?n.join("/")+"无交点":
+    L.kind==="tangent"?"P"+n[0]+"="+L.lens[0].toFixed(2):
+    "P"+n[0]+"="+L.lens[0].toFixed(2)+" P"+n[1]+"="+L.lens[1].toFixed(2);
+  return one(L1,["A","B"])+"；"+one(L2,["C","D"]); }
+function frameListHtml(stage,items){
+  if(!items.length) return "";
+  return '<div class="readout">已存帧（点一帧恢复对照，原始段长保留）：<br>'+
+    items.map((t,i)=>'<button class="chip" data-act="restore-frame" data-stage="'+stage+
+      '" data-i="'+i+'">'+t+"</button>").join(" ")+"</div>"; }
 function panelHtml(id){
   let h=exitLocked()?('<div class="task"><p><b>导航已锁定：</b>'+(id==="rt"?"延迟复测":"出口")+
     '进行中不能切换实验，手记、导出与重置也锁定。完成本页，或点下面「放弃本次，返回学习」即可离开。</p></div>'+
@@ -643,8 +669,8 @@ function panelHtml(id){
     h+=readoutHtml(id);
     h+='<div class="inrow"><button class="btn" data-act="frame-s1">保存当前一帧</button>'+
        "<span>已存 "+S.s1.frames.length+" 帧</span></div>";
-    if(S.s1.frames.length) h+='<div class="readout">已存帧方向：'+
-      S.s1.frames.map(f=>"("+f.a1+"°,"+f.a2+"°)").join("、")+"</div>";
+    h+=frameListHtml("s1",S.s1.frames.map(f=>"("+f.a1+"°,"+f.a2+"°) "+
+      frameSegText([OP_IN,0],f.a1,f.a2)));
     h+=exprHtml("s1",["PA","PB","PC","PD"],true);
     h+=numInput("s1val",S.s1.val,"这个不变的量 =");
     h+='<div class="inrow"><button class="btn primary" data-act="submit-s1">提交判断</button></div>'; }
@@ -658,8 +684,8 @@ function panelHtml(id){
     h+=readoutHtml(id);
     h+='<div class="inrow"><button class="btn" data-act="frame-s2">保存当前一帧</button>'+
        "<span>已存 "+S.s2.frames.length+" 帧</span></div>";
-    if(S.s2.frames.length) h+='<div class="readout">已存帧：'+
-      S.s2.frames.map(f=>f.kind==="miss"?"无交点帧":"割线帧").join("、")+"</div>";
+    h+=frameListHtml("s2",S.s2.frames.map(f=>(f.kind==="miss"?"无交点帧":"割线帧")+
+      " ("+f.a1+"°,"+f.a2+"°) "+frameSegText([OP_OUT,0],f.a1,f.a2)));
     h+=exprHtml("s2",["PA","PB","PC","PD"],false);
     h+=numInput("s2val",S.s2.val,"圆外这个量 =");
     h+=qHtml("s2","s2miss","探索后判断：一条直线与圆无交点时，这条式子怎么办？");
@@ -672,7 +698,7 @@ function panelHtml(id){
       '<button class="btn'+(S.s3.route==="perp"?" sel":"")+'" data-act="route" data-val="perp">作垂线用勾股</button></div>';
     h+=readoutHtml(id);
     if(S.s3.route){
-      const opts=S.s3.route==="perp"?["O","M","N","A","B","C","D"]:["A","B","C","D"];
+      const opts=S.s3.route==="perp"?["O","P","M","N","A","B","C","D"]:["A","B","C","D"];
       ["from","to"].forEach(key=>{
         h+="<h3>证据线"+(key==="from"?"起点":"终点")+"（自己选）</h3><div class=\"inrow\">"+
           opts.map(x=>'<button class="chip'+(S.s3.sel[key]===x?" sel":"")+
@@ -698,9 +724,10 @@ function panelHtml(id){
     h+=readoutHtml(id);
     h+='<div class="inrow"><button class="btn" data-act="frame-s4">保存当前位置一帧</button>'+
        "<span>已存 "+S.s4.frames.length+" 帧</span></div>";
-    if(S.s4.frames.length) h+='<div class="readout">已存帧 OP：'+
-      S.s4.frames.map(f=>f.op.toFixed(1)+"（"+(classifyP(R,f.op)==="in"?"圆内":
-        classifyP(R,f.op)==="on"?"圆上":"圆外")+"）").join("、")+"</div>";
+    h+=frameListHtml("s4",S.s4.frames.map(f=>"OP="+f.op.toFixed(1)+"（"+
+      (classifyP(R,f.op)==="in"?"圆内":classifyP(R,f.op)==="on"?"圆上":"圆外")+"） "+
+      frameSegText([f.op,0],0,110)+
+      (lineCircle([f.op,0],110,R).kind==="miss"?"；此帧第二条线无交点，只用 AB":"")));
     const fi=frameOfCat(S.s4.frames,"in"), fo=frameOfCat(S.s4.frames,"on"),
           fu=frameOfCat(S.s4.frames,"out");
     if(fi) h+=numInput("s4vin",S.s4.vin,"圆内帧（OP="+fi.op.toFixed(1)+"）乘积 =");
@@ -718,21 +745,27 @@ function panelHtml(id){
     h+=readoutHtml(id);
     h+='<div class="inrow"><button class="btn" data-act="frame-s5">保存当前一帧</button>'+
        "<span>已存 "+S.s5.frames.length+" 帧</span></div>";
-    if(S.s5.frames.length) h+='<div class="readout">已存帧：'+
-      S.s5.frames.map(f=>f.kind==="tangent"?("相切帧（"+(f.a2>0?"一侧":"另一侧")+"）"):"割线帧").join("、")+"</div>";
+    h+=frameListHtml("s5",S.s5.frames.map(f=>(f.kind==="tangent"?
+      ("相切帧1交点（"+(f.a2>0?"一侧":"另一侧")+"）"):
+      f.kind==="miss"?"无交点帧0交点":"割线帧2交点")+" "+f.a2.toFixed(0)+"° "+
+      frameSegText([OP_OUT,0],0,effA2S5(f.a2)).replace(/PT=[0-9.]+/,"PT=？")));
     h+=exprHtml("s5",["PA","PB","PC","PD","PT"],false);
     h+=numInput("s5pt",S.s5.pt,"切线段 PT =");
     h+=qHtml("s5","s5count","从圆外一点可以作几条切线？");
     h+='<div class="inrow"><button class="btn primary" data-act="submit-s5">提交判断</button></div>'; }
   if(id==="s6"){
-    h+='<div class="task"><p>陌生图二（选做）：把带符号量 OP²−25 看成 OP 的函数。移动 OP，在函数值为负、为零、为正处各保存一帧。</p>'+
-       "<p>圆内 OP=3 时乘积是 16。圆外还有一个位置乘积也是 16，填出那里的 OP²。</p></div>";
-    h+=slider("s6.op",0,8,0.5,S.s6.op,"OP 的长（x）");
+    h+='<div class="task"><p>陌生图二（选做）：半径 5，P 在圆内 OP=3 时乘积是 16。把 P 拖走，乘积还能维持 16 吗？先预测有几个不同的 OP，再自己找。</p>'+
+       "<p>移动 OP 在圆内、圆上、圆外各保存一帧；滑杆落不到的位置，用 OP² 精确放置。轨迹是什么形状，由你找出来。</p></div>";
+    h+=guessHtml("s6",{s6count:"乘积维持 16 时，有几个不同的 OP？"});
+    if(S.s6.guess) h+=slider("s6.op",0,8,0.5,S.s6.op,"OP 的长");
     h+=readoutHtml(id);
     h+='<div class="inrow"><button class="btn" data-act="frame-s6">保存当前 OP 一帧</button>'+
        "<span>已存 "+S.s6.frames.length+" 帧</span></div>";
-    h+=numInput("s6op2",S.s6.op2,"圆外同乘积处 OP² =");
-    h+=qHtml("s6","s6func","y = x² − 25（x = OP ≥ 0）的符号是？");
+    h+=frameListHtml("s6",S.s6.frames.map(f=>"OP="+f.op.toFixed(2)+" "+
+      frameSegText([f.op,0],0,110)));
+    h+=numInput("s6op2",S.s6.op2,"你找到的另一个位置 OP² =");
+    h+='<div class="inrow"><button class="btn" data-act="place-s6">按这个 OP² 精确放置 P</button></div>';
+    h+=qHtml("s6","s6func","探索后判断：y = x² − 25（x = OP ≥ 0）的符号是？");
     h+=qHtml("s6","s6mean","切线段 PT 与 PA、PB 的关系是？");
     h+='<div class="inrow"><button class="btn primary" data-act="submit-s6">提交判断</button></div>'; }
   if(id==="exitA"){
@@ -766,8 +799,8 @@ function panelHtml(id){
       h+=slider("rt.op",0,8,0.5,S.rt.op,"OP 的长");
       h+='<div class="inrow"><button class="btn" data-act="frame-rt">保存当前 P 位置一帧</button>'+
          "<span>已存 "+S.rt.frames.length+" 帧</span></div>";
-      if(S.rt.frames.length) h+='<div class="readout">已存帧 OP：'+
-        S.rt.frames.map(f=>f.op.toFixed(1)).join("、")+"</div>";
+      h+=frameListHtml("rt",S.rt.frames.map(f=>"OP="+f.op.toFixed(1)+" "+
+        frameSegText([f.op,0],0,110)));
       if(S.rt.frames[0]) h+=numInput("rtp1",S.rt.p1,"第一帧（OP="+S.rt.frames[0].op.toFixed(1)+"）乘积 =");
       if(S.rt.frames[1]) h+=numInput("rtp2",S.rt.p2,"第二帧（OP="+S.rt.frames[1].op.toFixed(1)+"）乘积 =");
       h+=qHtml("rt","rtd7","你的两帧说明什么？");
@@ -799,7 +832,7 @@ function captionFor(id){
   if(id==="s3") return "紫色虚线是你画的证据线。";
   if(id==="s4"||id==="rt") return "拖 P 改变 OP，半径不变。";
   if(id==="s5") return "拖紫色把手把割线转到只碰一点。";
-  if(id==="s6") return "横轴是 OP，曲线是带符号量 OP²−25。";
+  if(id==="s6") return S.done.s6?"横轴是 OP，曲线是带符号量 OP²−25。":"自己移动 P 寻找同乘积的位置。";
   return "图按条件绘制，读数随操作更新。"; }
 function renderGraphOnly(){
   $("#main").innerHTML=svgHtml(S.cur);
@@ -833,7 +866,8 @@ function render(keepScroll){
 function bindInputs(){
   Object.keys(INPUTMAP).forEach(id=>{ const el=document.getElementById(id);
     if(!el) return;
-    el.addEventListener("input",()=>{ harvest();
+    el.addEventListener("input",()=>{ harvest(); feedback=null;
+      document.querySelectorAll(".feedback").forEach(x=>x.remove());
       const st=INPUTMAP[id][0];
       if(st==="rt"&&(id==="rtd1a"||id==="rtd1b")) S.rt.d1Done=false;
       invalidate(st); save();
@@ -852,6 +886,10 @@ function bindSliders(){
     sl.addEventListener("input",()=>{ /* 拖滑杆只刷图与读数，松手刷面板 */
       if(sliderLocked(sl.dataset.slider)){ render(true); return; }
       setPath(sl.dataset.slider,Number(sl.value));
+      feedback=null; document.querySelectorAll(".feedback").forEach(x=>x.remove());
+      if(sl.dataset.slider.indexOf("s2.")===0&&(lineCircle([OP_OUT,0],S.s2.a1,R).kind==="miss"||
+        lineCircle([OP_OUT,0],S.s2.a2,R).kind==="miss")) S.s2.exprOk=false;
+      if(sl.dataset.slider==="s5.a2"&&lineCircle([OP_OUT,0],effA2S5(S.s5.a2),R).kind==="miss") S.s5.exprOk=false;
       invalidate(sl.dataset.slider.split(".")[0]);
       save(); renderGraphOnly(); });
     sl.addEventListener("change",()=>{ save(); render(true); }); }); }
@@ -876,6 +914,7 @@ function dragTargets(){
   if(id==="s5"){ const P=[OP_OUT,0];
     t.push({kind:"angle",path:"s5.a2",P:P,pt:handlePt(P,effA2S5(S.s5.a2)),clamp:[-80,80]}); }
   if(id==="s4"&&S.s4.guess) t.push({kind:"op",path:"s4.op",pt:[S.s4.op,0]});
+  if(id==="s6"&&S.s6.guess&&!S.done.s6) t.push({kind:"op",path:"s6.op",pt:[S.s6.op,0]});
   if(id==="rt"&&S.rt.view==="d7"&&dateGate(S.rtDue7,todayStr()).open)
     t.push({kind:"op",path:"rt.op",pt:[S.rt.op,0]});
   return t; }
@@ -898,6 +937,10 @@ function bindDrag(){
       setPath(t.path,Math.round(deg));
     }else{
       setPath(t.path,Math.max(0,Math.min(8,Math.round(p[0]*2)/2))); }
+    feedback=null;
+    if(t.path.indexOf("s2.")===0&&(lineCircle([OP_OUT,0],S.s2.a1,R).kind==="miss"||
+      lineCircle([OP_OUT,0],S.s2.a2,R).kind==="miss")) S.s2.exprOk=false;
+    if(t.path==="s5.a2"&&lineCircle([OP_OUT,0],effA2S5(S.s5.a2),R).kind==="miss") S.s5.exprOk=false;
     invalidate(t.path.split(".")[0]);
     save(); renderGraphOnly(); });
   const end=()=>{ if(dragState){ dragState=null; save(); render(true); } };
@@ -916,8 +959,8 @@ function numCheck(fields){
   for(const [v,target,label] of fields){
     const p=parseNum(v);
     if(!p.ok) return {kind:"format",msg:label+" 的输入格式不对（可填小数或分数，如 2.5 或 5/2），这不是数学错误，改格式再交。"};
-    if(Math.abs(p.value-target)>0.11+1e-9)
-      return {kind:"math",msg:label+" 的数值还不对。回到图上重新估计或计算，再改这一格。"}; }
+    if(Math.abs(p.value-target)>1e-9)
+      return {kind:"math",msg:label+" 的数值还不对（这里要精确值，近似数不算）。回到图上重新计算，再改这一格。"}; }
   return null; }
 document.addEventListener("click",e=>{
   const b=e.target.closest("[data-act]"); if(!b) return;
@@ -992,6 +1035,16 @@ document.addEventListener("click",e=>{
   if(act==="expr-seg"){ S[stage].expr[Number(b.dataset.slot)]=b.dataset.val;
     S[stage].exprOk=false; invalidate(stage); save(); render(true); return; }
   if(act==="check-expr"){ const st=S[stage];
+    const gateMiss=(stage==="s1"&&(!S.s1.guess||!framesDirectionDiff(S.s1.frames)))?
+        "先锁定首猜，并保存方向明显不同的两帧，再核对式子——现在只可草拟，系统不评价。":
+      (stage==="s2"&&(!S.s2.guess||!S.s2.frames.some(f=>f.kind==="secant")||
+        !S.s2.frames.some(f=>f.kind==="miss")))?
+        "先锁定首猜，保存割线帧与无交点帧，再核对式子——现在只可草拟，系统不评价。":
+      (stage==="s5"&&(!S.s5.frames.some(f=>f.kind==="secant")||
+        !S.s5.frames.some(f=>f.kind==="tangent"&&f.a2>0)||
+        !S.s5.frames.some(f=>f.kind==="tangent"&&f.a2<0)))?
+        "先保存割线帧和两侧相切帧，再核对式子——现在只可草拟，系统不评价。":null;
+    if(gateMiss){ setFb("info",gateMiss); render(true); return; }
     recordAttempt(stage,"expr"+JSON.stringify(st.expr)+st.op);
     if(stage==="s2"&&(lineCircle([OP_OUT,0],S.s2.a1,R).kind==="miss"||
         lineCircle([OP_OUT,0],S.s2.a2,R).kind==="miss")){
@@ -999,13 +1052,31 @@ document.addEventListener("click",e=>{
       render(true); return; }
     const j=exprJudge(st.expr,st.op);
     if(j.ok){ st.exprOk=true; invalidate(stage);
-      setFb("good","你拼的式子成立："+st.expr[0]+"·"+st.expr[1]+" = "+
-        st.expr[2]+"·"+st.expr[3]+"。两边数值相等，且转动方向时一直保留。"); }
+      setFb("good","你拼的式子与你存的帧符合："+st.expr[0]+"·"+st.expr[1]+" = "+
+        st.expr[2]+"·"+st.expr[3]+"。是不是一直成立，要靠后面的证明。"); }
     else if(j.reason==="incomplete") setFb("bad","还差：四个位置都选上线段，再核对。");
     else if(j.reason==="op") setFb("bad","这个运算组合在两帧里对不上。换一种组合方式再试，线段配对先别动。");
     else if(j.reason==="cross") setFb("bad","配对跨了两条直线，两边对不上。想想哪些段在同一条直线上。");
     else if(j.reason==="duplicate") setFb("bad","同一段重复用了。相切时只有切线段可以出现两次。");
     else setFb("bad","这样配对两边对不上。回到两帧读数，逐组比较再拼。");
+    save(); render(true); return; }
+  if(act==="restore-frame"){ const f=(S[stage].frames||[])[Number(b.dataset.i)];
+    if(f){ if(stage==="s1"){S.s1.a1=f.a1;S.s1.a2=f.a2;}
+      else if(stage==="s2"){S.s2.a1=f.a1;S.s2.a2=f.a2;
+        if(f.kind==="miss")S.s2.exprOk=false;}
+      else if(stage==="s5"){S.s5.a2=f.a2; if(f.kind==="miss")S.s5.exprOk=false;}
+      else if(stage==="s4")S.s4.op=f.op;
+      else if(stage==="s6")S.s6.op=f.op;
+      else if(stage==="rt")S.rt.op=f.op;
+      setFb("info","已恢复这一帧对照（历史帧与当前图已对齐）。"); }
+    save(); render(true); return; }
+  if(act==="place-s6"){ const pv=parseNum(S.s6.op2);
+    if(!pv.ok){ setFb("bad","OP² 的输入格式不对（可填小数或分数），这不是数学错误。"); render(true); return; }
+    if(pv.value<0||pv.value>64){ setFb("bad","OP² 要在 0 到 64 之间（OP 不超过 8）。"); render(true); return; }
+    if(!S.s6.guess){ setFb("bad","还差：先锁定首猜，再放置。"); render(true); return; }
+    S.s6.op=Math.sqrt(pv.value); invalidate("s6");
+    recordAttempt("s6","place"+pv.value);
+    setFb("info","已按 OP²="+pv.value+" 精确放置 P。乘积自己算，保存一帧留作证据。");
     save(); render(true); return; }
   if(act==="route"){ if(S.s3.route!==b.dataset.val){
       S.s3.route=b.dataset.val; S.s3.evidence=[]; S.s3.proof=[]; S.s3.sel={};
@@ -1037,6 +1108,9 @@ document.addEventListener("click",e=>{
     S.assisted[id]=true; save(); render(true); return; }
   if(act==="frame-s1"){ if(!S.s1.guess){
       setFb("bad","还差：先锁定首猜，再保存帧。"); render(true); return; }
+    if(angleDiff180(S.s1.a1,S.s1.a2)<10){
+      setFb("bad","两条直线重合了，这一帧不算两条不同弦的独立证据。转开一条再保存。");
+      render(true); return; }
     invalidate("s1");
     S.s1.frames.push({a1:S.s1.a1,a2:S.s1.a2});
     recordAttempt("s1","frame"+S.s1.a1+","+S.s1.a2);
@@ -1058,6 +1132,9 @@ document.addEventListener("click",e=>{
   if(act==="frame-s2"){ if(!S.s2.guess){
       setFb("bad","还差：先锁定首猜，再保存帧。"); render(true); return; }
     const L2=lineCircle([OP_OUT,0],S.s2.a2,R), L1=lineCircle([OP_OUT,0],S.s2.a1,R);
+    if(angleDiff180(S.s2.a1,S.s2.a2)<10){
+      setFb("bad","两条直线重合了，这一帧不算独立证据。转开一条再保存。");
+      render(true); return; }
     const kind=(L1.kind==="miss"||L2.kind==="miss")?"miss":"secant";
     invalidate("s2");
     S.s2.frames.push({a1:S.s2.a1,a2:S.s2.a2,kind:kind});
@@ -1121,15 +1198,16 @@ document.addEventListener("click",e=>{
       setFb("bad","三处乘积对了，判断尚未成立。比较圆内、圆上、圆外三帧，再改选。");
       render(true); return; }
     S.done.s4=true;
-    setFb("good","成立：圆内乘积 = r²−OP²，圆外 = OP²−r²，P 在圆上乘积为 0（退化）；固定 P 才恒定，只改 P 的位置乘积就变。");
+    setFb("good","成立：固定圆和 P，转动割线乘积不变；移动 P 后乘积 = |OP²−25|，圆内 r²−OP²、圆外 OP²−r²、圆上为 0。不同位置也可能得到同一乘积。");
     save(); render(true); return; }
   if(act==="frame-s5"){ const a2=effA2S5(S.s5.a2);
-    const tang=Math.abs(Math.abs(a2)-tangentAngles(R,OP_OUT)[0])<1e-9;
+    const kind=lineCircle([OP_OUT,0],a2,R).kind;
     invalidate("s5");
-    S.s5.frames.push({a2:a2,kind:tang?"tangent":"secant"});
+    S.s5.frames.push({a2:a2,kind:kind});
     recordAttempt("s5","frame"+a2.toFixed(1));
-    setFb("good",tang?"已保存相切帧：只碰一点 T，两个交点合并为一个。":
-      "已保存割线帧。再把这条线转到只碰一点。");
+    setFb("good",kind==="tangent"?"已保存相切帧（1 个交点）：只碰一点 T，两个交点合并为一个。":
+      kind==="miss"?"已保存无交点帧（0 个交点）：它不算割线，还要补一帧两个交点的割线。":
+      "已保存割线帧（2 个交点）。再把这条线转到只碰一点。");
     save(); render(true); return; }
   if(act==="submit-s5"){
     const miss=missing("s5").filter(x=>x.indexOf("提交")<0&&x.indexOf("填切线长")<0);
@@ -1145,11 +1223,12 @@ document.addEventListener("click",e=>{
     S.done.s5=true;
     setFb("good","成立：相切时 PT² = PA·PB，PT = 4；圆外一点有两条切线，合并的交点只画一个 T，乘积仍为平方。");
     save(); render(true); return; }
-  if(act==="frame-s6"){ invalidate("s6");
+  if(act==="frame-s6"){ if(!S.s6.guess){
+      setFb("bad","还差：先锁定首猜，再保存帧。"); render(true); return; }
+    invalidate("s6");
     S.s6.frames.push({op:S.s6.op});
     recordAttempt("s6","frame"+S.s6.op);
-    setFb("good","已保存 OP="+S.s6.op.toFixed(1)+" 一帧（函数值"+
-      (powerSigned(R,S.s6.op)<0?"为负":powerSigned(R,S.s6.op)>0?"为正":"为零")+"）。");
+    setFb("good","已保存 OP="+S.s6.op.toFixed(2)+" 一帧。乘积自己算。");
     save(); render(true); return; }
   if(act==="submit-s6"){
     const miss=missing("s6").filter(x=>x.indexOf("提交")<0&&x.indexOf("填 OP")<0);
@@ -1232,7 +1311,7 @@ document.addEventListener("click",e=>{
         setFb("bad","两帧乘积对了，结论尚未成立。比较两帧，再改选。"); render(true); return; } }
     if(canD1) S.rt.d1Done=true;
     if(canD7){ S.done.rt=true;
-      setFb("good","复测通过：PC² = PA·PB 故 PC 相切；只改 P 的位置乘积就不同，「所有点的乘积相同」被你的两帧反驳。"); }
+      setFb("good","复测通过：PC² = PA·PB 故 PC 相切；P 的位置不同，乘积可以不同，「所有点的乘积相同」被你的两帧反驳。"); }
     else setFb("good","D+1 已通过；D+7 到 "+S.rtDue7+" 再做，未到期不能提前提交。");
     save(); render(true); return; }
 });
@@ -1244,7 +1323,7 @@ document.addEventListener("click",e=>{
   ["pointerup","pointerleave","pointercancel"].forEach(ev=>el.addEventListener(ev,stop));
 })();
 window.__geo12={V,lineCircle,powerSigned,productAbs,classifyP,angleDiff180,
-  framesDirectionDiff,exprJudge,evidenceJudge,proofFragsFor,tangentAngles,
+  frameUsable,framesDirectionDiff,evidenceSet,exprJudge,evidenceJudge,proofFragsFor,tangentAngles,
   QUESTIONS,shuffledOpts,correctPos,dateGate,addDaysStr,hintGate,parseNum,
   sincereSubmit,valueJudge,proofJudgePartial,vbFor,effA2S5,
   BUILD:BUILD,state:()=>S};

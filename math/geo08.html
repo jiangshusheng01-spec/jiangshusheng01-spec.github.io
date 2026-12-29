@@ -88,7 +88,7 @@
 <body>
 <div class="topbar">
   <span class="crumb" id="crumb" title="几何探究">几何探究 · <b>只见四个中点，能倒推出原图是什么吗？</b></span>
-  <span class="sub" id="buildTag">构建 geo08-20261228-r3</span><span class="spacer"></span>
+  <span class="sub" id="buildTag">构建 geo08-20261229-r4</span><span class="spacer"></span>
   <button class="btn small hidden" data-act="toggle-test" id="testBtn">测试模式</button>
   <button class="btn small" data-act="toggle-notes" id="notesBtn">实验手记</button>
   <button class="btn small" data-act="export" id="exportBtn">导出记录</button>
@@ -202,6 +202,16 @@ function paramQuad(ac,bd,thetaDeg,split,splitB){
   const a=ac*split, c=ac-a, b=bd*(splitB==null?0.5:splitB), d=bd-b;
   return {A:[-a,0],C:[c,0],B:V.mul(dir,b),D:V.mul(dir,-d)}; }
 function judgeSquareFrame(info){ return info.convex&&info.inner.square&&!info.outer.square; }
+function judgeCounterFrame(info,target){ /* 按所选命题分别判定反例 */
+  if(!info.convex||!info.inner.square) return false;
+  if(target==="mustSquare") return !info.outer.square;
+  if(target==="mustRhombus") return !info.outer.rhombus;
+  if(target==="mustRect") return !info.outer.rectangle;
+  return false; }
+function counterBasisOk(info,target,basis){ /* 孩子指的依据须真能推出所选命题不成立 */
+  if(basis==="sides") return (target==="mustSquare"||target==="mustRhombus")&&!info.outer.rhombus;
+  if(basis==="angle") return (target==="mustSquare"||target==="mustRect")&&!info.outer.rectangle;
+  return false; }
 function judgeRectFrame(info){ return info.convex&&info.inner.rectangle&&!info.inner.square; }
 function judgeRhombFrame(info){ return info.convex&&info.inner.rhombus&&!info.inner.square; }
 function judgeBothFrame(info){ /* 双删：不等长且不垂直，内图平行四边形、既非矩形也非菱形 */
@@ -395,14 +405,14 @@ function hintGate(attemptsSinceHint,level,maxLevel){
   return {ok:true,level:level+1}; }
 /*CORE-END*/
 
-const BUILD="geo08-20261228-r3";
+const BUILD="geo08-20261229-r4";
 const SANDBOX=/[?&]archive=sandbox(&|$)/.test(location.search);
 const KEY=SANDBOX?"geo08-v1-sandbox":"geo08-v1";
 const LOGKEY=SANDBOX?"geo08-test-log-v1-sandbox":"geo08-test-log-v1";
 const USEDKEY=SANDBOX?"geo08-test-used-v1-sandbox":"geo08-test-used-v1";
 const STAGES=[
  {id:"s1",name:"一 原图能确定吗",steps:["提交第一次判断","选择要推翻的命题并造图","自己选一条证据线画下","提交判断"]},
- {id:"s2",name:"二 找保证条件",steps:["再画一条证据线","存两帧同一内图、不同原图","钉住四中点再验证","提交条件判断"]},
+ {id:"s2",name:"二 找保证条件",steps:["再画一条证据线","存两帧同一内图、不同原图","再进一步验证","提交条件判断"]},
  {id:"s3",name:"三 写下理由",steps:["按顺序拼出理由链","提交"]},
  {id:"s4",name:"四 逐条删条件",steps:["锁定首猜","逐条删条件各存一帧","双删存一帧并归类","剪下四角解释面积","提交判断"]},
  {id:"s5",name:"五 加深 梯形截线",steps:["锁定长短预测","三个事件分别保存","填三条长并判断","上底调到与下底相等叠看","换底长再预测验证"]},
@@ -415,15 +425,15 @@ function fresh(){ return {cur:"s1",test:false,notesOpen:false,done:{},historyDon
   hints:{},hintAttemptBase:{},
   attempts:{},attemptSigs:{},assisted:{},rtDue1:null,rtDue7:null,exitDoneDate:null,
   s1:{pts:{A:[-2,0],B:[0,2],C:[2,0],D:[0,-2]},sel:{},evidence:[],frames:[],ans:{},
-      guess:null,guessDraft:{},target:null},
+      guess:null,guessDraft:{},target:null,basis:null},
   s2:{pts:{A:[-2,0],B:[0,2.5],C:[2,0],D:[0,-2]},sel:{},evidence:[],frames:[],ans:{},
-      pin:{on:false,pred:null,A:[-2,0],frames:[],trail:[],coincide:false}},
+      pin:{on:false,pred:null,A:[-2.5,0.5],frames:[],trail:[],coincide:false}},
   s3:{proof:[],ans:{}},
   s4:{pts:{A:[-2,0],B:[0,2],C:[2,0],D:[0,-2]},guess:null,guessDraft:{},
       rectFrames:[],rhombFrames:[],bothFrames:[],tool:"free",
       corner:{cut:false,group:[]},ans:{}},
   s5:{y:1,guess:null,guessDraft:{},events:{},mid:"",inter:"",area:"",ans:{},
-      top:4,bottom:12,topPred:null,overlay12:false,newPred:null,overlayNew:false},
+      top:4,bottom:12,topPred:null,overlay12:false,newPred:null,overlayNew:false,newWrongSeen:false,newCorrected:null},
   s6:{view:"orig",e:0.5,ap:"",bp:"",ratioDone:false,frames:[],ans:{}},
   exitA:{pts:{A:[-2,0],B:[0,2.5],C:[2,0],D:[0,-2]},frames:[],ans:{},tool:"free"},
   sim:{ans:{},len:""},
@@ -457,6 +467,15 @@ function frameOk(frames,judge){ return (frames||[]).some(f=>f&&f.pts&&judge(quad
   prune(S.exitB.frames,info=>info.convex&&info.inner.rectangle&&!info.outer.rhombus);
   if(S.s2.pin&&Array.isArray(S.s2.pin.frames))
     prune(S.s2.pin.frames,info=>info.convex&&info.inner.square); })();
+function s1CounterOk(){ return (S.s1.frames||[]).some(f=>f&&f.pts&&
+  f.target===S.s1.target&&f.basis===S.s1.basis&&
+  judgeCounterFrame(quadInfo(f.pts),f.target)&&
+  counterBasisOk(quadInfo(f.pts),f.target,f.basis)); }
+function s5NewOk(){ const corr=q=>q!=null&&shuffledOpts("s5newPred")[q]&&
+    shuffledOpts("s5newPred")[q].orig===QUESTIONS.s5newPred.correct;
+  return !!(S.s5.overlayNew&&(corr(S.s5.newPred)||corr(S.s5.newCorrected))); }
+function pinReady(){ const cov=evidenceCoverage([S.s1.evidence,S.s2.evidence]);
+  return !!(cov.ac&&cov.bd&&judgeMultiFrames(S.s2.frames)); }
 function s5FirstOk(){ return !!(S.s5.guess&&S.s5.events.mid&&S.s5.events.inter&&
   S.s5.events.area&&valueJudge(S.s5.mid,trapEvents(4,12).mid,0.06)&&
   valueJudge(S.s5.inter,trapEvents(4,12).inter,0.06)&&
@@ -469,8 +488,10 @@ function cornerOk(){ const g=(S.s4.corner&&S.s4.corner.group)||[];
   const key=g.slice().sort().join(",");
   return !!(S.s4.corner&&S.s4.corner.cut&&(key==="ABC,CDA"||key==="BCD,DAB")&&
     ansOk("s4","s4cornerFrac")&&ansOk("s4","s4cornerJoin")); }
+if(S.s2.pin&&!S.s2.pin.pred&&Array.isArray(S.s2.pin.A)&&
+  S.s2.pin.A[0]===-2&&S.s2.pin.A[1]===0) S.s2.pin.A=[-2.5,0.5]; /* 旧默认图恰好命中，换非命中起点 */
 /* 新证据要求：旧档完成勾无新证据标待核验，不继承、不清整节；延迟到期日不重置 */
-if(S.done.s1&&!(S.s1.guess&&S.s1.target==="mustSquare"&&frameOk(S.s1.frames,judgeSquareFrame)&&
+if(S.done.s1&&!(S.s1.guess&&s1CounterOk()&&
   evidenceCoverage([S.s1.evidence]).ac!==undefined&&
   S.s1.evidence.some(e=>isDiagonalEvidence(e.from,e.to))&&ansOk("s1","s1must"))) dropDone("s1");
 if(S.done.s2&&!(judgeMultiFrames(S.s2.frames)&&
@@ -486,7 +507,7 @@ if(S.done.s4&&!(S.s4.guess&&frameOk(S.s4.rectFrames,judgeRectFrame)&&
   ansOk("s4","s4bothClass")&&cornerOk()&&ansOk("s4","s4delEqual")&&
   ansOk("s4","s4delPerp")&&ansOk("s4","s4invariant"))) dropDone("s4");
 if(S.done.s5&&!(s5FirstOk()&&S.s5.topPred!=null&&S.s5.overlay12&&
-  ansOk("s5","s5coincide")&&S.s5.newPred!=null&&S.s5.overlayNew)) dropDone("s5");
+  ansOk("s5","s5coincide")&&S.s5.newPred!=null&&s5NewOk())) dropDone("s5");
 if(S.done.s6){ const es=(S.s6.frames||[]).map(f=>f.e), rs=(S.s6.frames||[]).map(f=>f.apPd);
   if(valueJudge(S.s6.ap,3/4,0.06)&&valueJudge(S.s6.bp,6,0.06)&&ansOk("s6","s6can")&&
      es.length>=2&&Math.max.apply(null,es)-Math.min.apply(null,es)>=0.2)
@@ -535,14 +556,15 @@ const HINTS={
 function missing(id){
   const m=[];
   if(id==="s1"){ if(!S.s1.guess)m.push("提交第一次判断");
-    else{ if(S.s1.target!=="mustSquare")m.push("选择要推翻的命题");
-      if(!frameOk(S.s1.frames,judgeSquareFrame))m.push("拖顶点造一帧内图为正方形、原图不是正方形的图并保存");
+    else{ if(["mustSquare","mustRhombus","mustRect"].indexOf(S.s1.target)<0)m.push("选择要推翻的命题");
+      else if(!S.s1.basis)m.push("指出依据：原图哪一点不符合所选命题");
+      else if(!s1CounterOk())m.push("拖顶点造一帧反例并保存（内图为正方形，且你指的依据成立）");
       if(!S.s1.evidence.some(e=>isDiagonalEvidence(e.from,e.to)))m.push("自己选一条能联系内图一边的证据线画下");
       if(!S.done.s1)m.push("提交判断"); } }
   if(id==="s2"){ const cov=evidenceCoverage([S.s1.evidence,S.s2.evidence]);
     if(!(cov.ac&&cov.bd))m.push("把另一条能联系内图邻边的证据线也画下");
     if(!judgeMultiFrames(S.s2.frames))m.push("存两帧：内图是同样大小的正方形、原图形状不同且都不是正方形");
-    if(!pinOk())m.push("钉住四个中点：先预测，再存两帧不全等外图，拖到两对角线中点重合并解释");
+    if(pinReady()&&!pinOk())m.push("再进一步：按五步探索走完（预测、存两帧、比较、核对、解释）");
     if(!S.done.s2)m.push("提交条件判断"); }
   if(id==="s3"&&!S.done.s3)m.push("拼出理由链并提交");
   if(id==="s4"){ if(!S.s4.guess)m.push("先锁定首猜");
@@ -561,8 +583,9 @@ function missing(id){
       else if(!S.s5.overlay12)m.push("把上底调到 12，叠看三条截线");
       else if(!ansOk("s5","s5coincide"))m.push("判断三条线是重合还是只是等长");
       else if(S.s5.newPred==null)m.push("换一组底长前先预测三线长短");
-      else if(!S.s5.overlayNew)m.push("换底长后叠看验证预测"); }
-    if(!S.done.s5&&s5FirstOk()&&S.s5.overlayNew)m.push("提交判断"); }
+      else if(!s5NewOk())m.push(S.s5.newWrongSeen?
+        "换底预测与叠看不符：比较三条长的距离，纠正重判":"换底长后叠看验证预测"); }
+    if(!S.done.s5&&s5FirstOk()&&s5NewOk())m.push("提交判断"); }
   if(id==="s6"){ if(!S.s6.ratioDone)m.push("先求出两个比并提交核对");
     if(!S.done.s6)m.push("删去分比后存两帧并提交判断"); }
   if(id==="exitA"){ if(!frameOk(S.exitA.frames,info=>info.convex&&info.inner.rhombus&&!info.inner.square))
@@ -735,10 +758,14 @@ function trapSvg(top,bottom,h,y,showInter,overlay){
     s+=line(B,D,"stroke:var(--predict);stroke-width:0.04",true);
     const X=segIntersect(A,C,B,D); if(X)s+=pt(X,"","var(--predict)",false); }
   s+=pt(V.mid(A,D),"","var(--accent)",false)+pt(V.mid(B,C),"","var(--accent)",false);
-  (overlay||[]).forEach(o=>{ const li=trapInfo(top,bottom,h,o.y), lx2=(bottom-li.length)/2;
+  let lastLabelY=-1e9;
+  (overlay||[]).slice().sort((a,b)=>a.y-b.y).forEach(o=>{
+    const li=trapInfo(top,bottom,h,o.y), lx2=(bottom-li.length)/2;
     s+=line([lx2,o.y],[lx2+li.length,o.y],
       "stroke:"+o.color+";stroke-width:0.09");
-    s+='<text x="'+(lx2+li.length+0.15)+'" y="'+(-o.y)+
+    let ly=o.y; if(ly-lastLabelY<0.42) ly=lastLabelY+0.42; /* 近重合标签错开，不叠字 */
+    lastLabelY=ly;
+    s+='<text x="'+(lx2+li.length+0.15)+'" y="'+(-ly)+
       '" font-size="0.42" style="fill:'+o.color+'">'+o.label+"</text>"; });
   s+=line(P,Q,"stroke:var(--curve);stroke-width:0.11");
   s+=pt(P,"","var(--curve)",true)+pt(Q,"","var(--curve)",false);
@@ -775,9 +802,14 @@ function svgHtml(id){
     corners:!!(S.s4.corner&&S.s4.corner.cut)});
   else if(id==="s5"){ const top=S.s5.top==null?4:S.s5.top, bot=S.s5.bottom==null?12:S.s5.bottom;
     const showOv=S.s5.topPred!=null;
-    const ov=showOv?[{y:3,color:"var(--accent)",label:"腰中点"},
+    let ov=showOv?[{y:3,color:"var(--accent)",label:"腰中点"},
       {y:6*bot/(top+bot),color:"var(--target)",label:"交点"},
       {y:trapAreaY(top,bot,6),color:"var(--good)",label:"平分面积"}]:null;
+    if(ov){ const merged=[]; /* 三线重合时合并为一个标签 */
+      ov.forEach(o=>{ const g=merged.find(m=>Math.abs(m.y-o.y)<1e-9);
+        if(g) g.label+="、"+o.label; else merged.push(Object.assign({},o)); });
+      merged.forEach(m=>{ if(m.label.indexOf("、")>=0) m.label+="（重合）"; });
+      ov=merged; }
     s+=trapSvg(top,bot,6,S.s5.y,true,ov); }
   else if(id==="s6") s+=m2Svg(S.s6.view==="orig"?1/3:S.s6.e);
   else if(id==="exitA") s+=quadSvg(S.exitA.pts,{drag:true});
@@ -813,9 +845,11 @@ function readoutHtml(id){
   else if(id==="s2"&&S.s2.pin&&S.s2.pin.on){ const pp=pinnedQuad(PIN_MIDS,S.s2.pin.A);
     const info=quadInfo(pp), dm=V.dist(V.mid(pp.A,pp.C),V.mid(pp.B,pp.D));
     h="四个中点已钉住（内图位置不变）。原图四边 AB、BC、CD、DA："+
-      fmtArr(info.outerSides)+"<br>AC = "+info.ac.toFixed(2)+"，BD = "+info.bd.toFixed(2)+
-      "，两对角线夹角 "+info.diagAngle.toFixed(1)+"°"+
-      (S.s2.pin.pred?"<br>两对角线中点相距 "+dm.toFixed(2):"")+
+      fmtArr(info.outerSides)+
+      (ansOk("s2","pinLines")?"<br>AC = "+info.ac.toFixed(2)+"，BD = "+info.bd.toFixed(2)+
+        "，两对角线夹角 "+info.diagAngle.toFixed(1)+"°":"")+
+      (S.s2.ans.pinLines!=null&&S.s2.ans.pinChange!=null?
+        "<br>两对角线中点相距 "+dm.toFixed(2):"")+
       (info.convex?"":"<br>当前原图不是凸四边形，拖回凸的位置再保存。"); }
   else if(id==="s2") h=quadReadout(S.s2.pts,S.s1.evidence.concat(S.s2.evidence),false);
   else if(id==="s3") h=quadReadout(S.s2.pts,S.s1.evidence.concat(S.s2.evidence),false);
@@ -860,15 +894,21 @@ function toolHtml(stage){
     '" data-act="tool" data-stage="'+stage+'" data-val="'+v+'">'+t+"</button>"; });
   return h+"</div>"; }
 function pinHtml(){
+  if(!pinReady()) return ""; /* 不提前提示：两条证据与多解两帧齐了才出现 */
   const pin=S.s2.pin;
   let h='<h3>再进一步：把四个中点钉住</h3><div class="inrow">'+
     '<button class="btn'+(pin.on?" sel":"")+'" data-act="pin-toggle">'+
     (pin.on?"已钉住四个中点（点此回到自由造图）":"把四个中点钉住")+"</button></div>";
   if(!pin.on) return h;
-  h+='<div class="task"><p>E、F、G、H 的位置全部钉住，连内图位置都不变。'+
-     "先预测，再拖 A 验证；B、C、D 由中点关系倒推，轨迹只在验证时显示。</p></div>";
+  const framesOk=effectiveCount(pin.frames)>=2;
+  const cmpOk=framesOk&&S.s2.ans.pinLines!=null&&S.s2.ans.pinChange!=null;
+  const step=!pin.pred?1:(!framesOk?2:(!cmpOk?3:(!pin.coincide?4:5)));
+  h+='<div class="readout">五步探索：第 '+step+' / 5 步（'+
+    ["先预测","拖 A 存两帧不全等外图","比较哪两条线不变、哪个关系可变",
+     "拖到两对角线中点重合处核对","解释为什么外图只剩一个"][step-1]+'）。'+
+    "E、F、G、H 的位置全部钉住，连内图位置都不变；B、C、D 由中点关系倒推。</div>";
   if(!pin.pred){
-    h+="<h3>预测：钉住四中点后，还能拖动 A 吗？拖 A 时 B 会怎样动？</h3>"+
+    h+="<h3>第 1 步 · 预测：钉住四中点后，还能拖动 A 吗？拖 A 时 B 会怎样动？</h3>"+
       '<div class="inrow">'+
       [["can-against","能动 A；B 与 A 反向等量移动"],
        ["can-same","能动 A；B 与 A 同向等量移动"],
@@ -878,14 +918,19 @@ function pinHtml(){
         '" data-act="pin-pred-opt" data-val="'+v+'">'+t+"</button>").join("")+"</div>"+
       '<div class="inrow"><button class="btn primary" data-act="pin-pred-lock">锁定预测，再拖 A</button></div>';
     return h; }
-  h+='<div class="readout">预测已锁定。拖 A 造图，存两帧不全等的外图（已存帧以虚线叠放）；'+
+  h+='<div class="readout">第 2 步 · 拖 A 造图，存两帧不全等的外图（已存帧以虚线叠放，轨迹只在验证时显示）；'+
      frameCountText(pin.frames,info=>info.convex&&info.inner.square)+"。</div>"+
     '<div class="inrow"><button class="btn" data-act="pin-frame">保存当前外图一帧</button></div>';
+  if(!framesOk) return h;
+  h+="<h3>第 3 步 · 比较</h3>";
   h+=qHtml("s2","pinLines","钉住四中点时，哪两条线始终等长且垂直？");
   h+=qHtml("s2","pinChange","哪个关系一直可以变？");
-  h+='<div class="task"><p>增加什么条件能让外图只剩一个？自己把 A 拖到两条对角线的中点重合处，再核对。</p></div>'+
+  if(!cmpOk) return h;
+  h+='<div class="task"><p>第 4 步 · 增加什么条件能让外图只剩一个？自己把 A 拖到两条对角线的中点重合处，再核对（看读数里两中点的距离）。</p></div>'+
     '<div class="inrow"><button class="btn" data-act="pin-coincide">核对：两对角线中点重合了吗？</button>'+
     (pin.coincide?'<span style="color:var(--good);font-weight:700">✓ 已重合</span>':"")+"</div>";
+  if(!pin.coincide) return h;
+  h+="<h3>第 5 步 · 解释</h3>";
   h+=qHtml("s2","pinExplain","为什么中点重合后外图只剩一个？");
   return h; }
 function s4ExtraHtml(){
@@ -929,10 +974,18 @@ function s5ExtraHtml(){
       if(S.s5.newPred==null){
         h+=qHtml("s5","s5newPred","先预测：换成上底 4、下底 8（两底不相等）后，三条截线由短到长是？");
         h+='<div class="inrow"><button class="btn primary" data-act="s5-new-pred-lock">锁定预测，再换底长叠看</button></div>';
+      }else if(S.s5.newWrongSeen&&!s5NewOk()){
+        const ev=trapEvents(4,8);
+        h+='<div class="readout">原预测已保留，但与叠看不符。比较三条长的距离：'+
+          "经腰中点与经对角线交点相差 "+Math.abs(ev.mid-ev.inter).toFixed(2)+
+          "，平分面积与经腰中点相差 "+Math.abs(ev.area-ev.mid).toFixed(2)+
+          "。看图上三条线谁更长，纠正重判后再完成。</div>";
+        h+=qHtml("s5","s5newPred","纠正重判：上底 4、下底 8 时，三条截线由短到长是？");
+        h+='<div class="inrow"><button class="btn primary" data-act="s5-new-correct-lock">提交纠正重判</button></div>';
       }else{
         h+='<div class="readout">预测已锁定，底长已换为上底 4、下底 8，叠看三条截线核对。</div>'+
           '<div class="inrow"><button class="btn" data-act="s5-overlay-new">叠看验证</button>'+
-          (S.s5.overlayNew?'<span style="color:var(--good);font-weight:700">✓ 已验证</span>':"")+"</div>";
+          (s5NewOk()?'<span style="color:var(--good);font-weight:700">✓ 已验证</span>':"")+"</div>";
       } } }
   return h; }
 function simHtml(){
@@ -975,11 +1028,16 @@ function panelHtml(id){
          ["mustRect","ABCD 必须是矩形"],["notMust","ABCD 不必是正方形"]].map(([v,t])=>
           '<button class="chip'+(S.s1.target===v?" sel":"")+
           '" data-act="s1-target" data-val="'+v+'">'+t+"</button>").join("")+"</div>";
+      h+="<h3>指出依据：原图哪一点不符合所选命题？</h3><div class=\"inrow\">"+
+        [["sides","原图四边不全相等"],["angle","原图有一个角不是直角"],
+         ["bisect","两对角线不互相平分"],["inner","内图是正方形"]].map(([v,t])=>
+          '<button class="chip'+(S.s1.basis===v?" sel":"")+
+          '" data-act="s1-basis" data-val="'+v+'">'+t+"</button>").join("")+"</div>";
       h+=readoutHtml(id);
       h+='<div class="inrow"><button class="btn" data-act="frame-s1">保存当前一帧</button>'+
          '<button class="btn" data-act="reset-s1">恢复初始图</button>'+
          "<span>"+frameCountText(S.s1.frames,judgeSquareFrame)+"</span></div>";
-      if(S.s1.frames.length) h+='<div class="readout">已存帧（保存后显示标签）：内图是正方形，原图不是正方形。</div>';
+      if(s1CounterOk()) h+='<div class="readout">已存反例帧（保存后显示标签）：内图是正方形，所选命题不成立，你指的依据成立。</div>';
       h+=evidenceHtml("s1");
       h+=qHtml("s1","s1must","探索后判断：ABCD 必须是正方形吗？");
       h+='<div class="inrow"><button class="btn primary" data-act="submit-s1">提交判断</button></div>';
@@ -1023,7 +1081,7 @@ function panelHtml(id){
   if(id==="s5"){
     h+='<div class="task"><p>加深：梯形上底 4、下底 12、高 6。作一条与两底平行的截线，'+
        "分别让它经过两腰中点、经过对角线交点、平分梯形面积。</p>"+
-       "<p>先锁定三条截线的长短预测，再分开保存三个事件；截线长读数不显示，自己算出再填（可填小数、分数或根式如 4√5，允许误差 ±0.06）。</p></div>";
+       "<p>先锁定三条截线的长短预测，再分开保存三个事件；截线长读数不显示，自己算出再填（只说输入形式：可填小数、分数或根式，允许误差 ±0.06）。</p></div>";
     h+=guessHtml("s5",{s5order:"三条截线由短到长是？"});
     h+=slider("s5.y",0.2,5.8,0.05,S.s5.y,"截线高度（也可直接拖截线）");
     h+=readoutHtml(id);
@@ -1257,7 +1315,7 @@ function submitQuestions(stage,qids,onOk){
 function numCheck(fields){
   for(const [v,target,label] of fields){
     const p=parseNum(v);
-    if(!p.ok) return {kind:"format",msg:label+" 的输入格式不对（可填小数或分数，如 2.5 或 5/2），这不是数学错误，改格式再交。"};
+    if(!p.ok) return {kind:"format",msg:label+" 的输入格式不对（可填小数、分数或根式），这不是数学错误，改格式再交。"};
     if(Math.abs(p.value-target)>0.06+1e-9)
       return {kind:"math",msg:label+" 的数值还不对。回到图上重新估计或计算，再改这一格。"}; }
   return null; }
@@ -1318,7 +1376,8 @@ document.addEventListener("click",e=>{
   if(act==="opt"){
     if(stage==="s5"&&b.dataset.q==="s5topPred"&&S.s5.topPred!=null){
       setFb("info","预测已锁定，不能改选。"); render(true); return; }
-    if(stage==="s5"&&b.dataset.q==="s5newPred"&&S.s5.newPred!=null){
+    if(stage==="s5"&&b.dataset.q==="s5newPred"&&S.s5.newPred!=null&&
+       !(S.s5.newWrongSeen&&!s5NewOk())){
       setFb("info","预测已锁定，不能改选。"); render(true); return; }
     if(S[stage].ans[b.dataset.q]!==Number(b.dataset.i)){
       S[stage].ans[b.dataset.q]=Number(b.dataset.i); invalidate(stage);
@@ -1353,19 +1412,34 @@ document.addEventListener("click",e=>{
     setFb("info","已恢复初始图。"); save(); render(true); return; }
   if(act==="frame-s1"){ if(!S.s1.guess){
       setFb("bad","还差：提交第一次判断后，再保存帧。"); render(true); return; }
-    if(S.s1.target!=="mustSquare"){
+    const targetName={mustSquare:"正方形",mustRhombus:"菱形",mustRect:"矩形"}[S.s1.target];
+    if(!targetName){
       setFb("bad","还差：先选择你要推翻的命题——这一帧要检验的是哪一句？选定后再保存。");
       render(true); return; }
+    if(!S.s1.basis){
+      setFb("bad","还差：指出依据——原图哪一点不符合「必须是"+targetName+"」？指明后再保存。");
+      render(true); return; }
     const info=quadInfo(S.s1.pts);
-    recordAttempt("s1","frame"+JSON.stringify(S.s1.pts));
+    recordAttempt("s1","frame"+S.s1.target+S.s1.basis+JSON.stringify(S.s1.pts));
     if(!info.convex){ setFb("bad","当前原图不是凸四边形，拖回凸的位置再保存。"); render(true); return; }
-    if(judgeSquareFrame(info)){
+    const sideGap=Math.max.apply(null,info.outerSides)-Math.min.apply(null,info.outerSides);
+    const angGap=Math.max.apply(null,info.outerAngles.map(a=>Math.abs(a-90)));
+    const distTxt="比较距离：原图最长边与最短边相差 "+sideGap.toFixed(2)+
+      "，原图各角与 90° 最大相差 "+angGap.toFixed(1)+"°。";
+    if(!info.inner.square)
+      setFb("info","已判定：内图还不是正方形。比较内图四边与 ∠EFG，拖动顶点再试。");
+    else if(!judgeCounterFrame(info,S.s1.target))
+      setFb("info","已判定：内图是正方形，但原图也是"+targetName+
+        "，还不是这一命题的反例。"+distTxt+"拖动顶点再试。");
+    else if(!counterBasisOk(info,S.s1.target,S.s1.basis))
+      setFb("bad","这一帧本身是反例，但你指的依据推不出「原图不是"+targetName+
+        "」。"+distTxt+"重新指出真正不符合的那一点，再保存。");
+    else{
       invalidate("s1");
-      S.s1.frames.push({pts:JSON.parse(JSON.stringify(S.s1.pts)),bisect:info.bisect});
-      setFb("good","已保存：内图是正方形，原图不是正方形——这是一帧反例。");
-    }else if(info.inner.square)
-      setFb("info","已判定：内图是正方形，但原图也是正方形，还不是反例。拖动顶点再试。");
-    else setFb("info","已判定：内图还不是正方形。比较内图四边与 ∠EFG，拖动顶点再试。");
+      S.s1.frames.push({pts:JSON.parse(JSON.stringify(S.s1.pts)),bisect:info.bisect,
+        target:S.s1.target,basis:S.s1.basis});
+      setFb("good","已保存：内图是正方形，原图不是"+targetName+
+        "——这是一帧反例，你指的依据成立。"); }
     save(); render(true); return; }
   if(act==="draw-evidence"){ const st=stage||"s1";
     if(st==="s1"&&!S.s1.guess){
@@ -1491,11 +1565,21 @@ document.addEventListener("click",e=>{
       [S.s5.inter,ev.inter,"经对角线交点截线长"],[S.s5.area,ev.area,"平分面积截线长"]]);
     if(nc){ setFb("bad",nc.msg); render(true); return; }
     if(!(qCorrect("s5","s5order")&&qCorrect("s5","s5means"))){
-      setFb("bad","三条长对了，判断尚未成立。比较三个数值与两底 4、12 的几种平均，再改选。");
+      const vals=[parseNum(S.s5.mid).value,parseNum(S.s5.inter).value,parseNum(S.s5.area).value];
+      setFb("bad","三条长对了，判断尚未成立。比较你填的三个数两两相差的距离："+
+        "经腰中点与经对角线交点相差 "+Math.abs(vals[0]-vals[1]).toFixed(2)+
+        "，平分面积与经腰中点相差 "+Math.abs(vals[2]-vals[0]).toFixed(2)+
+        "；谁离谁更近、谁最大，再对照两底 4、12 的几种平均改选。");
       render(true); return; }
     if(!(S.s5.topPred!=null&&S.s5.overlay12&&qCorrect("s5","s5coincide")&&
-        S.s5.newPred!=null&&S.s5.overlayNew)){
-      setFb("info","首轮成立：经腰中点 8（算术平均）、经对角线交点 6（调和平均）、平分面积 4√5 ≈ 8.94（平方平均）。还差临界验证：先预测，再把上底调到 12 叠看三条截线。");
+        S.s5.newPred!=null&&s5NewOk())){
+      if(S.s5.overlay12&&S.s5.ans.s5coincide!=null&&!qCorrect("s5","s5coincide"))
+        setFb("bad","重合判断尚未成立。比较三条截线的高度距离：三条高度都是 3.00，"+
+          "两两相距 0——不只是长度相等。再判断它们是重合还是只是等长。");
+      else if(S.s5.newWrongSeen&&!s5NewOk())
+        setFb("bad","换底预测与叠看不符，还不能完成。比较三条长的距离后纠正重判，再提交。");
+      else
+        setFb("info","首轮成立。还差临界验证：先预测，再把上底调到 12 叠看三条截线，再换底长预测验证。");
       save(); render(true); return; }
     S.done.s5=true;
     setFb("good","成立：调和 < 算术 < 平方平均；两底相等时三条截线重合（不只是等长），图形是平行四边形；换底长后顺序不变。");
@@ -1577,11 +1661,16 @@ document.addEventListener("click",e=>{
       save(); render(true); }); return; }
   if(act==="s1-target"){ if(S.s1.target!==b.dataset.val){ S.s1.target=b.dataset.val;
       invalidate("s1"); } save(); render(true); return; }
+  if(act==="s1-basis"){ if(S.s1.basis!==b.dataset.val){ S.s1.basis=b.dataset.val;
+      invalidate("s1"); } save(); render(true); return; }
   if(act==="tool"){ S[stage].tool=b.dataset.val;
     setFb("info",b.dataset.val==="free"?"已选自由拖动（0.25 格吸附）。":
       "已选保持长度工具：拖动时长度锁住、绕定点旋转，可脱离网格。保留什么由你决定。");
     save(); render(true); return; }
-  if(act==="pin-toggle"){ S.s2.pin.on=!S.s2.pin.on; /* 只是切换视图，不撤证据 */
+  if(act==="pin-toggle"){ if(!pinReady()){
+      setFb("bad","还差：先画齐两条证据线、存两帧同一内图不同原图，再进入下一步探索。");
+      render(true); return; }
+    S.s2.pin.on=!S.s2.pin.on; /* 只是切换视图，不撤证据 */
     setFb("info",S.s2.pin.on?"四个中点已钉住。先锁定预测，再拖 A。":"已回到自由造图。");
     save(); render(true); return; }
   if(act==="pin-pred-opt"){ S.s2.pin.predDraft=b.dataset.val; save(); render(true); return; }
@@ -1654,10 +1743,33 @@ document.addEventListener("click",e=>{
     save(); render(true); return; }
   if(act==="s5-overlay-new"){ if(S.s5.newPred==null){
       setFb("bad","还差：先锁定预测，再叠看验证。"); render(true); return; }
-    S.s5.overlayNew=true; recordAttempt("s5","overlaynew");
     const ev=trapEvents(4,8);
+    const predOk=shuffledOpts("s5newPred")[S.s5.newPred].orig===QUESTIONS.s5newPred.correct;
+    recordAttempt("s5","overlaynew"+S.s5.newPred);
+    if(!predOk){ S.s5.newWrongSeen=true; S.s5.overlayNew=false; invalidate("s5");
+      setFb("bad","叠看与原预测不符，还不能完成。比较三条长的距离：经腰中点与"+
+        "经对角线交点相差 "+Math.abs(ev.mid-ev.inter).toFixed(2)+
+        "，平分面积与经腰中点相差 "+Math.abs(ev.area-ev.mid).toFixed(2)+
+        "。看图上三条线谁更长，纠正重判后再提交。");
+      save(); render(true); return; }
+    S.s5.overlayNew=true;
     setFb("good","已验证：经对角线交点 "+ev.inter.toFixed(2)+" < 经腰中点 "+
       ev.mid.toFixed(2)+" < 平分面积 "+ev.area.toFixed(2)+"。回到顶部提交判断完成本阶段。");
+    save(); render(true); return; }
+  if(act==="s5-new-correct-lock"){
+    if(!S.s5.newWrongSeen){ setFb("bad","还差：先叠看验证，预测不符时才纠正重判。");
+      render(true); return; }
+    if(S.s5.ans.s5newPred==null){ setFb("bad","还差：先选纠正后的长短顺序，再提交。");
+      render(true); return; }
+    recordAttempt("s5","newcorrect"+S.s5.ans.s5newPred);
+    if(!qCorrect("s5","s5newPred")){
+      const ev=trapEvents(4,8);
+      setFb("bad","纠正重判仍不成立。比较距离：经腰中点与经对角线交点相差 "+
+        Math.abs(ev.mid-ev.inter).toFixed(2)+"，平分面积与经腰中点相差 "+
+        Math.abs(ev.area-ev.mid).toFixed(2)+"；再看图上三条线谁最长、谁最短，改选再交。");
+      render(true); return; }
+    S.s5.newCorrected=S.s5.ans.s5newPred; S.s5.overlayNew=true; invalidate("s5");
+    setFb("good","纠正重判成立：原预测保留在记录里，改判后的顺序与叠看一致。回到顶部提交判断完成本阶段。");
     save(); render(true); return; }
   if(act==="sim-opt"){ S.sim.ans.cond=b.dataset.val; save(); render(true); return; }
   if(act==="sim-submit"){ harvest();
@@ -1706,7 +1818,7 @@ document.addEventListener("click",e=>{
   ["pointerup","pointerleave","pointercancel"].forEach(ev=>el.addEventListener(ev,stop));
 })();
 window.__geo08={V,angleAt,angleBetween,midpoints,isConvex,classify,exactClassify,quadInfo,paramQuad,
-  judgeSquareFrame,judgeRectFrame,judgeRhombFrame,judgeBothFrame,cornerInfo,pinnedQuad,
+  judgeSquareFrame,judgeCounterFrame,counterBasisOk,judgeRectFrame,judgeRhombFrame,judgeBothFrame,cornerInfo,pinnedQuad,
   effectiveCount,trapAreaY,conditionJudge,isDiagonalEvidence,
   quadArea,innerArea,evidenceCoverage,judgeMultiFrames,
   trapInfo,trapEvents,segIntersect,m2Info,QUESTIONS,shuffledOpts,correctPos,

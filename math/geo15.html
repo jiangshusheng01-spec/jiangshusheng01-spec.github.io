@@ -88,7 +88,7 @@
 <body>
 <div class="topbar">
   <span class="crumb" id="crumb" title="几何探究">几何探究 · <b>面积最大，周长和对角线也同时最优吗？</b></span>
-  <span class="sub" id="buildTag">构建 geo15-20261229-r2</span><span class="spacer"></span>
+  <span class="sub" id="buildTag">构建 geo15-20261229-r3</span><span class="spacer"></span>
   <button class="btn small hidden" data-act="toggle-test" id="testBtn">测试模式</button>
   <button class="btn small" data-act="toggle-notes" id="notesBtn">实验手记</button>
   <button class="btn small" data-act="export" id="exportBtn">导出记录</button>
@@ -142,7 +142,7 @@ function diagMinInfo(a,b){ const h=Math.hypot(a,b);
    把上确界填进最大值框（exists 且 value=sup 但取不到）必须拦；
    把恒定函数判作没有最大值也必须拦。 */
 function extremumClaimJudge(info,exists,value,tol){
-  const t=tol==null?0.11:tol;
+  const t=tol==null?1e-9:tol;
   if(info.attained&&!exists) return {ok:false,reason:"constant-attained"};
   if(!info.attained&&exists)
     return {ok:false,reason:(value!=null&&Math.abs(value-info.sup)<=t)?
@@ -223,7 +223,7 @@ function parseNum(v){
     return {ok:true,value:Number(parts[0])/den}; }
   return {ok:true,value:Number(parts[0])}; }
 function valueJudge(v,target,tol){ const p=parseNum(v);
-  return p.ok&&Math.abs(p.value-target)<=(tol==null?0.05:tol)+1e-9; }
+  return p.ok&&Math.abs(p.value-target)<=(tol==null?1e-9:tol)+1e-12; }
 function proofJudgePartial(seq,correct,precedence){
   if(!Array.isArray(seq)||seq.length!==correct.length) return false;
   const pos={}; seq.forEach((x,i)=>pos[x]=i);
@@ -233,9 +233,20 @@ function hintGate(attemptsSinceHint,level,maxLevel){
   if(level>=maxLevel) return {ok:false,reason:"提示已到本阶段上限"};
   if(attemptsSinceHint<1) return {ok:false,reason:"先留下一次自己的尝试（移动 P、保存一帧或提交一次判断），再看提示"};
   return {ok:true,level:level+1}; }
+function pinJudge(x,target,tol){ return x!=null&&isFinite(x)&&Math.abs(x-target)<=(tol==null?0.3:tol); }
+function betterJudge(a,b,recordX,newX){ if(recordX==null||newX==null) return false;
+  return newX>0&&newX<a&&recordX>0&&recordX<a&&
+    rectModel(a,b,newX).L>rectModel(a,b,recordX).L+1e-9; }
+function graphMarkJudge(kind,mark){ if(!mark) return false;
+  if(kind==="S") return mark.x>=3.5&&mark.x<=4.5&&mark.frac>=0.65;
+  if(kind==="L") return mark.x>=7.2&&mark.x<8&&mark.frac>=0.75;
+  if(kind==="D") return mark.x>=2.4&&mark.x<=3.4&&mark.frac>=0.35&&mark.frac<=0.65;
+  return false; }
+function hasMidFrame(frames,mid){ return (frames||[]).some(f=>Math.abs(f.x-mid)<=0.3)&&
+  (frames||[]).some(f=>Math.abs(f.x-mid)>0.8); }
 /*CORE-END*/
 
-const BUILD="geo15-20261229-r2", KEYBASE="geo15-v1", RETURN_STAGE="s4",
+const BUILD="geo15-20261229-r3", KEYBASE="geo15-v1", RETURN_STAGE="s4",
   EXPORT_NAME="__geo15", EXPORT_FILE="geo15-record.json";
 const STAGES=[
  {id:"s1",name:"一 先预测再采样",steps:["锁定首猜","移动 P 存三帧","提交采样"]},
@@ -253,11 +264,11 @@ const RT_D1_INPUTS=["rtd1ax","rtd1ay","rtd1dx","rtd1dy"], RT_D1_QS=["rtd1same"];
 function fresh(){ return {cur:"s1",test:false,notesOpen:false,done:{},historyDone:{},
   hints:{},hintAttemptBase:{},attempts:{},attemptSigs:{},assisted:{},
   rtDue1:null,rtDue7:null,exitDoneDate:null,
-  s1:{guess:null,guessDraft:{},ans:{},x:2,frames:[]},
+  s1:{guess:null,guessDraft:{},ans:{},x:2,frames:[],pinA:null,pinD:null,perimChoice:null,recordX:null,betterX:null},
   s2:{ans:{},route:null,pos:"",val:"",proof:[]},
-  s3:{ans:{},sup:"",dmin:"",dx:""},
-  s4:{guess:null,guessDraft:{},ans:{},x:2,frames:[],val:""},
-  s5:{ans:{}},
+  s3:{ans:{},sup:"",dmin:"",dx:"",x:2,recordX:null,betterX:null},
+  s4:{guess:null,guessDraft:{},ans:{},x:2,frames:[],val:"",patternChoice:null,patternDone:false},
+  s5:{ans:{},markSel:"S",marks:{S:null,L:null,D:null}},
   exitA:{ans:{},sx:"",sv:"",lsup:"",dx:"",dv:""},
   exitB:{ans:{},sv:"",lsup:"",dv:""},
   rt:{view:"d1",ans:{},d1ax:"",d1ay:"",d1dx:"",d1dy:"",d1Done:false,
@@ -271,7 +282,7 @@ const HINTS={
   s3:["周长写成 x 的式子后看斜率符号：x 变大时周长怎样变？端点能取吗？",
       "对角线就是哪条线段？从 O 到斜边最短的线段有什么特征？"],
   s4:["两边相等时宽+高怎样变？自己采样三帧算周长再判断。",
-      "恒定不变的量，每个位置取得的值算不算最大值？"],
+      "把两个不同位置算出的周长并排比较，再判断最大值是否只在一个位置取得。"],
   s5:["把你采样的点连起来看趋势，再想两端 P 趋于端点时各量趋于什么。",
       "端点处矩形退化成什么？正常矩形要求 P 在哪里？"],
   exitA:["只标关键点、单调趋势与空实端点，不要求逐像素描线。"],
@@ -286,36 +297,43 @@ const INPUTMAP={s2pos:["s2","pos"],s2val:["s2","val"],s3sup:["s3","sup"],
   rtd1ax:["rt","d1ax"],rtd1ay:["rt","d1ay"],rtd1dx:["rt","d1dx"],rtd1dy:["rt","d1dy"],
   rtd7s:["rt","d7s"],rtd7l:["rt","d7l"],rtd7d:["rt","d7d"]};
 function migrate(){
-  if(S.done.s1&&!(S.s1.guess&&framesSpread(S.s1.frames,"x"))) dropDone("s1");
-  if(S.done.s2&&!(S.s2.route&&valueJudge(S.s2.val,12,0.11)&&
-    valueJudge(S.s2.pos,S.s2.route==="y"?3:4,0.11)&&
+  if(S.done.s1&&!(S.s1.guess&&framesSpread(S.s1.frames,"x")&&pinJudge(S.s1.pinA,4)&&pinJudge(S.s1.pinD,72/25)&&S.s1.perimChoice==="none"&&betterJudge(8,6,S.s1.recordX,S.s1.betterX))) dropDone("s1");
+  if(S.done.s2&&!(S.s2.route&&valueJudge(S.s2.val,12,1e-9)&&
+    valueJudge(S.s2.pos,S.s2.route==="y"?3:4,1e-9)&&
     proofJudgePartial(S.s2.proof,["f1","f2","f3","f4"],
       [["f1","f2"],["f2","f3"],["f3","f4"]]))) dropDone("s2");
-  if(S.done.s3&&!(valueJudge(S.s3.sup,16,0.11)&&valueJudge(S.s3.dmin,24/5,0.11)&&
-    valueJudge(S.s3.dx,72/25,0.11)&&ansOk("s3","s3exists"))) dropDone("s3");
-  if(S.done.s4&&!(S.s4.guess&&framesSpread(S.s4.frames,"x")&&
-    valueJudge(S.s4.val,12,0.11)&&ansOk("s4","s4exists"))) dropDone("s4");
-  if(S.done.s5&&!(ansOk("s5","s5shapeS")&&ansOk("s5","s5shapeL")&&
+  if(S.done.s3&&!(valueJudge(S.s3.sup,16,1e-9)&&valueJudge(S.s3.dmin,24/5,1e-9)&&
+    valueJudge(S.s3.dx,72/25,1e-9)&&ansOk("s3","s3exists")&&betterJudge(8,6,S.s3.recordX,S.s3.betterX))) dropDone("s3");
+  if(S.done.s4&&!(S.s4.guess&&framesSpread(S.s4.frames,"x")&&hasMidFrame(S.s4.frames,3)&&
+    S.s4.patternDone&&valueJudge(S.s4.val,12,1e-9)&&ansOk("s4","s4exists")&&
+    ansOk("s4","s4coincide"))) dropDone("s4");
+  if(S.done.s5&&!(graphMarkJudge("S",(S.s5.marks||{}).S)&&graphMarkJudge("L",(S.s5.marks||{}).L)&&
+    graphMarkJudge("D",(S.s5.marks||{}).D)&&ansOk("s5","s5shapeS")&&ansOk("s5","s5shapeL")&&
     ansOk("s5","s5shapeD")&&ansOk("s5","s5ends"))) dropDone("s5");
-  if(S.done.exitA&&!(valueJudge(S.exitA.sv,12,0.11)&&valueJudge(S.exitA.lsup,16,0.11)&&
-    valueJudge(S.exitA.dv,24/5,0.11))) dropDone("exitA");
-  if(S.done.exitB&&!(valueJudge(S.exitB.sv,15,0.11)&&valueJudge(S.exitB.lsup,24,0.11)&&
-    valueJudge(S.exitB.dv,60/13,0.11)&&ansOk("exitB","exitBexists"))) dropDone("exitB");
-  if(S.done.rt&&!(S.rt.d1Done&&valueJudge(S.rt.d7s,45/4,0.11)&&
-    valueJudge(S.rt.d7l,27/2,0.11)&&valueJudge(S.rt.d7d,24/5,0.11))) dropDone("rt");
+  if(S.done.exitA&&!(valueJudge(S.exitA.sv,12,1e-9)&&valueJudge(S.exitA.lsup,16,1e-9)&&
+    valueJudge(S.exitA.dv,24/5,1e-9))) dropDone("exitA");
+  if(S.done.exitB&&!(valueJudge(S.exitB.sv,15,1e-9)&&valueJudge(S.exitB.lsup,24,1e-9)&&
+    valueJudge(S.exitB.dv,60/13,1e-9)&&ansOk("exitB","exitBexists"))) dropDone("exitB");
+  if(S.done.rt&&!(S.rt.d1Done&&valueJudge(S.rt.d7s,45/4,1e-9)&&
+    valueJudge(S.rt.d7l,27/2,1e-9)&&valueJudge(S.rt.d7d,24/5,1e-9))) dropDone("rt");
 }
 function missing(id){
   const m=[];
   if(id==="s1"){ if(!S.s1.guess)m.push("先锁定首猜");
     if(!framesSpread(S.s1.frames,"x"))m.push("移动 P，保存位置明显不同的三帧");
-    if(!S.done.s1)m.push("提交采样"); }
+    if(!pinJudge(S.s1.pinA,4))m.push("自己钉住面积最大点");
+    if(!pinJudge(S.s1.pinD,72/25))m.push("自己钉住对角线最短点");
+    if(S.s1.perimChoice!=="none"||!betterJudge(8,6,S.s1.recordX,S.s1.betterX))
+      m.push("判断周长有没有最大点，并构造一个周长更大的合法位置");
+    if(!S.done.s1)m.push("提交独立对照"); }
   if(id==="s2"){ if(!S.s2.route)m.push("先选自变量（以宽 x 或高 y 为自变量）");
     if(!S.done.s2)m.push("填位置、最大值，拼理由并提交"); }
-  if(id==="s3"&&!S.done.s3)m.push("判断周长最大值是否存在，填上确界与对角线最短并提交");
+  if(id==="s3"&&!S.done.s3){ if(!betterJudge(8,6,S.s3.recordX,S.s3.betterX))m.push("先定一个周长纪录，再构造周长更大的合法位置"); m.push("判断周长最大值是否存在，填上确界与对角线最短并提交"); }
   if(id==="s4"){ if(!S.s4.guess)m.push("先锁定首猜");
-    if(!framesSpread(S.s4.frames,"x"))m.push("移动 P，保存位置明显不同的三帧");
+    if(!framesSpread(S.s4.frames,"x")||!hasMidFrame(S.s4.frames,3))m.push("保存含中点附近与非中点的明显不同三帧");
+    if(!S.s4.patternDone)m.push("比较三帧周长，提交变化规律");
     if(!S.done.s4)m.push("提交判断"); }
-  if(id==="s5"&&!S.done.s5)m.push("判断三张图的形状与端点开闭并提交");
+  if(id==="s5"&&!S.done.s5)m.push("在三张图上各落一个关键点，再判断形状与端点开闭并提交");
   if(id==="exitA"&&!S.done.exitA)m.push("标出三张图的关键点与趋势并提交");
   if(id==="exitB"&&!S.done.exitB)m.push("独立求三项并提交");
   if(id==="rt"&&!S.done.rt)m.push("完成到期复测题");
@@ -363,6 +381,12 @@ function threeGraphsSvg(showTrue){
       s+=openPt([X(7.98),Y(pn.f(rectModel(8,6,7.98)))],"","var(--orig)"); }
     (S.s1.frames||[]).forEach(f=>{ const m=rectModel(8,6,f.x);
       s+=pt([X(f.x),Y(pn.f(m))],"","var(--curve)",false); });
+    const mk=(S.s5.marks||{})[["S","L","D"][i]];
+    if(mk){ const mx=X(mk.x), my=mk.frac*h;
+      s+='<circle cx="'+mx+'" cy="'+(-my)+'" r="0.24" style="fill:none;stroke:var(--target);stroke-width:0.09"/>';
+      s+=line([mx-0.22,my-0.22],[mx+0.22,my+0.22],"stroke:var(--target);stroke-width:0.08");
+      s+=line([mx-0.22,my+0.22],[mx+0.22,my-0.22],"stroke:var(--target);stroke-width:0.08");
+      s+='<text x="'+(mx+0.3)+'" y="'+(-my-0.25)+'" font-size="0.45" font-weight="700" style="fill:var(--target)">我落的点</text>'; }
   });
   return s; }
 function svgHtml(id){
@@ -374,7 +398,7 @@ function svgHtml(id){
   let s=open;
   if(id==="s1") s+=triSvg(8,6,S.s1.x,{drag:!!S.s1.guess,frames:S.s1.frames});
   else if(id==="s2") s+=triSvg(8,6,S.s1.x,{});
-  else if(id==="s3") s+=triSvg(8,6,S.s1.x,{diag:true});
+  else if(id==="s3") s+=triSvg(8,6,S.s3.x,{diag:true,drag:true});
   else if(id==="s4") s+=triSvg(6,6,S.s4.x,{drag:!!S.s4.guess,frames:S.s4.frames});
   else if(id==="s5") s+=threeGraphsSvg(!!S.done.s5);
   else if(id==="exitA") s+=threeGraphsSvg(false);
@@ -389,13 +413,13 @@ function readoutHtml(id){
   let h="";
   if(id==="s1"){ const m=rectModel(8,6,S.s1.x);
     h="P 在斜边内部。矩形宽 x = "+m.x.toFixed(2)+"，高 y = "+m.y.toFixed(2)+
-      "（面积、周长、对角线自己算，系统不替你算）。已存 "+S.s1.frames.length+" 帧。"; }
+      "（面积、周长、对角线自己算，系统不替你算）。有效样本 "+S.s1.frames.length+" 帧。"; }
   else if(id==="s2") h="自变量由你选：以宽 x 或高 y 表示另一个量，位置与最大值按你选的自变量填。";
-  else if(id==="s3") h="紫色虚线是矩形对角线。周长最大值是否存在，要看端点能不能取。";
+  else if(id==="s3"){ const m=rectModel(8,6,S.s3.x); h="紫色虚线是矩形对角线。当前宽 x = "+m.x.toFixed(2)+"，高 y = "+m.y.toFixed(2)+"，周长自己算。"; }
   else if(id==="s4"){ const m=rectModel(6,6,S.s4.x);
     h="两直角边都是 6。矩形宽 x = "+m.x.toFixed(2)+"，高 y = "+m.y.toFixed(2)+
-      "。已存 "+S.s4.frames.length+" 帧，周长自己算。"; }
-  else if(id==="s5") h="橙色点是你第一阶段采样的三帧投到三张图上的位置；真图提交后才叠加。";
+      "。有效样本 "+S.s4.frames.length+" 帧，周长自己算。"; }
+  else if(id==="s5") h="橙色点是采样帧；紫色叉是你自己落的关键点。先落点、定升降、标开闭，提交后才叠真图。";
   else if(id==="exitA") h="三张图只标关键点、单调趋势与空实端点，不要求逐像素描线。";
   else if(id==="exitB") h="两直角边改为 12（横）和 5（竖），P 仍在斜边内部，图不按比例。";
   else if(id==="rt"){
@@ -408,8 +432,9 @@ function readoutHtml(id){
 function captionFor(id){
   const stg=STAGES.find(s=>s.id===id);
   if(S.test&&stg&&stg.exit) return "测试模式：正式题面已遮蔽。";
-  if(id==="s1"||id==="s4") return "拖 P 沿斜边移动（P 只能在斜边内部，端点是退化矩形）。";
-  if(id==="s5"||id==="exitA") return "三张图横轴都是宽 x，橙色点是你的采样。";
+  if(id==="s1"||id==="s3"||id==="s4") return "拖 P 沿斜边移动（P 只能在斜边内部，端点是退化矩形）；滑杆与 P 同步。";
+  if(id==="s5") return "先选一张图，再点画布落关键点；三张图横轴都是宽 x。";
+  if(id==="exitA") return "三张图横轴都是宽 x，橙色点是你的采样。";
   return "图按条件绘制，读数随操作更新。"; }
 function dragTargets(){
   const t=[];
@@ -417,12 +442,14 @@ function dragTargets(){
     t.push({stage:"s1",kind:"p",a:8,b:6,pt:[S.s1.x,m.y]}); }
   if(S.cur==="s4"&&S.s4.guess){ const m=rectModel(6,6,S.s4.x);
     t.push({stage:"s4",kind:"p",a:6,b:6,pt:[S.s4.x,m.y]}); }
+  if(S.cur==="s3"){ const m=rectModel(8,6,S.s3.x);
+    t.push({stage:"s3",kind:"p",a:8,b:6,pt:[S.s3.x,m.y]}); }
   return t; }
 function onDrag(t,p){
   /* 投影到斜边，夹在内部，端点不吸附成实点 */
   const a=t.a,b=t.b;
   const x=(p[0]*a*a+(b-p[1])*a*b)/(a*a+b*b);
-  const cx=Math.max(0.2,Math.min(a-0.2,Math.round(x*10)/10));
+  const cx=Math.max(0.05,Math.min(a-0.05,Math.round(x*100)/100));
   S[t.stage].x=cx; }
 function sliderLocked(path){
   if(path.indexOf("s1.")===0&&!S.s1.guess) return true;
@@ -440,15 +467,28 @@ function panelBody(id){
   let h="";
   if(id==="s1"){
     h+='<div class="task"><p>直角三角形两直角边 8（横）和 6（竖），P 在斜边内部。由 P 向两直角边作垂线围成一个矩形。</p>'+
-       "<p>先预测面积最大、周长最大、对角线最短的位置是否重合，允许回答「某项不存在」。锁定首猜后移动 P 自行采样，保存位置明显不同的三帧。下一笔由你决定。</p></div>";
+       "<p>先预测面积最大、周长最大、对角线最短的位置是否重合，允许回答「某项不存在」。锁定首猜后移动 P 自行采样，再分别钉住你认定的位置并独立对照。下一笔由你决定。</p></div>";
     h+=guessHtml("s1",{s1guess:"三处最优位置是否重合？"});
-    if(S.s1.guess) h+=slider("s1.x",0.5,7.5,0.5,S.s1.x,"矩形宽 x（P 的位置）");
-    h+=readoutHtml(id);
-    h+='<div class="inrow"><button class="btn" data-act="frame-s1">保存当前一帧</button>'+
-       "<span>已存 "+S.s1.frames.length+" 帧</span></div>";
-    if(S.s1.frames.length) h+='<div class="readout">已存帧 x：'+
-      S.s1.frames.map(f=>f.x.toFixed(1)).join("、")+"</div>";
-    h+='<div class="inrow"><button class="btn primary" data-act="submit-s1">提交采样</button></div>'; }
+    if(S.s1.guess){
+      h+=slider("s1.x",0.05,7.95,0.01,S.s1.x,"矩形宽 x（P 的位置，滑杆与拖动同步）");
+      h+=readoutHtml(id);
+      h+='<div class="inrow"><button class="btn" data-act="frame-s1">保存当前一帧</button>'+
+         "<span>有效样本 "+S.s1.frames.length+" 帧（重复位置只计一次）</span></div>";
+      if(S.s1.frames.length) h+='<div class="readout">已存帧 x：'+
+        S.s1.frames.map(f=>f.x.toFixed(2)).join("、")+"</div>";
+      h+='<h3>独立对照：分别钉住，不要用一处代替另一处</h3>';
+      h+='<div class="inrow"><button class="btn" data-act="pin-area">把当前 P 钉为面积最大点</button>'+
+         "<span>"+(S.s1.pinA==null?"尚未钉":"已钉 x="+S.s1.pinA.toFixed(2))+"</span></div>";
+      h+='<div class="inrow"><button class="btn" data-act="pin-diag">把当前 P 钉为对角线最短点</button>'+
+         "<span>"+(S.s1.pinD==null?"尚未钉":"已钉 x="+S.s1.pinD.toFixed(2))+"</span></div>";
+      h+='<h3>周长有没有最大点？</h3><div class="inrow">'+
+         '<button class="btn'+(S.s1.perimChoice==="has"?" sel":"")+'" data-act="perim-choice" data-val="has">有最大点</button>'+
+         '<button class="btn'+(S.s1.perimChoice==="none"?" sel":"")+'" data-act="perim-choice" data-val="none">找不到最大点</button></div>';
+      h+='<div class="inrow"><button class="btn" data-act="record-s1">把当前周长定为纪录</button>'+
+         "<span>"+(S.s1.recordX==null?"尚未定纪录":"纪录在 x="+S.s1.recordX.toFixed(2))+"</span></div>";
+      h+='<div class="inrow"><button class="btn" data-act="better-s1">用当前 P 挑战纪录（周长要更大）</button>'+
+         "<span>"+(S.s1.betterX==null?"尚未构造更优位置":"已构造 x="+S.s1.betterX.toFixed(2))+"</span></div>";
+      h+='<div class="inrow"><button class="btn primary" data-act="submit-s1">提交独立对照</button></div>'; } }
   if(id==="s2"){
     h+='<div class="task"><p>求面积最大的位置与最大面积。原点、轴和自变量由你选：以宽 x 或高 y 为自变量都可以，判的是实际位置与取值。</p></div>';
     h+=readoutHtml(id);
@@ -466,7 +506,13 @@ function panelBody(id){
     h+='<div class="inrow"><button class="btn primary" data-act="submit-s2">提交判断</button></div>'; }
   if(id==="s3"){
     h+='<div class="task"><p>再看周长与对角线：周长有没有最大值？对角线最短是多少、在哪里？和面积最大的位置重合吗？</p></div>';
+    h+=slider("s3.x",0.05,7.95,0.01,S.s3.x,"矩形宽 x（拖 P 或滑杆，两者同步）");
     h+=readoutHtml(id);
+    h+='<h3>挑战纪录：先定一个位置，再构造周长更大的合法位置</h3>';
+    h+='<div class="inrow"><button class="btn" data-act="record-s3">把当前周长定为纪录</button>'+
+       "<span>"+(S.s3.recordX==null?"尚未定纪录":"纪录在 x="+S.s3.recordX.toFixed(2))+"</span></div>";
+    h+='<div class="inrow"><button class="btn" data-act="better-s3">用当前 P 挑战纪录</button>'+
+       "<span>"+(S.s3.betterX==null?"尚未构造更优位置":"已构造 x="+S.s3.betterX.toFixed(2))+"</span></div>";
     h+=qHtml("s3","s3lexpr","周长 L 用 x 表示是？");
     h+=qHtml("s3","s3exists","P 在斜边内部时，周长最大值存在吗？");
     h+=numInput("s3sup",S.s3.sup,"周长的上确界（或最大值）=");
@@ -475,26 +521,39 @@ function panelBody(id){
     h+=numInput("s3dx",S.s3.dx,"对角线最短时 x =");
     h+='<div class="inrow"><button class="btn primary" data-act="submit-s3">提交判断</button></div>'; }
   if(id==="s4"){
-    h+='<div class="task"><p>改条件探究：两直角边都改成 6，P 仍在斜边内部。先锁定首猜，再采样三帧，自己算周长。</p></div>';
+    h+='<div class="task"><p>改条件探究：两直角边都改成 6，P 仍在斜边内部。先锁定首猜，再采样比较，自己判断周长怎样变化。</p></div>';
     h+=guessHtml("s4",{s4guess:"两边相等时周长会怎样？"});
-    if(S.s4.guess) h+=slider("s4.x",0.5,5.5,0.5,S.s4.x,"矩形宽 x（P 的位置）");
-    h+=readoutHtml(id);
-    h+='<div class="inrow"><button class="btn" data-act="frame-s4">保存当前一帧</button>'+
-       "<span>已存 "+S.s4.frames.length+" 帧</span></div>";
-    if(S.s4.frames.length) h+='<div class="readout">已存帧 x：'+
-      S.s4.frames.map(f=>f.x.toFixed(1)).join("、")+"</div>";
-    h+=numInput("s4val",S.s4.val,"周长 L =");
-    h+=qHtml("s4","s4exists","周长恒定时，最大值存在吗？");
-    h+=qHtml("s4","s4coincide","面积最大与对角线最短的位置重合吗？");
-    h+='<div class="inrow"><button class="btn primary" data-act="submit-s4">提交判断</button></div>'; }
+    if(S.s4.guess){
+      h+=slider("s4.x",0.05,5.95,0.01,S.s4.x,"矩形宽 x（P 的位置，滑杆与拖动同步）");
+      h+=readoutHtml(id);
+      h+='<div class="inrow"><button class="btn" data-act="frame-s4">保存当前一帧</button>'+
+         "<span>有效样本 "+S.s4.frames.length+" 帧（重复位置只计一次；须含中点附近与非中点）</span></div>";
+      if(S.s4.frames.length) h+='<div class="readout">已存帧 x：'+
+        S.s4.frames.map(f=>f.x.toFixed(2)).join("、")+"</div>";
+      if(framesSpread(S.s4.frames,"x")&&hasMidFrame(S.s4.frames,3)&&!S.s4.patternDone){
+        h+='<h3>比较三帧：周长随位置怎样变化？</h3>';
+        h+='<div class="inrow">'+
+          '<button class="btn'+(S.s4.patternChoice==="constant"?" sel":"")+'" data-act="s4-pattern" data-val="constant">每个位置都一样</button>'+
+          '<button class="btn'+(S.s4.patternChoice==="changing"?" sel":"")+'" data-act="s4-pattern" data-val="changing">随位置变化</button></div>';
+        h+=numInput("s4val",S.s4.val,"三帧算出的周长 L =");
+        h+='<div class="inrow"><button class="btn" data-act="submit-s4-pattern">提交变化规律</button></div>'; }
+      if(S.s4.patternDone){
+        h+=numInput("s4val",S.s4.val,"周长 L =");
+        h+=qHtml("s4","s4exists","这样的周长，最大值存在吗？在哪些位置取得？");
+        h+=qHtml("s4","s4coincide","面积最大与对角线最短的位置重合吗？");
+        h+='<div class="inrow"><button class="btn primary" data-act="submit-s4">提交判断</button></div>'; } } }
   if(id==="s5"){
-    h+='<div class="task"><p>陌生图二（选做）：把你的采样投到三张图上。先画趋势、判断形状与端点开闭，提交后再叠真图对照。几何图与函数图之间可以反查同一个 P。</p></div>';
+    h+='<div class="task"><p>陌生图二（选做）：在共用横轴 x 的三张图上自己作图。先选一张图、点画布落关键点，再定升降、标开闭；提交后才叠真图。空图不能完成。</p></div>';
     h+=readoutHtml(id);
-    h+=qHtml("s5","s5shapeS","面积 S 随 x 的图象是？");
-    h+=qHtml("s5","s5shapeL","周长 L 随 x 的图象是？");
-    h+=qHtml("s5","s5shapeD","对角线随 x 的图象是？");
+    h+='<h3>选择要落点的图，再点画布</h3><div class="inrow">'+
+      [["S","面积 S"],["L","周长 L"],["D","对角线"]].map(a=>
+        '<button class="btn'+(S.s5.markSel===a[0]?" sel":"")+'" data-act="mark-sel" data-val="'+a[0]+'">'+a[1]+
+        ((S.s5.marks||{})[a[0]]?" ✓已落点":"")+"</button>").join("")+"</div>";
+    h+=qHtml("s5","s5shapeS","面积 S 随 x 的升降是？");
+    h+=qHtml("s5","s5shapeL","周长 L 随 x 的升降是？");
+    h+=qHtml("s5","s5shapeD","对角线随 x 的升降是？");
     h+=qHtml("s5","s5ends","三张图两端是空心还是实心？");
-    h+='<div class="inrow"><button class="btn primary" data-act="submit-s5">提交判断</button></div>'; }
+    h+='<div class="inrow"><button class="btn primary" data-act="submit-s5">提交作图与判断</button></div>'; }
   if(id==="exitA"){
     h+='<div class="task"><p>出口 A：三张图只标关键点、单调趋势与空实端点。独立填出面积顶点、周长上确界、对角线最低点。</p></div>';
     h+=readoutHtml(id);
@@ -549,19 +608,73 @@ function handleAct(act,b){
   if(act==="frame-s1"||act==="frame-s4"){
     const st=act==="frame-s1"?"s1":"s4";
     if(!S[st].guess){ setFb("bad","还差：先锁定首猜，再保存帧。"); render(true); return true; }
+    if(S[st].frames.some(f=>Math.abs(f.x-S[st].x)<0.05)){
+      setFb("bad","这个位置与已存帧重复，只计一次有效样本。换一个明显不同的位置再存。");
+      render(true); return true; }
     invalidate(st);
     S[st].frames.push({x:S[st].x});
     recordAttempt(st,"frame"+S[st].x);
-    setFb("good","已保存 x="+S[st].x.toFixed(1)+" 一帧。"+
+    setFb("good","已保存 x="+S[st].x.toFixed(2)+" 一帧。"+
       (framesSpread(S[st].frames,"x")?"三帧位置已明显不同，自己算三个量比较。":
         "再换明显不同的位置保存，凑齐三帧。"));
     save(); render(true); return true; }
+  if(act==="pin-area"||act==="pin-diag"){
+    if(!S.s1.guess){ setFb("bad","还差：先锁定首猜。"); render(true); return true; }
+    invalidate("s1");
+    if(act==="pin-area") S.s1.pinA=S.s1.x; else S.s1.pinD=S.s1.x;
+    recordAttempt("s1",act+S.s1.x);
+    setFb("info","已钉在 x="+S.s1.x.toFixed(2)+"。提交独立对照时一起核对，钉错可以移动 P 重新钉。");
+    save(); render(true); return true; }
+  if(act==="perim-choice"){ invalidate("s1"); S.s1.perimChoice=b.dataset.val;
+    recordAttempt("s1","perim"+b.dataset.val); save(); render(true); return true; }
+  if(act==="record-s1"||act==="record-s3"){
+    const st=act==="record-s1"?"s1":"s3"; invalidate(st);
+    S[st].recordX=S[st].x; S[st].betterX=null;
+    recordAttempt(st,"record"+S[st].x);
+    setFb("info","纪录已定在 x="+S[st].x.toFixed(2)+"。现在移动 P，构造一个周长更大的合法位置来挑战它。");
+    save(); render(true); return true; }
+  if(act==="better-s1"||act==="better-s3"){
+    const st=act==="better-s1"?"s1":"s3";
+    if(S[st].recordX==null){ setFb("bad","还差：先把一个位置定为纪录，再挑战。"); render(true); return true; }
+    invalidate(st); recordAttempt(st,"better"+S[st].x);
+    if(betterJudge(8,6,S[st].recordX,S[st].x)){ S[st].betterX=S[st].x;
+      setFb("good","挑战成功：这个合法位置的周长比纪录更大。想一想，纪录换成任何位置，你还能再构造更大的吗？"); }
+    else { S[st].betterX=null;
+      setFb("bad","这个位置的周长没有超过纪录。比较两个位置的宽与高，自己判断往哪边移动周长会变大。"); }
+    save(); render(true); return true; }
+  if(act==="s4-pattern"){ invalidate("s4"); S.s4.patternChoice=b.dataset.val;
+    recordAttempt("s4","pattern"+b.dataset.val); save(); render(true); return true; }
+  if(act==="submit-s4-pattern"){
+    if(!framesSpread(S.s4.frames,"x")||!hasMidFrame(S.s4.frames,3)){
+      setFb("bad","还差："+missing("s4").join("；")+"。"); render(true); return true; }
+    if(!S.s4.patternChoice||S.s4.val===""){
+      setFb("bad","还差：先比较三帧，选变化规律并填算出的周长。"); render(true); return true; }
+    recordAttempt("s4","patternSubmit"+S.s4.patternChoice+S.s4.val);
+    const nc=numCheck([[S.s4.val,12,"三帧周长"]]);
+    if(nc){ setFb("bad",nc.msg+"把中点与非中点两帧分别算一遍再比较。"); render(true); return true; }
+    if(S.s4.patternChoice!=="constant"){
+      setFb("bad","你算出的周长与所选变化规律对不上。把三帧的宽+高并排比较，再改选。");
+      render(true); return true; }
+    invalidate("s4"); S.s4.patternDone=true;
+    setFb("good","变化规律已提交。现在再判断：这样的周长，最大值在哪些位置取得？");
+    save(); render(true); return true; }
+  if(act==="mark-sel"){ S.s5.markSel=b.dataset.val; save(); render(true); return true; }
   if(act==="submit-s1"){
-    if(!S.s1.guess||!framesSpread(S.s1.frames,"x")){
+    if(!S.s1.guess||!framesSpread(S.s1.frames,"x")||S.s1.pinA==null||S.s1.pinD==null||
+        !S.s1.perimChoice||!betterJudge(8,6,S.s1.recordX,S.s1.betterX)){
       setFb("bad","还差："+missing("s1").join("；")+"。"); render(true); return true; }
-    recordAttempt("s1","frames"+JSON.stringify(S.s1.frames));
+    recordAttempt("s1","compare"+JSON.stringify([S.s1.frames,S.s1.pinA,S.s1.pinD,S.s1.perimChoice]));
+    if(!pinJudge(S.s1.pinA,4)){
+      setFb("bad","面积最大点钉的位置还不对。用三帧面积比较，移动 P 重新钉，不要借用对角线的位置。");
+      render(true); return true; }
+    if(!pinJudge(S.s1.pinD,72/25)){
+      setFb("bad","对角线最短点钉的位置还不对。比较不同位置的 OP 长短，移动 P 重新钉。");
+      render(true); return true; }
+    if(S.s1.perimChoice!=="none"){
+      setFb("bad","你已经构造出比纪录周长更大的合法位置。若周长有最大点，停在那里还能被挑战成功吗？再判断。");
+      render(true); return true; }
     S.done.s1=true;
-    setFb("good","采样完成。把三帧的面积、周长、对角线自己算出来比较，下一阶段先求面积最大。");
+    setFb("good","独立对照完成：面积最大点与对角线最短点不在同一处，周长找不到最大点——任何纪录都能被更大的合法位置挑战。下一阶段先求面积最大。");
     save(); render(true); return true; }
   if(act==="route"){ if(S.s2.route!==b.dataset.val){
       S.s2.route=b.dataset.val; S.s2.proof=[]; S.s2.pos=""; invalidate("s2");
@@ -596,23 +709,24 @@ function handleAct(act,b){
     /* 回归拦截：把上确界填到最大值框 */
     const existsAns=shuffledOpts("s3exists")[S.s3.ans.s3exists].orig===0;
     const claim=extremumClaimJudge(perimInfo(8,6),existsAns,parseNum(S.s3.sup).value);
-    if(!claim.ok&&claim.reason==="sup-not-attained"){
-      setFb("bad","你填的 16 是上确界，不是最大值：x→8 时周长趋于 16，但 P 在斜边内部、x<8，取不到 16。把判断改成没有最大值。");
+    if(!betterJudge(8,6,S.s3.recordX,S.s3.betterX)){
+      setFb("bad","还差：先定纪录并构造周长更大的合法位置，再提交判断。");
       render(true); return true; }
-    if(!claim.ok&&claim.reason==="max-not-exist"){
-      setFb("bad","周长没有最大值：L=12+x/2 随 x 增大而增大，x 只能趋于 8 不能等于 8。再想想上确界是多少。");
+    if(!claim.ok&&(claim.reason==="sup-not-attained"||claim.reason==="max-not-exist")){
+      setFb("bad","你断言周长有最大值。可是你刚构造的位置已经超过纪录；若停在你认定的最大处，还能用同样办法构造更大的吗？端点能不能取也一起核对，再改判断。");
       render(true); return true; }
     const nc=numCheck([[S.s3.sup,16,"周长上确界"],[S.s3.dmin,24/5,"对角线最短"],
       [S.s3.dx,72/25,"对角线最短位置 x"]]);
+    /* 精确核验每一格：15.99 / 4.79 / 2.9 单错也拒，4.79 低于下界 */
     if(nc){ setFb("bad",nc.msg); render(true); return true; }
     if(!(qCorrect("s3","s3lexpr")&&qCorrect("s3","s3exists")&&qCorrect("s3","s3diagWhy"))){
       setFb("bad","数值对了，判断尚未成立。比较三处位置：面积最大、周长上确界、对角线最短各在哪里，再改选。");
       render(true); return true; }
     S.done.s3=true;
-    setFb("good","成立：周长 L=12+x/2 没有最大值、上确界 16 取不到；对角线最短 24/5 在 x=72/25 处。三处最优互不重合。");
+    setFb("good","成立：周长 L=12+x/2 没有最大值、上确界 16 取不到；对角线最短 24/5 在 x=72/25 处。面积最大点与对角线最短点不同，周长没有最大点。");
     save(); render(true); return true; }
   if(act==="submit-s4"){
-    if(!S.s4.guess||!framesSpread(S.s4.frames,"x")){
+    if(!S.s4.guess||!framesSpread(S.s4.frames,"x")||!hasMidFrame(S.s4.frames,3)||!S.s4.patternDone){
       setFb("bad","还差："+missing("s4").join("；")+"。"); render(true); return true; }
     if(!sincereSubmit([S.s4.val===""?null:S.s4.val,S.s4.ans.s4exists,S.s4.ans.s4coincide])){
       setFb("bad","还差：周长填完、判断选完，再提交。"); render(true); return true; }
@@ -620,18 +734,33 @@ function handleAct(act,b){
     /* 回归拦截：把恒定函数判作没有最大值 */
     const existsAns=shuffledOpts("s4exists")[S.s4.ans.s4exists].orig===2;
     const claim=extremumClaimJudge(perimInfo(6,6),existsAns,parseNum(S.s4.val).value);
+    const existsOrig=shuffledOpts("s4exists")[S.s4.ans.s4exists].orig;
+    if(existsOrig===3){
+      setFb("bad","你选了只有中点取得最大值。挑一个非中点帧算周长，与中点帧比较：若两者相等，最大值只在中点吗？");
+      render(true); return true; }
     if(!claim.ok&&claim.reason==="constant-attained"){
-      setFb("bad","周长恒为 12 时不能判没有最大值：每个有效位置取得的都是 12，所以每个位置都取得最大值（也取得最小值）。");
+      setFb("bad","你提交的变化规律与这个判断对不上。任选两个不同位置比较周长：取得的值一样时，最大值算不算取得？");
       render(true); return true; }
     const nc=numCheck([[S.s4.val,12,"周长"]]);
     if(nc){ setFb("bad",nc.msg); render(true); return true; }
     if(!(qCorrect("s4","s4exists")&&qCorrect("s4","s4coincide"))){
-      setFb("bad","周长对了，判断尚未成立。想想恒定函数的最大值，以及面积与对角线这次在哪里最优，再改选。");
+      setFb("bad","周长对了，判断尚未成立。分别核对最大值取得的位置与两处最优是否同处，再改选。");
       render(true); return true; }
     S.done.s4=true;
     setFb("good","成立：两边相等时周长恒为 12，每个位置都取得最大值；面积最大与对角线最短重合在 x=3。改一个条件，三处关系全变。");
     save(); render(true); return true; }
   if(act==="submit-s5"){
+    const mk=S.s5.marks||{};
+    if(!mk.S||!mk.L||!mk.D){
+      setFb("bad","还差：三张图都要自己落关键点，空图不能完成。先选图，再点画布落点。");
+      render(true); return true; }
+    recordAttempt("s5","marks"+JSON.stringify(mk));
+    const badMark=["S","L","D"].find(k=>!graphMarkJudge(k,mk[k]));
+    if(badMark){
+      setFb("bad",{S:"面积图的关键点位置还不对：对照采样点的高低重新落点。",
+        L:"周长图的关键点位置还不对：想想它趋向哪一端、端点取不取得到，再重新落点。",
+        D:"对角线图的关键点位置还不对：对照采样点的低点重新落点。"}[badMark]);
+      render(true); return true; }
     submitQuestions("s5",["s5shapeS","s5shapeL","s5shapeD","s5ends"],()=>{
       S.done.s5=true;
       setFb("good","成立：真图已叠加。面积是开口向下抛物线、周长是上升直线段、对角线先降后升，三图两端都是空心。");
@@ -662,7 +791,7 @@ function handleAct(act,b){
     const existsAns=shuffledOpts("exitBexists")[S.exitB.ans.exitBexists].orig===0;
     const claim=extremumClaimJudge(perimInfo(12,5),existsAns,parseNum(S.exitB.lsup).value);
     if(!claim.ok&&(claim.reason==="sup-not-attained"||claim.reason==="max-not-exist")){
-      setFb("bad","周长没有最大值：上确界在 P 趋于端点时取得，P 在斜边内部取不到。把判断改过来。");
+      setFb("bad","这个判断与端点条件对不上：P 只能在斜边内部，趋于端点的值算不算取得？再改判断。");
       render(true); return true; }
     const nc=numCheck([[S.exitB.sv,15,"最大面积"],[S.exitB.lsup,24,"周长上确界"],
       [S.exitB.dv,60/13,"对角线最短"]]);
@@ -710,7 +839,7 @@ function handleAct(act,b){
   return false; }
 const EXPORTS={rectModel,areaMaxInfo,perimInfo,diagMinInfo,extremumClaimJudge,
   restrictedInfo,framesSpread,QUESTIONS,shuffledOpts,correctPos,dateGate,
-  addDaysStr,hintGate,parseNum,sincereSubmit,valueJudge,proofJudgePartial,vbFor};
+  addDaysStr,hintGate,parseNum,sincereSubmit,valueJudge,proofJudgePartial,pinJudge,betterJudge,graphMarkJudge,hasMidFrame,vbFor};
 
 const SANDBOX=/[?&]archive=sandbox(&|$)/.test(location.search);
 const KEY=SANDBOX?KEYBASE+"-sandbox":KEYBASE;
@@ -826,12 +955,19 @@ function submitQuestions(stage,qids,onOk){
     render(true); return; }
   onOk(); }
 function numCheck(fields,tol){
+  /* 精确填空与作图容差分离：分数与有限小数按等值精确核验，近似不算对 */
   for(const [v,target,label] of fields){
     const p=parseNum(v);
     if(!p.ok) return {kind:"format",msg:label+" 的输入格式不对（可填小数或分数，如 2.5 或 5/2），这不是数学错误，改格式再交。"};
-    if(Math.abs(p.value-target)>(tol==null?0.11:tol)+1e-9)
-      return {kind:"math",msg:label+" 的数值还不对。回到图上重新估计或计算，再改这一格。"}; }
+    if(Math.abs(p.value-target)>(tol==null?1e-9:tol)+1e-12){
+      if(label.indexOf("最短")>=0&&p.value<target)
+        return {kind:"below-bound",msg:label+" 填的值低于理论下界，不可能取到。回到图上重新求这条最短线段，再改这一格。"};
+      if(Math.abs(p.value-target)<=0.11)
+        return {kind:"near",msg:label+" 只是接近，还不等于精确值。精确填空不能用近似值代替，算出准确值（分数或等值小数）再改这一格。"};
+      return {kind:"math",msg:label+" 的数值还不对。回到图上重新计算，再改这一格。"}; } }
   return null; }
+function clearFeedback(){ feedback=null;
+  document.querySelectorAll("[data-feedback]").forEach(el=>el.remove()); }
 function proofHtml(stage,frags,seq,need){
   let h="<h3>理由拼句：点选 "+need+" 个片段，按证明顺序排列（再点一次可取消）</h3>";
   frags.forEach(f=>{ const i=seq.indexOf(f.id);
@@ -873,16 +1009,20 @@ function panelHtml(id){
   if(S.test&&stg&&stg.exit){
     h+='<div class="task"><p><b>测试模式：独立命名空间。</b>正式出口与延迟复测的题面已遮蔽，'+
        '不能预看、不能练题，也不计正式成绩；测试作答只记入测试日志，与正式档隔离，退出后恢复正式记录。</p></div>';
-    if(feedback) h+='<div class="feedback show '+feedback.kind+'">'+feedback.text+"</div>";
+    if(feedback) h+='<div class="feedback show '+feedback.kind+'" data-feedback="1">'+feedback.text+"</div>";
     return h; }
   h+=panelBody(id);
   h+=hintHtml(id);
-  if(feedback) h+='<div class="feedback show '+feedback.kind+'">'+feedback.text+"</div>";
+  if(feedback) h+='<div class="feedback show '+feedback.kind+'" data-feedback="1">'+feedback.text+"</div>";
   return h; }
 function renderGraphOnly(){
   $("#main").innerHTML=svgHtml(S.cur);
   $("#caption").textContent=captionFor(S.cur);
   const r=$("#readout"); if(r) r.outerHTML=readoutHtml(S.cur);
+  document.querySelectorAll("[data-slider]").forEach(sl=>{
+    const parts=sl.dataset.slider.split(".");
+    if(S[parts[0]]&&typeof S[parts[0]][parts[1]]==="number")
+      sl.value=String(S[parts[0]][parts[1]]); });
   bindDrag(); }
 function navHtml(){
   return STAGES.map(st=>{
@@ -911,7 +1051,7 @@ function render(keepScroll){
 function bindInputs(){
   Object.keys(INPUTMAP).forEach(id=>{ const el=document.getElementById(id);
     if(!el) return;
-    el.addEventListener("input",()=>{ harvest();
+    el.addEventListener("input",()=>{ harvest(); clearFeedback();
       const st=INPUTMAP[id][0];
       if(st==="rt"&&RT_D1_INPUTS.indexOf(id)>=0) S.rt.d1Done=false;
       invalidate(st); save();
@@ -923,7 +1063,7 @@ function bindSliders(){
   document.querySelectorAll("[data-slider]").forEach(sl=>{
     sl.addEventListener("input",()=>{ /* 拖滑杆只刷图与读数，松手刷面板 */
       if(sliderLocked(sl.dataset.slider)){ render(true); return; }
-      setPath(sl.dataset.slider,Number(sl.value));
+      setPath(sl.dataset.slider,Number(sl.value)); clearFeedback();
       invalidate(sl.dataset.slider.split(".")[0]);
       save(); renderGraphOnly(); });
     sl.addEventListener("change",()=>{ save(); render(true); }); }); }
@@ -941,6 +1081,16 @@ function bindDrag(){
   const svg=$("#cv"); if(!svg) return;
   svg.addEventListener("pointerdown",e=>{
     const p=svgPoint(e); /* 先出点，再捕获 */
+    if(S.cur==="s5"){
+      const kind=S.s5.markSel||"S", idx=["S","L","D"].indexOf(kind);
+      const ox=idx*6.2, localX=(p[0]-(ox+0.4))/5.4*8, frac=p[1]/6.4;
+      if(localX>0&&localX<8&&frac>=0&&frac<=1){
+        clearFeedback(); invalidate("s5");
+        S.s5.marks=S.s5.marks||{S:null,L:null,D:null};
+        S.s5.marks[kind]={x:Math.round(localX*100)/100,frac:Math.round(frac*1000)/1000};
+        recordAttempt("s5","mark"+kind+S.s5.marks[kind].x);
+        save(); render(true); }
+      return; }
     let best=null,bd=1e9;
     dragTargets().forEach(t=>{ const d=Math.hypot(p[0]-t.pt[0],p[1]-t.pt[1]);
       if(d<bd){bd=d;best=t;} });
@@ -950,7 +1100,7 @@ function bindDrag(){
   svg.addEventListener("pointermove",e=>{
     if(!dragState) return;
     const p=svgPoint(e), t=dragState;
-    onDrag(t,p);
+    onDrag(t,p); clearFeedback();
     invalidate(t.stage||S.cur);
     save(); renderGraphOnly(); });
   const end=()=>{ if(dragState){ dragState=null; save(); render(true); } };
@@ -1003,7 +1153,7 @@ document.addEventListener("click",e=>{
   if(act==="sign"){ const el=document.getElementById(b.dataset.target);
     if(el){ const v=el.value.trim();
       el.value=v.startsWith("-")||v.startsWith("−")?v.slice(1):("-"+v);
-      harvest(); const m=INPUTMAP[b.dataset.target];
+      harvest(); clearFeedback(); const m=INPUTMAP[b.dataset.target];
       if(m){ invalidate(m[0]); save(); }
       el.focus({preventScroll:true}); }
     return; }

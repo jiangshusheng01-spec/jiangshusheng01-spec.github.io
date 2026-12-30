@@ -88,7 +88,7 @@
 <body>
 <div class="topbar">
   <span class="crumb" id="crumb" title="几何探究">几何探究 · <b>删掉一条边也能算吗？</b></span>
-  <span class="sub" id="buildTag">构建 geom3-20261229-r3</span><span class="spacer"></span>
+  <span class="sub" id="buildTag">构建 geom3-20261230-r4</span><span class="spacer"></span>
   <button class="btn small hidden" data-act="toggle-test" id="testBtn">测试模式</button>
   <button class="btn small" data-act="toggle-notes" id="notesBtn">实验手记</button>
   <button class="btn small" data-act="export" id="exportBtn">导出记录</button>
@@ -176,7 +176,7 @@ const QUESTIONS={
   s4formula:{pos:1,opts:["100 − OP²","50 + 2OP²","50 + OP²","2OP²"],correct:1},
   s3two:{pos:2,opts:["两帧相同就证明一直恒定","因为 P 不能再移动","只测了两个位置，其他位置可能不同","因为 C 还在圆上"],correct:2},
   s4why:{pos:0,opts:["展开后含方向的交叉项正负抵消，只剩与 OP 有关的部分","PA 与 PC 各自不变","因为 P 必须在圆心","因为 PA = PC 恒成立"],correct:0},
-  s5equal:{pos:3,opts:["P 与 A 重合时","PA 最大时","PC 最小时","PA = PC 时（上下两个位置都可以）"],correct:3},
+  s5equal:{pos:3,opts:["P 与 A 重合时","PA 最大时","PC 最小时","PA = PC 时"],correct:3},
   s5proofAlg:{pos:2,opts:["PA = PC 恒成立","PA+PC 不变，所以乘积最大","(PA−PC)² ≥ 0，故 2·PA·PC ≤ PA²+PC²","P 在圆上时乘积恒定"],correct:2},
   s5proofArea:{pos:1,opts:["三角形面积恒定，所以乘积恒定","以 AC 为底，面积既是 PA·PC/2，也是 AC·h/2，而 h 不超过半径","底 AC 越长，乘积越大","h 等于 PA 时乘积最大"],correct:1},
   exitAneed:{pos:3,opts:["PA = PC","矩形面积不变","P 必须靠近顶点","对角线是直径，平方和等于对角线的平方"],correct:3},
@@ -237,9 +237,9 @@ function hintGate(attemptsSinceHint,level,maxLevel){
 const STAGES=[
  {id:"s1",name:"一 移动 P",steps:["锁定首猜","移动 P 存两帧","算出两帧的平方和","提交判断"]},
  {id:"s2",name:"二 写下理由",steps:["自己决定下一笔画什么","拼理由链","提交"]},
- {id:"s3",name:"三 删去两边",steps:["原位隐去矩形","拖 C 离开对径点","固定 A、C 换 P 找第三点","拖 C 回对径点恢复条件"]},
- {id:"s4",name:"四 P 进圆内",steps:["固定 OP 换方向取证","换 OP 先预测再测","圆心帧与解释"]},
- {id:"s5",name:"陌生图二",steps:["采样并标可能极值点","锁定上界与取等条件","选证明路线提交"],optional:true},
+ {id:"s3",name:"三 删去两边",steps:["原位隐去矩形","拖 C 离开对径点","固定 A、C 换 P 找反例（两帧不同即可）","拖 C 回对径点恢复条件"]},
+ {id:"s4",name:"四 P 进圆内",steps:["同 OP 三个方向","换 OP 先预测再测","圆心帧","比较完成后写公式与解释"]},
+ {id:"s5",name:"陌生图二",steps:["任意采样三帧、标一个候选","追问是否漏掉另一点","锁定上界、选证明路线提交"],optional:true},
  {id:"exitA",name:"出口 A 新矩形",steps:["独立算出平方和"],exit:true},
  {id:"exitB",name:"出口 B 圆内一点",steps:["独立算出平方和"],exit:true},
  {id:"rt",name:"延迟复测",steps:["D+1 新矩形","D+7 圆内一点"],exit:true}
@@ -252,8 +252,8 @@ function fresh(){ return {cur:"s1",test:false,notesOpen:false,done:{},historyDon
   s1:{guess:null,guessDraft:{},ans:{},angle:75,frames:[]},
   s2:{ans:{},sel:{},evidence:[],proof:[]},
   s3:{guess:null,guessDraft:{},ans:{},angle:75,cAngle:0,phase:0,frames:[]},
-  s4:{guess:null,guessDraft:{},ans:{},op:3,angle:30,frames:[],predOp:4,predSum:"",predLocked:false,predAngle:null,predVerified:false},
-  s5:{ans:{},angle:30,frames:[],maxProd:"",sq:"",route:null,marked:-1,boundLocked:false},
+  s4:{guess:null,guessDraft:{},ans:{},op:3,angle:30,frames:[],predOp:4,predSum:"",predLocked:false,predAngle:null,predVerified:false,formulaRevealed:false},
+  s5:{ans:{},angle:30,frames:[],maxProd:"",sq:"",route:null,marked:-1,boundLocked:false,candSubmitted:false,marked2:-1,assertedNone:false},
   exitA:{ans:{},ac:"",val:""}, exitB:{ans:{},val:""},
   rt:{view:"d1",ans:{},d1val:"",d7val:"",d1Done:false}}; }
 const A1=[-4,-3],B1=[4,-3],C1=[4,3],D1=[-4,3],O0=[0,0],AA=[-5,0],CC=[5,0];
@@ -284,54 +284,100 @@ function s3Check(){
   const grp=Object.values(byC).find(g0=>{
     const g=g0.filter(f=>frameSumOk("s3",f));
     const angs=[...new Set(g.map(f=>f.angle))];
-    if(angs.length<3) return false;
+    if(angs.length<2) return false;
     const sums=g.map(f=>{const q=frameGeom("s3",f);return sumSq(q.P,q.A,q.C);});
-    return Math.max(...sums)-Math.min(...sums)>10; });
-  if(!grp) return "固定 A、C（C 已离开对径点）后，在三个不同 P 位置各存一帧、算对平方和，并找到平方和明显不同的一帧";
+    /* 两帧平方和之差超出测量容差两倍即反例成立，不必凑第三帧 */
+    return Math.max(...sums)-Math.min(...sums)>1.2; });
+  if(!grp) return "固定 A、C（C 已离开对径点）后，换 P 保存两帧并算对平方和，找到平方和明显不同的两帧（两帧不同反例即成立，第三帧只是可选拓展）";
   if(!ansOk("s3","s3two")) return "判断：两个位置平方和相同，为什么还不能证明恒定";
   const restored=fr.find(f=>f.kind==="restored"&&
     angleDiff360(f.cAngle||0,0)<1e-9&&frameSumOk("s3",f));
   if(!restored) return "把 C 拖回与 A 对径的位置，保存一帧并算对平方和";
   if(!ansOk("s3","s3need")) return "判断真正需要恢复保留的条件";
   return null; }
-function s4Check(){
+function s4Evidence(){
   const fr=S.s4.frames||[];
   const op3=fr.filter(f=>Math.abs(f.op-3)<1e-9&&frameSumOk("s4",f));
-  if(new Set(op3.map(f=>f.angle)).size<3)
-    return "固定 OP=3，在三个不同方向各存一帧并算对平方和";
   const pa=f=>V.dist(polar(f.op,f.angle),AA), pc=f=>V.dist(polar(f.op,f.angle),CC);
-  if(!op3.some(f=>Math.abs(pa(f)-pc(f))<=0.35))
-    return "在 OP=3 时找一个 PA 与 PC 相等（接近）的位置存帧";
-  if(!op3.some(f=>Math.abs(pa(f)-pc(f))>=2))
-    return "在 OP=3 时找一个 PA 与 PC 明显不同的位置存帧";
-  if(!op3.some(f=>[0,90,180,270].every(a=>angleDiff360(f.angle,a)>=20)))
-    return "在 OP=3 时再存一个斜向位置（不在横、竖方向上）";
-  if(!framesAngleDiff(op3,60))
-    return "同 OP 的两帧方向要明显不同（至少相差 60°）";
-  if(!S.s4.predVerified)
-    return "锁定方向、换一个 OP，先写下预测的平方和，再保存该位置的一帧验证";
-  const pf=fr.find(f=>f.pred&&frameSumOk("s4",f));
-  if(!pf) return "算对预测位置那一帧的平方和";
-  if(!fr.some(f=>f.op<=0.5&&frameSumOk("s4",f)))
-    return "把 P 放到圆心附近保存一帧并算对平方和";
-  if(!ansOk("s4","s4formula")) return "判断保留下来的关系";
-  if(!ansOk("s4","s4why")) return "解释为什么换方向平方和不变、只与 OP 有关";
+  const ev={op3dirs:new Set(op3.map(f=>f.angle)).size,
+    hasEq:op3.some(f=>Math.abs(pa(f)-pc(f))<=0.35),
+    hasNe:op3.some(f=>Math.abs(pa(f)-pc(f))>=2),
+    hasSlant:op3.some(f=>[0,90,180,270].every(a=>angleDiff360(f.angle,a)>=20)),
+    angleDiff:framesAngleDiff(op3,60),
+    predVerified:!!S.s4.predVerified,
+    predFrameOk:fr.some(f=>f.pred&&frameSumOk("s4",f)),
+    centreOk:fr.some(f=>f.op<=0.5&&frameSumOk("s4",f))};
+  ev.sameDone=ev.op3dirs>=3&&ev.hasEq&&ev.hasNe&&ev.hasSlant&&ev.angleDiff;
+  ev.predDone=ev.predVerified&&ev.predFrameOk;
+  ev.compareDone=ev.sameDone&&ev.predDone&&ev.centreOk;
+  return ev; }
+function s4MissingList(){
+  const ev=s4Evidence(), m=[];
+  if(!ev.sameDone){
+    if(ev.op3dirs<3) m.push("同 OP=3 还差方向样本（已 "+ev.op3dirs+" / 3 个不同方向，各帧算对平方和）");
+    if(!ev.hasEq) m.push("同 OP=3 找一个 PA 与 PC 相等（接近）的位置存帧");
+    if(!ev.hasNe) m.push("同 OP=3 找一个 PA 与 PC 明显不同的位置存帧");
+    if(!ev.hasSlant) m.push("同 OP=3 再存一个斜向位置（不在横、竖方向上）");
+    if(ev.op3dirs>=2&&!ev.angleDiff) m.push("同 OP 的两帧方向要明显不同（至少相差 60°）"); }
+  if(!ev.predVerified) m.push("换 OP：锁定方向、先写预测平方和，再保存该位置一帧验证（可先做这项，再回头补同 OP 样本，原记录不丢）");
+  else if(!ev.predFrameOk) m.push("算对预测位置那一帧的平方和");
+  if(!ev.centreOk) m.push("圆心帧：把 P 放到圆心附近保存一帧并算对平方和");
+  if(ev.compareDone){
+    if(!ansOk("s4","s4formula")) m.push("比较已完成，判断保留下来的关系（公式）");
+    if(!ansOk("s4","s4why")) m.push("解释为什么换方向平方和不变、只与 OP 有关"); }
+  return m; }
+function s4Check(){
+  const m=s4MissingList();
+  return m.length?m[0]:null; }
+function s5SecondDecided(){
+  return (S.s5.marked2!=null&&S.s5.marked2>=0&&S.s5.marked2!==S.s5.marked)||
+    !!S.s5.assertedNone; }
+function s5CandidateCheck(){
+  const fr=S.s5.frames||[];
+  const distinct=[...new Set(fr.map(f=>f.angle))];
+  if(distinct.length<3)
+    return "任意保存三帧（三个不同位置，位置由你选），自己算出每帧的 PA·PC";
+  const marked=fr[S.s5.marked];
+  if(!marked) return "在已存帧中标出你认为乘积可能最大的一个候选位置";
+  const prodOk=fr.filter(f=>valueJudge(f.prod,f.pa*f.pc,0.6));
+  if(!valueJudge(marked.prod,marked.pa*marked.pc,0.6))
+    return "自己算出所标候选帧的 PA·PC，填在该帧一行（仪器不替你算乘积）";
+  if(prodOk.length<3)
+    return "把至少三帧的 PA·PC 都自己算好填在各帧一行，再提交候选判断";
   return null; }
-function s5Check(){
+function s5LegacyOk(){
+  /* 旧档已锁上界且证据齐全：不因新流程缺候选记录而撤勾 */
+  if(S.s5.candSubmitted||!S.s5.boundLocked) return false;
   const fr=S.s5.frames||[];
   const top=fr.find(f=>angleDiff360(f.angle,90)<=15&&Math.abs(f.pa-f.pc)<=0.35);
   const bot=fr.find(f=>angleDiff360(f.angle,270)<=15&&Math.abs(f.pa-f.pc)<=0.35);
-  if(!top||!bot) return "在上下两个 PA 与 PC 相等（接近）的位置各保存一帧";
-  const farAll=fr.filter(f=>Math.abs(f.pa-f.pc)>=1.5);
-  if(!farAll.length) return "再保存一帧 PA 与 PC 相差明显的位置";
-  const far=farAll.find(f=>valueJudge(f.prod,f.pa*f.pc,0.6))||farAll[0];
+  const far=fr.find(f=>Math.abs(f.pa-f.pc)>=1.5&&valueJudge(f.prod,f.pa*f.pc,0.6));
   const marked=fr[S.s5.marked];
-  if(!marked||Math.abs(marked.pa-marked.pc)>0.35)
-    return "把你判断的可能极值点那一帧标出来";
-  if(!valueJudge(marked.prod,marked.pa*marked.pc,0.6))
-    return "自己算出所标极值帧的 PA·PC，填在该帧一行（仪器不替你算乘积）";
-  if(!valueJudge(far.prod,far.pa*far.pc,0.6))
-    return "自己算出相差明显那一帧的 PA·PC，填在该帧一行";
+  return !!(top&&bot&&far&&marked&&Math.abs(marked.pa-marked.pc)<=0.35&&
+    valueJudge(marked.prod,marked.pa*marked.pc,0.6)&&
+    valueJudge(S.s5.maxProd,50)&&valueJudge(S.s5.sq,50)&&
+    ansOk("s5","s5equal")&&S.s5.route&&
+    ansOk("s5",S.s5.route==="area"?"s5proofArea":"s5proofAlg")); }
+function s5MissingList(){
+  if(s5LegacyOk()) return [];
+  const m=[], c=s5CandidateCheck();
+  if(c) m.push(c);
+  if(!S.s5.candSubmitted) m.push("提交你的候选判断（提交后系统才追问、才开放核验）");
+  else if(!s5SecondDecided())
+    m.push("回答追问：还有没有另一个乘积同样大的位置？有就采样标出第二个候选，没有就明确选「没有」");
+  if(s5SecondDecided()||S.s5.boundLocked){
+    if(!S.s5.boundLocked) m.push("填上界与取等时 PA²、选取等条件，并锁定你的判断");
+    if(!S.s5.route) m.push("选一条证明路线：几何面积法或代数法"); }
+  return m; }
+function s5Check(){
+  if(s5LegacyOk()) return null;
+  const c=s5CandidateCheck(); if(c) return c;
+  if(!S.s5.candSubmitted) return "先提交你的候选判断，再回答系统的追问";
+  if(!s5SecondDecided())
+    return "先回答追问：还有没有另一个乘积同样大的位置？有就标出第二个候选，没有就明确选「没有」";
+  const fr=S.s5.frames||[], marked=fr[S.s5.marked], marked2=fr[S.s5.marked2];
+  if(marked2&&!valueJudge(marked2.prod,marked2.pa*marked2.pc,0.6))
+    return "自己算出第二个候选帧的 PA·PC，填在该帧一行";
   if(!S.s5.boundLocked) return "填上界与取等时 PA²、选取等条件，并锁定你的判断";
   if(!valueJudge(S.s5.maxProd,50)||!valueJudge(S.s5.sq,50))
     return "你锁定的上界或取等时 PA² 还不对，解锁后改";
@@ -339,6 +385,17 @@ function s5Check(){
   if(!S.s5.route) return "选一条证明路线：几何面积法或代数法";
   if(!ansOk("s5",S.s5.route==="area"?"s5proofArea":"s5proofAlg"))
     return "所选路线的证明理由尚未成立，再改选";
+  /* 系统核验（提交后才判）：两个候选须是乘积同为最大的两个位置 */
+  const isMax=f=>f&&Math.abs(f.pa-f.pc)<=0.35;
+  const opposite=marked&&marked2&&
+    ((angleDiff360(marked.angle,90)<=15&&angleDiff360(marked2.angle,270)<=15)||
+     (angleDiff360(marked.angle,270)<=15&&angleDiff360(marked2.angle,90)<=15));
+  if(!isMax(marked))
+    return "你标的第一个候选还不是乘积最大的位置。回到采样比较：乘积大的位置，PA 与 PC 有什么关系？改标后再提交";
+  if(S.s5.assertedNone||!marked2)
+    return "还漏了一个乘积同样大的位置。想想圆的对称性，自己采样找到并标出第二个候选，再提交";
+  if(!isMax(marked2)||!opposite)
+    return "第二个候选还不是另一个乘积同样大的位置。继续采样比较，找到后改标再提交";
   return null; }
 function validateDone(id){
   if(id==="s1"){ const sel=selectedPair("s1");
@@ -363,10 +420,10 @@ const HINTS={
   s2:["下一笔由你决定：哪条线能把 A、C 和圆的关系说清？",
       "也可以从圆心出发，把三条半径都画出来再想。"],
   s3:["先原位隐去矩形算一帧；再拖 C 离开与 A 对径的位置，固定 A、C 换 P。",
-      "两个位置相同先别下结论，主动找第三个 P；最后把 C 拖回去看什么恢复。"],
-  s4:["先固定 OP=3 只换方向：找 PA=PC、PA≠PC 与斜向三个位置比较平方和。",
-      "再锁定一个方向换 OP，先预测平方和再保存验证；最后看圆心处。"],
-  s5:["上下两个 PA 与 PC 相等的位置都采样，再采样相差明显的位置，自己算乘积比较。",
+      "两个位置平方和相同先别下结论，主动找平方和不同的位置；两帧不同反例即成立，第三帧可选。最后把 C 拖回去看什么恢复。"],
+  s4:["清单三项可任选顺序：同 OP=3 三个方向、换 OP 先预测再测、圆心帧；先换半径再回头补样也可以，记录不丢。",
+      "三项比较都完成后再写公式：想想平方和只随哪个量变。"],
+  s5:["比较你几帧的乘积：乘积大的位置，PA 与 PC 有什么关系？圆的对称性能不能给出另一个同样大的位置？",
       "证明可走面积法（以 AC 为底看高），也可走代数法（看 (PA−PC)² 的符号）。"],
   exitA:["先算新矩形的对角线，再想平方和等于什么。"],
   exitB:["P 在圆内，用第四阶段保留下来的关系。"],
@@ -384,8 +441,8 @@ function missing(id){
   if(id==="s3"){ if(!S.s3.guess)m.push("先锁定首猜");
     const c=s3Check(); if(c&&!S.done.s3)m.push(c); }
   if(id==="s4"){ if(!S.s4.guess)m.push("先锁定首猜");
-    const c=s4Check(); if(c&&!S.done.s4)m.push(c); }
-  if(id==="s5"){ const c=s5Check(); if(c&&!S.done.s5)m.push(c); }
+    if(!S.done.s4)m.push(...s4MissingList()); }
+  if(id==="s5"){ if(!S.done.s5)m.push(...s5MissingList()); }
   if(id==="exitA"&&!S.done.exitA)m.push("独立算出对角线与平方和并提交");
   if(id==="exitB"&&!S.done.exitB)m.push("独立算出平方和并提交");
   if(id==="rt"&&!S.done.rt)m.push("完成到期复测题");
@@ -415,8 +472,14 @@ function svgHtml(id){
   const stg=STAGES.find(s=>s.id===id), vb=vbFor(id);
   const open='<svg id="cv" viewBox="'+vb.join(" ")+
     '" preserveAspectRatio="xMidYMid meet" role="img" aria-label="几何图形">';
-  if(S.test&&stg&&stg.exit) return open+
-    '<text x="-6.5" y="-4" font-size="0.55" style="fill:var(--muted)">测试模式：正式出口 / 延迟题面已遮蔽</text></svg>';
+  if(S.test&&stg&&stg.exit){
+    let g=open;
+    if(id==="exitA") g+=rectSvg([-4,-3],[4,-3],[4,3],[-4,3],5,polar(5,55),{segs:true});
+    else if(id==="exitB") g+=rectSvg([-6,0],null,[6,0],null,6,polar(2,60),
+      {rect:false,segs:true,showO:true});
+    else g+=rectSvg([-6,0],null,[6,0],null,6,polar(2,120),
+      {rect:false,segs:true,showO:true});
+    return g+'<text x="-6.5" y="-5.6" font-size="0.5" style="fill:var(--muted)">测试仿真图（异数，正式题面已遮蔽）</text></svg>'; }
   let s=open;
   if(id==="s1") s+=rectSvg(A1,B1,C1,D1,5,polar(5,S.s1.angle),{segs:true,dragP:!!S.s1.guess});
   else if(id==="s2") s+=rectSvg(A1,B1,C1,D1,5,polar(5,60),
@@ -469,7 +532,7 @@ function readoutHtml(id){
   return '<div class="readout" id="readout">'+h+"</div>"; }
 function captionFor(id){
   const stg=STAGES.find(s=>s.id===id);
-  if(S.test&&stg&&stg.exit) return "测试模式：正式题面已遮蔽。";
+  if(S.test&&stg&&stg.exit) return "测试模式仿真（异数）：正式题面已遮蔽，仿真不计正式。";
   if(id==="s2") return "紫色虚线是你画的线，下一笔由你决定。";
   if(id==="s3"&&S.s3.phase===1) return "拖 C 沿圆离开与 A 对径的位置。";
   if(id==="s3"&&S.s3.phase===3) return "拖 C 回到与 A 对径的位置，再保存一帧。";
@@ -487,10 +550,8 @@ function frameUse(stage,f){
       if([0,90,180,270].every(a=>angleDiff360(f.angle,a)>=20)) tags.push("OP=3 斜向"); }
     if(f.pred) tags.push("预测验证帧"); }
   if(stage==="s5"){
-    if(Math.abs(pa-pc)<=0.35) tags.push(angleDiff360(f.angle,90)<=15?"上侧 PA=PC":
-      angleDiff360(f.angle,270)<=15?"下侧 PA=PC":"PA=PC");
-    if(Math.abs(pa-pc)>=1.5) tags.push("PA 与 PC 相差明显");
-    if(S.s5.marked===S.s5.frames.indexOf(f)) tags.push("★ 你标的可能极值点"); }
+    if(S.s5.marked===S.s5.frames.indexOf(f)) tags.push("★ 你标的候选最大值位置");
+    if(S.s5.marked2===S.s5.frames.indexOf(f)) tags.push("☆ 你标的第二个候选位置"); }
   return tags; }
 function framesHtml(stage){
   const fr=S[stage].frames||[];
@@ -510,11 +571,23 @@ function framesHtml(stage){
       '<div class="inrow"><label><input type="checkbox" data-act="frame-sel" data-stage="'+stage+
       '" data-i="'+i+'"'+(f.sel?" checked":"")+' style="width:22px;height:22px;vertical-align:middle"> 勾选比较</label>'+
       '<button class="btn small" data-act="frame-replay" data-stage="'+stage+'" data-i="'+i+'">回放这一帧</button>'+
-      (stage==="s5"?'<button class="btn small" data-act="s5-mark" data-i="'+i+'">标为可能极值点</button>':"")+
+      (stage==="s5"?('<button class="btn small" data-act="s5-mark" data-i="'+i+'">标为候选最大值位置</button>'+
+        (S.s5.candSubmitted?'<button class="btn small" data-act="s5-mark2" data-i="'+i+'">标为第二个候选位置</button>':"")):"")+
       "<span>"+label+'</span><input class="slot-num" data-frame-input="'+stage+":"+i+":"+field+
       '" inputmode="decimal" value="'+esc(f[field]||"")+'"></div></div>'; });
   return h+"</div>"; }
 
+function s4ChecklistHtml(){
+  const ev=s4Evidence();
+  const item=(done,text)=>'<div>'+(done?'✓ ':'○ ')+text+"</div>";
+  return '<div class="readout"><b>本问证据清单（三项同时列出，可任选顺序；先换半径再回头补样，原记录不丢）</b>'+
+    item(ev.sameDone,"① 同 OP=3 三个不同方向（已 "+ev.op3dirs+" / 3"+
+      (ev.hasEq?"，含 PA=PC":"，还缺 PA=PC 位置")+
+      (ev.hasNe?"，含 PA≠PC":"，还缺 PA≠PC 位置")+
+      (ev.hasSlant?"，含斜向":"，还缺斜向位置")+"）")+
+    item(ev.predDone,"② 换 OP 先预测再验证"+(ev.predVerified?(ev.predFrameOk?"（预测已验证）":"（预测已验证，还差算对该帧平方和）"):"（未完成）"))+
+    item(ev.centreOk,"③ 圆心帧（P 在圆心附近一帧并算对平方和）")+
+    item(ev.compareDone,"④ 三项比较完成后，才出现公式与解释")+"</div>"; }
 function panelHtml(id){
   let h="";
   if(id==="s1"){
@@ -547,7 +620,7 @@ function panelHtml(id){
     h+='<div class="task"><p>删掉一条边也能算吗？先分清：删去的是图形，还是结论成立的条件？</p>';
     if(ph===0) h+="<p>第一步：矩形已原位隐去，A、C 还在原位置。移动 P 保存一帧，算平方和。</p></div>";
     else if(ph===1) h+="<p>第二步：把整图转到 A 在左端。现在拖 C 沿圆离开与 A 对径的位置（不要停在对径点，也不要与 A 重合），再固定 A、C。</p></div>";
-    else if(ph===2) h+="<p>第三步：A、C 已固定。换 P 的位置保存至少三帧并算平方和：先试两个位置，再主动找第三个。两帧相同先别下结论。</p></div>";
+    else if(ph===2) h+="<p>第三步：A、C 已固定。换 P 保存两帧并算平方和：两帧平方和明显不同，反例即成立，不必凑第三帧（第三帧只是可选拓展）。两帧相同先别下结论，再找不同的位置。</p></div>";
     else h+="<p>第四步：把 C 拖回与 A 对径的位置，保存一帧，判断真正需要恢复保留的条件。</p></div>";
     h+=guessHtml("s3",{s3guess:"删去矩形的边后，原结论怎样？"});
     if(S.s3.guess){
@@ -557,7 +630,7 @@ function panelHtml(id){
     if(ph!==1) h+='<div class="inrow"><button class="btn" data-act="frame-s3">保存当前一帧</button>'+
        "<span>已存 "+S.s3.frames.length+" 帧</span></div>";
     h+=framesHtml("s3");
-    if(ph===2&&S.s3.frames.filter(f=>f.kind==="broken").length>=3)
+    if(ph===2&&S.s3.frames.filter(f=>f.kind==="broken").length>=2)
       h+=qHtml("s3","s3two","探索后判断：两个位置平方和相同，为什么还不能证明恒定？");
     if(ph===3&&S.s3.frames.some(f=>f.kind==="restored"))
       h+=qHtml("s3","s3need","探索后判断：真正需要恢复保留的是什么？");
@@ -569,7 +642,8 @@ function panelHtml(id){
     h+="</div>"; }
   if(id==="s4"){
     h+='<div class="task"><p>把 P 放进圆内（A、C 与圆不变）。原来的结论还成立吗？若不成立，还有什么规律保留下来？</p>'+
-       "<p>先锁定首猜。固定 OP=3 只换方向取证；再锁定方向换 OP，先预测再测；最后看圆心。</p></div>";
+       "<p>先锁定首猜。证据清单三项同时列在下面，可任选顺序完成；公式要等三项比较都完成才出现。</p></div>";
+    h+=s4ChecklistHtml();
     h+=guessHtml("s4",{s4guess:"P 进圆内后，PA²+PC² 会怎样？"});
     if(S.s4.guess){ h+=slider("s4.op",0,4.5,0.5,S.s4.op,"OP 的长");
       h+=slider("s4.angle",0,355,5,S.s4.angle,"P 的方向（角度）"); }
@@ -588,33 +662,50 @@ function panelHtml(id){
         h+='<div class="readout">当前方向 '+S.s4.angle+"° 将被锁定。先写下你预测的平方和，锁定后再改 OP 保存验证。</div>";
         h+=numInput("s4pred",S.s4.predSum,"我预测平方和 =");
         h+='<div class="inrow"><button class="btn" data-act="s4-lockpred">锁定预测</button></div>'; } }
-    if(S.s4.predVerified){
-      h+=qHtml("s4","s4formula","探索后判断：保留下来的关系是？");
+    if(s4Evidence().compareDone) S.s4.formulaRevealed=true;
+    if(S.s4.formulaRevealed&&s4Evidence().compareDone){
+      h+=qHtml("s4","s4formula","比较完成后判断：保留下来的关系是？");
       h+=qHtml("s4","s4why","为什么换方向平方和不变、只与 OP 有关？"); }
+    else if(S.s4.predVerified)
+      h+='<div class="readout">预测已验证，但证据清单还没齐（见上方清单还差什么）。补齐同 OP 样本与圆心帧后，公式才会出现；已存帧与预测记录都保留。</div>';
     h+='<div class="inrow"><button class="btn primary" data-act="submit-s4">提交判断</button></div>'; }
   if(id==="s5"){
-    h+='<div class="task"><p>陌生图二（选做，乘积任务）：P 仍在圆上，A、C 是直径两端。PA·PC 能有多大？</p>'+
-       "<p>先采样：上下两个 PA 与 PC 相等的位置、一个相差明显的位置，自己算乘积，标出你判断的可能极值点。提交你的上界与取等条件之前，系统不显示乘积核验值。</p></div>";
+    h+='<div class="task"><p>陌生图二（选做，乘积任务）：P 仍在圆上，A、C 是直径两端。PA·PC 能有多大？在哪里取到？</p>';
+    if(!S.s5.candSubmitted&&!S.s5.boundLocked)
+      h+="<p>先任意采样三帧（三个不同位置，位置由你选），自己算出每帧的 PA·PC，标出你认为乘积可能最大的一个候选位置，提交你的候选判断。系统不预先指定位置。</p></div>";
+    else if(!s5SecondDecided()&&!S.s5.boundLocked)
+      h+="<p>候选已记录。追问：圆上还有没有另一个位置，乘积也能达到同样大？有就自己采样并标出第二个候选；认为没有，就明确选「没有」。回答后才开放上界锁定与系统核验。</p></div>";
+    else
+      h+="<p>现在锁定你的上界与取等条件，选证明路线提交；提交后才显示系统核验。提交前仍可采样、改标候选。</p></div>";
     h+=slider("s5.angle",0,355,5,S.s5.angle,"P 的位置（角度）");
     h+=readoutHtml(id);
     h+='<div class="inrow"><button class="btn" data-act="frame-s5">保存当前一帧</button>'+
        "<span>已存 "+S.s5.frames.length+" 帧</span></div>";
     h+=framesHtml("s5");
-    h+="<h3>你的上界判断（学生输入，与仪器读数分开）</h3>";
-    if(S.s5.boundLocked){
-      h+='<div class="readout">已锁定你的判断：PA·PC 最大 '+esc(S.s5.maxProd)+
-        "，取等时 PA² = "+esc(S.s5.sq)+"。现在选证明路线提交，提交后才显示系统核验。</div>";
-      h+='<div class="inrow"><button class="btn" data-act="s5-unlock">解锁改上界</button></div>';
-      h+="<h3>证明路线（两条都认可）</h3><div class=\"inrow\">"+
-        '<button class="chip'+(S.s5.route==="area"?" sel":"")+'" data-act="s5-route" data-val="area">几何面积法</button>'+
-        '<button class="chip'+(S.s5.route==="alg"?" sel":"")+'" data-act="s5-route" data-val="alg">代数法</button></div>';
-      if(S.s5.route) h+=qHtml("s5",S.s5.route==="area"?"s5proofArea":"s5proofAlg",
-        S.s5.route==="area"?"用面积法为什么乘积有上界？":"用代数法为什么乘积有上界？");
+    if(!S.s5.candSubmitted&&!S.s5.boundLocked){
+      h+='<div class="inrow"><button class="btn primary" data-act="s5-candidate">提交我的候选判断</button></div>';
+    }else if(!s5SecondDecided()&&!S.s5.boundLocked){
+      h+="<h3>追问：是否漏掉另一点？</h3>";
+      h+='<div class="readout">你已标一个候选位置。还有没有另一个乘积同样大的位置？先自己采样找一找，在帧一行点「标为第二个候选位置」；如果认为没有，点下面明确回答。</div>';
+      h+='<div class="inrow"><button class="btn" data-act="s5-no-second">我认为没有另一个</button></div>';
     }else{
-      h+=numInput("s5max",S.s5.maxProd,"我判断 PA·PC 的最大值 =");
-      h+=numInput("s5sq",S.s5.sq,"取最大值时 PA² =");
-      h+=qHtml("s5","s5equal","什么时候取等？");
-      h+='<div class="inrow"><button class="btn" data-act="s5-lockbound">锁定我的上界与取等条件</button></div>'; }
+      if(S.s5.assertedNone)
+        h+='<div class="readout">你已回答：没有另一个。提交后系统会核验；若想改主意，采样后在帧一行标第二个候选即可。</div>';
+      h+="<h3>你的上界判断（学生输入，与仪器读数分开）</h3>";
+      if(S.s5.boundLocked){
+        h+='<div class="readout">已锁定你的判断：PA·PC 最大 '+esc(S.s5.maxProd)+
+          "，取等时 PA² = "+esc(S.s5.sq)+"。现在选证明路线提交，提交后才显示系统核验。</div>";
+        h+='<div class="inrow"><button class="btn" data-act="s5-unlock">解锁改上界</button></div>';
+        h+="<h3>证明路线（两条都认可）</h3><div class=\"inrow\">"+
+          '<button class="chip'+(S.s5.route==="area"?" sel":"")+'" data-act="s5-route" data-val="area">几何面积法</button>'+
+          '<button class="chip'+(S.s5.route==="alg"?" sel":"")+'" data-act="s5-route" data-val="alg">代数法</button></div>';
+        if(S.s5.route) h+=qHtml("s5",S.s5.route==="area"?"s5proofArea":"s5proofAlg",
+          S.s5.route==="area"?"用面积法为什么乘积有上界？":"用代数法为什么乘积有上界？");
+      }else{
+        h+=numInput("s5max",S.s5.maxProd,"我判断 PA·PC 的最大值 =");
+        h+=numInput("s5sq",S.s5.sq,"取最大值时 PA² =");
+        h+=qHtml("s5","s5equal","什么时候取等？");
+        h+='<div class="inrow"><button class="btn" data-act="s5-lockbound">锁定我的上界与取等条件</button></div>'; } }
     h+='<div class="inrow"><button class="btn primary" data-act="submit-s5">提交判断</button></div>'; }
   if(id==="exitA"){
     h+='<div class="task"><p>出口 A：矩形两边为 5、12，P 在外接圆上、异于四顶点。独立求 PA²+PC²。</p></div>';
@@ -734,7 +825,7 @@ function pageAction(act,b,stage){
         setFb("bad","C 还在对径点附近（或 A 附近）。把 C 拖得更远，明显离开对径点再固定。");
         render(true); return true; }
       S.s3.phase=2;
-      setFb("info","A、C 已固定（C 在 "+S.s3.cAngle+"°，已离开对径点）。换 P 保存至少三帧：先试两个位置，再找第三个。"); }
+      setFb("info","A、C 已固定（C 在 "+S.s3.cAngle+"°，已离开对径点）。换 P 保存两帧：平方和明显不同反例即成立，第三帧可选。"); }
     else if(ph===2){
       const c=s3Check();
       /* 此步只查删条件后证据与两帧判断，恢复部分下一步再查 */
@@ -801,16 +892,41 @@ function pageAction(act,b,stage){
       setFb("bad","P 与 A 或 C 真正重合，不能保存。把 P 移开再保存这一帧。");
       render(true); return true; }
     const i=pushFrame("s5",{angle:S.s5.angle,pa:V.dist(P,AA),pc:V.dist(P,CC)});
-    const tags=frameUse("s5",S.s5.frames[i]);
     setFb("good","已保存帧 "+(i+1)+"（"+S.s5.angle+"°）"+
       (S.s5.frames[i].dup?"，这是重复帧，不算新证据":"")+
-      (tags.length?"。采用："+tags.join("、")+"。":"。这帧既不是 PA=PC，也不是相差明显的位置，可作普通采样。")+
-      "乘积自己算，填在该帧一行；系统不显示乘积。");
+      "。乘积自己算，填在该帧一行；系统不显示乘积，也不预先指定位置。");
     save(); render(true); return true; }
-  if(act==="s5-mark"){ S.s5.marked=Number(b.dataset.i); invalidate("s5");
-    setFb("info","已把帧 "+(S.s5.marked+1)+" 标为你判断的可能极值点。");
+  if(act==="s5-mark"){ S.s5.marked=Number(b.dataset.i);
+    if(S.s5.marked2===S.s5.marked) S.s5.marked2=-1;
+    invalidate("s5");
+    setFb("info","已把帧 "+(S.s5.marked+1)+" 标为你判断的候选最大值位置。");
+    save(); render(true); return true; }
+  if(act==="s5-mark2"){ const i=Number(b.dataset.i);
+    if(i===S.s5.marked){ setFb("bad","第二个候选要与第一个是不同帧。采样另一个位置再标。");
+      render(true); return true; }
+    S.s5.marked2=i; S.s5.assertedNone=false; invalidate("s5");
+    recordAttempt("s5","mark2-"+i);
+    setFb("info","已把帧 "+(i+1)+" 标为第二个候选位置。现在可锁定上界、选证明路线提交，提交后系统核验两个候选。");
+    save(); render(true); return true; }
+  if(act==="s5-no-second"){ S.s5.assertedNone=true; S.s5.marked2=-1;
+    invalidate("s5"); recordAttempt("s5","no-second");
+    setFb("info","已记录你的回答：没有另一个。现在可锁定上界、选证明路线提交，提交后系统核验。");
+    save(); render(true); return true; }
+  if(act==="s5-candidate"){
+    const c=s5CandidateCheck();
+    if(c){ setFb("bad","还差："+c+"。"); render(true); return true; }
+    S.s5.candSubmitted=true; invalidate("s5");
+    recordAttempt("s5","candidate-"+S.s5.marked);
+    setFb("info","候选已记录（系统暂不核验对错）。追问：圆上还有没有另一个位置，乘积也能达到同样大？有就采样标出第二个候选，没有就明确选「没有」。");
     save(); render(true); return true; }
   if(act==="s5-lockbound"){
+    if(!s5SecondDecided()&&!S.s5.candSubmitted&&
+        !(S.s5.frames||[]).some(f=>angleDiff360(f.angle,270)<=15)){
+      setFb("bad","还差：先提交候选判断并回答追问（是否漏掉另一点），再锁定上界。");
+      render(true); return true; }
+    if(S.s5.candSubmitted&&!s5SecondDecided()){
+      setFb("bad","还差：先回答追问——标出第二个候选，或明确选「没有另一个」，再锁定上界。");
+      render(true); return true; }
     if(!sincereSubmit([S.s5.maxProd===""?null:S.s5.maxProd,
         S.s5.sq===""?null:S.s5.sq,S.s5.ans.s5equal])){
       setFb("bad","还差：最大值、取等时 PA² 填完、取等条件选完，再锁定。空白不能生成你的判断记录。");
@@ -949,10 +1065,35 @@ function pageAction(act,b,stage){
       setFb("good","复测通过：新矩形平方和 225；圆内 OP = 4 时 50 + 2×4² = 82。"); }
     else setFb("good","D+1 已通过；D+7 到 "+S.rtDue7+" 再做，未到期不能提前提交。");
     save(); render(true); return true; }
+  if(act==="sim-opt"){ ["simExitAac","simExitAval","simExitBval","simRtD1val","simRtD7val"]
+      .forEach(id2=>{ const el=document.getElementById(id2);
+        if(el) SIM.vals[id2]=el.value; });
+    SIM.ans[b.dataset.q]=Number(b.dataset.i);
+    render(true); return true; }
+  if(act==="sim-submit"){
+    if(!S.test){ setFb("info","仿真只在测试模式（家长入口）可用。"); render(true); return true; }
+    const kind=b.dataset.val, val=id2=>{ const el=document.getElementById(id2);
+      if(el) SIM.vals[id2]=el.value; return el?el.value:""; };
+    const spec={exitA:{fields:[[val("simExitAac"),25,"仿真对角线 AC"],
+        [val("simExitAval"),625,"仿真 PA²+PC²"]],qs:["simExitA"]},
+      exitB:{fields:[[val("simExitBval"),80,"仿真 PA²+PC²"]],qs:["simExitB"]},
+      rt:{fields:[[val("simRtD1val"),289,"仿真 D+1 平方和"],
+        [val("simRtD7val"),80,"仿真 D+7 平方和"]],qs:["simRtD1","simRtD7"]}}[kind];
+    if(!spec){ render(true); return true; }
+    if(!sincereSubmit(spec.fields.map(f=>f[0]===""?null:f[0])
+        .concat(spec.qs.map(q=>SIM.ans[q])))){
+      setFb("bad","还差：仿真数值填完、判断选完，再提交。"); render(true); return true; }
+    const nc=numCheck(spec.fields);
+    if(nc){ setFb("bad",nc.msg); render(true); return true; }
+    if(spec.qs.some(q=>SIM.ans[q]!==SIMQ[q].correct)){
+      setFb("bad","仿真数值对了，判断尚未成立，再改选。"); render(true); return true; }
+    SIM.done[kind]=true;
+    setFb("good","仿真通过（异数，不计正式）：判分口径与正式一致，正式存档与到期日未改动。");
+    render(true); return true; }
   return false; }
 
 
-const BUILD="geom3-20261229-r3";
+const BUILD="geom3-20261230-r4";
 const SANDBOX=/[?&]archive=sandbox(&|$)/.test(location.search);
 const KEY=SANDBOX?"geom3-v1-sandbox":"geom3-v1";
 const LOGKEY=SANDBOX?"geom3-test-log-v1-sandbox":"geom3-test-log-v1";
@@ -1115,6 +1256,46 @@ function navHtml(){
       (locked?" locked":"")+'" aria-disabled="'+(!!locked)+'">'+st.name+
       (S.done[st.id]?' <span class="st">✓</span>':
         (S.historyDone&&S.historyDone[st.id]?' <span style="color:var(--warn)">◐</span>':""))+"</button>"; }).join(""); }
+/* 家长仿真（异数）：与正式题面/存档/到期日完全隔离，只存内存变量 */
+const SIMQ={
+  simExitA:{pos:2,opts:["PA = PC","矩形面积不变","对角线是直径，平方和等于对角线的平方","P 必须靠近顶点"],correct:2},
+  simExitB:{pos:0,opts:["小于圆上的值，用保留的关系算","仍等于圆上的值","大于圆上的值","无法确定"],correct:0},
+  simRtD1:{pos:1,opts:["随 P 位置改变","一直不变，等于对角线的平方","只在顶点处成立","等于矩形周长"],correct:1},
+  simRtD7:{pos:3,opts:["仍等于圆上的值","与 OP 无关","等于 2OP²","用圆内保留的关系算"],correct:3}};
+function freshSim(){ return {ans:{},done:{},vals:{}}; }
+let SIM=freshSim();
+function simOptHtml(qid,label){
+  let h="<h3>"+label+"</h3>";
+  SIMQ[qid].opts.forEach((t,i)=>{
+    h+='<button class="opt'+(SIM.ans[qid]===i?" sel":"")+'" data-act="sim-opt" data-q="'+
+      qid+'" data-i="'+i+'">'+"ABCD"[i]+". "+t+"</button>"; });
+  return h; }
+function simNum(id,label){
+  return '<div class="inrow"><span>'+label+'</span><input class="slot-num" id="'+id+
+    '" inputmode="decimal" value="'+esc(SIM.vals[id]||"")+'">'+
+    '<button class="btn small" data-act="sign" data-target="'+id+'">±</button></div>'; }
+function simHtml(id){
+  let h='<div class="task"><p><b>家长仿真（异数，可操作）：</b>正式题面已遮蔽，下面是另一组数字的仿真题，判分口径与正式相同（精确填空、近似点名拒绝），但不计正式、不写正式存档、不改到期日。</p></div>';
+  if(id==="exitA"){
+    h+="<h3>仿真出口 A：矩形两边为 7、24，P 在外接圆上、异于四顶点。求 PA²+PC²。（图为示意，不按比例读数）</h3>";
+    h+=simNum("simExitAac","对角线 AC =")+simNum("simExitAval","PA²+PC² =");
+    h+=simOptHtml("simExitA","依据是什么？");
+    h+='<div class="inrow"><button class="btn primary" data-act="sim-submit" data-val="exitA">提交仿真出口 A</button></div>'; }
+  if(id==="exitB"){
+    h+="<h3>仿真出口 B：圆半径 6，A、C 是直径两端（直径斜放亦同），P 在圆内且 OP = 2。求 PA²+PC²。</h3>";
+    h+=simNum("simExitBval","PA²+PC² =");
+    h+=simOptHtml("simExitB","它与 P 在圆上时相比怎样？");
+    h+='<div class="inrow"><button class="btn primary" data-act="sim-submit" data-val="exitB">提交仿真出口 B</button></div>'; }
+  if(id==="rt"){
+    h+="<h3>仿真 D+1：矩形两边 8、15，P 在外接圆上、异于四顶点。求 PA²+PC²。</h3>";
+    h+=simNum("simRtD1val","PA²+PC² =");
+    h+=simOptHtml("simRtD1","这个量随 P 移动怎样？");
+    h+="<h3>仿真 D+7：圆半径 6，A、C 是直径两端，P 在圆内且 OP = 2。求 PA²+PC²。</h3>";
+    h+=simNum("simRtD7val","PA²+PC² =");
+    h+=simOptHtml("simRtD7","用什么关系算？");
+    h+='<div class="inrow"><button class="btn primary" data-act="sim-submit" data-val="rt">提交仿真延迟复测</button></div>'; }
+  if(SIM.done[id]) h+='<div class="readout">仿真已通过 ✓（异数，不计正式，正式到期日不变）</div>';
+  return h; }
 function panelShell(id,body){
   let h=exitLocked()?('<div class="task"><p><b>导航已锁定：</b>'+(id==="rt"?"延迟复测":"出口")+
     '进行中不能切换实验，手记、导出与重置也锁定。完成本页，或点下面「放弃本次，返回学习」即可离开。</p></div>'+
@@ -1123,7 +1304,8 @@ function panelShell(id,body){
   const stg=STAGES.find(s=>s.id===id);
   if(S.test&&stg&&stg.exit){
     h+='<div class="task"><p><b>测试模式：独立命名空间。</b>正式出口与延迟复测的题面已遮蔽，'+
-       '不能预看、不能练题，也不计正式成绩；测试作答只记入测试日志，与正式档隔离，退出后恢复正式记录。</p></div>';
+       '不能预看正式题；下面用异数仿真可操作验证判分，仿真不计正式成绩、只记测试日志，与正式档隔离，退出后恢复正式记录与到期日。</p></div>';
+    h+=simHtml(id);
     if(feedback) h+='<div class="feedback show '+feedback.kind+'">'+feedback.text+"</div>";
     return h; }
   h+=body;
@@ -1153,7 +1335,10 @@ function bindInputs(){
     invalidate(st); save(); clearFeedbackDom();
     $("#nav").innerHTML=navHtml();
     const pr=document.querySelector(".progress");
-    if(pr) pr.outerHTML=progressHtml(S.cur); };
+    if(pr) pr.outerHTML=progressHtml(S.cur);
+    if(S.cur==="s4"&&s4Evidence().compareDone&&
+        !document.querySelector('[data-q="s4formula"]')){
+      S.s4.formulaRevealed=true; save(); render(true); } };
   Object.keys(INPUTMAP).forEach(id=>{ const el=document.getElementById(id);
     if(!el) return;
     el.addEventListener("input",()=>onChange(INPUTMAP[id][0])); });
@@ -1258,9 +1443,9 @@ document.addEventListener("click",e=>{
       render(true); return; }
     if(!S.test){ snapshot=JSON.stringify(S); const keep=S.cur;
       try{localStorage.setItem(USEDKEY,String(testUsedCount()+1));}catch(err){}
-      S=fresh(); S.test=true; S.cur=keep; testLog("enter-test");
+      S=fresh(); S.test=true; S.cur=keep; SIM=freshSim(); testLog("enter-test");
       setFb("info","测试模式：独立命名空间，可直达学习阶段；正式出口与延迟题面遮蔽、不预看不练题，测试作答只记测试日志；退出后恢复正式记录。"); }
-    else{ testLog("exit-test"); S=JSON.parse(snapshot); snapshot=null;
+    else{ testLog("exit-test"); S=JSON.parse(snapshot); snapshot=null; SIM=freshSim();
       setFb("info","已退出测试模式，正式记录已恢复，正式延迟门控不变。"); }
     render(true); return; }
   if(act==="sign"){ const el=document.getElementById(b.dataset.target);

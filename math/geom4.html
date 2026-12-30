@@ -89,7 +89,7 @@
 <body>
 <div class="topbar">
   <span class="crumb" id="crumb" title="几何探究">几何探究 · <b>一条弦与两个缺点</b></span>
-  <span class="sub" id="buildTag">构建 geom4-20261229-r3</span><span class="spacer"></span>
+  <span class="sub" id="buildTag">构建 geom4-20261230-r4</span><span class="spacer"></span>
   <button class="btn small hidden" data-act="toggle-test" id="testBtn">测试模式</button>
   <button class="btn small" data-act="toggle-notes" id="notesBtn">实验手记</button>
   <button class="btn small" data-act="export" id="exportBtn">导出记录</button>
@@ -290,10 +290,11 @@ function fresh(){ return {cur:"s1",test:false,notesOpen:false,done:{},historyDon
       cLow:"",cMid:"",cHigh:""},
   s4:{guess:null,guessDraft:{},ans:{},d:8,dText:"8",angle:60,showQ:false,frames:[],
       marks:[],markMode:null,noHit:false,aligned:false,specialVerified:false,
-      phase1Done:false,deepOn:false,deepPhi:0,deepD:7,deepFrames:[],deepDone:false,
+      phase1Done:false,huntTried:false,huntHelp:false,measure:null,deepMeasure:null,
+      deepOn:false,deepPhi:0,deepD:7,deepFrames:[],deepDone:false,deepPending:false,
       low:"",high:"",cLow:"",cMid:"",cHigh:"",special2:"",cSpecial:""},
   s5:{ans:{},d:6,dText:"6",angle:60,showQ:false,frames:[],low:"",high:"",special2:"",
-      marks:[],markMode:null,noHit:false,aligned:false,specialVerified:false},
+      marks:[],markMode:null,noHit:false,aligned:false,specialVerified:false,measure:null},
   exitA:{ans:{},low:"",high:"",cLow:"",cMid:"",cHigh:""},
   exitB:{ans:{},low:"",high:"",cLow:"",cMid:"",cHigh:"",special2:"",cSpecial:""},
   rt:{view:"d1",ans:{},d1Done:false,
@@ -318,6 +319,20 @@ function s5FramesOk(){ const f=markedFrames("s5"), sp=Math.sqrt(61);
     f.some(x=>Math.abs(x.d-1)<1e-9||Math.abs(x.d-11)<1e-9)&&
     f.some(x=>x.d>1&&x.d<11&&!x.aligned&&Math.abs(x.d-sp)>1e-9)&&
     f.some(x=>Math.abs(x.d-sp)<1e-9); }
+function hasSpecialFrame(stage){ const sp=stage==="s4"?89:61;
+  return markedFrames(stage).some(f=>Math.abs(f.d-Math.sqrt(sp))<1e-9); }
+/* 倾斜 Q 证据认数学情形，不认指定角度/帧数：倾斜时 A 被排除而另一点合法、
+   B 被排除而另一点合法（删点不等于删距离），垂直时两候选同为 A、B 全删。 */
+function deepEvidenceOk(){ const r={tiltA:false,tiltB:false,vert:false};
+  (S.s4.deepFrames||[]).forEach(f=>{ const Q=polar(8,f.phi),
+      pts=circleIntersections(f.d,Q);
+    if(!Array.isArray(pts)) return;
+    const valid=countSolutions(f.d,Q,false),
+      exA=pts.some(x=>V.dist(x,A_PT)<1e-7), exB=pts.some(x=>V.dist(x,B_PT)<1e-7);
+    if(f.phi>0&&f.phi<90&&valid===1&&exA&&!exB) r.tiltA=true;
+    if(f.phi>0&&f.phi<90&&valid===1&&exB&&!exA) r.tiltB=true;
+    if(f.phi===90&&valid===0&&exA&&exB) r.vert=true; });
+  r.complete=r.tiltA&&r.tiltB&&r.vert; return r; }
 function zoneMissingText(frames,low,high){
   const z=coverageZones(frames,low,high), m=[];
   if(z.distinct<5) m.push("不同 d 只有 "+z.distinct+" 个（至少五个，重复同一个 d 不增加有效取样数）");
@@ -363,8 +378,8 @@ const HINTS={
   s3:["只开放 B，哪一个 d 的唯一候选正是 B？",
       "其余 d 的候选变了吗？逐个核对。"],
   s4:["把 d 从一端慢慢扫到另一端，盯住交点落在何处；中间每一个 d 都一样吗？",
-      "交点落在空心点上时，那个 d 还剩几个合法 P？",
-      "算一算 Q 到 A、到 B 的距离。"],
+      "找一个能推翻「中间都两点」的 d：点原图中的空心点 A 或 B，量它到 Q 的距离。",
+      "算一算 Q 到 A、到 B 的距离平方；也可以主动求助，用精确对齐工具。"],
   s5:["两端看 OQ 与半径，中间的特殊值看 Q 到 A 的距离。",
       "特殊 d 的平方是 25 加上 OQ 的平方。"],
   exitA:["两端是 OQ 与半径的差与和，端点候选合法吗？"],
@@ -385,14 +400,17 @@ function missing(id){
   if(id==="s4"){ if(!S.s4.guess)m.push("先锁定首猜");
     if(!S.s4.phase1Done){ if(framesDistinctD(markedFrames("s4"))<5)m.push("自己扫 d，保存至少五个不同 d 的取样（覆盖分界两侧、两个分界处与中间），每帧在原图标记候选");
       m.push("填首轮分类并提交"); }
-    else if(!S.done.s4)m.push("追问中间：主动对齐并标记、提交特殊值的平方与个数"); }
-  if(id==="s5"){ if(framesDistinctD(markedFrames("s5"))<3)m.push("保存至少三个不同 d 的取样（一端、中间普通值、主动对齐的特殊位置各一帧），每帧在原图标记候选");
+    else if(!S.done.s4)m.push("追问中间：自己找能推翻「中间都两点」的 d（量距后精确输入，或主动求助后用对齐工具），标记候选、提交特殊值的平方与个数"); }
+  if(id==="s5"){ if(framesDistinctD(markedFrames("s5"))<3)m.push("保存至少三个不同 d 的取样（一端、中间普通值、特殊位置各一帧，量距精确输入或对齐工具都可以），每帧在原图标记候选");
     if(!S.done.s5)m.push("填分界与特殊值并提交"); }
   if(id==="exitA"&&!S.done.exitA)m.push("独立填分类并提交");
   if(id==="exitB"&&!S.done.exitB)m.push("独立填分类并提交");
   if(id==="rt"&&!S.done.rt)m.push("完成到期复测题");
   return m; }
+let zoomMode=null; /* 局部放大：null 全图 / "A" / "B"，不入存档 */
 function vbFor(id){
+  if(zoomMode&&(id==="s4"||id==="s5"))
+    return zoomMode==="A"?[-7.6,-2.6,5.2,5.2]:[2.4,-2.6,5.2,5.2];
   /* s4/s5：Q、O、A、B 与两极端切点 (0,±5) 同屏，宽幅降低图高 */
   if(id==="s4"||id==="s5") return [-10,-9.8,20,16];
   if(id==="exitB") return [-10,-11,20,16.5];
@@ -524,7 +542,8 @@ function markHtml(stage){
      '" data-act="mark-mode" data-stage="'+stage+'" data-val="valid">标记合法候选 ✓</button>'+
      '<button class="btn'+(st.markMode==="invalid"?" sel":"")+
      '" data-act="mark-mode" data-stage="'+stage+'" data-val="invalid">划掉无效点 ✕</button>'+
-     '<button class="btn" data-act="no-hit" data-stage="'+stage+'">确认：两圆无交点</button></div>';
+     '<button class="btn" data-act="no-hit" data-stage="'+stage+'">确认：两圆无交点</button>'+
+     '<button class="btn" data-act="undo-mark" data-stage="'+stage+'">撤销上一个标记</button></div>';
   return h; }
 function frameListHtml(stage){
   const st=S[stage]; if(!st.frames.length) return "";
@@ -545,16 +564,36 @@ function coverageHtml(stage){
     [item(z.below,"小的一侧分界外"),item(z.atLow,"下分界处"),item(z.inside,"两分界之间"),
      item(z.atHigh,"上分界处"),item(z.above,"大的一侧分界外")].join("；")+
     "；不同 d 共 "+z.distinct+" 个。</div>"; }
+function measureHtml(stage){
+  const st=S[stage], m=stage==="s4"&&st.deepOn?st.deepMeasure:st.measure;
+  if(!m) return "";
+  return '<div class="readout">你量的距离：Q'+m.pt+" ≈ "+m.dist.toFixed(2)+
+    "（近似读数）。精确值请你自己算 Q"+m.pt+"²，再决定怎样设定 d。</div>"+
+    '<div class="inrow"><button class="btn" data-act="use-measure" data-stage="'+stage+
+    '">用这个近似距离设定 d（近似，不是精确相等）</button></div>'; }
+function zoomHtml(stage){
+  if(stage!=="s4"&&stage!=="s5") return "";
+  return '<div class="inrow"><span>近临界看不清时局部放大：</span>'+
+    [["A","放大 A 附近"],["B","放大 B 附近"],["","还原全图"]].map(z=>
+    '<button class="btn small'+((zoomMode||"")===z[0]?" sel":"")+
+    '" data-act="zoom" data-val="'+z[0]+'">'+z[1]+"</button>").join("")+"</div>"; }
 function exploreHtml(stage,step,maxD){
   const st=S[stage];
-  let h=slider(stage+".d",0,maxD,step,st.d,"你选的 d（自由扫值，不会自动对齐）");
-  h+=numInput(stage+"dText",st.dText,"或精确输入 d =（可填小数、分数、根式）");
+  let h="";
+  if(stage==="s4"&&st.phase1Done&&!st.huntHelp&&!hasSpecialFrame("s4")&&!S.done.s4)
+    h+='<div class="readout">追问中间：先自己找一个能推翻「中间都两点」的 d——'+
+       '点原图中的空心点 A 或 B 量它到 Q 的距离，或自己设定 d 取样标记。'+
+       '近似距离下交点只是在空心点附近，不重合；精确值要你自己算。</div>';
+  h+=measureHtml(stage);
+  h+=slider(stage+".d",0,maxD,step,st.d,"你选的 d（自由扫值，不会自动对齐）");
+  h+=numInput(stage+"dText",st.dText,"或精确输入 d =（支持整数、小数、分数和根式）");
   h+='<div class="inrow"><button class="btn" data-act="exact-d" data-stage="'+stage+
      '">按输入设定 d</button>';
-  if((stage==="s4"&&st.phase1Done)||stage==="s5")
+  if((stage==="s4"&&st.phase1Done&&st.huntHelp)||stage==="s5")
     h+='<button class="btn'+(st.aligned?" sel":"")+'" data-act="align-special" data-stage="'+
        stage+'">主动精确对齐 A、B</button>';
   h+="</div>";
+  h+=zoomHtml(stage);
   if((stage==="s4"||stage==="s5")&&st.aligned&&!st.specialVerified)
     h+='<div class="readout">已对齐 A、B，当前为近似读数 d ≈ '+st.d.toFixed(2)+
        '。精确值由你提交平方 d² 验证，验证后才显示根式。</div>';
@@ -572,22 +611,36 @@ function deepHtml(){
   if(!S.done.s4) return "";
   let h='<h3>加深选做：让 Q 转动</h3><div class="task"><p>Q 改在半径 8 的圆上转动，A、B 仍不开放。'+
     '从沿 OB 转到倾斜、再转到垂直 AB，观察被排除的 A、B 对应的距离怎样变。'+
-    '是否可能两圆相交却只剩一个合法 P？删去 A、B 后，能否让可取距离一个都不少？方向由你选、判断由你作。</p></div>';
+    '是否可能两圆相交却只剩一个合法 P？删去 A、B 后，能否让可取距离一个都不少？'+
+    '方向与 d 都由你选：可以点空心点 A 或 B 量它到 Q 的距离，再自己算精确值设定 d。判断由你作。</p></div>';
   h+='<div class="inrow"><button class="btn'+(S.s4.deepOn?" sel":"")+
      '" data-act="deep-toggle">'+(S.s4.deepOn?"回到第四问原图":"进入 Q 转动探索")+"</button></div>";
+  if(S.s4.deepPending&&!S.s4.deepDone)
+    h+='<div class="readout">加深判断曾通过，当前待核验：补齐下面的取样证据后重新提交。</div>';
   if(!S.s4.deepOn) return h;
+  h+=measureHtml("s4");
   h+=slider("s4.deepPhi",0,90,5,S.s4.deepPhi,"Q 的方向 φ = ∠BOQ（度）");
-  h+=slider("s4.deepD",0,14,0.5,S.s4.deepD,"你选的 d");
+  h+=slider("s4.deepD",0,14,0.5,S.s4.deepD,"你选的 d（自由扫值，不会自动对齐）");
+  h+=numInput("s4dText",S.s4.dText,"或精确输入 d =（支持整数、小数、分数和根式）");
+  h+='<div class="inrow"><button class="btn" data-act="exact-d" data-stage="s4">按输入设定 d</button>';
+  if(S.s4.deepFrames.length||S.s4.deepMeasure)
+    h+='<button class="btn" data-act="deep-align" data-val="A">精确对齐到 QA</button>'+
+       '<button class="btn" data-act="deep-align" data-val="B">精确对齐到 QB</button>';
+  h+="</div>";
+  h+=zoomHtml("s4");
   h+=markHtml("s4");
   h+='<div class="inrow"><button class="btn" data-act="deep-frame">保存这一方向一帧</button>'+
      "<span>已存 "+S.s4.deepFrames.length+" 帧</span></div>";
   if(S.s4.deepFrames.length) h+='<div class="readout">已存方向帧：'+
     S.s4.deepFrames.map(f=>"φ="+f.phi+"°、d="+f.d.toFixed(2)).join("；")+"</div>";
-  const has60=S.s4.deepFrames.some(f=>f.phi===60),
-        has90=S.s4.deepFrames.some(f=>f.phi===90),
-        hasOther=S.s4.deepFrames.some(f=>f.phi!==0&&f.phi!==90);
-  if(!(has60&&has90&&hasOther))
-    h+='<div class="readout">还差取样：φ = 60° 一帧、φ = 90°（垂直）一帧、再自选一个倾斜方向一帧；每帧在原图标记候选后再保存。</div>';
+  const ev=deepEvidenceOk();
+  if(!ev.complete){
+    const miss=[];
+    if(!ev.tiltA) miss.push("倾斜方向一帧：交点一个恰为 A（被排除）、另一个仍合法");
+    if(!ev.tiltB) miss.push("倾斜方向一帧：交点一个恰为 B（被排除）、另一个仍合法");
+    if(!ev.vert) miss.push("垂直方向（φ = 90°）一帧：两个交点恰为 A、B");
+    h+='<div class="readout">还差取样证据：'+miss.join("；")+
+       "。每帧在原图标记候选后再保存；角度与 d 由你决定。</div>"; }
   else{
     h+=qHtml("s4","deep1","倾斜方向时，是否可能两圆相交却只剩一个合法 P？");
     h+=qHtml("s4","deep2","终题反问：删去 A、B 后，能否让可取距离一个都不少？");
@@ -621,7 +674,7 @@ function panelHtml(id){
       h+='<div class="readout">坐标系：原点 O = (0, 0)，x 轴正向沿 OB 向右，y 轴向上，Q = (8, 0)。'+
          '自由测量点 R 与旧连线已隐藏，避免对着旧点读数。</div>';
       h+=slider("s2.d",0,14,0.5,S.s2.d,"你选的 d（取两分界之间的值）");
-      h+=numInput("s2dText",S.s2.dText,"或精确输入 d =（可填根式，如 √89）");
+      h+=numInput("s2dText",S.s2.dText,"或精确输入 d =（支持整数、小数、分数和根式）");
       h+='<div class="inrow"><button class="btn" data-act="exact-d" data-stage="s2">按输入设定 d</button></div>';
       h+=numInput("s2x",S.s2.x,"此时候选 P 的横坐标 x =");
       h+='<div class="inrow"><button class="btn" data-act="check-x">核对 x，核对后叠加两个候选</button></div>'; }
@@ -647,21 +700,30 @@ function panelHtml(id){
        "<p>先锁定首猜。你原来的分类还够用吗？再自己把 d 从小到大扫一遍取样：至少五个不同 d，覆盖分界两侧、两个分界处与中间，每帧在原图标记候选。先提交首轮分类，再追问中间。</p></div>";
     h+=guessHtml("s4",{s4guess:"Q 转一个方向后，分类怎样变？"});
     if(!S.s4.guess) h+='<div class="inrow"><button class="btn" data-act="frame-s4">保存当前 d 一帧</button></div>';
-    if(S.s4.guess) h+=exploreHtml("s4",0.1,14);
+    if(S.s4.guess&&!S.s4.deepOn) h+=exploreHtml("s4",0.1,14);
     h+=readoutHtml(id);
     if(S.s4.guess&&!S.s4.phase1Done){
       h+=classInputs("s4",S.s4,["low","high","cLow","cMid","cHigh"]);
       h+='<div class="inrow"><button class="btn primary" data-act="submit-s4-first">提交首轮分类</button></div>'; }
-    if(S.s4.phase1Done){
-      h+='<div class="task"><p>首轮分类已提交。再追问：中间每一个 d 都一样吗？你原来的分类还够用吗？'+
-         '试着主动精确对齐 A、B，在原图标记候选，提交这个特殊 d 的平方与个数。</p></div>';
+    if(S.s4.phase1Done&&!S.s4.deepOn){
+      if(hasSpecialFrame("s4"))
+        h+='<div class="task"><p>你已存下特殊位置一帧。提交这个特殊 d 的平方与个数。</p></div>';
+      else if(!S.s4.huntHelp)
+        h+='<div class="task"><p>首轮分类已提交。再追问：中间每一个 d 都一样吗？你原来的分类还够用吗？'+
+           '先自己构造：找一个能推翻「中间都两点」的 d——点原图中的空心点 A 或 B 量距离、自己算精确值设定 d，'+
+           '在原图标记候选并保存。自己试过之后可以主动求助，工具提示才会出现。</p></div>'+
+           '<div class="inrow"><button class="btn" data-act="hunt-help">主动求助：给我一个工具提示</button></div>';
+      else
+        h+='<div class="task"><p>工具提示：可以用上面「主动精确对齐 A、B」把 d 精确设到交点恰为 A、B 的位置；'+
+           '也可以继续自己构造（量距后精确输入），两条路线都认可。在原图标记候选并保存，再提交特殊 d 的平方与个数。</p></div>';
       h+=classInputs("s4",S.s4,["special2","cSpecial"]);
       h+='<div class="inrow"><button class="btn" data-act="verify-special" data-stage="s4">验证平方值</button>'+
          '<button class="btn primary" data-act="submit-s4">提交完整分类</button></div>'; }
     h+=deepHtml(); }
   if(id==="s5"){
     h+='<div class="task"><p>陌生图二（选做）：Q 仍在过 O 且垂直 AB 的直线上，但 OQ 改为 6，P 异于 A、B。'+
-       '至少取样三个不同 d：一端、中间普通值、主动对齐的特殊位置各一帧，每帧在原图标记候选。填出分界与中间特殊值的平方。</p></div>';
+       '至少取样三个不同 d：一端、中间普通值、特殊位置各一帧，每帧在原图标记候选。'+
+       '特殊位置可以点空心点 A 或 B 量距后自己精确输入，也可以用对齐工具。填出分界与中间特殊值的平方。</p></div>';
     h+=exploreHtml("s5",0.1,12);
     h+=readoutHtml(id);
     h+=classInputs("s5",S.s5,["low","high","special2"]);
@@ -771,6 +833,7 @@ function saveFrame(stage,d){
     setFb("info","d = "+d.toFixed(2)+" 已存过，重复同一个 d 不增加有效取样数。换一个 d 继续取样。");
     render(true); return false; }
   invalidate(stage);
+  if(stage==="s4"&&st.phase1Done) st.huntTried=true;
   st.frames.push({d:d,showQ:true,marksOk:true,aligned:!!st.aligned,
     marks:JSON.parse(JSON.stringify(st.marks||[])),noHit:!!st.noHit});
   recordAttempt(stage,"frame"+d.toFixed(4));
@@ -794,17 +857,58 @@ function pageAction(act,b,stage){
   if(act==="frame-s5"){ saveFrame("s5",S.s5.d); return true; }
   if(act==="exact-d"){ const st=S[stage], p=parseNum(st.dText);
     const maxD=stage==="s5"?12:14;
-    if(!p.ok){ setFb("bad","d 的输入格式不对（可填小数、分数或根式，如 9.43、25/16、√89），这不是数学错误，改格式再设定。");
+    if(!p.ok){ setFb("bad","d 的输入格式不对（支持整数、小数、分数和根式，如 2.5、5/2 或 √2），这不是数学错误，改格式再设定。");
       render(true); return true; }
     if(p.value<0||p.value>maxD){ setFb("bad","d 要在 0 到 "+maxD+" 之间。"); render(true); return true; }
+    if(stage==="s4"&&st.deepOn){ st.deepD=p.value; clearMarks("s4");
+      recordAttempt("s4","deepexactd"+p.value);
+      setFb("info","已按自由扫值设定 d = "+p.value.toFixed(4).replace(/0+$/,"").replace(/\.$/,"")+
+        "（未自动对齐）。在原图标记候选后再保存这一方向一帧。");
+      save(); render(true); return true; }
     st.d=p.value; if("aligned" in st) st.aligned=false;
+    if(stage==="s4"&&st.phase1Done) st.huntTried=true;
     clearMarks(stage);
     if(stage==="s2"){ st.coordRevealed=false; st.coordD=null; st.evidenceDone=false; }
     invalidate(stage); recordAttempt(stage,"exactd"+p.value);
     setFb("info","已按自由扫值设定 d = "+p.value.toFixed(4).replace(/0+$/,"").replace(/\.$/,"")+
       "（未自动对齐）。画轨迹、标记候选后再保存帧。");
     save(); render(true); return true; }
+  if(act==="hunt-help"){
+    if(!S.s4.huntTried&&!hasSpecialFrame("s4")){
+      setFb("info","先自己试一次：点原图中的空心点 A 或 B 量距离，或自己设定一个 d、画轨迹标记并保存一帧，再主动求助。");
+      render(true); return true; }
+    S.s4.huntHelp=true; S.assisted.s4=true; recordAttempt("s4","hunthelp");
+    setFb("info","工具提示已出现：可以用「主动精确对齐 A、B」；也可以继续自己构造，两条路线都认可。");
+    save(); render(true); return true; }
+  if(act==="use-measure"){ const st=S[stage];
+    const m=stage==="s4"&&st.deepOn?st.deepMeasure:st.measure;
+    if(!m){ setFb("bad","还差：先点空心点 A 或 B 量距离。"); render(true); return true; }
+    const approx=Math.round(m.dist*100)/100;
+    clearMarks(stage);
+    if(stage==="s4"&&st.deepOn){ st.deepD=approx; }
+    else{ st.d=approx; if("aligned" in st) st.aligned=false;
+      if(stage==="s4"&&st.phase1Done) st.huntTried=true; }
+    recordAttempt(stage,"usemeasure"+approx);
+    setFb("info","已用近似距离设定 d = "+approx.toFixed(2)+
+      "。这是近似，不是精确相等：画轨迹看交点与空心点是否重合，标记候选后保存。");
+    save(); render(true); return true; }
+  if(act==="undo-mark"){ const st=S[stage];
+    if(st.marks&&st.marks.length) st.marks.pop();
+    else if(st.noHit) st.noHit=false;
+    else{ setFb("info","没有可撤销的标记。"); render(true); return true; }
+    recordAttempt(stage,"undomark");
+    setFb("info","已撤销上一个标记。"); save(); render(true); return true; }
+  if(act==="zoom"){ zoomMode=b.dataset.val||null; render(true); return true; }
+  if(act==="deep-align"){ const pt=b.dataset.val==="A"?A_PT:B_PT;
+    S.s4.deepD=V.dist(polar(8,S.s4.deepPhi),pt); clearMarks("s4");
+    recordAttempt("s4","deepalign"+b.dataset.val+S.s4.deepPhi);
+    setFb("info","已精确对齐到 Q"+b.dataset.val+"（近似读数 d ≈ "+S.s4.deepD.toFixed(2)+
+      "）。在原图标记候选后保存这一方向一帧。");
+    save(); render(true); return true; }
   if(act==="align-special"){ const st=S[stage], sp=stage==="s4"?89:61;
+    if(stage==="s4"&&!st.huntHelp){
+      setFb("info","先自己构造找特殊 d；自己试过之后点「主动求助」，对齐工具才会出现。");
+      render(true); return true; }
     st.aligned=true; st.d=Math.sqrt(sp); st.dText=st.d.toFixed(2); st.showQ=true;
     clearMarks(stage); invalidate(stage); recordAttempt(stage,"align");
     setFb("info",st.specialVerified?("已精确对齐 A、B，d = √"+sp+"。在原图标记候选后保存帧。"):
@@ -842,13 +946,16 @@ function pageAction(act,b,stage){
     setFb("good","已保存 φ = "+S.s4.deepPhi+"°、d = "+S.s4.deepD.toFixed(2)+" 一帧，候选标记已记录。");
     save(); render(true); return true; }
   if(act==="deep-check"){
+    if(!deepEvidenceOk().complete){
+      setFb("bad","还差取样证据：倾斜时 A、B 各被排除而另一点合法各一帧，垂直时两交点恰为 A、B 一帧。补齐后再提交判断。");
+      render(true); return true; }
     if(!sincereSubmit([S.s4.ans.deep1,S.s4.ans.deep2])){
       setFb("bad","还差：两个加深判断都选完，再提交。"); render(true); return true; }
     recordAttempt("s4","deepcheck");
     if(!(qCorrect("s4","deep1")&&qCorrect("s4","deep2"))){
       setFb("bad","判断尚未成立。回到转动探索：倾斜时 A、B 对应的两个距离还相等吗？各自删去几个候选？");
       render(true); return true; }
-    S.s4.deepDone=true;
+    S.s4.deepDone=true; S.s4.deepPending=false;
     setFb("good","成立：倾斜时 QA 与 QB 不相等，两个被排除的距离各删去一个候选、还剩一个合法 P，所以两圆相交可以只剩一个合法点；选既不沿 OB、也不垂直 AB 的方向，两个被排除距离都在中间且不重合，可取距离一个都不少。垂直时两者重合、同一距离的两个候选都被删去；沿 OB 时分别删去两端唯一候选。");
     save(); render(true); return true; }
   if(act==="route"){ if(S.s2.route!==b.dataset.val){
@@ -958,7 +1065,7 @@ function pageAction(act,b,stage){
     if(nc){ setFb("bad",nc.msg+"两端与中间逐段回到图上核对候选是否合法。");
       render(true); return true; }
     S.s4.phase1Done=true; clearMarks("s4"); S.s4.aligned=false;
-    setFb("info","首轮分类成立。再追问：中间每一个 d 都一样吗？你原来的分类还够用吗？试着主动精确对齐 A、B，标记候选后提交特殊值的平方与个数。");
+    setFb("info","首轮分类成立。再追问：中间每一个 d 都一样吗？你原来的分类还够用吗？先自己找一个能推翻「中间都两点」的 d：点空心点 A 或 B 量距离、自己算精确值，标记候选后提交特殊值的平方与个数。");
     save(); render(true); return true; }
   if(act==="submit-s4"){
     const miss=missing("s4").filter(x=>x.indexOf("提交")<0&&x.indexOf("填分类")<0);
@@ -972,7 +1079,7 @@ function pageAction(act,b,stage){
     if(!S.s4.phase1Done){
       setFb("bad","还差：先提交首轮分类，再追问中间的特殊值。"); render(true); return true; }
     if(!s4FramesOk()){
-      setFb("bad","取样还不够完整：首轮五区取样之外，还要主动精确对齐 A、B 并在原图划掉无效候选，保存对齐帧后再提交。自由扫到的近似值（如 9.43）仍是普通中间值，不能代替对齐帧。");
+      setFb("bad","取样还不够完整：首轮五区取样之外，还要保存特殊位置一帧——自己量距算出精确值后精确输入，或主动求助后用对齐工具，并在原图划掉无效候选。自由扫到的近似值仍是普通中间值（交点在空心点附近但不重合），不能代替特殊帧。");
       render(true); return true; }
     const nc=classCheck(fields.map(f=>[S.s4[f[0]],f[1],f[2]]));
     if(nc){ setFb("bad",nc.msg+"中间分类还不完整时，回到图上扫 d 核对交点位置。");
@@ -987,7 +1094,7 @@ function pageAction(act,b,stage){
       setFb("bad","还差：分界、特殊值填完、判断选完，再提交。"); render(true); return true; }
     recordAttempt("s5",JSON.stringify(fields.map(f=>S.s5[f[0]])));
     if(!s5FramesOk()){
-      setFb("bad","取样还不够：至少三个不同 d——一端、中间普通值、主动精确对齐的特殊位置各一帧，每帧在原图标记候选。自由扫到的近似值（如 7.81）仍是普通中间值，不能代替对齐帧。");
+      setFb("bad","取样还不够：至少三个不同 d——一端、中间普通值、特殊位置各一帧（量距后精确输入或用对齐工具都可以），每帧在原图标记候选。自由扫到的近似值仍是普通中间值（交点在空心点附近但不重合），不能代替特殊帧。");
       render(true); return true; }
     const nc=classCheck(fields.map(f=>[S.s5[f[0]],f[1],f[2]]));
     if(nc){ setFb("bad",nc.msg); render(true); return true; }
@@ -1060,7 +1167,7 @@ function pageAction(act,b,stage){
   return false; }
 
 
-const BUILD="geom4-20261229-r3";
+const BUILD="geom4-20261230-r4";
 const SANDBOX=/[?&]archive=sandbox(&|$)/.test(location.search);
 const KEY=SANDBOX?"geom4-v1-sandbox":"geom4-v1";
 const LOGKEY=SANDBOX?"geom4-test-log-v1-sandbox":"geom4-test-log-v1";
@@ -1099,6 +1206,12 @@ if(valueJudge(S.s4.special2,89)&&(S.done.s4||S.historyDone.s4)) S.s4.specialVeri
 if(valueJudge(S.s5.special2,61)&&(S.done.s5||S.historyDone.s5)) S.s5.specialVerified=true;
 /* 旧档（r2 及以前）帧无标记证据、取样口径已变：完成勾转待核验，
    输入与帧保留、复测到期日不重置，补标记取样后重新提交即可。 */
+/* r4 迁移：旧档已过首轮且已见对齐工具/已存特殊帧的，不退回自行构造；
+   加深旧完成勾若无倾斜证据转待核验，答案保留、到期日不重置。 */
+if(S.s4.phase1Done&&(S.done.s4||S.historyDone.s4||S.s4.specialVerified||
+    S.s4.aligned||hasSpecialFrame("s4"))){ S.s4.huntTried=true; S.s4.huntHelp=true; }
+if(S.s4.deepDone&&!deepEvidenceOk().complete){ S.s4.deepDone=false; S.s4.deepPending=true; }
+if(S.s4.deepDone) S.s4.deepPending=false;
 STAGES.forEach(st=>{ if(S.done[st.id]&&!validateDone(st.id)) dropDone(st.id); });
 (function(){ const firstReq=STAGES.find(st=>!st.optional&&!S.done[st.id]);
   const curIdx=STAGES.findIndex(st=>st.id===S.cur);
@@ -1330,6 +1443,21 @@ function bindDrag(){
           mSt.noHit=false; clearFb();
           recordAttempt(mStage,"mark"+kind+bp[0].toFixed(2)+","+bp[1].toFixed(2));
           save(); render(true); return; } } }
+    const measureStage=(mStage==="s4"&&((S.s4.phase1Done&&!S.done.s4)||S.s4.deepOn))||
+      (mStage==="s5"&&!S.done.s5);
+    if(measureStage){
+      const nearA=V.dist(p,A_PT), nearB=V.dist(p,B_PT);
+      if(Math.min(nearA,nearB)<0.9){
+        const ptName=nearA<=nearB?"A":"B", pt=ptName==="A"?A_PT:B_PT;
+        const sc=currentScene(mStage), dist=V.dist(sc.Q,pt);
+        const rec={pt:ptName,dist:dist};
+        if(mStage==="s4"&&S.s4.deepOn) S.s4.deepMeasure=rec; else S[mStage].measure=rec;
+        if(mStage==="s4"&&S.s4.phase1Done&&!S.s4.deepOn) S.s4.huntTried=true;
+        clearFb(); recordAttempt(mStage,"measure"+ptName);
+        setFb("info","你点了空心点 "+ptName+"：Q"+ptName+" ≈ "+dist.toFixed(2)+
+          "（近似读数）。精确值请你自己算 Q"+ptName+"²，再决定怎样设定 d；"+
+          "用近似距离设定时，交点只在空心点附近，不重合。");
+        save(); render(true); return; } }
     let best=null,bd=1e9;
     dragTargets().forEach(t=>{ const d=V.dist(p,t.pt); if(d<bd){bd=d;best=t;} });
     if(best&&bd<0.9){ dragState=best;
@@ -1373,7 +1501,7 @@ document.addEventListener("click",e=>{
   if(S.test&&act!=="toggle-test") testLog(act);
   if(act==="nav"){ const id=b.dataset.id, locked=stageLocked(id);
     if(locked){ setFb("info",locked); render(true); return; }
-    S.cur=id; save(); render(false); window.scrollTo(0,0); return; }
+    S.cur=id; zoomMode=null; save(); render(false); window.scrollTo(0,0); return; }
   if(act==="abandon"){ abandonReset();
     setFb("info","已放弃本次出口/复测，草稿已清除，返回学习。");
     save(); render(false); return; }
@@ -1456,7 +1584,7 @@ document.addEventListener("click",e=>{
   ["pointerup","pointerleave","pointercancel"].forEach(ev=>el.addEventListener(ev,stop));
 })();
 
-window.__geom4={V,polar,circleIntersections,countSolutions,boundsFor,specialD2,xForD,effD,framesDistinctD,proofFragsFor,QUESTIONS,shuffledOpts,correctPos,dateGate,addDaysStr,hintGate,parseNum,sincereSubmit,valueJudge,proofJudgePartial,vbFor,coverageZones,marksEvidenceOk,candidateExcluded,markedFrames,s1FramesOk,s3FramesOk,s4Phase1FramesOk,s4FramesOk,s5FramesOk,currentScene,BUILD:BUILD,state:()=>S};
+window.__geom4={V,polar,circleIntersections,countSolutions,boundsFor,specialD2,xForD,effD,framesDistinctD,proofFragsFor,QUESTIONS,shuffledOpts,correctPos,dateGate,addDaysStr,hintGate,parseNum,sincereSubmit,valueJudge,proofJudgePartial,vbFor,coverageZones,marksEvidenceOk,candidateExcluded,markedFrames,s1FramesOk,s3FramesOk,s4Phase1FramesOk,s4FramesOk,s5FramesOk,hasSpecialFrame,deepEvidenceOk,currentScene,BUILD:BUILD,state:()=>S};
 render(false);
 </script>
 </body>

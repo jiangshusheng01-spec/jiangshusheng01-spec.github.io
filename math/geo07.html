@@ -91,7 +91,7 @@
 <body>
 <div class="topbar">
   <span class="crumb" id="crumb" title="几何探究">几何探究 · <b>三块面积够不够决定第四块？</b></span>
-  <span class="sub" id="buildTag">构建 geo07-20261230-r5</span><span class="spacer"></span>
+  <span class="sub" id="buildTag">构建 geo07-20261230-r7</span><span class="spacer"></span>
   <button class="btn small hidden" data-act="toggle-test" id="testBtn">测试模式</button>
   <button class="btn small" data-act="toggle-notes" id="notesBtn">实验手记</button>
   <button class="btn small" data-act="export" id="exportBtn">导出记录</button>
@@ -165,7 +165,7 @@ function judgeComparison(pick,basis,vertex){
   if(vertex!==need) return {ok:false,reason:"vertex",key:key};
   return {ok:true,key:key,vertex:need}; }
 function comparisonsSufficient(comps){
-  /* 两组比较须共用同一中间比且引入第四块：路线一 AO/OC（B、D 作高），
+  /* 两组比较须涉及同一对底线段且引入第四块：路线一 AO/OC（B、D 作高），
      路线二 BO/OD（A、C 作高）。跨底组合（如 AOB/BOC + BOC/COD）
      底比不同、未引入 DOA，不算消元完成，可再补一组连接第四块。 */
   const keys=new Set((comps||[]).map(c=>c.key));
@@ -307,6 +307,13 @@ function frameCounts(frames){ /* 尝试数与有效数拆开：原点等未计�
   (frames||[]).forEach(f=>{ const t=judgeOFrame([f.ox,f.oy]).type;
     if(t==="one")one++; else if(t==="off")off++; else other++; });
   return {attempts:(frames||[]).length,valid:one+off,one:one,off:off,other:other}; }
+function judgeS5SameDiag(frames){ /* 两张成立帧落在同一条对角线、尚无另一条：
+     位置变了但条件没变，提示先问共同条件，求助后再高亮该对角线 */
+  const ones=(frames||[]).map(f=>judgeOFrame([f.ox,f.oy]))
+    .filter(j=>j.type==="one");
+  if(ones.length<2) return null;
+  const diags=new Set(ones.map(j=>j.diag));
+  return diags.size===1?ones[0].diag:null; }
 function dOfA(a){ return a*(21-a)/9; }
 function judgeS6Frames(frames){ if(!frames||frames.length<3) return false;
   for(let i=0;i<frames.length;i++)for(let j=0;j<frames.length;j++){
@@ -349,6 +356,37 @@ function judgeS6Curve(points,frames){
   for(let i=pi+1;i<pts.length;i++) if(pts[i].d>pts[i-1].d+0.5) return {ok:false,reason:"fall"};
   if(pts.some(p=>Math.abs(p.d-dOfA(p.a))>1.75)) return {ok:false,reason:"off-curve"};
   return {ok:true,peak:peak}; }
+function judgeS6Prediction(points,frames){
+  /* 反画预测（收起已有帧、只留等高锚点后）：照描旧点只记采样，
+     左右各一个未采样点 + 峰位预测才记反画。草图近似、允许合理
+     手绘误差（容差 1.75 与精确填空 1e-9 分离，近似不作精确结论）；
+     证据按角色判（左支/峰/右支），不靠点数堆。错峰、同横坐标
+     明显不同高度拒绝。 */
+  const pair=findS6Pair(frames);
+  if(!pair) return {ok:false,reason:"frames"};
+  const pts=(points||[]).slice().sort((x,y)=>x.a-y.a);
+  if(pts.length<3) return {ok:false,reason:"few"};
+  for(let i=0;i<pts.length;i++)for(let j=i+1;j<pts.length;j++)
+    if(Math.abs(pts[i].a-pts[j].a)<=0.4&&Math.abs(pts[i].d-pts[j].d)>1)
+      return {ok:false,reason:"same-a"};
+  let peak=pts[0];
+  pts.forEach(q=>{ if(q.d>peak.d||
+    (q.d===peak.d&&Math.abs(q.a-10.5)<Math.abs(peak.a-10.5))) peak=q; });
+  if(peak.a<8.5||peak.a>12.5||Math.abs(peak.d-12.25)>1.75)
+    return {ok:false,reason:"peak",peak:peak};
+  const novel=q=>(frames||[]).every(f=>Math.abs(q.a-f.a)>0.75);
+  const side=(lo,hi)=>{ const cand=pts.filter(q=>q.a>=lo&&q.a<=hi&&
+      q.a!==peak.a);
+    const nov=cand.filter(novel);
+    if(!nov.length) return {ok:false,reason:"novel"};
+    const good=nov.find(q=>Math.abs(q.d-dOfA(q.a))<=1.75&&
+      q.d<peak.d-0.2);
+    return good?{ok:true,point:good}:{ok:false,reason:"off-curve"}; };
+  const left=side(0,9), right=side(12,21);
+  if(!left.ok) return {ok:false,reason:left.reason+"-left",peak:peak};
+  if(!right.ok) return {ok:false,reason:right.reason+"-right",peak:peak};
+  return {ok:true,peak:peak,left:left.point,right:right.point,
+    anchors:[pair.lo,pair.hi]}; }
 function parseNumList(v){
   if(v===null||v===undefined||String(v).trim()==="") return {ok:false,error:"empty"};
   const parts=String(v).trim().split(/[,，、;；]+/).map(s=>s.trim()).filter(s=>s!=="");
@@ -453,7 +491,7 @@ function hintGate(attemptsSinceHint,level,maxLevel){
   return {ok:true,level:level+1}; }
 /*CORE-END*/
 
-const BUILD="geo07-20261230-r5";
+const BUILD="geo07-20261230-r7";
 const SANDBOX=/[?&]archive=sandbox(&|$)/.test(location.search);
 const KEY=SANDBOX?"geo07-v1-sandbox":"geo07-v1";
 const LOGKEY=SANDBOX?"geo07-test-log-v1-sandbox":"geo07-test-log-v1";
@@ -461,10 +499,10 @@ const USEDKEY=SANDBOX?"geo07-test-used-v1-sandbox":"geo07-test-used-v1";
 const STAGES=[
  {id:"s1",name:"一 初见与预测",steps:["拖动改变四边形存两帧","锁定对第四块的预测","揭示后核对提交"]},
  {id:"s2",name:"二 自己建立比",steps:["点两块、指定比较依据，记录两次比较","填第四块并提交"]},
- {id:"s3",name:"三 写下理由",steps:["核对两式方向（翻转或乘积为1）","按顺序拼出理由链","提交"]},
+ {id:"s3",name:"三 写下理由",steps:["核对两式方向","按顺序拼出理由链","提交"]},
  {id:"s4",name:"四 加深 自己添线",steps:["拖 P 存两帧不同位置","自己决定添哪些线段","提交判断并填数"]},
  {id:"s5",name:"五 去条件 还剩什么",steps:["锁定首猜","构造样本尝试推翻首猜","点回成立帧设为依据、选两组比较并提交"]},
- {id:"s6",name:"六 临界与多解",steps:["存同高两帧与中间一帧","从两帧反画曲线","填最大值位置与值、两个 a 值","选表达式与定解条件提交"]},
+ {id:"s6",name:"六 临界与多解",steps:["存同高两帧与中间一帧","描点练习后收起帧、预测未采样点与峰位","填最大值位置与值、两个 a 值","选表达式与定解条件提交"]},
  {id:"exitA",name:"出口 A 四数能否同现",steps:["独立判断并填数","提交"],exit:true},
  {id:"exitB",name:"出口 B 新图重建",steps:["只选点、自己决定添哪些线段","指出公共高","填数并提交"],exit:true},
  {id:"rt",name:"延迟复测",steps:["D+1 构造失效图","D+7 构造两种下方区域"],exit:true}
@@ -476,10 +514,10 @@ function fresh(){ return {cur:"s1",test:false,notesOpen:false,done:{},historyDon
   s2:{pick:[],basis:null,vertex:null,comps:[],val:"",ans:{}},
   s3:{proof:[],ans:{},mid:null,flips:{},relation:null},
   s4:{t:0.35,segs:[],val:"",ans:{},frames:[]},
-  s5:{ox:0,oy:0,rawOx:0,rawOy:0,frames:[],pairs:[],ans:{},guess:null,basisIdx:null,viewIdx:null},
-  s6:{a:4,frames:[],curve:[],maxA:"",maxD:"",roots:"",ans:{},phase:0},
+  s5:{ox:0,oy:0,rawOx:0,rawOy:0,frames:[],pairs:[],ans:{},guess:null,basisIdx:null,viewIdx:null,helpDiag:null},
+  s6:{a:4,frames:[],curve:[],predCurve:[],predDone:false,curveMode:"trace",maxA:"",maxD:"",roots:"",ans:{},phase:0},
   exitA:{val:"",ans:{}},
-  exitB:{segs:[],val:"",ans:{},pickPts:[],heightVertex:null,heightPair:null},
+  exitB:{segs:[],val:"",ans:{},pickPts:[],heightVertex:null,heightPair:null,why:""},
   rt:{view:"d1",px:-0.4,py:2.5,frames:[],cod:15,d7frames:[],ans:{},d1Done:false}}; }
 let S=fresh(), snapshot=null, feedback=null,
   parentRevealed=/[?&]parent=1(&|$)/.test(location.search);
@@ -516,6 +554,7 @@ function s5EvidenceOk(){ const basis=s5Basis(), diags=s5Diags();
     judgePairSet(S.s5.pairs,basis.diag)&&qCorrect("s5","s5final"); }
 function s6Phase1Ok(){ return judgeS6Frames(S.s6.frames||[])&&
   judgeS6Curve(S.s6.curve||[],S.s6.frames||[]).ok&&
+  !!S.s6.predDone&&judgeS6Prediction(S.s6.predCurve||[],S.s6.frames||[]).ok&&
   valueJudge(S.s6.maxA,10.5)&&valueJudge(S.s6.maxD,12.25)&&
   rootsJudge(S.s6.roots).ok; }
 function s6EvidenceOk(){ return (S.s6.phase||0)>=1&&s6Phase1Ok()&&
@@ -535,6 +574,7 @@ if(S.done.exitB&&!(judgeSegments(S.exitB.segs).ok&&valueJudge(S.exitB.val,12)&&
 if(S.rt.d1Done&&!((S.rt.frames||[]).some(f=>judgeD1Frame(f))&&qCorrect("rt","rtD1"))){
   S.rt.d1Done=false; if(S.done.rt) dropDone("rt"); }
 if(S.done.rt&&!(S.rt.d1Done&&judgeD7(S.rt.d7frames)&&qCorrect("rt","rtD7"))) dropDone("rt");
+if((S.s6.phase||0)>=1&&!s6Phase1Ok()) S.s6.phase=0; /* r7 新增预测证据：旧第一步退回待核验，不清节、到期不重置 */
 function save(){ if(!S.test){ try{localStorage.setItem(KEY,JSON.stringify(S));}catch(e){} } }
 function testUsedCount(){ try{return Number(localStorage.getItem(USEDKEY)||0);}catch(e){return 0;} }
 function testLog(act){ try{
@@ -554,13 +594,14 @@ const HINTS={
   s2:["比较哪两块，可以消去未知量？",
       "分别看 O 两侧的底。",
       "标一条公共高，再看这条高两侧的底。"],
-  s3:["先写你记录过的两次比较各给出什么，再写未知量怎样消去，最后写结论。",
-      "把两式右边对照：它们相等，还是互为倒数？方向不对时先翻转一式，或改选乘积为 1。"],
+  s3:["顺着你选的方向，把两式的分子和分母分别读一遍：每一式的分子、分母各是哪一段？",
+      "若读出的两式方向相反，试着把其中一式左右两边同时翻转，再对照两式右边，并随之重判关系；方向相同时不必翻。",
+      "完整改法：两式右边互为倒数时，可不翻式选「乘积为 1」，也可翻转一式后选「相等」；两式右边相等时选「相等」（两式同翻仍相等）。理由顺序：先共高化比，再消去中间比，最后代入。看过本级记为提示完成（已标记求助）。"],
   s4:["比较哪两块，可以消去未知量？",
       "分别看 D 两侧的底。",
       "标一条公共高，再看这条高两侧的底；下一笔画在哪里仍由你决定。"],
   s5:["先锁定首猜，再把 O 拖到不同位置各存帧，逐帧对照两乘积。",
-      "成立帧与不成立帧里，O 相对两条对角线的位置有什么不同？",
+      "你两次改变了位置，有什么条件其实没变？对照成立帧与不成立帧里 O 的位置想一想。",
       "沿一条对角线看：共用同一条高的两块，面积比由这条对角线被 O 分成的两段决定。"],
   s6:["把 a 从小拖到大存几帧，看第四块先怎样、后怎样变。",
       "找两帧第四块几乎一样高、a 却明显不同，再看它们中间那一帧。",
@@ -590,7 +631,9 @@ function missing(id){
     else if(!(S.s5.frames||[]).length)m.push("构造样本帧，尝试推翻你的首猜");
     else{ const diags=s5Diags();
       if(!diags.size)m.push("再尝试构造一帧乘积仍相等、但 O 不在交点的图");
-      else if(diags.size<2)m.push("再尝试在另一处构造一帧乘积仍相等的图");
+      else if(diags.size<2)m.push(judgeS5SameDiag(S.s5.frames)?
+        "你两次改变了位置，有什么条件其实没变？":
+        "再尝试在另一处构造一帧乘积仍相等的图");
       if(!s5Judged().some(x=>x.type==="off"))m.push("再构造一帧乘积不相等的图");
       if(diags.size===2&&s5Judged().some(x=>x.type==="off")&&(S.s5.pairs||[]).length!==2)
         m.push("点回一帧成立帧设为依据，选出该帧里仍能用的两组比较"); }
@@ -598,16 +641,16 @@ function missing(id){
   if(id==="s6"){ if(!judgeS6Frames(S.s6.frames||[]))
       m.push("存两帧第四块几乎一样高、a 明显不同，再存中间一帧更高的图（已存 "+
         (S.s6.frames||[]).length+" 帧）");
-    if((S.s6.phase||0)<1)m.push("从同高两帧反画曲线，填最大值位置与值、两个 a 值并提交核对");
+    if((S.s6.phase||0)<1)m.push("描点练习后收起已有帧，预测左右未采样点与峰位并叠图，填最大值位置与值、两个 a 值并提交核对");
     else if(!S.done.s6)m.push("选表达式与定解条件并提交"); }
   if(id==="exitA"&&!S.done.exitA)m.push("独立判断并填数提交");
   if(id==="exitB"&&!S.done.exitB)m.push("添线、填数并提交");
   if(id==="rt"&&!S.done.rt)m.push("完成到期复测题");
   return m; }
 function exitLocked(){
+  if(S.test) return false; /* 家长测试模式可自由切换出口/延迟仿真，不锁导航/手记/导出 */
   const cur=STAGES.find(s=>s.id===S.cur);
   if(!cur||!cur.exit) return false;
-  if(S.test) return !(S.simDone&&S.simDone[S.cur]); /* 同构仿真答题期同样锁导航/手记/导出 */
   if(S.done[S.cur]) return false;
   if(S.cur==="rt") return !S.done.rt&&((dateGate(S.rtDue1,todayStr()).open&&!S.rt.d1Done)||
     dateGate(S.rtDue7,todayStr()).open);
@@ -650,7 +693,7 @@ function proofHtml(){
         ["product1","两式右边互为倒数，乘积为 1"],
         ["sum1","两式右边之和为 1"]],v=>S.s3.relation===v);
   }else if(S.s2.comps.length)
-    h+='<div class="readout">你记录的比较还没有把第四块连接进来（跨底组合底比不同）。'+
+    h+='<div class="readout">你记录的比较还没有把第四块连接进来（涉及的底线段还对不上）。'+
        "回阶段二补一组与第四块有关的比较，再回来写理由。</div>";
   else h+='<div class="readout">（阶段二还没有记录比较）</div>';
   h+="<h3>点出你消去的中间比</h3>"+
@@ -729,7 +772,14 @@ function exitBHtml(){
         v=>S.exitB.heightPair===v)+
       chipRow("exitB","height-vertex",null,
         [["A","从 A 作"],["B","从 B 作"],["C","从 C 作"],["D","从 D 作"],["P","从 P 作"]],
-        v=>S.exitB.heightVertex===v); }
+        v=>S.exitB.heightVertex===v);
+    if(S.exitB.heightPair&&S.exitB.heightVertex)
+      h+="<h3>选填追问（不设门，写不写都不拦提交）：你指出的这条高怎样帮你从 "+
+        (S.test?"9 得到 3":"8 得到 12")+"？</h3>"+
+        '<textarea id="exitBwhy" rows="2" style="width:100%;font:inherit;'+
+        'border:1.5px solid var(--line);border-radius:10px;padding:10px 12px;'+
+        'background:var(--card);color:var(--ink)" placeholder="用自己的话写（选填）">'+
+        esc(S.exitB.why||"")+"</textarea>"; }
   return h; }
 function vbFor(id){
   if(id==="s4"||id==="exitB") return [-5,-6,10,7.2];
@@ -820,6 +870,7 @@ function triSvg(bd,dc,P,segs,dragP,selPts){
      pt(p.C,"C","var(--orig)",false)+pt(p.D,"D","var(--accent)",false)+
      pt(P,"P","var(--curve)",!!dragP);
   return s; }
+function s6PredictHidden(){ return S.s6.curveMode==="predict"&&!S.s6.predDone; }
 function svgHtml(id){
   const stg=STAGES.find(s=>s.id===id), vb=vbFor(id);
   const open='<svg id="cv" viewBox="'+vb.join(" ")+
@@ -847,10 +898,14 @@ function svgHtml(id){
   else if(id==="s4") s+=triSvg(3,2,pOnAD(3,2,S.s4.t),S.s4.segs,true);
   else if(id==="s5"){ const vf=S.s5.viewIdx!=null?S.s5.frames[S.s5.viewIdx]:null;
     const vj=vf?judgeOFrame([vf.ox,vf.oy]):null;
-    s+=oSvg([S.s5.ox,S.s5.oy],vj&&vj.type==="one"?vj.diag:null); }
+    const sameDiag=judgeS5SameDiag(S.s5.frames);
+    s+=oSvg([S.s5.ox,S.s5.oy],
+      (sameDiag&&S.s5.helpDiag===sameDiag)?sameDiag:
+      (vj&&vj.type==="one"?vj.diag:null)); }
   else if(id==="s6"){ const a=S.s6.a;
     s+=quadSvg(quadPts(a/9,(21-a)/9),
-      [a.toFixed(1),"9",(21-a).toFixed(1),dOfA(a).toFixed(1)]); }
+      [a.toFixed(1),"9",(21-a).toFixed(1),
+       s6PredictHidden()?"?":dOfA(a).toFixed(1)]); }
   else if(id==="exitA") s+=quadSvg(quadPts(2/3,1.5),["4","6","9","7"]);
   else if(id==="exitB") s+=triSvg(2,3,pOnAD(2,3,0.5),S.exitB.segs,false,S.exitB.pickPts||[]);
   else if(id==="rt"){
@@ -888,7 +943,9 @@ function readoutHtml(id){
       (basis?"。当前依据帧：帧 "+(basis.idx+1)+"（O 在对角线 "+basis.diag+
         " 上），点帧列表可回看并切换依据。":""); }
   else if(id==="s6"){ const a=S.s6.a;
-    h="a = S(△AOB) = "+a.toFixed(2)+"，S(△BOC) = 9，S(△COD) = "+(21-a).toFixed(2)+
+    h=s6PredictHidden()?
+      "预测中：已有帧与第四块读数已收起，只留一对等高锚点。凭走势预测，叠图后恢复读数。":
+      "a = S(△AOB) = "+a.toFixed(2)+"，S(△BOC) = 9，S(△COD) = "+(21-a).toFixed(2)+
       "，S(△DOA) = "+dOfA(a).toFixed(2); }
   else if(id==="exitA") h=S.test?"仿真图四块依次标为 3、5、10、7。":"图中四块依次标为 4、6、9、7。";
   else if(id==="exitB") h=S.test?"仿真：BD : DC = 3 : 1，S(△ABP) = 9；S(△ACP) 待求。P 在 AD 内部。"
@@ -909,7 +966,10 @@ function readoutHtml(id){
   return '<div class="readout" id="readout">'+h+"</div>"; }
 
 function curveHtml(){
-  const pts=(S.s6.curve||[]).slice().sort((x,y)=>x.a-y.a);
+  const mode=S.s6.curveMode==="predict"?"predict":"trace";
+  const pts=(mode==="predict"?(S.s6.predCurve||[]):(S.s6.curve||[]))
+    .slice().sort((x,y)=>x.a-y.a);
+  const pair=findS6Pair(S.s6.frames||[]);
   let g='<svg id="s6curve" viewBox="-1.6 -15.5 24.2 17.1" preserveAspectRatio="xMidYMid meet" '+
     'role="img" aria-label="第四块随 a 变化的草图坐标格" style="display:block;width:100%;height:auto;touch-action:none;cursor:pointer">';
   for(let a=0;a<=21;a+=3) g+='<line x1="'+a+'" y1="0" x2="'+a+'" y2="-14" style="stroke:var(--line2);stroke-width:0.05"/>';
@@ -920,22 +980,42 @@ function curveHtml(){
   [0,7,14].forEach(d=>{ g+='<text x="-0.4" y="'+(-d+0.3)+'" font-size="0.85" text-anchor="end" style="fill:var(--muted)">'+d+"</text>"; });
   g+='<text x="21" y="1.1" font-size="0.85" text-anchor="end" style="fill:var(--muted)">a</text>'+
      '<text x="-0.4" y="-14.6" font-size="0.85" text-anchor="end" style="fill:var(--muted)">S(△DOA)</text>';
-  (S.s6.frames||[]).forEach(f=>{ g+='<circle cx="'+f.a+'" cy="'+(-f.d)+
+  if(mode==="trace"||S.s6.predDone)
+    (S.s6.frames||[]).forEach(f=>{ g+='<circle cx="'+f.a+'" cy="'+(-f.d)+
+      '" r="0.42" style="fill:none;stroke:var(--predict);stroke-width:0.09"/>'; });
+  else if(pair) [pair.lo,pair.hi].forEach(f=>{ g+='<circle cx="'+f.a+'" cy="'+(-f.d)+
     '" r="0.42" style="fill:none;stroke:var(--predict);stroke-width:0.09"/>'; });
+  if(mode==="predict"&&S.s6.predDone){ const tp=[];
+    for(let a=0;a<=21;a+=0.5) tp.push(a+","+(-dOfA(a)));
+    g+='<polyline points="'+tp.join(" ")+
+      '" style="fill:none;stroke:var(--target);stroke-width:0.09" stroke-dasharray="0.35 0.25"/>'; }
   if(pts.length>1) g+='<polyline points="'+pts.map(q=>q.a+","+(-q.d)).join(" ")+
     '" style="fill:none;stroke:var(--curve);stroke-width:0.13" stroke-linejoin="round"/>';
   pts.forEach(q=>{ g+='<circle cx="'+q.a+'" cy="'+(-q.d)+
     '" r="0.34" style="fill:var(--curve);stroke:var(--card);stroke-width:0.06"/>'; });
   g+="</svg>";
-  return "<h3>从同高两帧反画曲线</h3>"+
-    '<div class="task"><p>空心圈是你存的帧在 (a, S(△DOA)) 图上的点。'+
-    "在坐标格上点出至少 5 个点，画出第四块随 a 变化的走势：须经过同高两帧附近，"+
-    "峰顶在两帧之间，两端更低。系统只连你的点、不替你拟合；草图是近似，"+
-    "精确值仍以你下面填的数为准。再点已有点可删去。</p></div>"+g+
-    '<div class="inrow"><button class="btn small" data-act="curve-undo">撤销一点</button>'+
+  const btns='<div class="inrow"><button class="btn small" data-act="curve-undo">撤销一点</button>'+
     '<button class="btn small" data-act="curve-clear">清空草图</button>'+
     "<span>已画 "+pts.length+" 个点"+
-    (pts.length?"："+pts.map(q=>"("+q.a+", "+q.d+")").join("、"):"")+"</span></div>"; }
+    (pts.length?"："+pts.map(q=>"("+q.a+", "+q.d+")").join("、"):"")+"</span></div>";
+  if(mode==="trace")
+    return "<h3>描点练习：从同高两帧反画曲线</h3>"+
+      '<div class="task"><p>空心圈是你存的帧在 (a, S(△DOA)) 图上的点。'+
+      "在坐标格上点出至少 5 个点，画出第四块随 a 变化的走势：须经过同高两帧附近，"+
+      "峰顶在两帧之间，两端更低。系统只连你的点、不替你拟合；草图是近似，"+
+      "精确值仍以你下面填的数为准，近似不能当精确结论。再点已有点可删去。</p>"+
+      "<p>描点只是采样练习。练完后收起已有帧，只留一对等高锚点，再预测没采过的位置。</p></div>"+g+btns+
+      '<div class="inrow"><button class="btn" data-act="curve-mode-predict">'+
+      "收起已有帧，只留等高锚点，开始预测</button></div>";
+  return "<h3>收起帧预测：未采样点与峰位</h3>"+
+    '<div class="task"><p>已有帧已收起，只留一对等高锚点（空心圈），第四块读数也已收起。'+
+    "在未采过的左右各补一点，并点出你预测的峰位，再提交叠图对照。"+
+    "照描旧点只记采样，不记反画；新增未采样点才记反画。允许合理手绘误差，"+
+    "精确值仍以你下面填的数为准。再点已有点可删去。</p>"+
+    (S.s6.predDone?"<p>已叠图：紫色虚线为真实走势，空心圈为全部已存帧，与你的预测点对照。</p>":"")+
+    "</div>"+g+btns+
+    '<div class="inrow"><button class="btn primary" data-act="submit-s6pred">提交预测并叠图</button>'+
+    '<button class="btn" data-act="curve-mode-trace">回到描点练习</button></div>'; }
 function panelHtml(id){
   let h=exitLocked()?('<div class="task"><p><b>导航已锁定：</b>'+(id==="rt"?"延迟复测":"出口")+
     '进行中不能切换实验，手记与导出也锁定。完成本页，或点下面「放弃本次，返回学习」即可离开。</p></div>'+
@@ -944,8 +1024,8 @@ function panelHtml(id){
   const stg=STAGES.find(s=>s.id===id);
   if(S.test&&stg&&stg.exit){
     h+='<div class="task"><p><b>同构异数仿真。</b>正式出口与延迟题面仍遮蔽、不能预看；'+
-       '下面是数字不同的仿真题，只验功能（锁定、判分、改答），不计正式成绩，与正式档隔离。'+
-       (S.simDone&&S.simDone[id]?"本仿真已完成 ✓，可切换阶段；改答将撤下仿真完成。":"答题期导航、手记、导出锁定，可放弃。")+"</p></div>";
+       '下面是数字不同的仿真题，只验功能（判分、改答、自由切换），不计正式成绩，与正式档隔离。'+
+       (S.simDone&&S.simDone[id]?"本仿真已完成 ✓，可自由切换阶段；改答将撤下仿真完成。":"家长测试模式可自由切换出口 A、出口 B 与延迟复测（异数仿真），手记与导出不锁定。")+"</p></div>";
     if(id==="exitA"){
       h+='<div class="task"><p>仿真出口 A：有人把第四块写成 7，即四块依次为 3、5、10、7。'+
          "判断这四个数能否同时出现，并填第四块实际应为多少。</p></div>"+readoutHtml(id);
@@ -1050,9 +1130,10 @@ function panelHtml(id){
     h+=segHtml("s4");
     h+=qHtml("s4","s4inv","拖动 P 在 AD 上的位置时，什么不变？");
     h+=qHtml("s4","s4scale","为什么两块面积同时乘同一个数？");
-    h+='<div class="task"><p>独立核算（与当前图分开的假设）：若某一位置 S(△ACP) = 14，'+
+    h+='<div class="task"><p>独立核算：换一个同比例、更大的三角形（与当前图分开的假设，'+
+       "不是在当前图内拖到 14）。若在那个更大的同比例三角形中某一位置 S(△ACP) = 14，"+
        "此时 S(△ABP) 是多少？</p></div>";
-    h+=numInput("s4val",S.s4.val,"假设 S(△ACP) = 14 时 S(△ABP) =");
+    h+=numInput("s4val",S.s4.val,"换一个同比例更大的三角形，假设 S(△ACP) = 14 时 S(△ABP) =");
     h+='<div class="inrow"><button class="btn primary" data-act="submit-s4">提交</button></div>'; }
   if(id==="s5"){
     h+='<div class="task"><p>去条件：O 原是两条对角线的交点，此时 '+
@@ -1084,6 +1165,13 @@ function panelHtml(id){
           "两乘积 "+f.prod1.toFixed(2)+" 与 "+f.prod2.toFixed(2)+
           (basis&&basis.idx===i?"　★当前依据":"")+
           (S.s5.viewIdx===i?"　（正在回看）":"")+"</button>"; }); }
+    const sameDiag=judgeS5SameDiag(S.s5.frames);
+    if(sameDiag&&S.s5.guess!=null){
+      if(S.s5.helpDiag===sameDiag)
+        h+='<div class="readout">已高亮：两次成立帧都落在对角线 '+sameDiag+
+          " 上。位置变了，这个条件没变。</div>";
+      else h+='<div class="inrow"><button class="btn" data-act="s5-help">'+
+        "我卡住了，求助</button></div>"; }
     if(s5Diags().size===2&&s5Judged().some(x=>x.type==="off")){
       const basis2=s5Basis();
       h+="<h3>以当前依据帧（帧 "+(basis2?basis2.idx+1:"?")+"，O 在对角线 "+
@@ -1104,7 +1192,9 @@ function panelHtml(id){
     h+='<div class="inrow"><button class="btn" data-act="frame-s6">保存当前一帧</button>'+
        '<button class="btn" data-act="frame-del" data-stage="s6"'+(S.s6.frames.length?"":" disabled")+
        '>删除最后一帧</button><span>已存 '+S.s6.frames.length+" 帧</span></div>";
-    if(S.s6.frames.length) h+='<div class="readout">已存帧在 (a, S(△DOA)) 图上的点：'+
+    if(S.s6.frames.length) h+=s6PredictHidden()?
+      '<div class="readout">已有帧已收起，只留一对等高锚点。</div>':
+      '<div class="readout">已存帧在 (a, S(△DOA)) 图上的点：'+
       S.s6.frames.map(f=>"("+f.a.toFixed(2)+", "+f.d.toFixed(2)+")").join("、")+
       "；同高两点对应同一第四块的两个 a。</div>";
     h+=curveHtml();
@@ -1180,13 +1270,15 @@ const INPUTMAP={s1pred:["s1","pred"],s2val:["s2","val"],s4val:["s4","val"],
   s6maxA:["s6","maxA"],s6maxD:["s6","maxD"],s6roots:["s6","roots"],
   exitAval:["exitA","val"],exitBval:["exitB","val"]};
 function harvest(){ Object.keys(INPUTMAP).forEach(id=>{ const el=document.getElementById(id);
-  if(el) S[INPUTMAP[id][0]][INPUTMAP[id][1]]=el.value; }); }
+  if(el) S[INPUTMAP[id][0]][INPUTMAP[id][1]]=el.value; });
+  const why=document.getElementById("exitBwhy");
+  if(why) S.exitB.why=why.value; }
 function captionFor(id){
   const stg=STAGES.find(s=>s.id===id);
   if(S.test&&stg&&stg.exit) return "同构异数仿真：正式题面已遮蔽，仿真数字与正式不同。";
   if(id==="s1") return "左：探索样本图，滑杆改变 O 的位置，样本第四块预测锁定后才显示；右：目标图 6、9、15、？，第四块待推导。";
   if(id==="s5") return "虚线是原来的两条对角线；O 在四边形内部移动，可直接拖 O。";
-  if(id==="s6") return "S(△BOC) 与 a + S(△COD) 保持不变，a 改变时第四块随之更新。";
+  if(id==="s6") return s6PredictHidden()?"预测中：第四块已收起为 ？，只留等高锚点预测未采样点与峰位。":"S(△BOC) 与 a + S(△COD) 保持不变，a 改变时第四块随之更新。";
   if(id==="s2"||id==="s3") return "图按给定三块面积绘制，第四块待求；没有平行标记。";
   if(id==="exitB") return "新图只保留可选点：依次选两个点添线，添的线段以紫色显示；AD 为题设。";
   if(id==="s4") return "D 在 BC 上，P 在 AD 内部；添的线段以紫色显示。";
@@ -1210,7 +1302,6 @@ function render(keepScroll){
   $("#notesBtn").disabled=exitLocked(); $("#exportBtn").disabled=exitLocked();
   $("#resetBtn").disabled=exitLocked()||S.test;
   $("#testBtn").classList.toggle("hidden",!(parentRevealed||S.test));
-  $("#testBtn").disabled=exitLocked()&&!S.test;
   $("#testBtn").textContent=S.test?"退出测试模式":"测试模式";
   $("#nav").innerHTML=navHtml();
   $("#main").innerHTML=svgHtml(S.cur);
@@ -1240,6 +1331,7 @@ function bindSliders(){
     sl.addEventListener("change",()=>{ save(); render(true); }); }); }
 /* 改答即时撤勾：填数框一改，本阶段 ✓ 撤下（不重渲染面板以免丢焦点） */
 document.addEventListener("input",e=>{
+  if(e.target.id==="exitBwhy"){ S.exitB.why=e.target.value; save(); return; }
   const m=INPUTMAP[e.target.id]; if(!m) return;
   S[m[0]][m[1]]=e.target.value;
   feedback=null; const fb=document.getElementById("mainFb"); if(fb) fb.remove();
@@ -1331,12 +1423,15 @@ function bindCurve(){
       vb[0]+(e.clientX-r.left-ox)/scale))*2)/2;
     const d=Math.round(Math.max(0,Math.min(14,
       -(vb[1]+(e.clientY-r.top-oy)/scale)))*4)/4;
-    S.s6.curve=S.s6.curve||[];
-    const i=S.s6.curve.findIndex(q=>Math.abs(q.a-a)<0.6&&Math.abs(q.d-d)<0.6);
-    if(i>=0) S.s6.curve.splice(i,1); else S.s6.curve.push({a:a,d:d});
+    const arr=S.s6.curveMode==="predict"?(S.s6.predCurve=S.s6.predCurve||[])
+      :(S.s6.curve=S.s6.curve||[]);
+    const i=arr.findIndex(q=>Math.abs(q.a-a)<0.6&&Math.abs(q.d-d)<0.6);
+    if(i>=0) arr.splice(i,1); else arr.push({a:a,d:d});
+    if(S.s6.curveMode==="predict") S.s6.predDone=false;
     invalidate("s6");
     if((S.s6.phase||0)>=1&&!s6Phase1Ok()) S.s6.phase=0;
-    recordAttempt("s6","curve"+S.s6.curve.length);
+    recordAttempt("s6",(S.s6.curveMode||"trace")+"curve"+
+      arr.map(q=>q.a+","+q.d).join(";"));
     save(); render(true); }); }
 function numCheck(fields){
   for(const [v,target,label] of fields){
@@ -1359,7 +1454,7 @@ document.addEventListener("click",e=>{
     if(S.simDone) delete S.simDone[id];
     if(id==="exitA"){ S.exitA.ans={}; S.exitA.val=""; }
     if(id==="exitB"){ S.exitB.segs=[]; S.exitB.val=""; S.exitB.pickPts=[];
-      S.exitB.heightVertex=null; S.exitB.heightPair=null; }
+      S.exitB.heightVertex=null; S.exitB.heightPair=null; S.exitB.why=""; }
     if(id==="rt"){ if(S.rt.d1Done){ /* 已完成 D+1 的证据保留，只清 D+7 草稿 */
         S.rt.ans={rtD1:S.rt.ans.rtD1}; S.rt.d7frames=[]; }
       else{ S.rt.ans={}; S.rt.frames=[]; S.rt.d7frames=[]; } }
@@ -1380,16 +1475,13 @@ document.addEventListener("click",e=>{
       location.reload(); }
     return; }
   if(act==="toggle-test"){
-    if(!S.test&&exitLocked()){
-      setFb("info","出口/复测进行中不能进入测试模式，完成或放弃后再进。");
-      render(true); return; }
     if(!S.test){ snapshot=JSON.stringify(S);
-      const keep=STAGES.find(x=>x.id===S.cur&&x.exit)?"s1":S.cur; /* 入口落在出口页不自锁仿真 */
+      const keep=S.cur; /* 家长直达：保留当前页（含出口/延迟），退出恢复正式档 */
       try{localStorage.setItem(USEDKEY,String(testUsedCount()+1));}catch(err){}
       S=fresh(); S.test=true; S.cur=keep; testLog("enter-test");
-      setFb("info","测试模式：独立命名空间，可直达学习阶段；正式出口与延迟题面遮蔽、不预看不练题，测试作答只记测试日志；退出后恢复正式记录。"); }
+      setFb("info","测试模式（家长）：可直达出口 A、出口 B 与延迟复测（异数仿真，正式题面遮蔽、不预看不练题）；独立命名空间、不计正式成绩、只记测试日志；退出后恢复正式记录、草稿与门控。"); }
     else{ testLog("exit-test"); S=JSON.parse(snapshot); snapshot=null;
-      setFb("info","已退出测试模式，正式记录已恢复，正式延迟门控不变。"); }
+      setFb("info","已退出测试模式，正式记录、草稿与出口锁/延迟门控已恢复。"); }
     render(true); return; }
   if(act==="sign"){ const el=document.getElementById(b.dataset.target);
     if(el){ const v=el.value.trim();
@@ -1442,11 +1534,53 @@ document.addEventListener("click",e=>{
   if(act==="height-vertex"){ S.exitB.heightVertex=b.dataset.val;
     if(S.test&&S.simDone) delete S.simDone.exitB;
     invalidate("exitB"); save(); render(true); return; }
-  if(act==="curve-undo"){ (S.s6.curve||[]).pop(); invalidate("s6");
+  if(act==="curve-undo"){
+    (S.s6.curveMode==="predict"?(S.s6.predCurve||[]):(S.s6.curve||[])).pop();
+    if(S.s6.curveMode==="predict") S.s6.predDone=false;
+    invalidate("s6");
     if((S.s6.phase||0)>=1&&!s6Phase1Ok()) S.s6.phase=0;
     save(); render(true); return; }
-  if(act==="curve-clear"){ S.s6.curve=[]; invalidate("s6");
+  if(act==="curve-clear"){
+    if(S.s6.curveMode==="predict"){ S.s6.predCurve=[]; S.s6.predDone=false; }
+    else S.s6.curve=[];
+    invalidate("s6");
     if((S.s6.phase||0)>=1&&!s6Phase1Ok()) S.s6.phase=0;
+    save(); render(true); return; }
+  if(act==="curve-mode-predict"){
+    if(!judgeS6Frames(S.s6.frames)){
+      setFb("bad","还差探索帧：存两帧第四块几乎一样高、a 明显不同，再存中间一帧更高的图，才能收起帧预测。");
+      render(true); return; }
+    if(!judgeS6Curve(S.s6.curve||[],S.s6.frames).ok){
+      setFb("bad","先完成描点练习：点出至少 5 个点，经过同高两帧附近、峰顶在两帧之间、两端更低，再收起已有帧预测。");
+      render(true); return; }
+    S.s6.curveMode="predict";
+    setFb("info","已有帧已收起，只留一对等高锚点，第四块读数也已收起。在未采过的左右各补一点，并点出你预测的峰位。");
+    save(); render(true); return; }
+  if(act==="curve-mode-trace"){ S.s6.curveMode="trace";
+    setFb("info","已回到描点练习；预测点保留，切回预测可继续。");
+    save(); render(true); return; }
+  if(act==="submit-s6pred"){
+    recordAttempt("s6","pred"+(S.s6.predCurve||[])
+      .map(q=>q.a+","+q.d).join(";"));
+    const pj=judgeS6Prediction(S.s6.predCurve||[],S.s6.frames);
+    if(!pj.ok){
+      S.s6.predDone=false;
+      setFb("bad","预测还不能记为反画："+
+        (pj.reason==="few"?"左右各补一个未采样点，再点出预测的峰位。":
+         pj.reason==="same-a"?"同一横坐标出现了明显不同的高度，曲线在同一个 a 只能有一个第四块，删去多余点再交。":
+         pj.reason==="peak"?"峰位预测还对不上：峰顶应在等高锚点之间、比锚点更高，再改峰点。":
+         pj.reason==="novel-left"?"左侧还没有未采样点：照描旧点只记采样，在左侧没采过的位置补一点。":
+         pj.reason==="novel-right"?"右侧还没有未采样点：照描旧点只记采样，在右侧没采过的位置补一点。":
+         "未采样点的高度与走势还对不上（允许合理手绘误差，但不能偏太远），再改点。"));
+      save(); render(true); return; }
+    S.s6.predDone=true;
+    setFb("good","预测已记为反画并叠图：紫色虚线为真实走势，空心圈为全部已存帧。对照你的左右未采样点与峰位，再填最大值与两个 a 值（精确值以填数为准）。");
+    save(); render(true); return; }
+  if(act==="s5-help"){ const sameDiag=judgeS5SameDiag(S.s5.frames);
+    if(sameDiag){ S.s5.helpDiag=sameDiag; S.assisted.s5=true;
+      recordAttempt("s5","help"+sameDiag);
+      setFb("info","已高亮：两次成立帧都落在对角线 "+sameDiag+
+        " 上。位置变了，这个条件没变——再想想另一处该怎样构造。"); }
     save(); render(true); return; }
   if(act==="frame-view"){ const i=Number(b.dataset.i), f=S.s5.frames[i];
     if(!f){ render(true); return; }
@@ -1481,7 +1615,8 @@ document.addEventListener("click",e=>{
     if(stage==="rt"){ st.frames.pop(); S.rt.d1Done=false; invalidate("rt"); }
     else if(st.frames){ st.frames.pop(); invalidate(stage);
       if(stage==="s5"){ S.s5.basisIdx=null; S.s5.viewIdx=null; }
-      if(stage==="s6"&&(S.s6.phase||0)>=1&&!s6Phase1Ok()) S.s6.phase=0; }
+      if(stage==="s6"){ S.s6.predDone=false;
+        if((S.s6.phase||0)>=1&&!s6Phase1Ok()) S.s6.phase=0; } }
     setFb("info","已删除最后一帧。"+(S.historyDone&&S.historyDone[stage]&&!S.done[stage]?
       "本阶段 ✓ 已撤下（待核验），重新提交后恢复。":""));
     save(); render(true); return; }
@@ -1537,7 +1672,8 @@ document.addEventListener("click",e=>{
     S.s3.flips={}; S.s3.relation=null; S.s3.mid=null;
     invalidate("s2"); invalidate("s3");
     setFb("good","已记录这次比较（共 "+S.s2.comps.length+" 次）。"+
-      (comparisonsSufficient(S.s2.comps)?"两组比较已把第四块连接进来，填第四块提交。":
+      (comparisonsSufficient(S.s2.comps)?
+       "两组比较涉及同一对底线段，接下来核对方向。先填第四块提交。":
        S.s2.comps.length>=2?"这两组比较还没有把第四块连接进来：再补一组与第四块有关的比较，或清除后换一组。":
        "再记录一组不同的比较。"));
     save(); render(true); return; }
@@ -1551,7 +1687,7 @@ document.addEventListener("click",e=>{
   if(act==="submit-s2"){
     if(!comparisonsSufficient(S.s2.comps)){
       setFb("bad",S.s2.comps.length>=2?
-        "还差：你记录的比较还没有把第四块连接进来，两式底比不同、消不掉未知量。再补一组与第四块有关的比较，或清除后换一组。":
+        "还差：你记录的比较还没有把第四块连接进来。再补一组与第四块有关的比较，或清除后换一组。":
         "还差：记录两次不同的比较（已记录 "+S.s2.comps.length+" 次），再提交。");
       render(true); return; }
     if(!sincereSubmit([S.s2.val===""?null:S.s2.val])){
@@ -1560,7 +1696,7 @@ document.addEventListener("click",e=>{
     const nc=numCheck([[S.s2.val,10,"S(△DOA)"]]);
     if(nc){ setFb("bad",nc.msg); render(true); return; }
     S.done.s2=true;
-    setFb("good","成立：S(△DOA) = 10。你的两组比较共用同一中间比、把未知量消去了——三块面积确实决定第四块，且全程没有用到平行。");
+    setFb("good","成立：S(△DOA) = 10。两组比较涉及同一对底线段，接下来核对方向——三块面积确实决定第四块，且全程没有用到平行。");
     save(); render(true); return; }
   if(act==="submit-s3"){
     if(!comparisonsSufficient(S.s2.comps)){
@@ -1572,10 +1708,9 @@ document.addEventListener("click",e=>{
       S.s3.relation,S.s3.flips]));
     const rj=judgeS3Route(S.s2.comps,S.s3.flips,S.s3.relation,S.s3.mid);
     if(!rj.ok){
-      setFb("bad",rj.reason==="reciprocal-not-equal"?
-        "两式右边互为倒数、不相等，不能把它们说成同一个中间比。翻转其中一式使右边相等，或改选「两式右边互为倒数，乘积为 1」，再提交。":
-        rj.reason==="not-reciprocal"?
-        "两式右边现在并不互为倒数。对照翻转后的两式右边，重新判断它们的关系。":
+      setFb("bad",(rj.reason==="reciprocal-not-equal"||
+          rj.reason==="not-reciprocal")?
+        "方向还对不上。顺着你选的方向，把两式的分子和分母分别读一遍，再改。":
         "中间比对不上你记录的两式。回看回放的两行等式：你消去的是哪一个比？再改选。");
       render(true); return; }
     if(!proofJudge(S.s3.proof,proofFrags().correct)){
@@ -1617,7 +1752,7 @@ document.addEventListener("click",e=>{
       setFb("bad","同时乘同一个数的原因尚未成立。看两帧：每块面积分别是哪块大三角形面积的几分之几？再改选。");
       render(true); return; }
     S.done.s4=true;
-    setFb("good","成立：两块面积随 P 同乘 AP / AD，比恒为 BD : DC；假设 S(△ACP) = 14 时 S(△ABP) = 21。你添的线把两个面积分别与 BD、DC 挂上了同一条高。");
+    setFb("good","成立：两块面积随 P 同乘 AP / AD，比恒为 BD : DC；换一个同比例、更大的三角形，假设 S(△ACP) = 14 时 S(△ABP) = 21。你添的线把两个面积分别与 BD、DC 挂上了同一条高。");
     save(); render(true); return; }
   if(act==="lock-s5"){
     if(S.s5.ans.s5guess==null){ setFb("bad","还差：先选首猜，再锁定。");
@@ -1642,7 +1777,9 @@ document.addEventListener("click",e=>{
     recordAttempt("s5","frame"+j.type+S.s5.ox+","+S.s5.oy);
     setFb(j.type==="one"||j.type==="off"?"good":"info",
       j.type==="one"?"已存成立帧：O 精确落在一条对角线上，两乘积相等。"+
-        (s5Diags().size<2?"再尝试在另一处构造一帧仍成立的图。":"两处成立位置已齐。"):
+        (s5Diags().size<2?(judgeS5SameDiag(S.s5.frames)?
+          "你两次改变了位置，有什么条件其实没变？":
+          "再尝试在另一处构造一帧仍成立的图。"):"两处成立位置已齐。"):
       j.type==="off"?"已存不成立帧：两乘积明显不等。":
       j.type==="both"?"这帧 O 还在两条对角线的交点，不算新构造，换个位置再存。":
       j.type==="near"?"O 已在一条对角线上，但离交点太近，请再移远一点再存。":
@@ -1670,6 +1807,7 @@ document.addEventListener("click",e=>{
     save(); render(true); return; }
   if(act==="frame-s6"){ const a=S.s6.a;
     S.s6.frames.push({a:a,c:21-a,d:dOfA(a)});
+    S.s6.predDone=false;
     invalidate("s6");
     if((S.s6.phase||0)>=1&&!s6Phase1Ok()) S.s6.phase=0;
     recordAttempt("s6","frame"+a);
@@ -1688,6 +1826,9 @@ document.addEventListener("click",e=>{
         cj.reason==="ends"?"草图两端须比峰顶更低，再改点。":
         "草图走势还对不上你的帧：先升后降、各点不远离帧的走势，再改点。"));
       render(true); return; }
+    if(!S.s6.predDone||!judgeS6Prediction(S.s6.predCurve||[],S.s6.frames).ok){
+      setFb("bad","还差反画预测：描点只记采样。收起已有帧，只留等高锚点，在未采过的左右各补一点并预测峰位，提交叠图后再核对。");
+      render(true); return; }
     if(!sincereSubmit([S.s6.maxA===""?null:S.s6.maxA,
         S.s6.maxD===""?null:S.s6.maxD,S.s6.roots===""?null:S.s6.roots])){
       setFb("bad","还差：填最大值位置与值、两个 a 值，再提交核对。");
@@ -1705,7 +1846,7 @@ document.addEventListener("click",e=>{
       setFb("bad","两个 a 值还不对。回看你存的同高两帧的 a 值，再改这一格。");
       render(true); return; }
     S.s6.phase=1;
-    setFb("good","第一步核对通过。再选表达式与定解条件。");
+    setFb("good","第一步核对通过（描点采样、未采样点预测与精确填数都对得上）。再选表达式与定解条件。");
     save(); render(true); return; }
   if(act==="submit-s6"){
     if((S.s6.phase||0)<1||!s6Phase1Ok()){
@@ -1859,7 +2000,7 @@ window.__geo07={V,areaTri,distToLine,quadPts,quadAreas,fourthArea,canCoexist,
   judgeComparison,comparisonsSufficient,routeMid,compEquation,pickBlockAt,
   s4Areas,judgeS4Frames,deepenPts,pOnAD,deepenAreas,judgeSegments,
   eqForComp,routeComps,judgeS3Route,judgeCommonHeight,frameCounts,
-  findS6Pair,judgeS6Curve,
+  findS6Pair,judgeS6Curve,judgeS6Prediction,judgeS5SameDiag,
   ratioAnswer,d7Frame,judgeD7,pointInTri,pointInQuad,oAreas,judgeOFrame,
   PAIR_KEYS,judgePairSet,dOfA,judgeS6Frames,parseNumList,rootsJudge,judgeD1Frame,
   QUESTIONS,shuffledOpts,correctPos,dateGate,addDaysStr,

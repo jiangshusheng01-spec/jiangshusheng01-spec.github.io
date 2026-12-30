@@ -63,6 +63,8 @@
   .chip{ min-width:44px; min-height:44px; padding:8px 14px; border:1.5px solid var(--line);
     border-radius:999px; background:var(--card); color:var(--ink); font-size:15px; }
   .chip.sel{ border-color:var(--accent); background:var(--accent-soft); font-weight:700; }
+  .chip:disabled,.simnum:disabled{ opacity:.55; cursor:not-allowed; }
+  .framecards{ display:flex; gap:8px; flex-wrap:wrap; } .framecard{ border:1.5px solid var(--line); border-radius:10px; padding:8px; background:var(--card2); font-size:14px; } .framecard.sel{ border-color:var(--accent); background:var(--accent-soft); }
   .feedback{ border-radius:10px; padding:11px 14px; margin:10px 0; line-height:1.65; display:none; }
   .feedback.show{ display:block; }
   .feedback.good{ background:var(--good-soft); color:var(--good); }
@@ -107,7 +109,7 @@ html,body{overflow-anchor:none}
 </div>
 <script>
 "use strict";
-const BUILD="geo01-20261230-r6";
+const BUILD="geo01-20261230-r7";
 const SANDBOX=/[?&]archive=sandbox(&|$)/.test(location.search);
 const KEY=SANDBOX?"geo01-v1-sandbox":"geo01-v1";
 const LOGKEY=SANDBOX?"geo01-test-log-sandbox":"geo01-test-log";
@@ -131,7 +133,7 @@ function fresh(){ return {cur:"q1",test:false,notesOpen:false,hints:{},hintTexts
   q2:{diff:"",diffReason:"",absReason:"",frames:{between:false,outside:false},
     eqBetween:"",eqOutside:"",copyOpen:false,copyA:COPY_START.slice(),copyMoved:false,copyJudge:"",copyReason:"",
     copyPredict:"",copyPredictLocked:false,copyEvidence:{low:null,up:null,base:null},
-    invBound:"",invBasis:"",reach:"",framePick:"",reachNum:""},
+    invBound:"",invBasis:"",reach:"",framePick:"",frameSide:"",reachNum:""},
   q3:{stage:0,placedF:false,placedG:false,fVariant:"",gVariant:"",fTarget:"",gTarget:"",fWhat:"",fProof:"",gWhat:"",gProof:""},
   q4:{stage:0,scene:makeScene([2.5,4.5],[-5.5,-0.5],[4.5,-1]),expl:{},hintFor:"",
     bJudge:{"1":"","4":"","6":""},bReason:{"1":"","4":"","6":""},bLocked:false,
@@ -167,8 +169,14 @@ try{ const raw=localStorage.getItem(KEY); if(raw){ const p=JSON.parse(raw);
     Object.keys(S.hints).forEach(k=>{ if(S.hints[k]>0&&S.hintBase[k]==null)
       S.hintBase[k]=(S.attempts||{})[k]||0; });
     /* r6：旧版三等分可达范围判据错误，仅撤该题完成证据，历史与到期日保留 */
-    if(p.build!==BUILD&&S.stepsDone["q2:3"]){ delete S.stepsDone["q2:3"];
-      delete S.done.q2; S.q2.reach=""; S.q2.framePick=""; S.q2.reachNum=""; }
+    if(p.build&&p.build!=="geo01-20261230-r6"&&p.build!==BUILD&&S.stepsDone["q2:3"]){
+      delete S.stepsDone["q2:3"]; delete S.done.q2;
+      S.q2.reach=""; S.q2.framePick=""; S.q2.frameSide=""; S.q2.reachNum=""; }
+    /* r7：旧 framePick 标签值迁移为匿名帧编号+被破坏的一边，证据不撤 */
+    if((S.q2.framePick==="low"||S.q2.framePick==="up")&&S.q2.copyEvidence
+      &&S.q2.copyEvidence.base&&S.q2.copyEvidence.low&&S.q2.copyEvidence.up){
+      const old=S.q2.framePick; S.q2.frameSide=old;
+      S.q2.framePick="anon"+q2FrameAnon().findIndex(f=>f.key===old); }
     S.histDone=Object.assign({},p.done||{},p.histDone||{});
     /* 旧档缺新证据：保留历史完成，当前步标待补验，不冒充已验 */
     if(!p.build){
@@ -290,7 +298,7 @@ function relevantSig(key){
     S.q2.copyA.map(v=>Math.round(v*20)/20).join(","),
     !!(S.q2.copyEvidence&&S.q2.copyEvidence.low),!!(S.q2.copyEvidence&&S.q2.copyEvidence.up),
     !!(S.q2.copyEvidence&&S.q2.copyEvidence.base)].join("|");
-  if(key==="q2inv") return [S.q2.invBound,S.q2.invBasis,S.q2.reach,S.q2.framePick,S.q2.reachNum].join("|");
+  if(key==="q2inv") return [S.q2.invBound,S.q2.invBasis,S.q2.reach,S.q2.framePick,S.q2.frameSide,S.q2.reachNum].join("|");
   if(key==="q3") return JSON.stringify(S.q3);
   if(key==="q4a") return [routeSig(S.q4.scene),constructSig(S.q4.scene),JSON.stringify(S.q4.expl)].join("|");
   if(key==="q4b") return [JSON.stringify(S.q4.bJudge),JSON.stringify(S.q4.bReason),S.q4.bLocked,
@@ -403,10 +411,10 @@ function progressHTML(id){ const e=EXPS.find(x=>x.id===id);
   return '<div class="progress">进度：'+parts.join("　")+tail+'</div>'; }
 function fbHTML(){ return FB.txt?'<div class="feedback show '+FB.cls+'" id="feedback">'+esc(FB.txt)+'</div>'
   :'<div class="feedback" id="feedback"></div>'; }
-function chip(path,val,label,sel){ return '<button class="chip'+(sel?" sel":"")+'" data-chip="'
-  +path+":"+val+'">'+label+'</button>'; }
-function chipGroup(path,cur,opts){ return '<div class="inrow">'
-  +opts.map(o=>chip(path,o[0],o[1],cur===o[0])).join("")+'</div>'; }
+function chip(path,val,label,sel,disabled){ return '<button class="chip'+(sel?" sel":"")+'" data-chip="'
+  +path+":"+val+'"'+(disabled?" disabled":"")+'>'+label+'</button>'; }
+function chipGroup(path,cur,opts,disabled){ return '<div class="inrow">'
+  +opts.map(o=>chip(path,o[0],o[1],cur===o[0],disabled)).join("")+'</div>'; }
 function fragHTML(prefix,vals,slots){ return slots.map(sl=>'<h3>'+sl.label+'</h3>'
   +chipGroup(prefix+"."+sl.key,vals[sl.key]||"",sl.opts)).join(""); }
 function fragCheck(vals,slots){ return slots.every(sl=>(vals[sl.key]||"")===sl.ok); }
@@ -454,6 +462,18 @@ function hasSegOrLine(scene,a,b){ if(hasSeg(scene,a,b)) return true;
     return g&&onLineGeom(g,pts[a])&&onLineGeom(g,pts[b]); }); }
 function collinear(scene){ const pts=scenePoints(scene);
   return Math.abs(cross(pts.B,pts.C,pts.A))<=1e-6*Math.max(1,dist(pts.B,pts.C)); }
+/* 双平行结构是否还在（与交点当前能否唯一确定分开判：共线时两线重合） */
+function hasParallelPair(scene){ const dirSet=l=>[l.dirP,l.dirQ].sort().join("");
+  const ls=(scene.lines||[]).filter(l=>l.kind==="parallel");
+  return ls.some(l=>l.through==="B"&&dirSet(l)==="AC")
+    &&ls.some(l=>l.through==="C"&&dirSet(l)==="AB"); }
+/* 匿名三帧：顺序由帧坐标决定，不带失效标签 */
+function q2FrameAnon(){ const ev=S.q2.copyEvidence||{};
+  const keys=["base","low","up"].filter(k=>ev[k]);
+  if(keys.length<3) return keys.map(k=>({key:k,ev:ev[k]}));
+  const seed=keys.reduce((a,k)=>a+Math.abs(ev[k].A[0]*7+ev[k].A[1]*13),0);
+  const rot=Math.floor(seed)%3, order=["up","base","low"];
+  return order.slice(rot).concat(order.slice(0,rot)).map(k=>({key:k,ev:ev[k]})); }
 function routeOf(scene){ const pts=scenePoints(scene); if(!pts.A) return null;
   const E=[2*pts.D[0]-pts.A[0],2*pts.D[1]-pts.A[1]];
   /* R2-05 双平行路线：先认平行四边形，再由对角线互相平分得中点 */
@@ -593,7 +613,7 @@ function ptSVG(p,name,opts){ opts=opts||{};
       +'" r="24" fill="transparent" data-point="'+name+'" style="cursor:pointer"/>':""); }
 function lenLabel(p,q,txt){ return '<text x="'+((p[0]+q[0])/2+6).toFixed(1)+'" y="'
   +((p[1]+q[1])/2-6).toFixed(1)+'" font-size="15" style="fill:var(--muted)">'+txt+'</text>'; }
-function sceneSVG(scene){ const tr=transformFor(),view=scene.view,pts=scenePoints(scene);
+function sceneSVG(scene,trOverride){ const tr=trOverride||transformFor(),view=scene.view,pts=scenePoints(scene);
   const P=n=>pts[n]?toSvg(pts[n],tr,view):null;
   let s='<rect x="0" y="0" width="'+VW+'" height="'+VH+'" style="fill:var(--card2)" data-canvas="1"/>';
   scene.lines.forEach(l=>{ const g=lineGeom(scene,l,pts); if(!g) return;
@@ -754,7 +774,58 @@ function strangerSVG(){ const tr={cx:360,cy:280,sc:42},st=S.rt.strange;
     s+=ptSVG(P(X),"X",{}); }
   s+=ptSVG(P(O),"O",{color:"var(--accent)",r:6});
   return '<svg viewBox="0 0 '+VW+' '+VH+'" role="img" aria-label="陌生图画布">'+s+'</svg>'; }
-function graphSVG(){ if((S.cur==="q4"&&testMasked("q4"))||(S.cur==="rt"&&testMasked("rt")))
+/* ===== 家长仿真真实画布（异数，与正式题隔离） ===== */
+function simTransform(){ if(SIM.canvas==="exitB") return {cx:360,cy:300,sc:52};
+  if(SIM.canvas==="d7") return {cx:360,cy:280,sc:46};
+  return {cx:360,cy:280,sc:42}; }
+function simSegSVG(P,pts,segs,defs){ let s="";
+  defs.forEach(d=>{ if(segs[d[0]]&&pts[d[1]]&&pts[d[2]])
+    s+=segSVG(P(pts[d[1]]),P(pts[d[2]]),d[3]||"var(--curve)",3); });
+  return s; }
+function simExitBSVG(){ const tr=simTransform(),c=SIM.exitB,P=p=>toSvg(p,tr,null);
+  const A=[-5,0],E=[5,0],D=[0,0];
+  const pts={A:A,E:E,D:c.D?D:null,B:c.B,C:c.C};
+  let s='<rect x="0" y="0" width="'+VW+'" height="'+VH+'" style="fill:var(--card2)" data-canvas="1"/>';
+  s+=segSVG(P(A),P(E),"var(--accent)",2.5,"8 6");
+  s+=simSegSVG(P,pts,c.segs,[["AB","A","B","var(--orig)"],["BE","B","E"],
+    ["BC","B","C","var(--orig)"],["CA","C","A","var(--orig)"],["AD","A","D","var(--accent)"]]);
+  s+=ptSVG(P(A),"A",{hit:true})+ptSVG(P(E),"E",{hit:true,color:"var(--curve)"});
+  if(c.B) s+=ptSVG(P(c.B),"B",{hit:true});
+  if(c.D) s+=ptSVG(P(D),"D",{hit:true,color:"var(--accent)",r:6});
+  if(c.C) s+=ptSVG(P(c.C),"C",{hit:true});
+  s+='<text x="24" y="40" font-size="16" style="fill:var(--muted)">仿真反构画布：亲手落点，再依次点两个点连线/删线</text>';
+  return '<svg viewBox="0 0 '+VW+' '+VH+'" role="img" aria-label="仿真反构画布">'+s+'</svg>'; }
+function simStrangerSVG(){ const tr=simTransform(),c=SIM.stranger,P=p=>toSvg(p,tr,null);
+  const X=[-5,0],O=[0,0],Pt=c.P,R=Pt?[-Pt[0],-Pt[1]]:null,
+    Q=c.Q,Spt=Q?[-Q[0],-Q[1]]:null;
+  const pts={X:X,O:O,P:Pt,R:R,Q:Q,S:Spt};
+  let s='<rect x="0" y="0" width="'+VW+'" height="'+VH+'" style="fill:var(--card2)" data-canvas="1"/>';
+  s+=simSegSVG(P,pts,c.segs,[["XP","X","P"],["XR","X","R"],["PR","P","R","var(--orig)"],
+    ["PQ","P","Q","var(--orig)"],["QR","Q","R","var(--orig)"],
+    ["RS","R","S","var(--orig)"],["SP","S","P","var(--orig)"],["XO","X","O","var(--accent)"]]);
+  s+=ptSVG(P(X),"X",{hit:true})+ptSVG(P(O),"O",{hit:true,color:"var(--accent)",r:6});
+  if(Pt) s+=ptSVG(P(Pt),"P",{hit:true})+ptSVG(P(R),"R",{hit:true});
+  if(Q) s+=ptSVG(P(Q),"Q",{hit:true})+ptSVG(P(Spt),"S",{hit:true});
+  s+='<text x="24" y="40" font-size="16" style="fill:var(--muted)">仿真陌生图画布：亲手落 P、Q，再依次点两个点连线/删线</text>';
+  return '<svg viewBox="0 0 '+VW+' '+VH+'" role="img" aria-label="仿真陌生图画布">'+s+'</svg>'; }
+function simD7SVG(){ const tr=simTransform(),P=p=>toSvg(p,tr,null);
+  const A=[-3,4],B=[-5,0],C=[3,-4],O=[0,0],D=SIM.d7.D;
+  let s='<rect x="0" y="0" width="'+VW+'" height="'+VH+'" style="fill:var(--card2)" data-canvas="1"/>';
+  s+=segSVG(P(A),P(B),"var(--orig)",3)+segSVG(P(B),P(D),"var(--orig)",3)
+    +segSVG(P(D),P(C),"var(--orig)",3)+segSVG(P(C),P(A),"var(--orig)",3)
+    +segSVG(P(A),P(C),"var(--accent)",2.5,"8 6");
+  s+=ptSVG(P(A),"A",{})+ptSVG(P(B),"B",{})+ptSVG(P(C),"C",{})
+    +ptSVG(P(O),"O",{color:"var(--accent)",r:6})
+    +ptSVG(P(D),"D",{hit:true,color:"var(--curve)"});
+  s+='<text x="24" y="40" font-size="16" style="fill:var(--muted)">仿真 D+7 画布：亲手拖 D（只能在 BO 直线上）</text>';
+  return '<svg viewBox="0 0 '+VW+' '+VH+'" role="img" aria-label="仿真去条件画布">'+s+'</svg>'; }
+function graphSVG(){ if(S.test&&SIM.canvas){
+    if(SIM.canvas==="exitA") return sceneSVG(SIM.exitA.scene,simTransform());
+    if(SIM.canvas==="d1") return sceneSVG(SIM.d1.scene,simTransform());
+    if(SIM.canvas==="exitB") return simExitBSVG();
+    if(SIM.canvas==="stranger") return simStrangerSVG();
+    if(SIM.canvas==="d7") return simD7SVG(); }
+  if((S.cur==="q4"&&testMasked("q4"))||(S.cur==="rt"&&testMasked("rt")))
     return maskedSVG();
   if(S.cur==="q3") return q3SVG();
   if(S.cur==="rt"&&S.rt.stage===2&&S.done.q4&&rtDueNow()) return strangerSVG();
@@ -771,7 +842,9 @@ const CAPTIONS={q1:"拖动 A、B、C，D 始终是 BC 的中点。空心点是�
  q3:"AB=7、AC=5。自己决定先造差还是先造和，亲手落点，落得够准才会变成精确点。",
  q4:"出口图已清空辅助对象。独立构造，导航、手记与导出锁定。",
  rt:"复测换图独立完成，导航、手记与导出锁定。"};
-function captionFor(){ if((S.cur==="q4"&&testMasked("q4"))||(S.cur==="rt"&&testMasked("rt")))
+function captionFor(){ if(S.test&&SIM.canvas)
+    return "家长仿真画布（异参数，与正式题隔离）：亲手落点、连线，正式题面已遮蔽，不计正式。";
+  if((S.cur==="q4"&&testMasked("q4"))||(S.cur==="rt"&&testMasked("rt")))
     return "测试模式：正式题面已遮蔽，不计正式。";
   let c=CAPTIONS[S.cur];
   if(S.cur==="q1"&&histDoneOf("q1")&&!currentComplete("q1"))
@@ -818,6 +891,10 @@ function toolHTML(scene){ let h='<h3>通用作图工具</h3><div class="tools">'
     h+='</div>'; }
   return h; }
 function routeStatusHTML(scene){ const r=routeOf(scene);
+  if(!r&&collinear(scene)&&hasParallelPair(scene))
+    return '<div class="progress">此时两条辅助直线重合，交点暂时不能唯一确定——'
+      +'构造没有被删除，已保留原图。把 A 拉离直线 BC 后交点恢复；'
+      +'当前可继续比较长度、记录边界帧。</div>';
   if(r) return '<div class="progress">图上有新点 '+r.point
     +'。先点选对应边并给出依据，再提交核对；删掉关键对象，结论会随之撤销。</div>';
   if(nearMissOf(scene)) return '<div class="progress">图上有位置接近的自由点，但它只是草图：'
@@ -867,7 +944,11 @@ function panelQ2(){ const q=S.q2,route=routeOf(S.main);
   let h='<h1>和换成差，2AD 还能被怎样限制？</h1>'+progressHTML("q2")
   +'<div class="task"><p>保留实验一的图与构造。若把两边的和换成差，'
   +'<b>|AB−AC| 与 2AD 谁大？</b>自己处理绝对值，再研究 A 拖到直线 BC 上时严格不等式何时失去前提。</p></div>';
-  if(!route) h+='<div class="feedback info show">实验一的构造不在了（可能被删）。'
+  if(!route&&(collinear(S.main)&&hasParallelPair(S.main)))
+    h+='<div class="feedback info show">此时两条辅助直线重合，交点暂时不能唯一确定——'
+      +'构造没有被删除，已保留原图，可继续比较长度并记录边界帧；'
+      +'把 A 拉离直线 BC 后原证明恢复，差的限制结论不撤销。</div>';
+  else if(!route) h+='<div class="feedback info show">实验一的构造不在了（可能被删）。'
     +'回实验一重建构造后，再来写差的限制；依赖它的结论已撤销。</div>';
   else { h+='<h3>差的限制（用你已造好的三角形）</h3>'
     +fragHTML("q2",q,diffSlots(route).map(sl=>Object.assign({},sl,
@@ -940,13 +1021,28 @@ function panelQ2(){ const q=S.q2,route=routeOf(S.main);
        ["vec","向量满足 3·AD=2·AB+AC（D 按 1:2 分 BC 的加权平均），再对向量用三边关系"],
        ["mid","AD 向量=(AB+AC)/2，和中点时一样"],
        ["drag","三帧拖出来都成立，所以恒成立"]])
-    +'<h3>你刚才存的哪一张图，能推翻中点时的区间 (|AB−AC|, AB+AC)？</h3>'
-    +'<div class="sub">三帧读数：两界都成立图 2AD='+(q.copyEvidence.base?fmt(q.copyEvidence.base.X):"—")
-    +'；下界失效图 2AD='+(q.copyEvidence.low?fmt(q.copyEvidence.low.X):"—")
-    +'；上界失效图 2AD='+(q.copyEvidence.up?fmt(q.copyEvidence.up.X):"—")
-    +'。选出落在中点区间之外的那一帧。</div>'
-    +chipGroup("q2.framePick",q.framePick,
-      [["base","两界都成立图"],["low","下界失效图"],["up","上界失效图"]])
+    +'<h3>匿名回放你存的三帧：哪一帧能推翻中点时的区间 (|AB−AC|, AB+AC)？</h3>'
+    +'<div class="sub">三帧不带标签。每帧只用本图的 AB、AC、2AD 比较，不要把不同图的和与差混在一起。'
+    +'点一帧，再指出它破坏了哪一边的不等式；两种有效反例都接受。</div>'
+    +'<div class="framecards">'+q2FrameAnon().map((f,i)=>{ const A=f.ev.A;
+        const ab=dist(A,[0,0]),ac=dist(A,[6,0]);
+        const mx=x=>20+x*22,my=y=>105-y*16;
+        const svg='<svg width="180" height="120" viewBox="0 0 180 120" role="img" aria-label="匿名帧">'
+          +'<line x1="'+mx(A[0])+'" y1="'+my(A[1])+'" x2="'+mx(0)+'" y2="'+my(0)+'" style="stroke:var(--orig)" stroke-width="2.5"/>'
+          +'<line x1="'+mx(0)+'" y1="'+my(0)+'" x2="'+mx(6)+'" y2="'+my(0)+'" style="stroke:var(--orig)" stroke-width="2.5"/>'
+          +'<line x1="'+mx(6)+'" y1="'+my(0)+'" x2="'+mx(A[0])+'" y2="'+my(A[1])+'" style="stroke:var(--orig)" stroke-width="2.5"/>'
+          +'<line x1="'+mx(A[0])+'" y1="'+my(A[1])+'" x2="'+mx(2)+'" y2="'+my(0)+'" style="stroke:var(--accent)" stroke-width="2.5"/>'
+          +'<circle cx="'+mx(A[0])+'" cy="'+my(A[1])+'" r="4" style="fill:var(--orig)"/>'
+          +'<circle cx="'+mx(2)+'" cy="'+my(0)+'" r="3.5" style="fill:var(--accent)"/></svg>';
+        return '<div class="framecard'+(q.framePick==="anon"+i?" sel":"")+'">'+svg
+          +'<div>帧'+["甲","乙","丙"][i]+'：AB='+fmt(ab)+'，AC='+fmt(ac)
+          +'，2AD='+fmt(f.ev.X)+'</div>'
+          +chip("q2.framePick","anon"+i,"选帧"+["甲","乙","丙"][i],q.framePick==="anon"+i)
+          +'</div>'; }).join("")+'</div>'
+    +'<h3>你选的这一帧破坏了哪一边的不等式？</h3>'
+    +chipGroup("q2.frameSide",q.frameSide,
+      [["low","下界 |AB−AC| &lt; 2AD 被破坏"],["up","上界 2AD &lt; AB+AC 被破坏"],
+       ["none","两边都没被破坏"]])
     +'<h3>D 仍是三等分点（BD:DC=1:2）、AB 与 AC 固定（BC 随夹角改变）时，2AD 能取到哪些值？</h3>'
     +chipGroup("q2.reach",q.reach,
       [["midrange","只能取开区间 (|AB−AC|, AB+AC) 内的值，端点只能退化"],
@@ -1012,7 +1108,7 @@ function panelQ4(){ if(testMasked("q4")) return maskedPanel("q4"); const q=S.q4;
       +'三组判断锁定后，再展开反构。只答一个数字不算完成。</p></div>';
     [["1","AD=1"],["4","AD=4"],["6","AD=6"]].forEach(pair=>{ const v=pair[0];
       h+='<h3>'+pair[1]+' 能否构成非退化三角形？</h3>'
-        +chipGroup("q4.bJudge."+v,q.bJudge[v],[["can","能"],["cannot","不能"]])
+        +chipGroup("q4.bJudge."+v,q.bJudge[v],[["can","能"],["cannot","不能"]],q.bLocked)
         +'<h3>理由（比较 2AD 与两边和、差）</h3>';
       const opts=v==="1"?[["sum","2AD 恰等于两边之和"],["diff","2AD 恰等于两边之差"],
           ["in","2AD 严格介于两边差与和之间"]]
@@ -1020,7 +1116,7 @@ function panelQ4(){ if(testMasked("q4")) return maskedPanel("q4"); const q=S.q4;
           ["sum","2AD 恰等于两边之和"]]
         :[["in","2AD 严格介于两边差与和之间"],["sum","2AD 恰等于两边之和"],
           ["diff","2AD 恰等于两边之差"]];
-      h+=chipGroup("q4.bReason."+v,q.bReason[v],opts); });
+      h+=chipGroup("q4.bReason."+v,q.bReason[v],opts,q.bLocked); });
     if(!q.bLocked){
       h+='<div class="inrow"><button class="btn primary" data-act="q4b-judge-check">锁定三组判断</button></div>'
         +fbHTML()+hintHTML("q4b");
@@ -1031,6 +1127,7 @@ function panelQ4(){ if(testMasked("q4")) return maskedPanel("q4"); const q=S.q4;
       +'<div class="progress">反构进度：'+(q.bB?"✓ 一个外点已落准":"○ 落一个外点")
       +'　'+(q.bD?"✓ 中点已落准":"○ 落中点")+'　'+(q.bC?"✓ 另一个外点已落准":"○ 落另一个外点")+'</div>'
       +'<div class="inrow"><button class="btn" data-act="q4b-clear">清空反构重画</button>'
+      +'<button class="btn" data-act="q4b-unlock">解锁改判断（撤销反构证据）</button>'
       +'<button class="btn primary" data-act="q4b-check">提交出口B核对</button></div>'
       +fbHTML()+hintHTML("q4b"); } }
   return h; }
@@ -1167,74 +1264,180 @@ function panelRT(){ if(testMasked("rt")) return maskedPanel("rt"); const q=S.rt;
       +(st.route==="pr"?(st.Xplaced?"✓ X 已落准":"○ 落点 X"):(st.P?"✓ P 已落准":"○ 落点 P"))
       +'　'+(st.Q?"✓ Q 已落":"○ 落点 Q")+'</div>'
       +'<div class="inrow"><button class="btn" data-act="rt2-clear">清空造图重画</button>'
+      +'<button class="btn" data-act="rt2-unlock">解锁改判断（撤销造图证据）</button>'
       +'<button class="btn primary" data-act="rt2-check">提交陌生图核对</button></div>'
       +fbHTML()+hintHTML("rt2"); } }
   return h; }
-/* ===== 家长异数仿真：独立内存对象，不写正式存档、不改到期日 ===== */
-let SIM={vals:{},ans:{},done:{},placed:{},hintA:false,strangerLocked:false};
-function simReset(){ SIM={vals:{},ans:{},done:{},placed:{},hintA:false,strangerLocked:false}; }
-function simNum(id,label){ return '<div class="inrow"><label>'+label
+/* ===== 家长异数仿真：独立内存对象，不写正式存档、不改到期日 =====
+   严格仿真（默认）：复用正式门控——空交不解锁提示、未放弃不得离开出口/复测页、
+   判断锁定后只读、改答须解锁并撤销依赖证据、最终提交重验整份作品。 */
+function simFresh(){ return {vals:{},ans:{},done:{},histDone:{},hintA:false,
+  strict:true,abandoned:false,canvas:null,attempts:{exitA:[]},pendingSeg:null,
+  exitA:{scene:makeScene([3.25,Math.sqrt(12.9375)],[-5,0],[5,0]),expl:{}},
+  exitB:{locked:false,B:null,D:false,C:null,
+    segs:{AB:false,BE:false,BC:false,CA:false,AD:false}},
+  d1:{scene:makeScene([-119/26,Math.sqrt(42.25-(119/26)*(119/26))],[-6.5,0],[6.5,0]),expl:{}},
+  d7:{D:[5,0],moved:false},
+  strangerLocked:false,
+  stranger:{P:null,Q:null,
+    segs:{XP:false,XR:false,PR:false,PQ:false,QR:false,RS:false,SP:false,XO:false}}}; }
+let SIM=simFresh();
+function simReset(){ SIM=simFresh(); }
+function simRevoke(id){ if(SIM.done[id]) delete SIM.done[id]; }
+function simPass(id){ SIM.done[id]=true; SIM.histDone[id]=true; }
+function simNum(id,label,disabled){ return '<div class="inrow"><label>'+label
   +' <input class="simnum" type="text" inputmode="decimal" data-sim="'+id
-  +'" value="'+esc(SIM.vals[id]||"")+'"></label></div>'; }
-function simOpt(qid,opts){ return '<div class="inrow">'+opts.map(o=>
+  +'" value="'+esc(SIM.vals[id]||"")+'"'+(disabled?" disabled":"")+'></label></div>'; }
+function simOpt(qid,opts,disabled){ return '<div class="inrow">'+opts.map(o=>
   '<button class="chip'+(SIM.ans[qid]===o[0]?" sel":"")+'" data-act="sim-opt" data-arg="'
-  +qid+":"+o[0]+'">'+o[1]+'</button>').join("")+'</div>'; }
-function simDoneHTML(id){ return SIM.done[id]
-  ?'<div class="progress">仿真已通过 ✓（异数，不计正式，正式到期日不变）'
-   +(id==="exitA"&&SIM.hintA?"；用过提示，只记辅助完成、不记独立完成":"")+'</div>':""; }
+  +qid+":"+o[0]+'"'+(disabled?" disabled":"")+'>'+o[1]+'</button>').join("")+'</div>'; }
+function simDoneHTML(id,label){ if(SIM.done[id])
+    return '<div class="progress">'+label+'仿真当前已通过 ✓（异数，不计正式，正式到期日不变）'
+     +(id==="exitA"&&SIM.hintA?"；用过提示，只记辅助完成、不记独立完成":"")+'</div>';
+  if(SIM.histDone[id])
+    return '<div class="progress">'+label+'仿真历史曾通过，当前已改动、待重新核对（历史与当前分开）。</div>';
+  return ""; }
+function simCanvasBtn(kind,label){ return '<button class="btn small'
+  +(SIM.canvas===kind?" sel":"")+'" data-act="sim-canvas" data-arg="'+kind+'">'
+  +(SIM.canvas===kind?"✓ ":"")+'打开'+label+'仿真画布</button>'; }
+function simToolHTML(kind){ const scene=SIM[kind].scene;
+  let h='<h3>通用作图工具（仿真）</h3><div class="tools">'
+  +TOOLS.map(t=>'<button data-act="sim-tool" data-arg="'+kind+":"+t[0]+'" class="'
+    +(scene.tool===t[0]?"sel":"")+'">'+t[1]+'</button>').join("")+'</div>'
+  +'<div class="sub">'+TOOL_HINT[scene.tool]
+  +(scene.pending.length?"　已选："+scene.pending.join("、"):"")+'</div>'
+  +'<div class="inrow"><button class="btn small" data-act="sim-clear-aux" data-arg="'
+  +kind+'">清除辅助对象</button></div>';
+  if(scene.aux.length||scene.segs.length||scene.lines.length){
+    h+='<div class="objlist"><b>你造的对象：</b>';
+    scene.aux.forEach(o=>{ h+='<div>'+o.name+'（'
+      +(o.kind==="free"?"自由点，草图":"精确点")+'）'
+      +'<button class="btn small" data-act="sim-del-obj" data-arg="'+kind+":"+o.name
+      +'">删除 '+o.name+'</button></div>'; });
+    scene.segs.forEach((sg,i)=>{ h+='<div>线段 '+sg[0]+sg[1]
+      +'<button class="btn small" data-act="sim-del-seg" data-arg="'+kind+":"+i
+      +'">删除线段 '+sg[0]+sg[1]+'</button></div>'; });
+    scene.lines.forEach(l=>{ h+='<div>'+(l.kind==="parallel"?"平行线":"直线")+'（过 '
+      +(l.kind==="parallel"?l.through:l.p)+'）'
+      +'<button class="btn small" data-act="sim-del-line" data-arg="'+kind+":"+l.id
+      +'">删除这条线</button></div>'; });
+    h+='</div>'; }
+  return h; }
+function simFragHTML(kind,vals,slots){ return slots.map(sl=>'<h3>'+sl.label+'</h3>'
+  +'<div class="inrow">'+sl.opts.map(o=>'<button class="chip'
+    +(vals[sl.key]===o[0]?" sel":"")+'" data-act="sim-expl" data-arg="'
+    +kind+":"+sl.key+":"+o[0]+'">'+o[1]+'</button>').join("")+'</div>').join(""); }
+function simD1Slots(route){ const X=route.point;
+  if(route.side==="C") return [
+   {key:"s1",label:"构造后新三角形的三边",ok:"sides",
+    opts:[["bad","AC=12，C"+X+"=12，A"+X+"=6.5"],["sides","AC=12，C"+X+"=5，A"+X+"=13"],
+          ["bad2","AC=12，C"+X+"=5，A"+X+"=6.5"]]},
+   {key:"s2",label:"三边满足什么关系",ok:"pyth",
+    opts:[["sum","5+12=13"],["pyth","5²+12²=13²"],["diff","13−12=5"]]},
+   {key:"s3",label:"由此得到哪个直角",ok:"right",
+    opts:[["a","∠CA"+X+"=90°"],["right","∠AC"+X+"=90°"],["d","∠ADC=90°"]]},
+   {key:"s4",label:"换回 ∠BAC（最后一步）",ok:"concl",
+    opts:[["eq","∠BAC 与 ∠AC"+X+" 相等，所以也是 90°"],
+          ["concl","C"+X+" 与 AB 平行，∠BAC 与 ∠AC"+X+" 互补，所以 ∠BAC=90°"],
+          ["half","∠BAC 是 ∠AC"+X+" 的一半"]]}];
+  return [
+   {key:"s1",label:"构造后新三角形的三边",ok:"sides",
+    opts:[["bad","AB=5，B"+X+"=5，A"+X+"=6.5"],["sides","AB=5，B"+X+"=12，A"+X+"=13"],
+          ["bad2","AB=5，B"+X+"=12，A"+X+"=6.5"]]},
+   {key:"s2",label:"三边满足什么关系",ok:"pyth",
+    opts:[["sum","5+12=13"],["pyth","5²+12²=13²"],["diff","13−12=5"]]},
+   {key:"s3",label:"由此得到哪个直角",ok:"right",
+    opts:[["a","∠BA"+X+"=90°"],["right","∠AB"+X+"=90°"],["d","∠ADB=90°"]]},
+   {key:"s4",label:"换回 ∠BAC（最后一步）",ok:"concl",
+    opts:[["eq","∠BAC 与 ∠AB"+X+" 相等，所以也是 90°"],
+          ["concl","AC 与 B"+X+" 平行，∠BAC 与 ∠AB"+X+" 互补，所以 ∠BAC=90°"],
+          ["half","∠BAC 是 ∠AB"+X+" 的一半"]]}]; }
+function simSegProgress(segs,defs){ return defs.map(d=>
+  (segs[d]?"✓ ":"○ ")+d).join("　"); }
 function simPanelHTML(kind){ const name=kind==="rt"?"延迟复测":"出口";
   let h='<h1>'+name+'（家长仿真）</h1><div class="task"><p><b>测试模式：正式'+name
     +'题面已遮蔽，不计正式。</b></p><p>下面是异参数仿真题，判分口径与正式相同，'
-    +'可完整操作核对；仿真只存内存、只留 test 标记，不写正式存档、不改到期日。'
-    +'仿真期间手记与导出锁定，退出测试恢复正式记录。</p></div>'
-    +'<div class="inrow"><button class="btn small" data-act="abandon">返回学习</button></div>';
+    +'须亲手在仿真画布落点、连线，可完整操作核对；仿真只存内存、只留 test 标记，'
+    +'不写正式存档、不改到期日。仿真期间手记与导出锁定，退出测试恢复正式记录。</p></div>'
+    +'<div class="inrow"><button class="btn small'+(SIM.strict?" sel":"")
+    +'" data-act="sim-strict-toggle">'+(SIM.strict
+      ?"严格仿真：开（复用正式门控，明确放弃后才能返回学习）"
+      :"自由调试：开（不复用正式门控）")+'</button>'
+    +'<button class="btn small" data-act="sim-abandon">放弃本次仿真，返回学习</button></div>';
   if(kind==="q4"){
-    h+='<h3>仿真出口 A：AB=9、AC=4，D 是 BC 的中点，A 在直线 BC 外。2AD 的范围是？</h3>'
-      +simNum("aLow","下界（不含）=")+simNum("aUp","上界（不含）=")
+    const routeA=routeOf(SIM.exitA.scene);
+    h+='<h3>仿真出口 A：AB=9、AC=4，D 是 BC 的中点，A 在直线 BC 外。'
+      +'独立重建任一条有效构造，并给出 2AD 的范围。</h3>'
+      +'<div class="inrow">'+simCanvasBtn("exitA","出口A")+'</div>';
+    if(SIM.canvas==="exitA") h+=simToolHTML("exitA")+routeStatusHTML(SIM.exitA.scene)
+      +(routeA?'<h3>解释拼句（按你的构造选）</h3>'
+        +simFragHTML("exitA",SIM.exitA.expl,explSlots(routeA)):"");
+    h+=simNum("aLow","下界（不含）=")+simNum("aUp","上界（不含）=")
       +'<h3>为什么两端都取不到？</h3>'
       +simOpt("aStrict",[["meas","量出来总是严格介于两端之间"],
         ["noncol","取等对应三点共线退化，非退化时三边关系取严格不等号"],
         ["mid","因为 D 是中点，所以取等号"]])
-      +'<div class="inrow"><button class="btn small" data-act="sim-hint">仿真提示</button>'
+      +'<div class="inrow"><button class="btn small" data-act="sim-hint">仿真提示'
+      +(SIM.strict?"（先提交一次可判答案后解锁）":"")+'</button>'
       +'<button class="btn primary" data-act="sim-check" data-arg="exitA">提交仿真出口 A</button></div>'
       +(SIM.hintA?'<div class="feedback info show">仿真提示：先把 2AD 与两边和、差分别比较，再看取等对应什么图。用过提示只记辅助完成。</div>':"")
-      +simDoneHTML("exitA")
+      +simDoneHTML("exitA","出口A")
       +'<h3>仿真出口 B：AB=9、AC=4，D 是 BC 的中点。AD 取下列哪个值能构成非退化三角形？</h3>'
-      +simOpt("bPick",[["2.5","AD=2.5"],["6.5","AD=6.5"],["5","AD=5"]])
-      +simNum("bLow","AD 下界（不含）=")+simNum("bUp","AD 上界（不含）=")
-      +'<div class="sub">亲手落反构点后再提交；没有反构图会被拒绝。</div>'
-      +'<div class="inrow"><button class="btn" data-act="sim-place" data-arg="exitB">'
-      +(SIM.placed.exitB?"✓ 反构点已落":"落反构点（仿真）")+'</button>'
-      +'<button class="btn primary" data-act="sim-check" data-arg="exitB">提交仿真出口 B</button></div>'
-      +simDoneHTML("exitB");
+      +simOpt("bPick",[["2.5","AD=2.5"],["6.5","AD=6.5"],["5","AD=5"]],SIM.exitB.locked)
+      +simNum("bLow","AD 下界（不含）=",SIM.exitB.locked)
+      +simNum("bUp","AD 上界（不含）=",SIM.exitB.locked);
+    if(!SIM.exitB.locked)
+      h+='<div class="inrow"><button class="btn primary" data-act="sim-lock" data-arg="exitB">'
+        +'锁定判断，再展开反构</button></div>';
+    else h+='<div class="progress">判断已锁定（只读）。亲手在画布落 B、D、C，'
+      +'再依次点两个点连关键线段；删关键线段会撤销当前通过。'
+      +'<br>落点：'+(SIM.exitB.B?"✓ B":"○ B")+"　"+(SIM.exitB.D?"✓ D":"○ D")
+      +"　"+(SIM.exitB.C?"✓ C":"○ C")
+      +'<br>关键线段：'+simSegProgress(SIM.exitB.segs,["AB","BE","BC","CA","AD"])+'</div>'
+      +'<div class="inrow">'+simCanvasBtn("exitB","出口B")
+      +'<button class="btn" data-act="sim-clear" data-arg="exitB">清空反构重画</button>'
+      +'<button class="btn" data-act="sim-unlock" data-arg="exitB">解锁改判断（撤销反构证据）</button>'
+      +'<button class="btn primary" data-act="sim-check" data-arg="exitB">提交仿真出口 B</button></div>';
+    h+=simDoneHTML("exitB","出口B");
   } else {
-    h+='<h3>仿真 D+1：△ABC 中 D 是 BC 的中点，AB=5、AC=12、AD=6.5。证明 ∠BAC 为直角。</h3>'
-      +'<h3>你选哪条构造路线？</h3>'
-      +simOpt("d1Route",[["none","不作辅助线，直接由三边读出直角"],
-        ["extend","作 E 使 D 是 AE 的中点，连 EC"],
-        ["drop","过 A 作 BC 的垂线"]])
-      +simNum("d1CE","CE =")+simNum("d1AE","AE =")+simNum("d1Ang","∠BAC =（度）")
+    const routeD1=routeOf(SIM.d1.scene);
+    h+='<h3>仿真 D+1：△ABC 中 D 是 BC 的中点，AB=5、AC=12、AD=6.5。证明 ∠BAC 为直角。'
+      +'构造路线由你选（连 CE 或连 BE 的等效路线都认可）。</h3>'
+      +'<div class="inrow">'+simCanvasBtn("d1","D+1")+'</div>';
+    if(SIM.canvas==="d1") h+=simToolHTML("d1")+routeStatusHTML(SIM.d1.scene)
+      +(routeD1?'<h3>解释拼句（按你的构造选）</h3>'
+        +simFragHTML("d1",SIM.d1.expl,simD1Slots(routeD1)):"");
+    h+=simNum("d1New","你连出的新边长 =")+simNum("d1AE","AE =")
+      +simNum("d1Ang","∠BAC =（度）")
       +'<div class="inrow"><button class="btn primary" data-act="sim-check" data-arg="rtD1">提交仿真 D+1</button></div>'
-      +simDoneHTML("rtD1")
-      +'<h3>仿真 D+7：对角线交于 O，AO=OC。令 D=O+λ(O−B)，去掉平行条件后造失败图（BO≠OD）。</h3>'
+      +simDoneHTML("rtD1","D+1")
+      +'<h3>仿真 D+7：对角线交于 O，AO=OC。令 D=O+λ(O−B)，去掉平行条件后造失败图（BO≠OD）。'
+      +'亲手拖 D，再填 λ。</h3>'
+      +'<div class="inrow">'+simCanvasBtn("d7","D+7")+'</div>'
       +simNum("d7Lam","λ =")
       +'<h3>这说明什么？</h3>'
       +simOpt("d7Concl",[["no","平行条件可有可无"],
         ["need","平行条件不可少：去掉后 BO=OD 可以不成立"],
         ["eq","BO 仍必然等于 OD"]])
       +'<div class="inrow"><button class="btn primary" data-act="sim-check" data-arg="rtD7">提交仿真 D+7</button></div>'
-      +simDoneHTML("rtD7")
+      +simDoneHTML("rtD7","D+7")
       +'<h3>仿真陌生图：平行四边形中 O 是对角线 PR 的中点，XP=10、XR=4。先判断 XO 的范围。</h3>'
-      +simNum("stLow","XO 下界（不含）=")+simNum("stUp","XO 上界（不含）=")
+      +simNum("stLow","XO 下界（不含）=",SIM.strangerLocked)
+      +simNum("stUp","XO 上界（不含）=",SIM.strangerLocked)
       +'<h3>下列哪个 XO 能构成非退化图？</h3>'
-      +simOpt("stPick",[["3","XO=3"],["7","XO=7"],["5","XO=5"]]);
+      +simOpt("stPick",[["3","XO=3"],["7","XO=7"],["5","XO=5"]],SIM.strangerLocked);
     if(!SIM.strangerLocked)
       h+='<div class="inrow"><button class="btn primary" data-act="sim-check" data-arg="strangerJudge">锁定仿真陌生图判断</button></div>';
-    else h+='<div class="progress">判断已锁定。现在展开造图，亲手落点后提交。</div>'
-      +'<div class="inrow"><button class="btn" data-act="sim-place" data-arg="stranger">'
-      +(SIM.placed.stranger?"✓ 造图点已落":"落造图点（仿真）")+'</button>'
+    else h+='<div class="progress">判断已锁定（只读）。亲手在画布落 P、Q，'
+      +'再依次点两个点连关键线段；删关键线段会撤销当前通过。'
+      +'<br>落点：'+(SIM.stranger.P?"✓ P":"○ P")+"　"+(SIM.stranger.Q?"✓ Q":"○ Q")
+      +'<br>关键线段：'+simSegProgress(SIM.stranger.segs,
+        ["XP","XR","PR","PQ","QR","RS","SP"])+'</div>'
+      +'<div class="inrow">'+simCanvasBtn("stranger","陌生图")
+      +'<button class="btn" data-act="sim-clear" data-arg="stranger">清空造图重画</button>'
+      +'<button class="btn" data-act="sim-unlock" data-arg="stranger">解锁改判断（撤销造图证据）</button>'
       +'<button class="btn primary" data-act="sim-check" data-arg="stranger">提交仿真陌生图</button></div>'
-      +simDoneHTML("stranger");
+      +simDoneHTML("stranger","陌生图");
   }
   return h+fbHTML(); }
 function simParse(v){ const t=String(v==null?"":v).trim().replace(/−/g,"-");
@@ -1302,7 +1505,7 @@ function revokeForPath(path){
   else if(path==="q2.copyPredict") { if(S.q2.copyPredictLocked) S.q2.copyPredictLocked=false;
     revoke("q2",[2,3]); }
   else if(path==="q2.invBound"||path==="q2.invBasis"||path==="q2.reach"
-    ||path==="q2.framePick"||path==="q2.reachNum") revoke("q2",[3]);
+    ||path==="q2.framePick"||path==="q2.frameSide"||path==="q2.reachNum") revoke("q2",[3]);
   else if(path.startsWith("q2.diff")||path==="q2.absReason") revoke("q2",[0]);
   else if(path.startsWith("q2.eq")) revoke("q2",[1]);
   else if(path.startsWith("q2.copy")) revoke("q2",[2,3]);
@@ -1310,12 +1513,16 @@ function revokeForPath(path){
   else if(path.startsWith("q3.g")) revoke("q3",[1]);
   else if(path.startsWith("q4.expl")) revoke("q4",[0]);
   else if(path.startsWith("q4.b")){ revoke("q4",[1]);
-    if(path.startsWith("q4.bJudge")||path.startsWith("q4.bReason")) S.q4.bLocked=false; }
+    if(path.startsWith("q4.bJudge")||path.startsWith("q4.bReason")){
+      if(S.q4.bLocked){ S.q4.bB=null; S.q4.bD=false; S.q4.bC=null; }
+      S.q4.bLocked=false; } }
   else if(path.startsWith("rt.expl")) revoke("rt",[0]);
   else if(path.startsWith("rt.d7")) revoke("rt",[1]);
   else if(path.startsWith("rt.strange")){ revoke("rt",[2]);
-    if(/rt\.strange\.(tri|diag|low|up|judge2|judge6)/.test(path))
-      S.rt.strange.locked=false; } }
+    if(/rt\.strange\.(tri|diag|low|up|judge2|judge6)/.test(path)){
+      if(S.rt.strange.locked){ S.rt.strange.P=null; S.rt.strange.Q=null;
+        S.rt.strange.Xplaced=false; }
+      S.rt.strange.locked=false; } } }
 
 /* ===== 构造操作 ===== */
 let undoStack=[];
@@ -1391,6 +1598,22 @@ function toolClickPoint(scene,name){ const need={seg:2,mid:2,sym:2,line:2,parall
       +" 变成精确点，拖动时等长关系恒成立。"); }
   afterAuxChange(scene); }
 function movePoint(name,x,y){
+  if(S.test&&SIM.canvas){
+    if(SIM.canvas==="d7"&&name==="D"){ const lam=x/5;
+      SIM.d7.D=[x,0]; SIM.d7.moved=true; SIM.vals.d7Lam=String(Math.round(lam*100000)/100000);
+      simRevoke("rtD7"); return; }
+    if(SIM.canvas==="exitA"||SIM.canvas==="d1"){
+      const scene=SIM[SIM.canvas].scene;
+      if(name==="A"||name==="B"||name==="C"){
+        const cur=scene[name],dx=x-cur[0],dy=y-cur[1];
+        ["A","B","C"].forEach(n=>{ scene[n]=[scene[n][0]+dx,scene[n][1]+dy]; });
+        scene.aux.forEach(o=>{ if(o.kind==="free"){ o.x+=dx; o.y+=dy; } });
+        return; }
+      const o=scene.aux.find(a=>a.name===name);
+      if(o&&o.kind==="free"){ o.x=x; o.y=y;
+        simRevoke(SIM.canvas==="exitA"?"exitA":"rtD1"); }
+      return; }
+    return; }
   if((S.cur==="q4"&&testMasked("q4"))||(S.cur==="rt"&&testMasked("rt"))) return;
   if(S.cur==="q2"&&S.q2.copyOpen&&name==="A"){
     if(!S.q2.copyPredictLocked){ fb("bad","先锁定预测，再拖动副本造图。"); return; }
@@ -1430,7 +1653,71 @@ function movePoint(name,x,y){
     return; }
   const o=scene.aux.find(a=>a.name===name);
   if(o&&o.kind==="free"){ o.x=x; o.y=y; } }
+function simPlaceAt(x,y){
+  if(SIM.canvas==="exitA"||SIM.canvas==="d1"){ const scene=SIM[SIM.canvas].scene;
+    if(scene.tool==="free"){ const n=nextPointName(scene);
+      scene.aux.push({name:n,kind:"free",x,y});
+      simRevoke(SIM.canvas==="exitA"?"exitA":"rtD1");
+      fb("info","已放自由点 "+n+"（草图，位置不精确）。连线或补声明后才能成为精确构造。"); }
+    else fb("info","这里没有可落的点：点已有圆点操作，或换工具。");
+    return; }
+  if(SIM.canvas==="exitB"){ const c=SIM.exitB;
+    if(!c.locked){ fb("bad","先锁定判断，再展开反构。"); return; }
+    if(Math.abs(y)<0.35&&dist([x,y],[0,0])>=0.55&&!c.B){
+      fb("bad","落点在基线 AE 上，三点共线、三角形退化，拒绝。离开基线再落。"); return; }
+    if(dist([x,y],[0,0])<0.55&&!c.D){ c.D=true; simRevoke("exitB");
+      fb("good","已吸附为中点 D（吸附依据：AE 的中点）。继续落 B、C 并连线。"); return; }
+    const y0=Math.sqrt(12.9375);
+    const targets=[[3.25,y0],[3.25,-y0],[-3.25,y0],[-3.25,-y0]];
+    if(!c.B){ const t=targets.find(t=>dist([x,y],t)<0.65);
+      if(t){ c.B=t.slice(); simRevoke("exitB");
+        fb("good","已吸附为 B。继续落其余点并连关键线段，数值提交后才标。"); }
+      else fb("bad","B 还没落准：B 到 A、E 的距离应是两条已知边长（可交换，镜像都可以）。量一量再调整。");
+      return; }
+    if(!c.C){ const t=[-c.B[0],-c.B[1]];
+      if(dist([x,y],t)<0.65){ c.C=t.slice(); simRevoke("exitB");
+        fb("good","已吸附为 C（吸附依据：与 B 关于中点 D 对称）。再连关键线段。"); }
+      else fb("bad","C 还没落准：C 应与 B 关于中点 D 对称。");
+      return; }
+    fb("info","反构点已齐，依次点两个点连关键线段，再提交。"); return; }
+  if(SIM.canvas==="stranger"){ const c=SIM.stranger;
+    if(!SIM.strangerLocked){ fb("bad","先完成判断并锁定，再造图验证。"); return; }
+    if(!c.P){ const y0=Math.sqrt(15.36);
+      const targets=[[4.2,y0],[4.2,-y0]];
+      if(Math.abs(y)<0.35){ fb("bad","P 落在 XO 直线上会共线退化，拒绝。离开直线再落。"); return; }
+      const t=targets.find(t=>dist([x,y],t)<0.85);
+      if(t){ c.P=t.slice(); simRevoke("stranger");
+        fb("good","P 已吸附（吸附依据：XP=10，且关于 O 对称的 R 满足 XR=4，镜像都可以）。再落 Q 并连线。"); }
+      else fb("bad","P 还没落准：要同时满足 XP=10 与对称点 R 的 XR=4。");
+      return; }
+    if(!c.Q){ const R=[-c.P[0],-c.P[1]];
+      const dPR=Math.abs(cross(c.P,R,[x,y]))/dist(c.P,R);
+      if(dPR<0.35||dist([x,y],[0,0])<0.35||dist([x,y],c.P)<0.6||dist([x,y],R)<0.6){
+        fb("bad","Q 离直线 PR 太近（或与 P、R、O 太近），平行四边形接近退化，拒绝，换一个位置。"); return; }
+      c.Q=[x,y]; simRevoke("stranger");
+      fb("good","Q 已落，S 由关于 O 对称得到。再连关键线段。"); return; }
+    fb("info","造图点已齐，依次点两个点连关键线段，再提交。"); return; }
+  if(SIM.canvas==="d7"){ fb("info","拖动点 D 造失败图（D 只能在 BO 直线上）。"); return; } }
+function simSegClick(name){ const kind=SIM.canvas;
+  if(kind!=="exitB"&&kind!=="stranger") return false;
+  const c=SIM[kind];
+  if(!SIM.pendingSeg){ SIM.pendingSeg=name;
+    fb("info","已选 "+name+"，再点另一个点连线（已有线段则删除）。"); return true; }
+  const a=SIM.pendingSeg; SIM.pendingSeg=null;
+  if(a===name){ fb("bad","线段的两个端点不能是同一个点，重新选。"); return true; }
+  const key=[a,name].sort().join("");
+  const canon={AB:"AB",AE:null,AD:"AD",BE:"BE",BC:"BC",AC:"CA",CD:null,BD:null,DE:null,CE:null,
+    PX:"XP",RX:"XR",PR:"PR",PQ:"PQ",QR:"QR",RS:"RS",PS:"SP",OX:"XO",OP:null,OR:null,OQ:null,OS:null,QS:null};
+  const segKey=canon[key]!==undefined?canon[key]:key;
+  if(!segKey||!(segKey in c.segs)){
+    fb("bad","线段 "+a+name+" 不是本图的关键线段，换一对点。"); return true; }
+  c.segs[segKey]=!c.segs[segKey]; simRevoke(kind);
+  fb(c.segs[segKey]?"good":"info",c.segs[segKey]
+    ?"已连关键线段 "+segKey+"。"
+    :"已删除关键线段 "+segKey+"，当前通过已撤销（历史保留），重新连上再提交。");
+  return true; }
 function placeAt(x,y){
+  if(S.test&&SIM.canvas){ simPlaceAt(x,y); return; }
   if((S.cur==="q4"&&testMasked("q4"))||(S.cur==="rt"&&testMasked("rt"))){
     fb("bad","测试模式：正式题面已遮蔽，不能落点预看。"); return; }
   if(S.cur==="q3"){ const q=S.q3,vars=q3Variants(),cands=[];
@@ -1523,52 +1810,167 @@ const ACTIONS={
      S.q4.hintFor=w?w.key:"construct"; }
    logEv(id.startsWith("q2")?"q2":id.startsWith("q4")?"q4":id.startsWith("rt")?"rt":id,
      "取提示第"+(lvl+1)+"级（"+id+"）"); },
- "sim-opt":arg=>{ const i=arg.indexOf(":");
-   SIM.ans[arg.slice(0,i)]=arg.slice(i+1); },
- "sim-place":arg=>{ if(!S.test) return; SIM.placed[arg]=true;
-   fb("info","仿真点已落，提交核对（不计正式）。"); },
- "sim-hint":()=>{ if(!S.test) return; SIM.hintA=true;
-   logEv("q4","仿真出口A 用过提示（只记辅助完成）"); },
+ "sim-strict-toggle":()=>{ if(!S.test) return; SIM.strict=!SIM.strict;
+   if(SIM.strict) SIM.abandoned=false;
+   fb("info",SIM.strict?"严格仿真已开：复用正式门控，明确放弃后才能返回学习。"
+     :"自由调试已开：不复用正式门控（仅调试用，不作验收依据）。"); },
+ "sim-abandon":()=>{ if(!S.test) return; SIM.abandoned=true; SIM.canvas=null;
+   S.cur="q1"; S.notesOpen=false; resetTools();
+   fb("info","已明确放弃本次仿真，返回学习；重新进入出口/复测仿真时严格门控照常。"); },
+ "sim-canvas":arg=>{ if(!S.test) return; SIM.canvas=arg; SIM.pendingSeg=null;
+   fb("info","仿真画布已打开（异参数）：亲手落点、连线。"); },
+ "sim-tool":arg=>{ if(!S.test) return; const i=arg.indexOf(":");
+   const scene=SIM[arg.slice(0,i)].scene; scene.tool=arg.slice(i+1); scene.pending=[];
+   FB={cls:"",txt:""}; },
+ "sim-clear-aux":arg=>{ if(!S.test) return; const scene=SIM[arg].scene;
+   scene.aux=[]; scene.segs=[]; scene.lines=[]; scene.pending=[];
+   simRevoke(arg==="exitA"?"exitA":"rtD1");
+   fb("info","仿真辅助对象已清除，当前通过已撤销（历史保留）。"); },
+ "sim-del-obj":arg=>{ if(!S.test) return; const i=arg.indexOf(":");
+   const kind=arg.slice(0,i),scene=SIM[kind].scene;
+   deletePoint(scene,arg.slice(i+1)); simRevoke(kind==="exitA"?"exitA":"rtD1");
+   fb("info","已删除仿真点及依赖它的对象，当前通过已撤销（历史保留）。"); },
+ "sim-del-seg":arg=>{ if(!S.test) return; const i=arg.indexOf(":");
+   const kind=arg.slice(0,i),scene=SIM[kind].scene;
+   const sg=scene.segs.splice(Number(arg.slice(i+1)),1)[0];
+   simRevoke(kind==="exitA"?"exitA":"rtD1");
+   fb("info","已删除仿真线段 "+(sg?sg[0]+sg[1]:"")+"，当前通过已撤销（历史保留）。"); },
+ "sim-del-line":arg=>{ if(!S.test) return; const i=arg.indexOf(":");
+   const kind=arg.slice(0,i),scene=SIM[kind].scene,id=Number(arg.slice(i+1));
+   scene.lines=scene.lines.filter(l=>l.id!==id);
+   scene.aux.filter(o=>o.kind==="inter"&&(o.l1===id||o.l2===id))
+     .map(o=>o.name).forEach(n=>deletePoint(scene,n));
+   simRevoke(kind==="exitA"?"exitA":"rtD1");
+   fb("info","已删除仿真直线及依赖它的交点，当前通过已撤销（历史保留）。"); },
+ "sim-expl":arg=>{ if(!S.test) return; const p=arg.split(":");
+   SIM[p[0]].expl[p[1]]=p[2]; simRevoke(p[0]==="exitA"?"exitA":"rtD1"); },
+ "sim-opt":arg=>{ if(!S.test) return; const i=arg.indexOf(":");
+   const qid=arg.slice(0,i);
+   if(qid==="bPick"&&SIM.exitB.locked){ fb("bad","判断已锁定（只读）：改答须先解锁，解锁会撤销反构证据。"); return; }
+   if(qid==="stPick"&&SIM.strangerLocked){ fb("bad","判断已锁定（只读）：改答须先解锁，解锁会撤销造图证据。"); return; }
+   SIM.ans[qid]=arg.slice(i+1);
+   simRevoke({aStrict:"exitA",bPick:"exitB",d7Concl:"rtD7",stPick:"stranger"}[qid]||qid); },
+ "sim-lock":arg=>{ if(!S.test||arg!=="exitB") return;
+   const err=simCheckNums([["bLow",2.5,"AD 下界"],["bUp",6.5,"AD 上界"]]);
+   if(!SIM.ans.bPick){ fb("bad","仿真出口B：还差可行 AD 尚未选择。"); return; }
+   if(err){ fb("bad","仿真出口B："+err); return; }
+   if(SIM.ans.bPick!=="5"){ fb("bad","仿真出口B：可行 AD 还不对，端点只能退化。"); return; }
+   SIM.exitB.locked=true; SIM.canvas="exitB";
+   logEv("q4","仿真出口B 判断已锁定（异数，不计正式）");
+   fb("good","仿真出口B 判断已锁定（只读）。现在亲手反构。"); },
+ "sim-unlock":arg=>{ if(!S.test) return;
+   if(arg==="exitB"){ SIM.exitB.locked=false; SIM.exitB.B=null; SIM.exitB.D=false;
+     SIM.exitB.C=null; Object.keys(SIM.exitB.segs).forEach(k=>SIM.exitB.segs[k]=false);
+     simRevoke("exitB");
+     fb("info","仿真出口B 已解锁改判断，反构证据与当前通过已撤销（历史保留）。"); }
+   if(arg==="stranger"){ SIM.strangerLocked=false; SIM.stranger.P=null;
+     SIM.stranger.Q=null;
+     Object.keys(SIM.stranger.segs).forEach(k=>SIM.stranger.segs[k]=false);
+     simRevoke("stranger");
+     fb("info","仿真陌生图已解锁改判断，造图证据与当前通过已撤销（历史保留）。"); } },
+ "sim-clear":arg=>{ if(!S.test) return;
+   if(arg==="exitB"){ SIM.exitB.B=null; SIM.exitB.D=false; SIM.exitB.C=null;
+     Object.keys(SIM.exitB.segs).forEach(k=>SIM.exitB.segs[k]=false);
+     simRevoke("exitB"); fb("info","仿真反构已清空，判断保持锁定，重新亲手落点连线。"); }
+   if(arg==="stranger"){ SIM.stranger.P=null; SIM.stranger.Q=null;
+     Object.keys(SIM.stranger.segs).forEach(k=>SIM.stranger.segs[k]=false);
+     simRevoke("stranger"); fb("info","仿真陌生图造图已清空，判断保持锁定，重新亲手落点连线。"); } },
+ "sim-hint":()=>{ if(!S.test) return;
+   if(SIM.strict&&!(SIM.attempts.exitA||[]).length){
+     fb("bad","严格仿真：提示还没解锁，先自己提交一次可判的答案（空交不算）。"); return; }
+   SIM.hintA=true; logEv("q4","仿真出口A 用过提示（只记辅助完成）"); },
  "sim-check":arg=>{ if(!S.test){ fb("bad","异数仿真只在家长测试模式可用。"); return; }
-   const spec={exitA:{nums:[["aLow",5,"2AD 下界"],["aUp",13,"2AD 上界"]],
-       ans:[["aStrict","noncol","严格性理由"]]},
-     exitB:{nums:[["bLow",2.5,"AD 下界"],["bUp",6.5,"AD 上界"]],
-       ans:[["bPick","5","可行 AD"]]},
-     rtD1:{nums:[["d1CE",5,"CE"],["d1AE",13,"AE"],["d1Ang",90,"∠BAC"]],
-       ans:[["d1Route","extend","构造路线"]]},
-     strangerJudge:{nums:[["stLow",3,"XO 下界"],["stUp",7,"XO 上界"]],
-       ans:[["stPick","5","可行 XO"]]}}[arg];
-   if(arg==="exitB"&&!SIM.placed.exitB){
-     fb("bad","仿真出口 B 还没有反构图：先落反构点，再提交。无图拒绝。"); return; }
-   if(arg==="stranger"){ if(!SIM.strangerLocked){
-       fb("bad","先完成判断并锁定，再提交造图。"); return; }
-     if(!SIM.placed.stranger){ fb("bad","判断已锁定，但造图还没落点。"); return; }
-     SIM.done.stranger=true; logEv("rt","仿真陌生图通过（异数，不计正式）");
-     fb("good","仿真陌生图通过（异数，不计正式）：先判断范围、后造图，正式到期日不变。");
-     return; }
+   const label={exitA:"仿真出口A",exitB:"仿真出口B",rtD1:"仿真 D+1",
+     rtD7:"仿真 D+7",stranger:"仿真陌生图",strangerJudge:"仿真陌生图"}[arg]||"仿真";
+   const fail=msg=>{ if(arg!=="strangerJudge") simRevoke(arg);
+     fb("bad",label+"："+msg); };
+   if(arg==="exitA"){
+     const sig=JSON.stringify([SIM.vals.aLow,SIM.vals.aUp,SIM.ans.aStrict,
+       constructSig(SIM.exitA.scene),SIM.exitA.expl]);
+     const nonEmpty=!!(SIM.vals.aLow||SIM.vals.aUp||SIM.ans.aStrict
+       ||SIM.exitA.scene.aux.length||SIM.exitA.scene.segs.length
+       ||Object.keys(SIM.exitA.expl).length);
+     if(nonEmpty&&!SIM.attempts.exitA.includes(sig)) SIM.attempts.exitA.push(sig);
+     if(!SIM.ans.aStrict){ fail("还差严格性理由尚未选择。"); return; }
+     const err=simCheckNums([["aLow",5,"2AD 下界"],["aUp",13,"2AD 上界"]]);
+     if(err){ fail(err); return; }
+     if(SIM.ans.aStrict!=="noncol"){ fail("严格性理由还不对，再想一遍。"); return; }
+     const route=routeOf(SIM.exitA.scene);
+     if(!route){ fail("还没有有效构造：亲手在仿真画布重建构造，未构造图不能通过。"); return; }
+     const slots=explSlots(route),miss=fragMissing(SIM.exitA.expl,slots);
+     if(miss.length){ fail("解释还没拼完，还差："+miss.join("、")+"。"); return; }
+     if(!fragCheck(SIM.exitA.expl,slots)){
+       const w=firstWrongSlot(SIM.exitA.expl,slots);
+       fail("解释里第一个未成立的环节在「"+(w?w.label:"")+"」，只核对这一格。"); return; }
+     simPass("exitA"); logEv("q4","仿真 exitA 通过（异数，不计正式）");
+     fb("good","仿真出口A 通过（异数，不计正式）：构造、解释与范围核对一致，正式存档与到期日未改动。"
+       +(SIM.hintA?"用过提示，只记辅助完成、不记独立完成。":"")); return; }
+   if(arg==="exitB"){ const c=SIM.exitB;
+     if(!c.locked){ fail("先锁定判断，再提交反构。"); return; }
+     /* 最终提交重验整份作品：判断与作图须属于同一份 */
+     const err=simCheckNums([["bLow",2.5,"AD 下界"],["bUp",6.5,"AD 上界"]]);
+     if(err||SIM.ans.bPick!=="5"){ c.locked=false; c.B=null; c.D=false; c.C=null;
+       Object.keys(c.segs).forEach(k=>c.segs[k]=false);
+       fail("判断已被改动，反构证据已撤销：重新判断并锁定后再造图。"); return; }
+     if(!c.B||!c.D||!c.C){ fail("反构还没完成，系统不代画。还差："
+       +[!c.B&&"落点 B",!c.D&&"中点 D",!c.C&&"落点 C"].filter(Boolean).join("、")+"。"); return; }
+     const missSeg=["AB","BE","BC","CA","AD"].filter(k=>!c.segs[k]);
+     if(missSeg.length){ fail("关键线段还没连齐，还差："+missSeg.join("、")
+       +"。依次点两个点连线。"); return; }
+     const A=[-5,0],D=[0,0],ab=dist(A,c.B),ac=dist(A,c.C),ad=dist(A,D);
+     const sides=[ab,ac].sort((a,b)=>a-b);
+     if(Math.abs(sides[0]-4)>1e-6||Math.abs(sides[1]-9)>1e-6||Math.abs(ad-5)>1e-6
+       ||Math.abs(dist(c.B,D)-dist(D,c.C))>1e-6||Math.abs(c.B[1])<1e-6){
+       fail("反构与题设不一致：核对 AB、AC、AD、中点关系与非共线。"); return; }
+     simPass("exitB"); logEv("q4","仿真 exitB 通过（异数，不计正式）");
+     fb("good","仿真出口B 通过（异数，不计正式）：判断与亲手反构核对一致。"); return; }
+   if(arg==="rtD1"){ const route=routeOf(SIM.d1.scene);
+     if(!route){ fail("还没有构造：亲手在仿真画布作图（连 CE 或连 BE 都认可），只填数字不能通过。"); return; }
+     const slots=simD1Slots(route),miss=fragMissing(SIM.d1.expl,slots);
+     if(miss.length){ fail("解释还没拼完，还差："+miss.join("、")+"。"); return; }
+     if(!fragCheck(SIM.d1.expl,slots)){ fail("解释里有选错的环节：核对三边、勾股关系、直角与换回 ∠BAC。"); return; }
+     const newLen=route.side==="C"?5:12;
+     const err=simCheckNums([["d1New",newLen,"你连出的新边长"],
+       ["d1AE",13,"AE"],["d1Ang",90,"∠BAC"]]);
+     if(err){ fail(err); return; }
+     simPass("rtD1"); logEv("rt","仿真 rtD1 通过（异数，不计正式）");
+     fb("good","仿真 D+1 通过（异数，不计正式）：构造、解释与数值核对一致。"); return; }
    if(arg==="rtD7"){ const lam=simParse(SIM.vals.d7Lam);
-     if(lam==null){ fb("bad","还差：λ 尚未填写。"); return; }
-     if(!isFinite(lam)){ fb("bad","λ 格式不对：填整数、小数或分数。"); return; }
-     if(lam<=0){ fb("bad","λ≤0 时 O 不再位于线段 BD 内部，原条件丢了，拒绝。"); return; }
-     if(Math.abs(lam-1)<=1e-9){ fb("bad","λ=1 时 D 在原位置，平行仍在、BO=OD，不是失败图，拒绝。"); return; }
-     if(SIM.ans.d7Concl!=="need"){ fb("bad","结论还不对：失败图说明平行条件怎样？"); return; }
-     SIM.done.rtD7=true; logEv("rt","仿真 D+7 通过（异数，不计正式）");
-     fb("good","仿真 D+7 通过（异数，不计正式）：λ>0 且 λ≠1 时 BO≠OD，平行条件不可少。");
-     return; }
-   if(!spec) return;
-   const miss=spec.ans.filter(a=>!SIM.ans[a[0]]).map(a=>a[2]);
-   if(miss.length){ fb("bad","还差："+miss.join("、")+"尚未选择。"); return; }
-   const numErr=simCheckNums(spec.nums);
-   if(numErr){ fb("bad",numErr); return; }
-   const wrong=spec.ans.find(a=>SIM.ans[a[0]]!==a[1]);
-   if(wrong){ fb("bad",wrong[2]+"还不对，再想一遍。"); return; }
-   if(arg==="strangerJudge"){ SIM.strangerLocked=true;
+     if(!SIM.d7.moved){ fail("还没有亲手拖 D：只填 λ 不能通过，先在画布拖出失败图。"); return; }
+     if(lam==null){ fail("还差：λ 尚未填写。"); return; }
+     if(!isFinite(lam)){ fail("λ 格式不对：填整数、小数或分数。"); return; }
+     const geomLam=SIM.d7.D[0]/5;
+     if(Math.abs(lam-geomLam)>1e-6){ fail("λ 与你拖出的 D 位置不一致，填图上实际的 λ。"); return; }
+     if(lam<=0){ fail("λ≤0 时 O 不再位于线段 BD 内部，原条件丢了，拒绝。"); return; }
+     if(Math.abs(lam-1)<=1e-9){ fail("λ=1 时 D 在原位置，平行仍在、BO=OD，不是失败图，拒绝。"); return; }
+     if(SIM.ans.d7Concl!=="need"){ fail("结论还不对：失败图说明平行条件怎样？"); return; }
+     simPass("rtD7"); logEv("rt","仿真 rtD7 通过（异数，不计正式）");
+     fb("good","仿真 D+7 通过（异数，不计正式）：λ>0 且 λ≠1 时 BO≠OD，平行条件不可少。"); return; }
+   if(arg==="strangerJudge"){
+     if(!SIM.ans.stPick){ fb("bad","仿真陌生图：还差可行 XO 尚未选择。"); return; }
+     const err=simCheckNums([["stLow",3,"XO 下界"],["stUp",7,"XO 上界"]]);
+     if(err){ fb("bad","仿真陌生图："+err); return; }
+     if(SIM.ans.stPick!=="5"){ fb("bad","仿真陌生图：可行 XO 还不对，端点只能退化。"); return; }
+     SIM.strangerLocked=true; SIM.canvas="stranger";
      logEv("rt","仿真陌生图判断已锁定（异数，不计正式）");
-     fb("good","仿真陌生图判断已锁定（异数，不计正式）。现在展开造图。"); return; }
-   SIM.done[arg]=true;
-   logEv(arg.startsWith("rt")?"rt":"q4","仿真 "+arg+" 通过（异数，不计正式）");
-   fb("good","仿真通过（异数，不计正式）：判分口径与正式一致，正式存档与到期日未改动。"
-     +(arg==="exitA"&&SIM.hintA?"用过提示，只记辅助完成、不记独立完成。":"")); },
+     fb("good","仿真陌生图判断已锁定（只读，异数，不计正式）。现在亲手造图。"); return; }
+   if(arg==="stranger"){ const c=SIM.stranger;
+     if(!SIM.strangerLocked){ fail("先完成判断并锁定，再提交造图。"); return; }
+     const err=simCheckNums([["stLow",3,"XO 下界"],["stUp",7,"XO 上界"]]);
+     if(err||SIM.ans.stPick!=="5"){ SIM.strangerLocked=false; c.P=null; c.Q=null;
+       Object.keys(c.segs).forEach(k=>c.segs[k]=false);
+       fail("判断已被改动，造图证据已撤销：重新判断并锁定后再造图。"); return; }
+     if(!c.P||!c.Q){ fail("可行图还没造完：亲手落齐 P、Q。"); return; }
+     const missSeg=["XP","XR","PR","PQ","QR","RS","SP"].filter(k=>!c.segs[k]);
+     if(missSeg.length){ fail("关键线段还没连齐，还差："+missSeg.join("、")
+       +"。依次点两个点连线。"); return; }
+     const X=[-5,0],O=[0,0],R=[-c.P[0],-c.P[1]];
+     if(Math.abs(dist(X,c.P)-10)>1e-6||Math.abs(dist(X,R)-4)>1e-6
+       ||Math.abs(dist(X,O)-5)>1e-6
+       ||Math.abs(cross(c.P,R,c.Q))/dist(c.P,R)<0.35||dist(c.Q,O)<0.35){
+       fail("可行图与题设不一致：核对 XP、XR、XO 与 Q 不在直线 PR 上。"); return; }
+     simPass("stranger"); logEv("rt","仿真 stranger 通过（异数，不计正式）");
+     fb("good","仿真陌生图通过（异数，不计正式）：判断与亲手造图核对一致，正式到期日不变。"); return; } },
  "abandon":()=>{ /* 只清当前阶段草稿，已完成阶段的证据与勾保留 */
    if(S.cur==="q4"&&!S.done.q4){
      if(S.q4.stage===0){ S.q4.scene=makeScene([2.5,4.5],[-5.5,-0.5],[4.5,-1]); S.q4.expl={}; }
@@ -1648,7 +2050,9 @@ const ACTIONS={
    fb("good","成立：AB+AC > 2AD 恒成立，且是严格大于。"
      +"等长关系由构造与依据保证，拖动 A、B、C 仍恒成立。去实验二研究差与边界。"); },
  "q2-check":()=>{ const q=S.q2,route=routeOf(S.main);
-   if(!route){ fb("bad","实验一的构造不在了，先回实验一重建，再写差的限制。"); return; }
+   if(!route){ fb("bad",collinear(S.main)&&hasParallelPair(S.main)
+     ?"此时两条辅助直线重合，交点暂时不能唯一确定，构造没有被删除。把 A 拉离直线 BC 后再提交差的限制。"
+     :"实验一的构造不在了，先回实验一重建，再写差的限制。"); return; }
    const slots=diffSlots(route);
    const vals={d1:q.diff,d2:q.diffReason};
    if(!q.diff||!q.diffReason||!q.absReason){
@@ -1720,8 +2124,8 @@ const ACTIONS={
  "q2-inv-check":()=>{ const q=S.q2,ev=q.copyEvidence||{};
    if(!S.stepsDone["q2:2"]||!ev.base||!ev.low||!ev.up){
      fb("bad","先完成副本三帧，再提交保留界。"); return; }
-   if(!q.invBound||!q.invBasis||!q.reach||!q.framePick||!q.reachNum){
-     fb("bad","还没选完：保留的界、依据、推翻中点区间的帧、可达范围、数值例都要选。"); return; }
+   if(!q.invBound||!q.invBasis||!q.reach||!q.framePick||!q.frameSide||!q.reachNum){
+     fb("bad","还没选完：保留的界、依据、匿名反例帧与被破坏的一边、可达范围、数值例都要选。"); return; }
    const framesOk=[ev.base,ev.low,ev.up].every(f=>{ const A=f.A;
      const ab=dist(A,[0,0]),ac=dist(A,[6,0]),ad=dist(A,[2,0]);
      const tol=1e-9*Math.max(1,ab,ac,ad);
@@ -1731,10 +2135,13 @@ const ACTIONS={
      +"对照你三帧的 AB、AC、AD 读数再选。"); logEv("q2","保留界提交未过：界"); return; }
    if(q.invBasis!=="vec"){ fb("bad","依据还不对：长度不能直接加权相加，"
      +"先想 D 分 BC 的比怎样进入向量式。"); logEv("q2","保留界提交未过：依据"); return; }
-   if(q.framePick!=="low"&&q.framePick!=="up"){
-     fb("bad","推翻中点区间的帧选错了：两界都成立图落在中点区间内，"
-       +"要选你存的失效帧——它的 2AD 已在中点区间之外。");
-     logEv("q2","保留界提交未过：推翻帧"); return; }
+   const picked=q2FrameAnon()[Number(String(q.framePick).replace("anon",""))];
+   if(!picked||picked.key==="base"||q.frameSide!==picked.key){
+     fb("bad",picked&&picked.key!=="base"
+       ?"被破坏的一边指错了：用你选的这一帧本图的 AB、AC、2AD 分别比较下界与上界。"
+       :"推翻中点区间的帧选错了：有一帧落在中点区间内，"
+         +"要选 2AD 已在中点区间之外的那一帧，并指出被破坏的一边。");
+     logEv("q2","保留界提交未过：匿名反例帧"); return; }
    if(q.reach!=="open"){ fb("bad",q.reach==="midrange"
      ?"可达范围还不对：那是 D 为中点时的区间。你存的失效帧已经推翻它；"
        +"D 是三等分点时先由保留界 |2AB−AC| < 3AD < 2AB+AC 换算 2AD。"
@@ -1785,6 +2192,9 @@ const ACTIONS={
        :"出口A 成立：用过一级提示完成，不记独立完成。进入出口B。")); },
  "q4b-clear":()=>{ S.q4.bB=null; S.q4.bD=false; S.q4.bC=null;
    revoke("q4",[1]); fb("info","反构已清空，重新亲手落点。"); },
+ "q4b-unlock":()=>{ S.q4.bLocked=false; S.q4.bB=null; S.q4.bD=false; S.q4.bC=null;
+   revoke("q4",[1]);
+   fb("info","已解锁改判断，反构证据与当前完成已撤销（历史保留）。改完重新锁定再造图。"); },
  "q4b-judge-check":()=>{ const q=S.q4;
    if(!q.bJudge["1"]||!q.bJudge["4"]||!q.bJudge["6"]
      ||!q.bReason["1"]||!q.bReason["4"]||!q.bReason["6"]){
@@ -1874,6 +2284,9 @@ const ACTIONS={
    fb("info",arg==="pr"?"已切换为先定 P、R 再落 X。":"已切换为先定 X、O 再落 P。"); },
  "rt2-clear":()=>{ S.rt.strange.P=null; S.rt.strange.Q=null; S.rt.strange.Xplaced=false;
    revoke("rt",[2]); fb("info","陌生图造图已清空，判断保持锁定，重新亲手落点。"); },
+ "rt2-unlock":()=>{ S.rt.strange.locked=false; S.rt.strange.P=null;
+   S.rt.strange.Q=null; S.rt.strange.Xplaced=false; revoke("rt",[2]);
+   fb("info","已解锁改判断，造图证据与当前完成已撤销（历史保留）。改完重新锁定再造图。"); },
  "rt2-check":()=>{ const st=S.rt.strange;
    if(!st.locked){ fb("bad","先完成判断并锁定，再提交造图。"); return; }
    if(st.tri!=="xpr"||st.diag!=="pr"||Number(st.low)!==2||Number(st.up)!==7
@@ -1897,7 +2310,11 @@ function svgPoint(ev,svg,vw,vh){ const r=svg.getBoundingClientRect();
   const scale=Math.min(r.width/vw,r.height/vh);
   const ox=(r.width-vw*scale)/2,oy=(r.height-vh*scale)/2;
   return [(ev.clientX-r.left-ox)/scale,(ev.clientY-r.top-oy)/scale]; }
-function mathFromSvg(pt){ const tr=transformFor();
+function mathFromSvg(pt){ if(S.test&&SIM.canvas){ const tr=simTransform();
+    const scene=(SIM.canvas==="exitA"||SIM.canvas==="d1")?SIM[SIM.canvas].scene:null;
+    const view=scene?scene.view:{k:1,x:0,y:0};
+    return [(pt[0]-tr.cx-view.x)/(tr.sc*view.k),(tr.cy+view.y-pt[1])/(tr.sc*view.k)]; }
+  const tr=transformFor();
   const scene=(S.cur==="q3"||(S.cur==="q2"&&S.q2.copyOpen)
     ||(S.cur==="q4"&&S.q4.stage===1)||(S.cur==="rt"&&S.rt.stage>=1))?null:curScene();
   const view=scene?scene.view:{k:1,x:0,y:0};
@@ -1907,7 +2324,9 @@ document.addEventListener("pointerdown",ev=>{
   const ptEl=ev.target.closest&&ev.target.closest("[data-point]");
   if(!ptEl) return;
   const custom=(S.cur==="q2"&&S.q2.copyOpen)||(S.cur==="rt"&&S.rt.stage===1);
-  if(custom||curScene().tool==="drag"||S.cur==="q2"){ dragName=ptEl.dataset.point;
+  const simDrag=S.test&&SIM.canvas&&(SIM.canvas==="d7"
+    ||((SIM.canvas==="exitA"||SIM.canvas==="d1")&&SIM[SIM.canvas].scene.tool==="drag"));
+  if(custom||simDrag||curScene().tool==="drag"||S.cur==="q2"){ dragName=ptEl.dataset.point;
     try{ ptEl.setPointerCapture(ev.pointerId); }catch(e){} } });
 document.addEventListener("pointermove",ev=>{ if(!dragName) return;
   const svg=document.querySelector("#main svg"); if(!svg) return;
@@ -1916,11 +2335,18 @@ document.addEventListener("pointermove",ev=>{ if(!dragName) return;
 document.addEventListener("pointerup",()=>{ dragName=null; });
 document.addEventListener("click",ev=>{
   const nav=ev.target.closest&&ev.target.closest("[data-nav]");
-  if(nav&&!nav.disabled){ if(exitLocked()&&nav.dataset.nav!==S.cur){
+  if(nav&&!nav.disabled){
+    if(S.test&&SIM.strict&&!SIM.abandoned&&(S.cur==="q4"||S.cur==="rt")
+      &&nav.dataset.nav!==S.cur){
+      fb("bad","严格仿真：导航已锁定。完成本页，或点「放弃本次仿真，返回学习」明确放弃后才能离开。");
+      render(); return; }
+    if(exitLocked()&&nav.dataset.nav!==S.cur){
       fb("bad","导航已锁定："+(S.cur==="rt"?"延迟复测":"出口")
         +"进行中不能切换实验。完成本页，或点面板顶部「放弃本次"
         +(S.cur==="rt"?"复测":"挑战")+"，返回学习」离开。"); render(); return; }
-    S.cur=nav.dataset.nav; resetTools(); FB={cls:"",txt:""}; render(); return; }
+    S.cur=nav.dataset.nav; resetTools(); FB={cls:"",txt:""};
+    if(S.test&&(S.cur==="q4"||S.cur==="rt")) SIM.abandoned=false;
+    render(); return; }
   const chipEl=ev.target.closest&&ev.target.closest("[data-chip]");
   if(chipEl){ const i=chipEl.dataset.chip.lastIndexOf(":");
     const path=chipEl.dataset.chip.slice(0,i),val=chipEl.dataset.chip.slice(i+1);
@@ -1934,6 +2360,13 @@ document.addEventListener("click",ev=>{
     recordAttempt(act.dataset.act,preSig,FB.txt,preEmpty,preKeys,preRel);
     render(); return; }
   const ptEl=ev.target.closest&&ev.target.closest("[data-point]");
+  if(ptEl&&S.test&&SIM.canvas){
+    if(simSegClick(ptEl.dataset.point)){ render(); return; }
+    if(SIM.canvas==="exitA"||SIM.canvas==="d1"){
+      const scene=SIM[SIM.canvas].scene;
+      if(scene.tool!=="drag"){ toolClickPoint(scene,ptEl.dataset.point);
+        simRevoke(SIM.canvas==="exitA"?"exitA":"rtD1"); render(); return; } }
+    render(); return; }
   if(ptEl&&!(S.cur==="q2"&&S.q2.copyOpen)&&!(S.cur==="rt"&&S.rt.stage===1)
     &&curScene().tool!=="drag"){
     toolClickPoint(curScene(),ptEl.dataset.point); render(); return; }
@@ -1945,7 +2378,21 @@ document.addEventListener("click",ev=>{
     const m=mathFromSvg(sp); placeAt(m[0],m[1]); render(); } });
 document.addEventListener("input",ev=>{
   const sm=ev.target.closest&&ev.target.closest("[data-sim]");
-  if(sm){ SIM.vals[sm.dataset.sim]=sm.value; return; }
+  if(sm){ const id=sm.dataset.sim;
+    if((id==="bLow"||id==="bUp")&&SIM.exitB.locked){ sm.value=SIM.vals[id]||"";
+      fb("bad","判断已锁定（只读）：改答须先解锁，解锁会撤销反构证据。"); render(); return; }
+    if((id==="stLow"||id==="stUp")&&SIM.strangerLocked){ sm.value=SIM.vals[id]||"";
+      fb("bad","判断已锁定（只读）：改答须先解锁，解锁会撤销造图证据。"); render(); return; }
+    SIM.vals[id]=sm.value;
+    simRevoke({aLow:"exitA",aUp:"exitA",bLow:"exitB",bUp:"exitB",
+      d1New:"rtD1",d1AE:"rtD1",d1Ang:"rtD1",d7Lam:"rtD7",
+      stLow:"stranger",stUp:"stranger"}[id]||id);
+    /* 改答立即撤当前成功标记（历史分开），重渲染并恢复焦点 */
+    const pos=sm.selectionStart; render();
+    const el=document.querySelector('[data-sim="'+id+'"]');
+    if(el){ el.focus({preventScroll:true});
+      try{ el.setSelectionRange(pos,pos); }catch(e){} }
+    return; }
   const b=ev.target.closest&&ev.target.closest("[data-bind]");
   if(b){ setPath(b.dataset.bind,b.value); save(); } });
 /* 家长入口：长按标题 2 秒临时显示测试模式按钮 */
@@ -1960,7 +2407,7 @@ if(!parentEntry&&!S.test){ const ci=EXPS.findIndex(e=>e.id===S.cur);
   if(ci>0&&!unlocked(ci)){ const first=EXPS.findIndex((e,i)=>unlocked(i)&&!currentComplete(e.id));
     S.cur=EXPS[first>=0?first:0].id; } }
 window.__geo01={state:()=>S,render,notesHTML,routeOf,scenePoints,svgPoint,movePoint,placeAt,
-  copyJudgeAt,BUILD,hintGate,relevantSig,q3Variants,q3Variant,q3TargetOpts,segNameEq,sim:()=>SIM,testMasked,judgeableNote,d7Lambda,strangeBounds,
+  copyJudgeAt,BUILD,hintGate,relevantSig,q3Variants,q3Variant,q3TargetOpts,segNameEq,sim:()=>SIM,simPlaceAt,simSegClick,hasParallelPair,q2FrameAnon,testMasked,judgeableNote,d7Lambda,strangeBounds,
   setCur:id=>{S.cur=id;render();},SANDBOX,KEY,LOGKEY,USEDKEY,testUsedCount,COPY_START};
 render();
 </script>

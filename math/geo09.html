@@ -88,7 +88,7 @@
 <body>
 <div class="topbar">
   <span class="crumb" id="crumb" title="几何探究">几何探究 · <b>距离一样远，为什么有时找不到最近点？</b></span>
-  <span class="sub" id="buildTag">构建 geo09-20261229-r3</span><span class="spacer"></span>
+  <span class="sub" id="buildTag">构建 geo09-20261230-r4</span><span class="spacer"></span>
   <button class="btn small hidden" data-act="toggle-test" id="testBtn">测试模式</button>
   <button class="btn small" data-act="toggle-notes" id="notesBtn">实验手记</button>
   <button class="btn small" data-act="export" id="exportBtn">导出记录</button>
@@ -169,7 +169,7 @@ function setJudge(list,target){ if(!Array.isArray(list)||list.length!==target.le
   return list.slice().sort().join(",")===target.slice().sort().join(","); }
 function s6Judge(g1,d1,g2,d2){
   const T=[{pts:["B","C","D","E"],dia:["B","C"]},{pts:["A","E","H","D"],dia:["A","H"]}];
-  const grp=(g,d)=>T.map(t=>({ptsOk:setJudge(g,t.pts),diaOk:setJudge(d,t.dia),
+  const grp=(g,d)=>T.map(t=>({ptsOk:setJudge(g,t.pts),
     diaIn:!!d&&d.length===2&&d.every(x=>(g||[]).includes(x)),
     ok:setJudge(g,t.pts)&&setJudge(d,t.dia)}));
   const a=grp(g1,d1), b=grp(g2,d2);
@@ -182,24 +182,53 @@ const SOURCE_SCENES={diag:{label:"斜向 Q（方向角 60°）",Q:null},
   vert:{label:"竖直 Q = (0,5)",Q:[0,5]},horiz:{label:"水平 Q = (5,0)",Q:[5,0]}};
 function sourceQ(scene){ return scene==="diag"?locusPoint(60,5):SOURCE_SCENES[scene].Q; }
 function sourceQA(scene){ return V.dist(A_PT,sourceQ(scene)); }
-function sourceJudge(attempts,sel){
+/* 同距来源判定（r4）：存在性只认精确见证一帧，不要求额外失败样本；
+   不存在不能靠失败次数证明，须指出两圆另一交点（被删点）或相切关系。
+   近似同距（near）只是探索痕迹，不作相等见证。 */
+const SOURCE_WANT={diag:{concl:"kept",reason:"legal",inter:"legal"},
+  vert:{concl:"lost",reason:"deleted",inter:"B"},
+  horiz:{concl:"lost",reason:"tangent",inter:"tangentA"}};
+function sourceJudge(attempts,sel,drawn){
   sel=sel||{}; const out={ok:true,per:{}};
-  const want={diag:{concl:"kept",reason:"legal"},vert:{concl:"lost",reason:"deleted"},
-    horiz:{concl:"lost",reason:"tangent"}};
-  Object.keys(want).forEach(sc=>{
+  Object.keys(SOURCE_WANT).forEach(sc=>{
+    const want=SOURCE_WANT[sc];
     const list=(attempts||[]).filter(a=>a.scene===sc&&a.ang%180!==0);
-    const distinct=[]; list.forEach(a=>{ if(!distinct.some(x=>Math.abs(x-a.ang)<10)) distinct.push(a.ang); });
     const qa=sourceQA(sc);
     const exact=list.some(a=>Math.abs(a.pq-qa)<=1e-6);
     const near=list.some(a=>Math.abs(a.pq-qa)<0.3);
-    const far=list.some(a=>Math.abs(a.pq-qa)>0.5);
-    const searchOk=distinct.length>=2&&far&&(sc==="diag"?exact:near&&!exact);
-    const conclOk=sel["concl_"+sc]===want[sc].concl;
-    const reasonOk=sel["reason_"+sc]===want[sc].reason;
-    out.per[sc]={searchOk:searchOk,exact:exact,near:near,conclOk:conclOk,reasonOk:reasonOk,
-      ok:searchOk&&conclOk&&reasonOk};
+    const interSel=sel["inter_"+sc]||null;
+    const interOk=interSel===want.inter;
+    const drawnOk=drawn?!!drawn[sc]:true;
+    /* diag 精确见证本身即指认另一交点，不再额外要求指认选择；
+       vert/horiz 须在画出测距圆后指认另一交点/相切，尝试次数不计证据 */
+    const evidenceOk=drawnOk&&(sc==="diag"?exact:interOk);
+    const conclOk=sel["concl_"+sc]===want.concl;
+    const reasonOk=sel["reason_"+sc]===want.reason;
+    out.per[sc]={searchOk:evidenceOk,evidenceOk:evidenceOk,exact:exact,near:near,
+      interSel:interSel,interOk:interOk,drawnOk:drawnOk,n:list.length,
+      conclOk:conclOk,reasonOk:reasonOk,
+      ok:evidenceOk&&conclOk&&reasonOk};
     if(!out.per[sc].ok) out.ok=false; });
   return out; }
+/* 家长同构异图仿真（测试模式，不计正式）：图一去点后仍有第二来源，
+   图二去点后无第二来源；测距圆由作答者自己选圆心与半径线段，不预画交点 */
+const SIM_SCENES={simKeep:{label:"仿真图一",qAng:120,concl:"kept",inter:"legal"},
+  simLost:{label:"仿真图二",qAng:180,concl:"lost",inter:"tangentA"}};
+function simQ(fig){ return locusPoint(SIM_SCENES[fig].qAng,5); }
+function simQA(fig){ return V.dist(A_PT,simQ(fig)); }
+function simCircleOk(sel,fig){ sel=sel||{};
+  return sel["center_"+fig]==="Q"&&sel["radiusSeg_"+fig]==="QA"; }
+function simJudge(fig,attempts,sel,drawn){
+  sel=sel||{}; const want=SIM_SCENES[fig], qa=simQA(fig);
+  const list=(attempts||[]).filter(a=>a.fig===fig&&a.ang%180!==0);
+  const exact=list.some(a=>Math.abs(a.pq-qa)<=1e-6);
+  const interSel=sel["inter_"+fig]||null;
+  const circleOk=simCircleOk(sel,fig)&&!!(drawn&&drawn[fig]);
+  const evidenceOk=circleOk&&(fig==="simKeep"?exact:interSel===want.inter);
+  const conclOk=sel["concl_"+fig]===want.concl;
+  return {exact:exact,interSel:interSel,circleOk:circleOk,
+    evidenceOk:evidenceOk,conclOk:conclOk,n:list.length,
+    ok:evidenceOk&&conclOk}; }
 function circleJudge(center,radius){
   return center==="O"&&typeof radius==="number"&&isFinite(radius)&&Math.abs(radius-3)<=1e-9; }
 function excludedJudge(set){ if(!Array.isArray(set)) return false;
@@ -211,12 +240,15 @@ function endpointJudge(low,high,lowType,highType,target){
     highOk:ph.ok&&Math.abs(ph.value-target.high)<=1e-9,
     typeOk:lowType===(target.lowClosed?"closed":"open")&&
            highType===(target.highClosed?"closed":"open")}; }
-function traceJudge(frames){ const up=(frames||[]).filter(f=>f&&f.P&&f.P[1]>0.5),
-    down=(frames||[]).filter(f=>f&&f.P&&f.P[1]<-0.5);
-  const distinct=list=>{ const seen=[];
-    list.forEach(f=>{ if(!seen.some(p=>V.dist(p,f.P)<0.8)) seen.push(f.P); });
+function traceJudge(frames){ const list=(frames||[]).filter(f=>f&&f.P);
+  const up=list.filter(f=>f.P[1]>0.5), down=list.filter(f=>f.P[1]<-0.5);
+  const distinct=l=>{ const seen=[];
+    l.forEach(f=>{ if(!seen.some(p=>V.dist(p,f.P)<0.8)) seen.push(f.P); });
     return seen.length; };
-  return {up:distinct(up),down:distinct(down),
+  /* 靠近 A、B 退化点（离 AB 很近）的留痕只算探索痕迹，不计上下名额：
+     它几乎与被删点重合，看不出轨迹形状 */
+  return {up:distinct(up),down:distinct(down),total:list.length,
+    nearDegenerate:list.filter(f=>Math.abs(f.P[1])<=0.5).length,
     ok:distinct(up)>=2&&distinct(down)>=2}; }
 function frameCats(frames){ const pqs=(frames||[]).map(f=>f.pq), h=Math.sqrt(34);
   return {nearLow:pqs.some(x=>x<2.7),nearHigh:pqs.some(x=>x>7.3),
@@ -324,7 +356,7 @@ function hintGate(attemptsSinceHint,level,maxLevel){
   return {ok:true,level:level+1}; }
 /*CORE-END*/
 
-const BUILD="geo09-20261229-r3";
+const BUILD="geo09-20261230-r4";
 const SANDBOX=/[?&]archive=sandbox(&|$)/.test(location.search);
 const KEY=SANDBOX?"geo09-v1-sandbox":"geo09-v1";
 const LOGKEY=SANDBOX?"geo09-test-log-v1-sandbox":"geo09-test-log-v1";
@@ -354,12 +386,13 @@ function fresh(){ return {cur:"s1",test:false,notesOpen:false,done:{},historyDon
   exitA:{sel:{},radius:"",drawn:false,excluded:[],ang:60,frames:[],ans:{}},
   exitB:{ang:60,frames:[],sel:{},low:"",high:"",ans:{}},
   rt:{view:"d1",ang:60,d1Frames:[],d1Val:"",d1Done:false,
-      d7Frames:[],d7Low:"",d7High:"",sel:{},ans:{}}}; }
+      d7Frames:[],d7Low:"",d7High:"",sel:{},ans:{}},
+  sim:{fig:"simKeep",ang:90,sel:{},attempts:[],drawn:{},done:{}}}; }
 let S=fresh(), snapshot=null, feedback=null,
   parentRevealed=/[?&]parent=1(&|$)/.test(location.search);
 try{ const raw=localStorage.getItem(KEY);
   if(raw){ const p=JSON.parse(raw); if(p&&p.s1){ const f=fresh(); S=Object.assign(f,p);
-    ["s1","s2","s3","s4","s5","s6","exitA","exitB","rt"].forEach(k=>{
+    ["s1","s2","s3","s4","s5","s6","exitA","exitB","rt","sim"].forEach(k=>{
       S[k]=Object.assign(fresh()[k],p[k]||{}); });
     S.done=p.done||{}; S.hints=p.hints||{}; S.historyDone=p.historyDone||{}; } } }catch(e){}
 function dropDone(id){ if(S.done[id]){ S.historyDone=S.historyDone||{};
@@ -392,7 +425,7 @@ function evidenceOk(id){
       rot.some(f=>f.onLine)&&rot.some(f=>!f.onLine)&&
       ansOk("s4","s4attain")&&ansOk("s4","s4invariant")&&ansOk("s4","s4op")); }
   if(id==="s5") return sampleJudge(S.s5.samples).ok&&
-    sourceJudge(S.s5.srcAttempts,S.s5.sel).ok&&
+    sourceJudge(S.s5.srcAttempts,S.s5.sel,S.s5.srcDrawn).ok&&
     ansOk("s5","s5range")&&ansOk("s5","s5min")&&ansOk("s5","s5func");
   if(id==="s6") return s6Judge(S.s6.group1,S.s6.dia1,S.s6.group2,S.s6.dia2).ok&&
     S.s6.drawn&&ansOk("s6","s6angle");
@@ -452,11 +485,35 @@ const HINTS={
   exitB:["上端是 P 靠近谁时逼近的？那个点合法吗？"],
   rt:["先摆两个不同的 P 再判断；取等点与 O、Q 的位置关系自己摆出来。"]
 };
+function sourceGap(sc){
+  const per=sourceJudge(S.s5.srcAttempts,S.s5.sel,S.s5.srcDrawn).per[sc];
+  if(per.ok) return null;
+  const label=SOURCE_SCENES[sc].label;
+  if(!S.s5.sel["pred_"+sc]) return label+"：先预测除 A 外还有没有合法同距点";
+  if(!S.s5.srcDrawn[sc]) return label+"：画出测距圆，观察它与轨迹圆除 A 外的交点";
+  if(sc==="diag"&&!per.exact) return label+"：还差精确见证——把 P 拖到 PQ 与 QA 精确相等处存一帧；近似相等不能证明存在，失败样本也不能证明不存在";
+  if(sc!=="diag"&&!per.interSel) return label+"：还差观察指认——测距圆与轨迹圆除 A 外，另一交点在哪里，还是只在 A 相切？在下方指出；存多少次失败样本都不能证明不存在";
+  if(sc!=="diag"&&!per.interOk) return label+"：指认与图不一致——再看两圆除 A 外的交点是被删去的点、合法点，还是只在 A 相切，改指认";
+  if(!per.conclOk||!per.reasonOk) return label+"：观察证据已齐，还差结论与原因和观察一致（删去 A、B 后这个距离还在不在、为什么）";
+  return label+"：同距寻找未完成"; }
+function simGap(fig){
+  const j=simJudge(fig,S.sim.attempts,S.sim.sel,S.sim.drawn);
+  if(j.ok) return null;
+  const label=SIM_SCENES[fig].label;
+  if(!S.sim.sel["pred_"+fig]) return label+"：先预测除 A 外还有没有合法同距点";
+  if(!S.sim.drawn[fig]) return label+"：自己选测距圆的圆心与半径线段，再画出";
+  if(!j.circleOk) return label+"：你选的圆还不是测距圆——同距点 P 满足 PQ = QA，圆心应是哪个点、半径应是哪条线段？改选再画";
+  if(fig==="simKeep"&&!j.exact) return label+"：还差精确见证——把 P 拖到 PQ 与 QA 精确相等处存一帧";
+  if(fig!=="simKeep"&&!j.interSel) return label+"：还差观察指认——测距圆与轨迹圆除 A 外，另一交点在哪里，还是只在 A 相切？在下方指出";
+  if(fig!=="simKeep"&&j.interSel!==SIM_SCENES[fig].inter) return label+"：指认与图不一致——再看两圆除 A 外的交点关系，改指认";
+  if(!j.conclOk) return label+"：观察证据已齐，还差结论和观察一致（删去 A、B 后这个距离还在不在）";
+  return label+"：未完成"; }
 function missing(id){
   const m=[];
   if(id==="s1"){ if(!S.s1.guess)m.push("先锁定首猜");
     const t=traceJudge(S.s1.frames);
-    if(!t.ok)m.push("上下两侧各留至少两帧不同的 P（已上 "+t.up+"、下 "+t.down+"）");
+    if(!t.ok)m.push("上下两侧各留至少两帧有效样本（有效已上 "+t.up+"、下 "+t.down+
+      "；探索痕迹 "+t.total+" 处、其中靠近退化点 "+t.nearDegenerate+" 处不计名额）");
     else if(!(circleJudge(S.s1.sel.center,parseNum(S.s1.radius).value)&&S.s1.drawn))
       m.push("提出你的轨迹猜想并画出");
     else if(!excludedJudge(S.s1.excluded))m.push("标出不可取点");
@@ -478,9 +535,8 @@ function missing(id){
     if(!S.done.s4)m.push("填范围并提交判断"); }
   if(id==="s5"){ const s=sampleJudge(S.s5.samples);
     if(!s.ok)m.push("逐点采样至少 5 个不同位置（含两端附近与中间，已采 "+s.n+" 个）");
-    const sj=sourceJudge(S.s5.srcAttempts,S.s5.sel);
-    ["diag","vert","horiz"].forEach(sc=>{ if(!sj.per[sc].ok)
-      m.push(SOURCE_SCENES[sc].label+"同距寻找与结论"); });
+    ["diag","vert","horiz"].forEach(sc=>{ const g=sourceGap(sc);
+      if(g) m.push(g); });
     if(!S.done.s5)m.push("提交开闭判断"); }
   if(id==="s6"&&!S.done.s6){ const st=s6Step();
     m.push(st?("自己选点："+st.label+"（已选 "+(S.s6[st.key]||[]).length+" / "+st.need+"）")
@@ -564,6 +620,11 @@ function guessHtml(stage,labels){
      stage+'">锁定首猜，再开始探索</button></div>';
   return h; }
 function progressHtml(id){
+  const st0=STAGES.find(s=>s.id===id);
+  if(S.test&&st0&&st0.exit) return '<div class="progress"><b>'+st0.name+
+    "</b>　测试模式同构异图仿真，正式题面已遮蔽，不计正式证据。"+
+    "<br>仿真图一："+(S.sim.done.simKeep?"✓ 已完成":"…"+(simGap("simKeep")||"证据已齐，提交判定"))+
+    "<br>仿真图二："+(S.sim.done.simLost?"✓ 已完成":"…"+(simGap("simLost")||"证据已齐，提交判定"))+"</div>";
   const st=STAGES.find(s=>s.id===id),
     req=STAGES.filter(s=>!s.optional), doneN=req.filter(s=>S.done[s.id]).length;
   const miss=missing(id);
@@ -575,11 +636,18 @@ function progressHtml(id){
     "本阶段步骤："+st.steps.join(" → ")+"<br>"+
     (miss.length?("还差："+miss.join("；")):"本阶段证据已齐。")+
     (S.assisted[id]?"<br>本阶段用过提示，已标记求助。":"")+"</div>"; }
+function hintText(id,i){
+  if(id==="s5"&&S.s5.view==="source"){
+    if(i===0){ const g=sourceGap(S.s5.srcScene);
+      return "当前场景缺口："+(g||"本场景证据已齐，换一个未完成场景继续")+"。"; }
+    if(i===1) return "存在性靠一个精确见证；不存在要看两圆另一交点是否被删、或是否只在被删点相切，失败次数不是证明。";
+    return "删掉一个点，只有该距离的全部来源都被删光时它才消失。"; }
+  return HINTS[id][i]; }
 function hintHtml(id){
   const lv=S.hints[id]||0, max=HINTS[id].length;
   let h='<div class="inrow"><button class="btn" data-act="hint" data-stage="'+id+
     '">提示（已看 '+lv+" / "+max+"）</button></div>";
-  for(let i=0;i<lv;i++) h+='<div class="feedback info show">提示 '+(i+1)+"："+HINTS[id][i]+"</div>";
+  for(let i=0;i<lv;i++) h+='<div class="feedback info show">提示 '+(i+1)+"："+hintText(id,i)+"</div>";
   return h; }
 function numInput(id,val,label){
   return '<div class="inrow"><span>'+label+'</span><input class="slot-num" id="'+id+
@@ -712,12 +780,28 @@ function altSvg(){
     s+='<circle cx="'+a[nm][0]+'" cy="'+(-a[nm][1])+'" r="0.45" '+
       'style="fill:transparent" data-act="s6-point" data-val="'+nm+'"/>'; });
   return s; }
+function simSvg(){
+  const fig=S.sim.fig,Q=simQ(fig),P=locusPoint(S.sim.ang,3);
+  let s=baseSvg({circle:true,hollowAB:true,Q:Q,P:P,pIllegal:S.sim.ang%180===0});
+  if(S.sim.drawn[fig]){
+    const centers={A:A_PT,B:B_PT,O:O_PT,Q:Q};
+    const segLen={QA:simQA(fig),QB:V.dist(B_PT,Q),QO:5,OP:3,AB:6};
+    const c=centers[S.sim.sel["center_"+fig]],
+      r=segLen[S.sim.sel["radiusSeg_"+fig]];
+    if(c&&r) s+=circleEl(c,r,"stroke:var(--target);stroke-width:0.06",true); }
+  s+='<text x="-6.4" y="-4.35" font-size="0.42" style="fill:var(--muted)">同构异图仿真（正式题面已遮蔽，交点不预标）</text>';
+  return s; }
+function simReadoutHtml(){
+  const fig=S.sim.fig,Q=simQ(fig),pq=pqOf(S.sim.ang,Q,3),qa=simQA(fig);
+  return '<div class="readout" id="readout">'+SIM_SCENES[fig].label+
+    "：当前 P 方向角 "+S.sim.ang+"°，PQ = "+pq.toFixed(2)+"，QA = "+qa.toFixed(2)+
+    "，PQ − QA = "+(pq-qa).toFixed(2)+"。"+
+    (S.sim.ang%180===0?"P 落在 A 或 B 上不合法，不能存为来源。":"")+"</div>"; }
 function svgHtml(id){
   const stg=STAGES.find(s=>s.id===id), vb=vbFor(id);
   const open='<svg id="cv" viewBox="'+vb.join(" ")+
     '" preserveAspectRatio="xMidYMid meet" role="img" aria-label="几何图形">';
-  if(S.test&&stg&&stg.exit) return open+
-    '<text x="-6" y="-3" font-size="0.55" style="fill:var(--muted)">测试模式：正式出口 / 延迟题面已遮蔽</text></svg>';
+  if(S.test&&stg&&stg.exit) return open+simSvg()+"</svg>";
   let s=open;
   if(id==="s1"){ const P=S.s1.guess?pFromPhi(S.s1.phi):null;
     const rad=parseNum(S.s1.radius);
@@ -761,6 +845,8 @@ function svgHtml(id){
     else s+='<text x="-6" y="-3" font-size="0.55" style="fill:var(--muted)">复测图形到期后显示</text>'; }
   return s+"</svg>"; }
 function readoutHtml(id){
+  const stg0=STAGES.find(s=>s.id===id);
+  if(S.test&&stg0&&stg0.exit) return simReadoutHtml();
   let h="";
   if(id==="s1"){ if(!S.s1.guess) h="先锁定首猜，再开始留痕。";
     else { const P=pFromPhi(S.s1.phi), pts={A:A_PT,B:B_PT,O:O_PT,Q:[5,0],P:P};
@@ -816,6 +902,52 @@ function readoutHtml(id){
 function rangeInputs(stage,lowId,highId){
   return numInput(lowId,S[stage].low,"下界 =")+typeChips(stage,"lowType","下界开闭")+
     numInput(highId,S[stage].high,"上界 =")+typeChips(stage,"highType","上界开闭"); }
+function simPanelHtml(){
+  const fig=S.sim.fig, j=simJudge(fig,S.sim.attempts,S.sim.sel,S.sim.drawn);
+  let h='<div class="task"><p><b>家长同构异图仿真。</b>正式出口与延迟复测的题面已遮蔽，'+
+    "不能预看、不能练题，也不计正式成绩；下面两张新图只验判分与流程，"+
+    "测试作答只记入测试日志，与正式档隔离，退出后恢复正式记录。</p>"+
+    "<p>每张图：P 在轨迹圆上（A、B 空心不可取），目标距离是 QA。"+
+    "先预测除 A 外还有没有合法 P 使 PQ = QA，再自己选测距圆"+
+    "（圆心与半径线段都由你选），画出后找精确见证或指出两圆关系，"+
+    "最后判断删去 A、B 后 QA 还在不在。交点不预标。</p></div>";
+  h+='<div class="inrow">';
+  ["simKeep","simLost"].forEach(k=>{
+    h+='<button class="btn'+(fig===k?" sel":"")+'" data-act="sim-fig" data-val="'+k+'">'+
+      SIM_SCENES[k].label+(S.sim.done[k]?" ✓":"")+"</button>"; });
+  h+="</div>";
+  h+=chipGroup("sim","pred_"+fig,"先预测（画测距圆后不能改）：除 A 外，还有合法 P 使 PQ = QA 吗？",
+    [["yes","还有"],["no","没有"]]);
+  h+=chipGroup("sim","center_"+fig,"自己选测距圆的圆心",
+    [["A","A"],["B","B"],["O","O"],["Q","Q"]]);
+  h+=chipGroup("sim","radiusSeg_"+fig,"自己选测距圆的半径线段",
+    [["QA","QA"],["QB","QB"],["QO","QO"],["OP","OP"],["AB","AB"]]);
+  h+='<div class="inrow"><button class="btn" data-act="sim-draw">画出我选的圆</button>'+
+     "<span>"+(S.sim.drawn[fig]?(j.circleOk?"测距圆已画（交点不预标，自己找）":
+       "已画出你选的圆，它还不是测距圆"):"尚未画圆")+"</span></div>";
+  h+=slider("sim.ang",0,355,5,S.sim.ang,"P 的方向角（整圆，A、B 不可取；也可拖 P）");
+  h+=simReadoutHtml();
+  const atts=S.sim.attempts.filter(a=>a.fig===fig);
+  h+='<div class="inrow"><button class="btn" data-act="sim-attempt">保存当前 P 为一次同距尝试</button>'+
+     "<span>本图已存 "+atts.length+" 次尝试"+(j.exact?"，已找到精确同距的合法 P":"")+"</span></div>";
+  if(atts.length){ h+='<div class="inrow"><span>尝试记录（点 × 删除）：</span>';
+    S.sim.attempts.forEach((a,i)=>{ if(a.fig!==fig) return;
+      const tag=Math.abs(a.pq-simQA(fig))<=1e-6?"精确见证":
+        (Math.abs(a.pq-simQA(fig))<0.3?"近似（非相等）":"探索样本");
+      h+='<button class="chip" data-act="sim-attempt-del" data-i="'+i+'">'+a.ang+
+        "° PQ="+a.pq.toFixed(2)+" "+tag+" ×</button>"; });
+    h+="</div>"; }
+  if(S.sim.drawn[fig]&&j.circleOk&&!j.exact)
+    h+=chipGroup("sim","inter_"+fig,"观察指认：测距圆与轨迹圆除 A 外，另一交点在哪里？",
+      [["legal","另一交点是合法点（不是 A、B）"],["B","另一交点是 B"],
+       ["tangentA","没有另一交点，两圆只在 A 相切"],["O","另一交点是 O"]]);
+  h+=chipGroup("sim","concl_"+fig,"判断：删去 A、B 后，距离 QA 还取得到吗？",
+    [["kept","还取得到"],["lost","取不到，这个值消失"]]);
+  const gap=simGap(fig);
+  h+='<div class="readout">'+(S.sim.done[fig]?"本图仿真已完成 ✓":
+    (gap||"证据已齐，提交判定。"))+"</div>";
+  h+='<div class="inrow"><button class="btn primary" data-act="sim-submit">提交仿真判定</button></div>';
+  return h; }
 function panelHtml(id){
   let h=exitLocked()?('<div class="task"><p><b>导航已锁定：</b>'+(id==="rt"?"延迟复测":"出口")+
     '进行中不能切换实验，手记、导出与重置也锁定。完成本页，或点下面「放弃本次，返回学习」即可离开。</p></div>'+
@@ -823,8 +955,7 @@ function panelHtml(id){
   h+=progressHtml(id);
   const stg=STAGES.find(s=>s.id===id);
   if(S.test&&stg&&stg.exit){
-    h+='<div class="task"><p><b>测试模式：独立命名空间。</b>正式出口与延迟复测的题面已遮蔽，'+
-       '不能预看、不能练题，也不计正式成绩；测试作答只记入测试日志，与正式档隔离，退出后恢复正式记录。</p></div>';
+    h+=simPanelHtml();
     if(feedback) h+='<div class="feedback show '+feedback.kind+'" id="mainFeedback">'+feedback.text+"</div>";
     return h; }
   if(id==="s1"){
@@ -839,7 +970,17 @@ function panelHtml(id){
       h+=readoutHtml(id);
       const t=traceJudge(S.s1.frames);
       h+='<div class="inrow"><button class="btn" data-act="frame-s1">保存当前 P 一帧</button>'+
-         "<span>已留痕：上侧 "+t.up+" 处、下侧 "+t.down+" 处</span></div>";
+         "<span>探索痕迹 "+t.total+" 处（靠近退化点 "+t.nearDegenerate+
+         " 处）；有效样本：上侧 "+t.up+" / 2、下侧 "+t.down+" / 2</span></div>";
+      h+='<div class="readout">靠近 A、B 退化点的留痕（P 几乎与被删点重合、离 AB 很近）'+
+         "只算探索痕迹、不计上下名额，因为它看不出轨迹形状；"+
+         "把 P 转到明显离开 AB 的位置，留下的才是有效样本。</div>";
+      if(S.s1.frames.length){ h+='<div class="inrow"><span>留痕记录（点 × 删除）：</span>';
+        S.s1.frames.forEach((f,i)=>{ const kind=!f.P?"探索痕迹":
+            (f.P[1]>0.5?"有效上侧":(f.P[1]<-0.5?"有效下侧":"探索痕迹（近退化点）"));
+          h+='<button class="chip" data-act="frame-del" data-stage="s1" data-i="'+i+'">'+
+            (f.phi!=null?f.phi+"° ":"")+kind+" ×</button>"; });
+        h+="</div>"; }
       if(t.ok){
         h+="<h3>提出你的轨迹猜想：选圆心、填半径，画出来与留痕对照</h3>";
         h+=chipGroup("s1","center","圆心（自己选）",
@@ -941,7 +1082,7 @@ function panelHtml(id){
           i+'">'+sm.theta+"° PQ="+sm.pq.toFixed(2)+" ×</button>"; });
         h+="</div>"; }
     } else {
-      const sc=S.s5.srcScene, sj2=sourceJudge(S.s5.srcAttempts,S.s5.sel);
+      const sc=S.s5.srcScene, sj2=sourceJudge(S.s5.srcAttempts,S.s5.sel,S.s5.srcDrawn);
       h+='<div class="inrow">';
       ["diag","vert","horiz"].forEach(k=>{
         h+='<button class="btn'+(sc===k?" sel":"")+'" data-act="s5-scene" data-val="'+k+'">'+
@@ -959,19 +1100,28 @@ function panelHtml(id){
          (sj2.per[sc].exact?"，已找到精确同距的合法 P":"")+"</span></div>";
       if(atts.length){ h+='<div class="inrow"><span>尝试记录（点 × 删除）：</span>';
         S.s5.srcAttempts.forEach((a,i)=>{ if(a.scene!==sc) return;
+          const tag=Math.abs(a.pq-sourceQA(sc))<=1e-6?"精确见证":
+            (Math.abs(a.pq-sourceQA(sc))<0.3?"近似（非相等）":"探索样本");
           h+='<button class="chip" data-act="attempt-del" data-i="'+i+'">'+a.ang+
-            "° PQ="+a.pq.toFixed(2)+" ×</button>"; });
+            "° PQ="+a.pq.toFixed(2)+" "+tag+" ×</button>"; });
         h+="</div>"; }
+      if(S.s5.srcDrawn[sc]&&!sj2.per[sc].exact)
+        h+=chipGroup("s5","inter_"+sc,"观察指认：测距圆与轨迹圆除 A 外，另一交点在哪里？",
+          [["legal","另一交点是合法点（不是 A、B）"],["B","另一交点是 B"],
+           ["tangentA","没有另一交点，两圆只在 A 相切"],["O","另一交点是 O"]]);
+      if(sj2.per[sc].exact)
+        h+='<div class="readout">已找到精确同距的合法 P：这一个见证就证明距离还在，'+
+           "不必再存失败样本。只需结论与原因和它一致。</div>";
       h+=chipGroup("s5","concl_"+sc,"判断：删去 A、B 后，距离 QA 还取得到吗？",
         [["kept","还取得到"],["lost","取不到，这个值消失"]]);
       h+=chipGroup("s5","reason_"+sc,"原因（自己判断）",
         [["legal","还有合法的第二个同距来源"],["deleted","同距来源只有被删去的点"],
          ["tangent","测距圆只在被删去的点与轨迹相切"]]);
       h+='<div class="readout">三场景对照：'+["diag","vert","horiz"].map(k=>
-        SOURCE_SCENES[k].label+(sj2.per[k].ok?" ✓ 已完成":" …未完成")).join("；")+"</div>";
+        SOURCE_SCENES[k].label+(sj2.per[k].ok?" ✓ 已完成":" …"+sourceGap(k))).join("<br>")+"</div>";
     }
     const sj=sampleJudge(S.s5.samples);
-    if(sj.ok&&sourceJudge(S.s5.srcAttempts,S.s5.sel).ok){
+    if(sj.ok&&sourceJudge(S.s5.srcAttempts,S.s5.sel,S.s5.srcDrawn).ok){
       h+=qHtml("s5","s5range","值域端点为什么缺失？");
       h+=qHtml("s5","s5min","这个函数有最小值吗？");
       h+=qHtml("s5","s5func","若把定义域补上两端点，值域会怎样？");
@@ -1001,7 +1151,15 @@ function panelHtml(id){
        '<button class="btn" data-act="draw-s6">画出我选的两圆</button></div>';
     if(S.s6.drawn){
       h+=qHtml("s6","s6angle","∠AED 与 ∠ACB 的关系是？");
-      h+='<div class="inrow"><button class="btn primary" data-act="submit-s6">提交判断</button></div>'; } }
+      h+='<div class="inrow"><button class="btn primary" data-act="submit-s6">提交判断</button></div>'; }
+    if(S.done.s6){
+      h+=chipGroup("s6","supplement","选做加深（不阻塞）：∠AED 与 ∠BCD 都与哪个角互补？",
+        [["BED","∠BED"],["AHB","∠AHB"],["EAH","∠EAH"],["ABC","∠ABC"]]);
+      if(S.s6.sel.supplement==="BED")
+        h+='<div class="readout">对：∠AED 与 ∠BED 互补（A、E、B 共线），'+
+           "∠BCD 与 ∠BED 互补（B、C、D、E 共圆对角），所以 ∠AED = ∠BCD = ∠ACB，结论来源补齐。</div>";
+      else if(S.s6.sel.supplement)
+        h+='<div class="readout">再想：一个与 ∠AED 拼成平角，另一个与它在共圆四边形里对角互补，是同一个角。</div>'; } }
   if(id==="exitA"){
     h+='<div class="task"><p>出口 A：留痕已隐去。A、B、O、Q 位置同前，P 满足 ∠APB = 90°。'+
        "独立画出 P 的全轨迹、标出缺点，上下两侧各存一帧 P。</p></div>";
@@ -1065,6 +1223,7 @@ function notesHtml(){
     (S.historyDone&&S.historyDone[st.id]?"◐ 曾通过，当前待核验":"未完成"))+
     ((S.hints[st.id]||0)>0?"（提示 "+S.hints[st.id]+" 级）":"")));
   if(S.rtDue1) lines.push("复测到期：D+1 "+S.rtDue1+"，D+7 "+S.rtDue7);
+  if(S.test) lines.push("家长仿真：图一 "+(S.sim.done.simKeep?"✓":"未完成")+"，图二 "+(S.sim.done.simLost?"✓":"未完成")+"（不计正式）");
   lines.push("测试模式进入次数 testUsed："+testUsedCount());
   lines.push("构建 "+BUILD);
   return lines.join("<br>"); }
@@ -1076,7 +1235,7 @@ function harvest(){ Object.keys(INPUTMAP).forEach(id=>{ const el=document.getEle
   if(el) S[INPUTMAP[id][0]][INPUTMAP[id][1]]=el.value; }); }
 function captionFor(id){
   const stg=STAGES.find(s=>s.id===id);
-  if(S.test&&stg&&stg.exit) return "测试模式：正式题面已遮蔽。";
+  if(S.test&&stg&&stg.exit) return "家长同构异图仿真：正式题面已遮蔽，虚线圆是你自己选的测距圆，交点不预标。";
   if(id==="s1") return "两条互相垂直的直线分别过 A、B，交于 P；紫点是你的留痕。";
   if(id==="s5") return S.s5.view==="source"?
     "同距寻找：虚线圆是你画的测距圆，第二交点不预标；A、B 空心不可取。":
@@ -1129,7 +1288,8 @@ function bindSliders(){
       clearFeedback();
       setPath(sl.dataset.slider,Number(sl.value));
       if(sl.dataset.slider==="s4.qdir") S.s4.rotMoved=true;
-      invalidate(sl.dataset.slider.split(".")[0]);
+      if(sl.dataset.slider.split(".")[0]!=="sim")
+        invalidate(sl.dataset.slider.split(".")[0]);
       save(); renderGraphOnly(); });
     sl.addEventListener("change",()=>{ save(); render(true); }); }); }
 function svgPoint(evt){
@@ -1150,6 +1310,9 @@ function dragTargets(){
     t.push({kind:"ang",stage:"s4",pt:locusPoint(S.s4.ang,3)});
   if(id==="s5"&&S.s5.view==="source")
     t.push({kind:"srcAng",pt:locusPoint(S.s5.srcAng,3)});
+  const stgD=STAGES.find(s=>s.id===id);
+  if(S.test&&stgD&&stgD.exit)
+    t.push({kind:"simAng",pt:locusPoint(S.sim.ang,3)});
   if(id==="s4"&&S.s4.guess&&S.s4.view==="qrot")
     t.push({kind:"qdir",pt:locusPoint(S.s4.qdir,5)});
   if(id==="exitA"&&S.exitA.drawn)
@@ -1182,6 +1345,9 @@ function bindDrag(){
     }else if(t.kind==="srcAng"){
       let deg=Math.atan2(p[1],p[0])*180/Math.PI; if(deg<0)deg+=360;
       S.s5.srcAng=snap5(deg)%360; invalidate("s5");
+    }else if(t.kind==="simAng"){
+      let deg=Math.atan2(p[1],p[0])*180/Math.PI; if(deg<0)deg+=360;
+      S.sim.ang=snap5(deg)%360;
     }else if(t.kind==="qdir"){
       let deg=Math.atan2(p[1],p[0])*180/Math.PI; if(deg<0)deg+=360;
       S.s4.qdir=snap5(deg)%360; S.s4.rotMoved=true; invalidate("s4");
@@ -1325,20 +1491,74 @@ document.addEventListener("click",e=>{
     if(ang%180===0){
       setFb("bad","P 落在 A 或 B 上：这个点被删去、不合法，不能算同距来源。靠近它可以，落在它上面不行。");
       render(true); return; }
-    if(S.s5.srcAttempts.some(a=>a.scene===sc&&Math.abs(a.ang-ang)<10)){
+    const pq=pqOf(ang,sourceQ(sc),3), qa=sourceQA(sc);
+    const isExact=Math.abs(pq-qa)<=1e-6,
+      hasExact=S.s5.srcAttempts.some(a=>a.scene===sc&&Math.abs(a.pq-qa)<=1e-6);
+    if(S.s5.srcAttempts.some(a=>a.scene===sc&&Math.abs(a.ang-ang)<10)&&
+       !(isExact&&!hasExact)){
       setFb("info","这个位置附近已经试过了。换一个明显不同的位置再存尝试。");
       render(true); return; }
     invalidate("s5");
-    const pq=pqOf(ang,sourceQ(sc),3), qa=sourceQA(sc);
     S.s5.srcAttempts.push({scene:sc,ang:ang,pq:pq});
     setFb(Math.abs(pq-qa)<=1e-6?"good":"info",
       Math.abs(pq-qa)<=1e-6?
-        "找到精确同距的合法 P：PQ = QA，且 P 不是 A、B。这次尝试已保存。":
-        "已保存一次尝试：PQ 与 QA 还差 "+(pq-qa).toFixed(2)+"，不是精确同距。继续找，或用它作失败样本。");
+        "找到精确同距的合法 P：PQ = QA，且 P 不是 A、B。这一个见证就证明距离还在，不必再存失败样本；选对结论与原因即完成本场景。":
+        (Math.abs(pq-qa)<0.3?
+          "已保存近似样本：PQ 与 QA 还差 "+(pq-qa).toFixed(2)+
+          "，接近但不相等，近似不能作存在性见证。继续找精确位置，或在下方指出两圆关系。":
+          "已保存探索样本：PQ 与 QA 还差 "+(pq-qa).toFixed(2)+
+          "。失败样本不能证明不存在，请指出两圆另一交点或相切关系。"));
     save(); render(true); return; }
   if(act==="attempt-del"){ const i=Number(b.dataset.i);
     if(S.s5.srcAttempts[i]){ S.s5.srcAttempts.splice(i,1); invalidate("s5");
       setFb("info","已删除一次同距尝试，证据按剩余尝试重新核对。"); }
+    save(); render(true); return; }
+  if(act==="sim-fig"){ S.sim.fig=b.dataset.val; save(); render(true); return; }
+  if(act==="sim-draw"){ const fig=S.sim.fig;
+    if(!S.sim.sel["pred_"+fig]){
+      setFb("bad","还差：先预测除 A 外还有没有合法同距点，再画圆。");
+      render(true); return; }
+    if(!S.sim.sel["center_"+fig]||!S.sim.sel["radiusSeg_"+fig]){
+      setFb("bad","还差：圆心与半径线段都自己选完，再画圆。");
+      render(true); return; }
+    S.sim.drawn[fig]=true; delete S.sim.done[fig];
+    setFb(simCircleOk(S.sim.sel,fig)?"info":"bad",
+      simCircleOk(S.sim.sel,fig)?
+        "测距圆已画。交点不预标：拖 P 自己找，或指出两圆关系。":
+        "已画出你选的圆，但它还不是测距圆：同距点 P 满足 PQ = QA，圆心应是哪个点、半径应是哪条线段？改选再画。");
+    save(); render(true); return; }
+  if(act==="sim-attempt"){ const fig=S.sim.fig, ang=S.sim.ang;
+    if(!S.sim.drawn[fig]||!simCircleOk(S.sim.sel,fig)){
+      setFb("bad","还差："+simGap(fig)+"。"); render(true); return; }
+    if(ang%180===0){
+      setFb("bad","P 落在 A 或 B 上：这个点被删去、不合法，不能算同距来源。");
+      render(true); return; }
+    const pq=pqOf(ang,simQ(fig),3), qa=simQA(fig);
+    const isExact=Math.abs(pq-qa)<=1e-6,
+      hasExact=S.sim.attempts.some(a=>a.fig===fig&&Math.abs(a.pq-qa)<=1e-6);
+    if(S.sim.attempts.some(a=>a.fig===fig&&Math.abs(a.ang-ang)<10)&&
+       !(isExact&&!hasExact)){
+      setFb("info","这个位置附近已经试过了。换一个明显不同的位置再存。");
+      render(true); return; }
+    S.sim.attempts.push({fig:fig,ang:ang,pq:pq});
+    setFb(Math.abs(pq-qa)<=1e-6?"good":"info",
+      Math.abs(pq-qa)<=1e-6?
+        "找到精确同距的合法 P：这一个见证就证明距离还在，不必再存失败样本。":
+        (Math.abs(pq-qa)<0.3?
+          "已保存近似样本：PQ 接近 QA 但不相等，近似不能作存在性见证。":
+          "已保存探索样本：失败样本不能证明不存在，请指出两圆另一交点或相切关系。"));
+    save(); render(true); return; }
+  if(act==="sim-attempt-del"){ const i=Number(b.dataset.i);
+    if(S.sim.attempts[i]){ const fig=S.sim.attempts[i].fig;
+      S.sim.attempts.splice(i,1); delete S.sim.done[fig];
+      setFb("info","已删除一次仿真尝试，证据按剩余尝试重新核对。"); }
+    save(); render(true); return; }
+  if(act==="sim-submit"){ const fig=S.sim.fig, gap=simGap(fig);
+    if(gap){ setFb("bad","还差："+gap+"。"); render(true); return; }
+    S.sim.done[fig]=true;
+    setFb("good",fig==="simKeep"?
+      "仿真图一通过：除 A 外还有合法的第二个同距来源，删去 A、B 后 QA 还取得到（仿真，不计正式）。":
+      "仿真图二通过：测距圆只在被删去的 A 与轨迹相切，没有第二来源，删去 A、B 后 QA 消失（仿真，不计正式）。");
     save(); render(true); return; }
   if(act==="opt"){ if(S[stage].ans[b.dataset.q]!==Number(b.dataset.i)){
       S[stage].ans[b.dataset.q]=Number(b.dataset.i); invalidate(stage);
@@ -1353,13 +1573,23 @@ document.addEventListener("click",e=>{
     recordAttempt(stage,"guess"+JSON.stringify(S[stage].guess));
     setFb("info","首猜已锁定。现在开始探索，猜错没关系，探索后判断可以改。");
     save(); render(true); return; }
+  if(act==="sel"&&stage==="sim"){
+    const key=b.dataset.key, fig=key.split("_")[1];
+    if(key.indexOf("pred_")===0&&S.sim.drawn[fig]){
+      setFb("info","圆已画，预测已锁定不能改。结论与指认还可以改。");
+      render(true); return; }
+    S.sim.sel[key]=b.dataset.val;
+    if(key.indexOf("center_")===0||key.indexOf("radiusSeg_")===0)
+      S.sim.drawn[fig]=false;
+    delete S.sim.done[fig];
+    save(); render(true); return; }
   if(act==="sel"){
     if(stage==="s5"&&b.dataset.key.indexOf("pred_")===0&&
        S.s5.srcDrawn[b.dataset.key.slice(5)]){
       setFb("info","测距圆已画，预测已锁定不能改。结论与原因还可以改。");
       render(true); return; }
     S[stage].sel[b.dataset.key]=b.dataset.val;
-    if(b.dataset.key!=="measure"&&b.dataset.key!=="compare") invalidate(stage);
+    if(b.dataset.key!=="measure"&&b.dataset.key!=="compare"&&b.dataset.key!=="supplement") invalidate(stage);
     if(stage==="s6") S.s6.drawn=false;
     save(); render(true); return; }
   if(act==="toggle-excl"){ const set=S[stage].excluded, v=b.dataset.val;
@@ -1389,15 +1619,19 @@ document.addEventListener("click",e=>{
     invalidate("s1");
     S.s1.frames.push({phi:S.s1.phi,P:P});
     const t=traceJudge(S.s1.frames);
-    setFb("good","已留痕一处（上侧 "+t.up+"、下侧 "+t.down+"）。"+
-      (t.ok?"留痕已够，提出你的轨迹猜想。":"继续在另一侧也留痕。"));
+    if(Math.abs(P[1])<=0.5)
+      setFb("info","已留探索痕迹：P 靠近 "+(V.dist(P,B_PT)<V.dist(P,A_PT)?"B":"A")+
+        " 退化点、离 AB 很近，只算探索痕迹、不计上下名额（有效上侧 "+t.up+
+        "、下侧 "+t.down+"）。把 P 转到明显离开 AB 的位置再留有效样本。");
+    else setFb("good","已留有效样本（有效上侧 "+t.up+" / 2、下侧 "+t.down+" / 2；探索痕迹 "+
+      t.total+" 处）。"+(t.ok?"有效样本已够，提出你的轨迹猜想。":"继续在另一侧也留有效样本。"));
     save(); render(true); return; }
   if(act==="draw-s1"||act==="draw-exitA"){ const st=act==="draw-s1"?"s1":"exitA";
     const rad=parseNum(S[st].radius);
-    recordAttempt(st,"draw"+S[st].sel.center+S[st].radius);
     if(!S[st].sel.center){ setFb("bad","还差：先选圆心，再画。"); render(true); return; }
     if(!rad.ok){ setFb("bad","半径的输入格式不对（可填小数或分数），这不是数学错误，改格式再画。");
       render(true); return; }
+    recordAttempt(st,"draw"+S[st].sel.center+S[st].radius);
     invalidate(st); S[st].drawn=true;
     if(circleJudge(S[st].sel.center,rad.value))
       setFb("good","你画的圆与留痕重合。再标出不可取点。");
@@ -1427,6 +1661,10 @@ document.addEventListener("click",e=>{
         S.s2.sel.lowType,S.s2.sel.highType,S.s2.sel.minPt,S.s2.sel.maxPt,
         S.s2.ans.s2attain,S.s2.ans.s2inter])){
       setFb("bad","还差：等号点、上下界与开闭都选填完，再提交。"); render(true); return; }
+    if(!endpointJudge(S.s2.low,S.s2.high,S.s2.sel.lowType,S.s2.sel.highType,
+        rangeFull(3,5,true)).formatOk){
+      setFb("bad",rangeCheck("s2",S.s2.low,S.s2.high,rangeFull(3,5,true),"PQ 范围"));
+      render(true); return; }
     recordAttempt("s2",JSON.stringify([S.s2.low,S.s2.high,S.s2.sel]));
     if(S.s2.sel.minPt!=="B"||S.s2.sel.maxPt!=="A"){
       setFb("bad","等号点指认尚未成立。PQ 最小、最大时 P 分别逼近轨迹上的哪一点？回到图上再指。");
@@ -1474,6 +1712,11 @@ document.addEventListener("click",e=>{
         S.s4.sel.holeExists==="yes"?(S.s4.hole===""?null:S.s4.hole):"x",
         S.s4.ans.s4attain,S.s4.ans.s4invariant,S.s4.ans.s4op])){
       setFb("bad","还差：取等点、上下界、开闭、中间缺失与判断都选填完，再提交。"); render(true); return; }
+    if(!endpointJudge(S.s4.low,S.s4.high,S.s4.sel.lowType,S.s4.sel.highType,
+        rangeQTopHole()).formatOk||
+       (S.s4.sel.holeExists==="yes"&&!holeJudge(S.s4.hole,"yes").formatOk)){
+      setFb("bad","输入格式不对（填精确形式，可用 √ 键），这不是数学错误，改格式再交。");
+      render(true); return; }
     recordAttempt("s4",JSON.stringify([S.s4.low,S.s4.high,S.s4.sel]));
     if(S.s4.sel.minPt!=="top"||S.s4.sel.maxPt!=="bottom"){
       setFb("bad","取等点指认尚未成立。你存的两帧里 P 分别在哪里？回到图上再指。");
@@ -1512,9 +1755,10 @@ document.addEventListener("click",e=>{
       S.done.s5=true;
       setFb("good","成立：删掉一个点，只有该距离的全部来源都被删光时这个距离才消失——斜向还有合法来源故保留，竖直来源只有 A、B 故缺 √34，水平测距圆只在 A 相切故缺 8。这正是函数值域的开闭；没有最小值不等于没有下界。");
       save(); render(true); }); return; }
-  if(act==="draw-s6"){ recordAttempt("s6","draw"+(S.s6.group1||[]).join("")+(S.s6.group2||[]).join(""));
+  if(act==="draw-s6"){
     if(s6Step()){
       setFb("bad","还差："+s6Step().label+"还没选完，选完再画。"); render(true); return; }
+    recordAttempt("s6","draw"+(S.s6.group1||[]).join("")+(S.s6.group2||[]).join(""));
     invalidate("s6"); S.s6.drawn=true;
     setFb("info","已画出你选的两圆。看四个点是否都落在圆上，再判断角的关系。");
     save(); render(true); return; }
@@ -1570,6 +1814,10 @@ document.addEventListener("click",e=>{
         S.exitB.high===""?null:S.exitB.high,S.exitB.sel.lowType,
         S.exitB.sel.highType,S.exitB.ans.exitBsup])){
       setFb("bad","还差：上下界、开闭与判断都选填完，再提交。"); render(true); return; }
+    if(!endpointJudge(S.exitB.low,S.exitB.high,S.exitB.sel.lowType,
+        S.exitB.sel.highType,rangeUpperQTop()).formatOk){
+      setFb("bad",rangeCheck("exitB",S.exitB.low,S.exitB.high,rangeUpperQTop(),"PQ 范围"));
+      render(true); return; }
     recordAttempt("exitB",JSON.stringify([S.exitB.low,S.exitB.high,S.exitB.sel]));
     const rc=rangeCheck("exitB",S.exitB.low,S.exitB.high,rangeUpperQTop(),"PQ 范围");
     if(rc){ setFb("bad",rc); render(true); return; }
@@ -1618,6 +1866,11 @@ document.addEventListener("click",e=>{
       S.rt.ans.rtd7eq);
     if(!sincereSubmit(parts)){
       setFb("bad","还差：把到期部分的数值填完、判断选完，再提交。"); render(true); return; }
+    if((canD1&&!parseNum(S.rt.d1Val).ok)||
+       (canD7&&!endpointJudge(S.rt.d7Low,S.rt.d7High,S.rt.sel.lowType,
+         S.rt.sel.highType,rangeFull(5,8,false)).formatOk)){
+      setFb("bad","输入格式不对（可填小数、分数或根式），这不是数学错误，改格式再交。");
+      render(true); return; }
     recordAttempt("rt",JSON.stringify([S.rt.d1Val,S.rt.d7Low,S.rt.d7High,canD1,canD7]));
     if(canD1){
       if(S.rt.d1Frames.length<2){
@@ -1654,7 +1907,7 @@ document.addEventListener("click",e=>{
   el.addEventListener("pointerdown",start);
   ["pointerup","pointerleave","pointercancel"].forEach(ev=>el.addEventListener(ev,stop));
 })();
-window.__geo09={V,pFromPhi,angleAPB,isLegalP,locusPoint,pqOf,rangeFull,rangeUpperQTop,rangeQTopHole,holeJudge,setJudge,s6Judge,sourceQ,sourceQA,sourceJudge,SOURCE_SCENES,
+window.__geo09={V,pFromPhi,angleAPB,isLegalP,locusPoint,pqOf,rangeFull,rangeUpperQTop,rangeQTopHole,holeJudge,setJudge,s6Judge,sourceQ,sourceQA,sourceJudge,SOURCE_SCENES,SOURCE_WANT,simQ,simQA,simCircleOk,simJudge,SIM_SCENES,sourceGap,simGap,
   circleJudge,excludedJudge,endpointJudge,traceJudge,frameCats,sampleJudge,altInfo,
   QUESTIONS,shuffledOpts,correctPos,dateGate,addDaysStr,hintGate,parseNum,
   sincereSubmit,valueJudge,proofJudgePartial,BUILD:BUILD,state:()=>S};

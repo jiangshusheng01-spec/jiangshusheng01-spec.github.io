@@ -88,7 +88,7 @@
 <body>
 <div class="topbar">
   <span class="crumb" id="crumb" title="几何探究">几何探究 · <b>一条弦能有多短？同一长度能画几条？</b></span>
-  <span class="sub" id="buildTag">构建 geo10-20261229-r2</span><span class="spacer"></span>
+  <span class="sub" id="buildTag">构建 geo10-20261230-r3</span><span class="spacer"></span>
   <button class="btn small hidden" data-act="toggle-test" id="testBtn">测试模式</button>
   <button class="btn small" data-act="toggle-notes" id="notesBtn">实验手记</button>
   <button class="btn small" data-act="export" id="exportBtn">导出记录</button>
@@ -210,6 +210,30 @@ function s5FramesOk(frames){
     if(j>i&&phiDiff(f.phi,g.phi)>=20) majorTwo=true; }));
   return majorTwo&&fs.some(f=>!f.diam&&f.side==="minor")&&
     fs.some(f=>f.diam); }
+/* 实验六证据分开计：粗定位候选（实际 L≠9）只算候选；两侧夹逼
+   （一侧 L＞9、一侧 L＜9 且都离 9 不超过 0.20）或吸附后的精确交点
+   才算定位证据。单侧近点不算，0.01 步长不要求命中无理数 √19/2。 */
+function s6Evidence(frames){
+  const fs=(frames||[]).filter(f=>f&&typeof f.d==="number"&&typeof f.L==="number");
+  const cand=fs.filter(f=>f.kind!=="exact");
+  const exact=fs.some(f=>f.kind==="exact"&&
+    Math.abs(f.d-Math.sqrt(19)/2)<=1e-9&&Math.abs(f.L-9)<=1e-9);
+  const above=cand.some(f=>f.L>9+1e-9&&f.L-9<=0.2);
+  const below=cand.some(f=>f.L<9-1e-9&&9-f.L<=0.2);
+  const bracket=above&&below;
+  return {candidates:cand,exact:exact,above:above,below:below,
+    bracket:bracket,ok:bracket||exact}; }
+/* 实验三独立构造判定：H 的两个条件、自己选的两圆、交点分支、端点情形。
+   只在 0＜d＜3 用两圆；d=0 时 H=O 直接过 O；d=3 时 H=P 作 OP 垂线。 */
+function constructJudge(c){
+  c=c||{}; const conds=(c.conds||[]).slice().sort().join(",");
+  if(conds!=="cond-oh,cond-right") return {ok:false,code:"conds"};
+  if(c.c1!=="o-d"||c.c2!=="op-dia") return {ok:false,code:"circles"};
+  if(c.inter!=="two-sides") return {ok:false,code:"branch"};
+  if(c.ends!=="merge") return {ok:false,code:"ends"};
+  return {ok:true,code:"ok"}; }
+function thetaNearKind(diff){ /* 同一条 / 同一解附近 / 另一条，三者分开 */
+  return diff<1e-9?"exact":(diff<15?"near":"distinct"); }
 const QUESTIONS={
   s1shortPos:{pos:1,opts:["弦与 OP 平行时","弦与 OP 垂直时",
     "弦与 OP 成 45° 时","任何方向都一样短"],correct:1},
@@ -246,7 +270,10 @@ const QUESTIONS={
     "(L/2)² + d² = 5","L² + d² = 25","(L/2)² − d² = 25"],correct:0},
   exitAcount:{pos:2,opts:["恰好一条","恰好四条","恰好两条","无穷多条"],correct:2},
   exitBcount:{pos:1,opts:["恰好一条","无穷多条","恰好两条","一条也没有"],correct:1},
-  rtd1count:{pos:3,opts:["恰好一条","没有","无穷多条","恰好两条"],correct:3}
+  rtd1count:{pos:3,opts:["恰好一条","没有","无穷多条","恰好两条"],correct:3},
+  simAcount:{pos:1,opts:["恰好一条","恰好两条","没有","无穷多条"],correct:1},
+  simBcount:{pos:3,opts:["恰好一条","恰好两条","没有","无穷多条"],correct:3},
+  simD1count:{pos:0,opts:["恰好两条","恰好一条","没有","无穷多条"],correct:0}
 };
 function shuffledOpts(qid){ const q=QUESTIONS[qid];
   const others=q.opts.map((t,i)=>i).filter(i=>i!==q.correct);
@@ -288,7 +315,7 @@ function hintGate(attemptsSinceHint,level,maxLevel){
   return {ok:true,level:level+1}; }
 /*CORE-END*/
 
-const BUILD="geo10-20261229-r2";
+const BUILD="geo10-20261230-r3";
 const SANDBOX=/[?&]archive=sandbox(&|$)/.test(location.search);
 const KEY=SANDBOX?"geo10-v1-sandbox":"geo10-v1";
 const LOGKEY=SANDBOX?"geo10-test-log-v1-sandbox":"geo10-test-log-v1";
@@ -296,10 +323,10 @@ const USEDKEY=SANDBOX?"geo10-test-used-v1-sandbox":"geo10-test-used-v1";
 const STAGES=[
  {id:"s1",name:"一 旋转弦找极值",steps:["锁定首猜","旋转弦记录三个不同弦长","提交极值判断"]},
  {id:"s2",name:"二 同一长度几条",steps:["画出长 9 的全部弦并保存","自己选证据线画下","提交条数判断"]},
- {id:"s3",name:"三 写下理由",steps:["按顺序拼出理由链","提交"]},
+ {id:"s3",name:"三 写下理由",steps:["自己选 H 的条件与两圆构造","按顺序拼出理由链","提交"]},
  {id:"s4",name:"四 去条件 P 的位置",steps:["锁定首猜","P 移到圆外与圆心各存帧","提交判断（含不变量）"]},
  {id:"s5",name:"五 弦所对的圆周角",steps:["锁定首猜","C 在两侧与直径情形各存帧","提交判断"]},
- {id:"s6",name:"六 贯通函数与方程",steps:["在图象上找到长 9 的点","提交判断"]},
+ {id:"s6",name:"六 贯通函数与方程",steps:["候选点两侧夹逼 L = 9","吸附真交点并提交判断"]},
  {id:"exitA",name:"出口 A 反求长 9 的弦",steps:["独立画出全部并保存","提交判断"],exit:true},
  {id:"exitB",name:"出口 B P 与圆心重合",steps:["保存不同方向的弦","提交判断"],exit:true},
  {id:"rt",name:"延迟复测",steps:["D+1 到期题","D+7 到期题"],exit:true}
@@ -309,20 +336,23 @@ function fresh(){ return {cur:"s1",test:false,notesOpen:false,done:{},historyDon
   rtDue1:null,rtDue7:null,exitDoneDate:null,
   s1:{theta:35,guess:null,guessDraft:{},frames:[],ans:{},min:"",max:""},
   s2:{theta:20,reflect:false,sel:{},evidence:[],frames:[],ans:{},d2:""},
-  s3:{proof:[],ans:{}},
+  s3:{proof:[],ans:{},construct:{conds:[],c1:null,c2:null,inter:null,ends:null}},
   s4:{op:6,theta:20,guess:null,guessDraft:{},frames:[],ans:{}},
   s5:{phi:270,diam:false,guess:null,guessDraft:{},frames:[],ans:{}},
   s6:{d:0.5,frames:[],ans:{},dval:""},
   exitA:{theta:15,frames:[],ans:{},d2:""},
   exitB:{theta:10,frames:[],ans:{},len:""},
   rt:{view:"d1",theta:30,frames:[],min:"",phi:270,frames7:[],
-      angMajor:"",angMinor:"",ans:{},d1Done:false}}; }
+      angMajor:"",angMinor:"",ans:{},d1Done:false},
+  simA:{d2:"",ans:{},done:false},simB:{len:"",ans:{},done:false},
+  simD1:{min:"",ans:{},done:false},simD7:{major:"",minor:"",done:false}}; }
 let S=fresh(), snapshot=null, feedback=null,
   parentRevealed=/[?&]parent=1(&|$)/.test(location.search);
 try{ const raw=localStorage.getItem(KEY);
   if(raw){ const p=JSON.parse(raw); if(p&&p.s1){ const f=fresh(); S=Object.assign(f,p);
-    ["s1","s2","s3","s4","s5","s6","exitA","exitB","rt"].forEach(k=>{
+    ["s1","s2","s3","s4","s5","s6","exitA","exitB","rt","simA","simB","simD1","simD7"].forEach(k=>{
       S[k]=Object.assign(fresh()[k],p[k]||{}); });
+    S.s3.construct=Object.assign(fresh().s3.construct,(p.s3&&p.s3.construct)||{});
     S.done=p.done||{}; S.hints=p.hints||{};
     S.historyDone=p.historyDone||{}; } } }catch(e){}
 function dropDone(id){ if(S.done[id]){ S.historyDone=S.historyDone||{};
@@ -339,15 +369,15 @@ if(S.done.s2&&!(nineFramesOk(S.s2.frames)&&
   evidenceCoverage(S.s2.evidence).perp&&evidenceCoverage(S.s2.evidence).radius&&
   valueJudge(S.s2.d2,19/4)&&ansOk("s2","s2count9")&&
   ansOk("s2","s2ends")&&ansOk("s2","s2none"))) dropDone("s2");
-if(S.done.s3&&!(proofJudgePartial(S.s3.proof,["f1","f2","f3","f5","f4"],
-  [["f1","f2"],["f1","f3"],["f1","f5"],["f2","f4"],["f3","f4"],["f5","f4"]])&&
-  evidenceCoverage(S.s2.evidence).perp)) dropDone("s3");
+if(S.done.s3&&!(proofJudgePartial(S.s3.proof,["f1","f2","f3","f4"],
+  [["f1","f2"],["f1","f3"],["f2","f4"],["f3","f4"]])&&constructJudge(S.s3.construct).ok&&
+  evidenceCoverage(S.s2.evidence).perp&&evidenceCoverage(S.s2.evidence).radius)) dropDone("s3");
 if(S.done.s4&&!(S.s4.guess&&s4FramesOk(S.s4.frames)&&
   ansOk("s4","s4outRange")&&ansOk("s4","s4center")&&
   ansOk("s4","s4tangent")&&ansOk("s4","s4invariant"))) dropDone("s4");
 if(S.done.s5&&!(S.s5.guess&&s5FramesOk(S.s5.frames)&&
   ansOk("s5","s5same")&&ansOk("s5","s5opp")&&ansOk("s5","s5diam"))) dropDone("s5");
-if(S.done.s6&&!(S.s6.frames.some(f=>Math.abs(f.L-9)<=TOL.measure)&&
+if(S.done.s6&&!(s6Evidence(S.s6.frames).ok&&
   valueJudge(S.s6.dval,Math.sqrt(19)/2,TOL.twoDecimal)&&ansOk("s6","s6mono")&&
   ansOk("s6","s6why")&&ansOk("s6","s6eq"))) dropDone("s6");
 if(S.done.exitA&&!(nineFramesOk(S.exitA.frames)&&
@@ -380,14 +410,15 @@ const HINTS={
       "把弦分成两半看：半条弦和圆心到弦的距离，拼成什么图形？",
       "只示一条线：从 O 向弦作垂线（图中紫色虚线）。垂足在哪里、把弦分成怎样两段，自己看。"],
   s2:["先找到一条长 9 的弦，再想：关于 OP 这条线，它的镜像在哪里？",
-      "把弦分成两半，圆心到弦的距离由长度唯一决定；方向却有两侧。"],
+      "把弦分成两半，弦心距由长度唯一决定；方向却有两侧。"],
   s3:["先写垂足怎样分弦，再写直角三角形里的关系，最后写距离的范围。",
-      "距离最大时弦与 OP 是什么关系？距离为 0 时弦过哪里？"],
+      "距离最大时弦与 OP 是什么关系？距离为 0 时弦过哪里？",
+      "构造时想：H 到 O 的距离固定是多少？PH 与 OH 是什么关系？把每个条件各变成一个圆。"],
   s4:["P 在圆外时，先转到直线快要碰不到圆的位置，看弦长怎样变。",
       "比较保存帧：什么消失了（最短？），什么还在（最长？长度由谁决定？）"],
   s5:["C 在同一侧多换几个位置，比较读数；再换到另一侧比一次。",
       "两侧的角加起来是多少？把弦换成直径再各测一次。"],
-  s6:["图象上横线 L = 9 与曲线交于一点，这个点的横坐标是什么？",
+  s6:["先粗定位：在 L = 9 两侧各存一个候选点，看实际 L 把真交点夹在哪里。",
       "一个 d 值对应几条弦？回到第二阶段你保存的两帧看方向。"],
   exitA:["先想弦心距由长度怎样决定，再想方向有几种。"],
   exitB:["P 与圆心重合时，每条过 P 的弦都过哪里？"],
@@ -400,10 +431,9 @@ function missing(id){
     if(!S.done.s1)m.push("填最短、最长并提交判断"); }
   if(id==="s2"){ if(!nineFramesOk(S.s2.frames))m.push("画出长 9 的全部弦并逐条保存（同一条转 180° 不算新的一条）");
     const cov=evidenceCoverage(S.s2.evidence);
-    if(!cov.perp)m.push("自己选一条从圆心到弦的证据线画下");
-    if(!cov.radius)m.push("再画一条半径作为证据");
+    if(!(cov.perp&&cov.radius))m.push("自己选证据线画下（需要两条能支撑理由的线，现在还不齐）");
     if(!S.done.s2)m.push("填弦心距的平方并提交条数判断"); }
-  if(id==="s3"&&!S.done.s3)m.push("拼出理由链并提交");
+  if(id==="s3"&&!S.done.s3)m.push("自己选 H 的条件与两圆构造、拼出理由链并提交");
   if(id==="s4"){ if(!S.s4.guess)m.push("先锁定首猜");
     const fs=S.s4.frames;
     if(!fs.some(f=>f.p>5&&f.valid==="two"&&f.L<8))m.push("P 在圆外存一帧比 8 还短的弦");
@@ -419,9 +449,11 @@ function missing(id){
       if(!fs.some(f=>!f.diam&&f.side==="minor"))m.push("C 在小弧上存一帧");
       if(!fs.some(f=>f.diam))m.push("把弦换成直径，C 存一帧"); }
     if(!S.done.s5)m.push("提交判断"); }
-  if(id==="s6"){ if(!S.s6.frames.some(f=>Math.abs(f.L-9)<=TOL.measure))
-      m.push("在图象上找到 L = 9 的点并保存");
-    if(!S.done.s6)m.push("填 d 并提交判断"); }
+  if(id==="s6"){ const ev=s6Evidence(S.s6.frames);
+    if(!ev.ok){ if(ev.above&&!ev.below)m.push("还差 L＜9 一侧的候选点夹逼（已有 L＞9 一侧）");
+      else if(ev.below&&!ev.above)m.push("还差 L＞9 一侧的候选点夹逼（已有 L＜9 一侧）");
+      else m.push("在 L = 9 两侧各保存一个候选点夹逼真交点"); }
+    if(!S.done.s6)m.push("填 d（保留两位小数）并提交判断"); }
   if(id==="exitA"){ if(!nineFramesOk(S.exitA.frames))
       m.push("画出长 9 的全部弦并逐条保存");
     if(!S.done.exitA)m.push("填弦心距的平方并提交判断"); }
@@ -448,23 +480,53 @@ function stageLocked(id){
     if(!S.rt.d1Done&&!g1.open) return "延迟复测未到期："+g1.reason+"（D+1）。";
     if(S.rt.d1Done&&!g7.open) return "D+1 已完成；D+7 未到期："+g7.reason+"。"; }
   return null; }
-function proofFrags(){ return {correct:["f1","f2","f3","f5","f4"],
-  precedence:[["f1","f2"],["f1","f3"],["f1","f5"],["f2","f4"],["f3","f4"],["f5","f4"]],frags:[
+function proofFrags(){ return {correct:["f1","f2","f3","f4"],
+  precedence:[["f1","f2"],["f1","f3"],["f2","f4"],["f3","f4"]],frags:[
   {id:"f2",text:"在直角三角形 OHA 中 OA = 5，由勾股定理 (L/2)² + d² = 25"},
   {id:"d1",text:"长 9 的弦有四条，因为 A、B 两个端点可以互换"},
-  {id:"f4",text:"故 8 ≤ L ≤ 10；L = 9 时 d² = 19/4，0 < d < 3，直线在 OP 两侧各有一条；L = 8 与 L = 10 各一条"},
+  {id:"f4",text:"故 8 ≤ L ≤ 10；L = 9 时 d² = 19/4，由上面自己构造出的两个交点得两条弦；L = 8 与 L = 10 各一条"},
   {id:"f1",text:"从 O 向弦 AB 作垂线，垂足 H 平分 AB，所以 AH = L/2，记 OH = d"},
   {id:"d2",text:"弦离 P 越近越短，所以最短弦过 P 且与 OP 平行"},
-  {id:"f3",text:"P 在弦上，OH 是 O 到弦的最短距离，所以 d ≤ OP = 3；d = 3 当且仅当 OP ⊥ AB，d = 0 当且仅当弦过 O"},
-  {id:"f5",text:"独立构造：垂足 H 满足 OH = d 且 PH ⊥ OH，所以 H 在以 O 为圆心、d 为半径的圆上，也在以 OP 为直径的圆上；0 < d < 3 时两圆交于 OP 两侧的 H₁、H₂，过 P 与 H₁、H₂ 的直线就是两条弦（d = 0 或 d = 3 时两交点合并为一个）"}]}; }
+  {id:"f3",text:"P 在弦上，OH 是 O 到弦的最短距离，所以 d ≤ OP = 3；d = 3 当且仅当 OP ⊥ AB，d = 0 当且仅当弦过 O"}]}; }
+function constructHtml(){
+  const c=S.s3.construct||{conds:[]};
+  const opt=(group,val,text,sel)=>'<button class="opt'+(sel?" sel":"")+
+    '" data-act="construct" data-group="'+group+'" data-val="'+val+'">'+text+"</button>";
+  let h="<h3>独立构造：先自己决定垂足 H 在哪里（不看整段证明）</h3>";
+  h+="<p>第一步：H 同时满足哪两个条件？（选两个，再点一次可取消）</p>";
+  [["cond-oh","OH = d"],["cond-op","OH = OP"],["cond-right","PH ⊥ OH（H 与 P、O 不重合时）"],
+   ["cond-ph","PH = d"],["cond-par","PH ∥ OH"]].forEach(([v,t])=>{
+    h+=opt("conds",v,t,(c.conds||[]).includes(v)); });
+  h+="<p>第二步：把两个条件各变成一个圆，你选哪两个圆？</p>";
+  h+="<p>圆一（由距离条件）：</p>";
+  [["o-d","以 O 为圆心、d 为半径"],["p-d","以 P 为圆心、d 为半径"],
+   ["o-op","以 O 为圆心、OP 为半径"],["p-op","以 P 为圆心、OP 为半径"]].forEach(([v,t])=>{
+    h+=opt("c1",v,t,c.c1===v); });
+  h+="<p>圆二（由角度条件）：</p>";
+  [["op-dia","以 OP 为直径"],["ph-dia","以 PH 为直径"],
+   ["o-d2","以 O 为圆心、d 为半径"],["p-op2","以 P 为圆心、OP 为半径"]].forEach(([v,t])=>{
+    h+=opt("c2",v,t,c.c2===v); });
+  h+="<p>第三步：0＜d＜3 时两个圆的交点在哪里？</p>";
+  [["two-sides","交于 OP 两侧的 H₁、H₂，过 P 与 H₁、H₂ 的直线就是两条弦"],
+   ["one-on","只交于 OP 上一点，只有一条弦"],
+   ["same-side","交于 OP 同侧两点，两条弦在同一侧"],
+   ["none","两圆不相交，没有这样的弦"]].forEach(([v,t])=>{
+    h+=opt("inter",v,t,c.inter===v); });
+  h+="<p>端点情形 d = 0 与 d = 3 怎样处理？</p>";
+  [["merge","不用两圆：d = 0 时 H = O，弦过 O 一条；d = 3 时 H = P，弦过 P 且与 OP 垂直一条"],
+   ["still-two","仍用两圆，d = 0 与 d = 3 时也各得两条"],
+   ["none-zero","d = 0 时没有弦，d = 3 时有两条"],
+   ["swap","d = 0 时 H = P，d = 3 时 H = O"]].forEach(([v,t])=>{
+    h+=opt("ends",v,t,c.ends===v); });
+  return h; }
 function proofHtml(){
   const P=proofFrags(), seq=S.s3.proof||[];
-  let h="<h3>理由拼句：点选 5 个片段，按证明顺序排列（再点一次可取消）</h3>";
+  let h="<h3>理由拼句：点选 4 个片段，按证明顺序排列（再点一次可取消）</h3>";
   P.frags.forEach(f=>{ const i=seq.indexOf(f.id);
     h+='<button class="opt'+(i>=0?" sel":"")+'" data-act="proof" data-val="'+f.id+'">'+
       (i>=0?("第 "+(i+1)+" 步："):"")+f.text+"</button>"; });
   h+='<div class="inrow"><button class="btn" data-act="proof-clear">清空顺序</button>'+
-     "<span>已选 "+seq.length+" / 5 步</span></div>";
+     "<span>已选 "+seq.length+" / 4 步</span></div>";
   return h; }
 function qHtml(stage,qid,label){
   const ans=(S[stage].ans||{})[qid];
@@ -501,7 +563,9 @@ function evidenceHtml(stage){
     '">画下这条证据线</button><button class="btn" data-act="clear-evidence" data-stage="'+stage+
     '">清除证据线</button></div>'; }
 function progressHtml(id){
-  const st=STAGES.find(s=>s.id===id),
+  const st=STAGES.find(s=>s.id===id);
+  if(S.test&&st&&st.exit) return '<div class="progress"><b>出口 / 复测仿真</b>'+
+    "　测试模式同构异数仿真，正式题面已遮蔽，不计正式证据。</div>";
     req=STAGES.filter(s=>!s.optional), doneN=req.filter(s=>S.done[s.id]).length;
   const miss=missing(id);
   return '<div class="progress"><b>'+st.name+(st.optional?"（选做，不阻塞出口）":"")+
@@ -531,13 +595,20 @@ function chipGroup(stage,key,label,opts){
   opts.forEach(([v,t])=>{ h+='<button class="chip'+(sel===v?" sel":"")+
     '" data-act="sel" data-stage="'+stage+'" data-key="'+key+'" data-val="'+v+'">'+t+"</button>"; });
   return h+"</div>"; }
-function vbFor(id){ return id==="s6"?[-0.85,-11.7,4.85,12.75]:[-6.2,-6.2,12.4,12.4]; }
-function pt(p,label,color,halo){
+function vbFor(id){ return id==="s6"?[-0.95,-10.55,5.0,3.15]:[-6.2,-6.2,12.4,12.4]; } /* s6 局部纵轴 8–10 留边，d 刻度首屏可见 */
+function pt(p,label,color,halo,anchor){
+  const a=anchor||[p[0]+0.26,p[1]+0.2];
   return (halo?'<circle cx="'+p[0]+'" cy="'+(-p[1])+'" r="0.62" style="fill:transparent"/>':"")+
+    (label&&anchor?'<line x1="'+p[0]+'" y1="'+(-p[1])+'" x2="'+a[0]+'" y2="'+(-a[1])+
+      '" style="stroke:var(--predict);stroke-width:0.035" stroke-dasharray="0.1 0.08"/>':"")+
     '<circle cx="'+p[0]+'" cy="'+(-p[1])+'" r="'+(halo?0.17:0.13)+
     '" style="fill:'+color+';stroke:var(--card);stroke-width:0.05"/>'+
-    (label?'<text x="'+(p[0]+0.26)+'" y="'+(-p[1]-0.2)+
+    (label?'<text x="'+a[0]+'" y="'+(-a[1])+
     '" font-size="0.5" font-weight="700" style="fill:var(--ink)">'+label+"</text>":""); }
+function arcLabelAnchor(p,near,sign){ /* 圆上点标签向外；与近点接近时分侧引线防交叠 */
+  const u=V.unit(p), t=[-u[1],u[0]];
+  const k=near?0.85*sign:0;
+  return [p[0]+u[0]*0.5+t[0]*k-0.16,p[1]+u[1]*0.5+t[1]*k+0.16]; }
 function line(p,q,style,dash,op){ return '<line x1="'+p[0]+'" y1="'+(-p[1])+'" x2="'+q[0]+
   '" y2="'+(-q[1])+'" style="'+style+'"'+(dash?' stroke-dasharray="0.22 0.16"':"")+
   (op!=null?' opacity="'+op+'"':"")+' stroke-linecap="round"/>'; }
@@ -564,11 +635,15 @@ function chordSvg(info,opts){
     if(all[e.from]&&all[e.to])
       s+=line(all[e.from],all[e.to],"stroke:var(--target);stroke-width:0.08",true); });
   if(opts.showH) s+=line([0,0],info.H,"stroke:var(--target);stroke-width:0.08",true)+
-    pt(info.H,"H","var(--target)",false);
-  s+=pt([0,0],"O","var(--accent)",false);
-  if(info.p>0||opts.labelP) s+=pt(info.P,"P","var(--curve)",false);
-  if(info.valid==="two") s+=pt(info.A,"A","var(--orig)",!!opts.drag)+
-    pt(info.B,"B","var(--orig)",!!opts.drag);
+    pt(info.H,"H","var(--target)",false,
+      V.dist(info.H,[0,0])<0.6?[info.H[0]+0.3,info.H[1]-0.55]:null);
+  if(info.p===0) s+=pt([0,0],"P=O","var(--curve)",false,[-0.95,0.35]);
+  else { s+=pt([0,0],"O","var(--accent)",false,[-0.55,-0.25]);
+    if(opts.labelP||info.p>0) s+=pt(info.P,"P","var(--curve)",false,
+      [info.P[0]+0.28,info.P[1]+0.3]); }
+  if(info.valid==="two"){ const nearAB=V.dist(info.A,info.B)<1.6;
+    s+=pt(info.A,"A","var(--orig)",!!opts.drag,arcLabelAnchor(info.A,nearAB,1))+
+    pt(info.B,"B","var(--orig)",!!opts.drag,arcLabelAnchor(info.B,nearAB,-1)); }
   return s; }
 function angleSvg(A,B,phi){
   const C=arcPoint(phi);
@@ -578,32 +653,47 @@ function angleSvg(A,B,phi){
   s+=line(C,B,"stroke:var(--curve);stroke-width:0.07");
   s+=line([0,0],A,"stroke:var(--predict);stroke-width:0.04",true,0.7);
   s+=line([0,0],B,"stroke:var(--predict);stroke-width:0.04",true,0.7);
-  s+=pt([0,0],"O","var(--accent)",false)+pt(A,"A","var(--orig)",false)+
-     pt(B,"B","var(--orig)",false)+pt(C,"C","var(--curve)",true);
+  const phiA=Math.atan2(A[1],A[0])*180/Math.PI,
+    phiB=Math.atan2(B[1],B[0])*180/Math.PI;
+  const angDiff=(x,y)=>{ const d=Math.abs(((x-y)%360+360)%360);
+    return Math.min(d,360-d); };
+  const nearA=angDiff(phi,phiA)<25, nearB=angDiff(phi,phiB)<25;
+  s+=pt([0,0],"O","var(--accent)",false,[-0.55,-0.25])+
+     pt(A,"A","var(--orig)",false,arcLabelAnchor(A,nearA,1))+
+     pt(B,"B","var(--orig)",false,arcLabelAnchor(B,nearB,1))+
+     pt(C,"C","var(--curve)",true,arcLabelAnchor(C,nearA||nearB,-1));
   return s; }
 function graphSvg(){
-  let s=gridSvg(0,3,0,10);
-  s+=line([0,0],[3.4,0],"stroke:var(--muted);stroke-width:0.05");
-  s+=line([0,0],[0,10.8],"stroke:var(--muted);stroke-width:0.05");
-  s+=line([0,9],[3.4,9],"stroke:var(--target);stroke-width:0.05",true);
-  for(let x=0;x<=3;x++) s+=line([x,0],[x,-0.18],"stroke:var(--muted);stroke-width:0.05")+
-    '<text x="'+(x-0.09)+'" y="0.62" font-size="0.42" style="fill:var(--muted)">'+x+"</text>";
-  for(let y=0;y<=10;y+=2) s+=line([0,y],[-0.18,y],"stroke:var(--muted);stroke-width:0.05")+
-    '<text x="-0.72" y="'+(-y+0.15)+'" font-size="0.42" style="fill:var(--muted)">'+y+"</text>";
+  let s="";
+  for(let x=0;x<=3;x++) s+=line([x,8],[x,10.25],"stroke:var(--line2);stroke-width:0.03");
+  for(let y=8;y<=10;y++) s+=line([0,y],[3.4,y],"stroke:var(--line2);stroke-width:0.03");
+  s+=line([0,8],[3.45,8],"stroke:var(--muted);stroke-width:0.05");
+  s+=line([0,8],[0,10.35],"stroke:var(--muted);stroke-width:0.05");
+  s+=line([0,9],[3.45,9],"stroke:var(--target);stroke-width:0.05",true);
+  for(let x=0;x<=3;x++) s+=line([x,8],[x,7.88],"stroke:var(--muted);stroke-width:0.05")+
+    '<text x="'+(x-0.09)+'" y="-7.55" font-size="0.42" style="fill:var(--muted)">'+x+"</text>";
+  for(let y=8;y<=10;y++) s+=line([0,y],[-0.14,y],"stroke:var(--muted);stroke-width:0.05")+
+    '<text x="-0.62" y="'+(-y+0.15)+'" font-size="0.42" style="fill:var(--muted)">'+y+"</text>";
   let path="";
   for(let i=0;i<=60;i++){ const d=3*i/60, L=lengthForD(d);
     path+=(i===0?"M":"L")+d.toFixed(3)+" "+(-L).toFixed(3)+" "; }
   s+='<path d="'+path+'" style="fill:none;stroke:var(--orig);stroke-width:0.09"/>';
   s+=pt([0,10],"","var(--orig)",false)+pt([3,8],"","var(--orig)",false);
-  s+='<text x="0.14" y="-10.15" font-size="0.42" style="fill:var(--ink)">(0,10)</text>';
-  s+='<text x="3.12" y="-7.85" font-size="0.42" style="fill:var(--ink)">(3,8)</text>';
-  s+=pt([Math.sqrt(19)/2,9],"","var(--target)",false);
+  s+='<text x="0.14" y="-10.22" font-size="0.42" style="fill:var(--ink)">(0,10)</text>';
+  s+='<text x="3.12" y="-7.92" font-size="0.42" style="fill:var(--ink)">(3,8)</text>';
+  /* 已保存的候选/精确点是提交作品，与橙色探索游标分开画 */
+  (S.s6.frames||[]).forEach(f=>{
+    if(f.kind==="exact") s+='<rect x="'+(f.d-0.09)+'" y="'+(-f.L-0.09)+
+      '" width="0.18" height="0.18" transform="rotate(45 '+f.d+" "+(-f.L)+
+      ')" style="fill:var(--target);stroke:var(--card);stroke-width:0.04"/>';
+    else s+='<circle cx="'+f.d+'" cy="'+(-f.L)+'" r="0.11" '+
+      'style="fill:none;stroke:var(--target);stroke-width:0.07"/>'; });
   const d=S.s6.d, L=lengthForD(d);
-  s+=line([d,0],[d,L],"stroke:var(--predict);stroke-width:0.04",true);
+  s+=line([d,8],[d,L],"stroke:var(--predict);stroke-width:0.04",true);
   s+=pt([d,L],"","var(--curve)",true);
-  s+='<text x="3.05" y="0.45" font-size="0.55" style="fill:var(--ink)">d</text>';
-  s+='<text x="-0.5" y="-10.3" font-size="0.55" style="fill:var(--ink)">L</text>';
-  s+='<text x="3.05" y="-8.75" font-size="0.5" style="fill:var(--target)">L = 9</text>';
+  s+='<text x="3.52" y="-7.55" font-size="0.55" style="fill:var(--ink)">d</text>';
+  s+='<text x="-0.62" y="-10.42" font-size="0.55" style="fill:var(--ink)">L</text>';
+  s+='<text x="3.52" y="-8.85" font-size="0.5" style="fill:var(--target)">L = 9</text>';
   return s; }
 function svgHtml(id){
   const stg=STAGES.find(s=>s.id===id), vb=vbFor(id);
@@ -619,7 +709,7 @@ function svgHtml(id){
   else if(id==="s3") s+=chordSvg(chordInfo(3,S.s2.theta,0),
     {opLine:true,evidence:S.s2.evidence});
   else if(id==="s4") s+=chordSvg(chordInfo(S.s4.op,S.s4.theta,0),
-    {drag:!!S.s4.guess,opLine:true});
+    {drag:!!S.s4.guess,opLine:true,labelP:true});
   else if(id==="s5"){ const A=S.s5.diam?[-5,0]:arcPoint(150),
       B=S.s5.diam?[5,0]:arcPoint(30); s+=angleSvg(A,B,S.s5.phi); }
   else if(id==="s6") s+=graphSvg();
@@ -635,10 +725,14 @@ function svgHtml(id){
     else s+='<text x="-5.8" y="-3" font-size="0.55" style="fill:var(--muted)">复测图形到期后显示</text>'; }
   return s+"</svg>"; }
 function chordReadout(info,extra){
-  let h="弦与 OP 方向的夹角 θ = "+info.theta.toFixed(info.theta%1?1:0)+"°";
-  if(info.valid==="two") h+="；弦长 AB = "+info.L.toFixed(2);
-  else if(info.valid==="tangent") h+="；直线与圆相切，两端点重合";
-  else h+="；直线与圆无交点";
+  const dir=normTheta(info.alpha+info.theta);
+  const fmt=x=>x.toFixed(x%1?1:0);
+  let h=info.p===0?
+    "过 P 的直线相对水平正向的方向角 = "+fmt(dir)+"°（P 与 O 重合，OP 无方向）":
+    "过 P 的直线相对水平正向的方向角 = "+fmt(dir)+"°；它与 OP 的夹角 θ = "+fmt(info.theta)+"°";
+  if(info.valid==="two") h+="；圆内线段 AB 是弦，弦长 AB = "+info.L.toFixed(2);
+  else if(info.valid==="tangent") h+="；过 P 的直线与圆相切，两端点重合";
+  else h+="；过 P 的直线与圆无交点";
   return h+(extra||""); }
 function readoutHtml(id){
   let h="";
@@ -651,9 +745,11 @@ function readoutHtml(id){
     "<br>紫色虚线是你亲手画的证据线。";
   else if(id==="s4"){ if(!S.s4.guess) h="先锁定首猜，再移动 P 探索。";
     else { const info=chordInfo(S.s4.op,S.s4.theta,0);
+      const dTxt=Math.abs(info.d-5)<0.1?info.d.toFixed(4):info.d.toFixed(2);
+      const dCmp=info.valid==="two"?"d＜5":(info.valid==="tangent"?"d＝5":"d＞5");
       h="OP = "+S.s4.op.toFixed(1)+"（"+(S.s4.op>5?"P 在圆外":
         S.s4.op===0?"P 与圆心重合":S.s4.op===5?"P 在圆上":"P 在圆内")+"）；"+
-        chordReadout(info,"；弦心距 d = "+info.d.toFixed(2)+
+        chordReadout(info,"；弦心距 d = "+dTxt+"（"+dCmp+"）"+
         (info.valid==="two"?"；过 P 的直线是割线，圆内线段是弦":
          info.valid==="tangent"?"；过 P 的直线是切线，只有一个公共点，不成弦":
          "；过 P 的直线与圆相离，没有公共点")); } }
@@ -664,8 +760,11 @@ function readoutHtml(id){
       h=nearEnd?"C 与 A 或 B 重合时 ∠ACB 没有定义，移开再保存。":
         "C 在"+(S.s5.diam?"直径一侧":ins.sameSideAsO?"大弧上":"小弧上")+
         "，∠ACB = "+ins.angle.toFixed(1)+"°。拖动 C 或用滑杆沿圆移动。"; } }
-  else if(id==="s6") h="d = "+S.s6.d.toFixed(2)+"，L = "+lengthForD(S.s6.d).toFixed(2)+
-    "。拖动图象上的点或用滑杆改变 d。";
+  else if(id==="s6"){ const L=lengthForD(S.s6.d);
+    h="探索游标：d = "+S.s6.d.toFixed(S.s6.frames.some(f=>f.kind==="exact")&&
+      Math.abs(S.s6.d-Math.sqrt(19)/2)<1e-9?5:2)+"，实际 L = "+L.toFixed(3)+
+      "（L"+(Math.abs(L-9)<1e-9?"＝9":L>9?"＞9":"＜9")+"）。"+
+      "游标只是探索，已保存的候选点/精确点才是提交作品；只拖游标不撤完成勾。"; }
   else if(id==="exitA") h=chordReadout(chordInfo(3,S.exitA.theta,90));
   else if(id==="exitB") h=chordReadout(chordInfo(0,S.exitB.theta,0))+
     "<br>P 与圆心 O 重合。";
@@ -689,7 +788,36 @@ function panelHtml(id){
   const stg=STAGES.find(s=>s.id===id);
   if(S.test&&stg&&stg.exit){
     h+='<div class="task"><p><b>测试模式：独立命名空间。</b>正式出口与延迟复测的题面已遮蔽，'+
-       '不能预看、不能练题，也不计正式成绩；测试作答只记入测试日志，与正式档隔离，退出后恢复正式记录。</p></div>';
+       '不能预看、不能练题，也不计正式成绩；测试作答只记入测试日志，与正式档隔离，退出后恢复正式记录。'+
+       '下面是家长同构异数仿真（数字与正式题不同），只验判分与流程。</p></div>';
+    const simDone=(k,label)=>S[k].done?'<span id="sim-done-'+k+'">'+label+"已通过 ✓</span>":"";
+    if(id==="exitA"){
+      h+='<div class="task"><p>仿真出口 A（异数）：圆 O 半径为 5，内点 P 满足 OP = 4。'+
+         '长度为 8 的弦，弦心距的平方 d² 是多少？这样的弦有几条？</p></div>'+
+         numInput("simAd2",S.simA.d2,"仿真 d² =（可填分数）")+
+         qHtml("simA","simAcount","仿真：长度为 8 的弦有几条？")+
+         '<div class="inrow"><button class="btn" data-act="submit-sim" data-sim="simA">提交仿真出口 A</button>'+
+         simDone("simA","仿真出口 A ")+"</div>"; }
+    else if(id==="exitB"){
+      h+='<div class="task"><p>仿真出口 B（异数）：圆 O 半径为 6，P 与圆心 O 重合。'+
+         '过 P 的弦长是多少？这样的弦有几条？</p></div>'+
+         numInput("simBlen",S.simB.len,"仿真弦长 =")+
+         qHtml("simB","simBcount","仿真：这样的弦有几条？")+
+         '<div class="inrow"><button class="btn" data-act="submit-sim" data-sim="simB">提交仿真出口 B</button>'+
+         simDone("simB","仿真出口 B ")+"</div>"; }
+    else{
+      h+='<div class="task"><p>仿真 D+1（异数）：圆 O 半径为 10，内点 P 距圆心 6。'+
+         '过 P 的最短弦有多长？长度为 18 的弦有几条？</p></div>'+
+         numInput("simD1min",S.simD1.min,"仿真最短弦长 =")+
+         qHtml("simD1","simD1count","仿真：长度为 18 的弦有几条？")+
+         '<div class="inrow"><button class="btn" data-act="submit-sim" data-sim="simD1">提交仿真 D+1</button>'+
+         simDone("simD1","仿真 D+1 ")+"</div>";
+      h+='<div class="task"><p>仿真 D+7（异数）：固定弦 AB 所对的较小圆心角为 80°。'+
+         'C 在大弧上与小弧上时，∠ACB 各是多少度？</p></div>'+
+         numInput("simD7major",S.simD7.major,"仿真大弧上 ∠ACB =（度）")+
+         numInput("simD7minor",S.simD7.minor,"仿真小弧上 ∠ACB =（度）")+
+         '<div class="inrow"><button class="btn" data-act="submit-sim" data-sim="simD7">提交仿真 D+7</button>'+
+         simDone("simD7","仿真 D+7 ")+"</div>"; }
     if(feedback) h+='<div class="feedback show '+feedback.kind+'" id="mainFb">'+feedback.text+"</div>";
     return h; }
   if(id==="s1"){
@@ -726,8 +854,9 @@ function panelHtml(id){
     h+=qHtml("s2","s2none","长度为 7 和 11 的弦各有几条？");
     h+='<div class="inrow"><button class="btn primary" data-act="submit-s2">提交条数判断</button></div>'; }
   if(id==="s3"){
-    h+='<div class="task"><p>把你亲手画过的证据所给出的理由，按顺序写完整：为什么弦长在那个范围内，为什么长 9 的恰好是那个条数。</p></div>';
-    h+=readoutHtml(id)+proofHtml();
+    h+='<div class="task"><p>把你亲手画过的证据所给出的理由，按顺序写完整：为什么弦长在那个范围内，为什么长 9 的恰好是那个条数。</p>'+
+       "<p>构造对象和推理顺序由你决定：先选 H 的条件与两圆，再拼理由链。</p></div>";
+    h+=readoutHtml(id)+constructHtml()+proofHtml();
     h+='<div class="inrow"><button class="btn primary" data-act="submit-s3">提交理由链</button></div>'; }
   if(id==="s4"){
     h+='<div class="task"><p>去掉「P 在圆内」这个条件：P 移到圆外、再移到圆心，过 P 的弦长范围和条数会怎样？什么规律还保留？</p>'+
@@ -735,7 +864,7 @@ function panelHtml(id){
     h+=guessHtml("s4",{s4outRange:"P 在圆外（OP = 6）时，过 P 的弦长范围是？",
       s4center:"P 与圆心重合时，过 P 的弦怎样？"});
     h+=slider("s4.op",0,7,0.5,S.s4.op,"OP 的长度");
-    h+=slider("s4.theta",0,179.5,0.5,S.s4.theta,"旋转直线：θ（度）");
+    h+=slider("s4.theta",0,179.5,0.5,S.s4.theta,"旋转过 P 的直线：与 OP 的夹角 θ（度；OP = 0 时为相对水平正向的方向角）");
     h+=readoutHtml(id);
     h+='<div class="inrow"><button class="btn" data-act="frame-s4">保存当前状态一帧</button>'+
        "<span>已存 "+S.s4.frames.length+" 帧</span></div>";
@@ -767,12 +896,26 @@ function panelHtml(id){
     h+=qHtml("s5","s5diam","弦是直径时，两侧的 ∠ACB 怎样？");
     h+='<div class="inrow"><button class="btn primary" data-act="submit-s5">提交判断</button></div>'; }
   if(id==="s6"){
-    h+='<div class="task"><p>把弦长看成弦心距的函数：L = 2√(25 − d²)，d 在 0 到 3 之间。图象如左（横轴 d，纵轴 L，紫色虚线是 L = 9）。</p>'+
-       "<p>拖动图象上的点，找到 L = 9 的点并保存，再判断。</p></div>";
-    h+=slider("s6.d",0,3,0.01,S.s6.d,"弦心距 d");
+    const ev=s6Evidence(S.s6.frames);
+    h+='<div class="task"><p>把弦长看成弦心距的函数：L = 2√(25 − d²)，d 在 0 到 3 之间。'+
+       '图象纵轴只取 8 到 10（局部放大），横轴 d 刻度在下方，紫色虚线是 L = 9。</p>'+
+       "<p>先粗定位：在 L = 9 两侧各保存一个候选点（候选点显示实际 L，不是精确点），"+
+       "两侧夹逼成立后，再把游标吸附到真交点。不要指望 0.01 步长恰好命中无理数。</p></div>";
+    h+=slider("s6.d",0,3,0.01,S.s6.d,"探索游标：弦心距 d");
     h+=readoutHtml(id);
-    h+='<div class="inrow"><button class="btn" data-act="frame-s6">保存当前点一帧</button>'+
-       "<span>已存 "+S.s6.frames.length+" 帧</span></div>";
+    h+='<div class="inrow"><button class="btn" data-act="frame-s6">保存当前候选点</button>'+
+       '<button class="btn'+(ev.bracket?" primary":"")+'" data-act="snap-s6">吸附到真交点</button>'+
+       "<span>已存 "+S.s6.frames.length+" 个见证点</span></div>";
+    if(S.s6.frames.length){
+      h+='<div class="readout">已保存见证（提交作品，与游标分开）：<br>';
+      S.s6.frames.forEach((f,i)=>{
+        h+=(f.kind==="exact"?
+          "精确交点：d = "+f.d.toFixed(5)+"，L = 9.000（吸附得到）":
+          "候选点：d = "+f.d.toFixed(2)+"，实际 L = "+f.L.toFixed(3)+
+          "（L"+(f.L>9?"＞9":"＜9")+"，近似位置，不是精确点）")+
+          ' <button class="btn small danger" data-act="del-s6-frame" data-i="'+i+'">删除</button><br>'; });
+      h+=(ev.bracket?"两侧夹逼已成立，真交点在两个候选点之间。":
+          ev.exact?"已吸附到精确交点。":"单侧近点还不够：还差另一侧候选点夹逼。")+"</div>"; }
     h+=numInput("s6dval",S.s6.dval,"L = 9 时 d =（保留两位小数）");
     h+=qHtml("s6","s6mono","d 增大时，L 怎样变？");
     h+=qHtml("s6","s6why","方程 L = 9 解出的 d 只有一个正值，为什么长 9 的弦有两条？");
@@ -793,7 +936,7 @@ function panelHtml(id){
   if(id==="exitB"){
     h+='<div class="task"><p>出口 B：P 变成圆心 O。过 P 的弦长还剩哪些可能？这样的弦有几条？</p>'+
        "<p>旋转弦，保存三个不同方向的弦，再填弦长并提交。</p></div>";
-    h+=slider("exitB.theta",0,179,1,S.exitB.theta,"旋转弦：θ（度）");
+    h+=slider("exitB.theta",0,179,1,S.exitB.theta,"旋转过 P 的直线：相对水平正向的方向角（度）");
     h+=readoutHtml(id);
     h+='<div class="inrow"><button class="btn" data-act="frame-exitB">保存当前弦一帧</button>'+
        "<span>已存 "+S.exitB.frames.length+" 帧</span></div>";
@@ -846,15 +989,17 @@ function notesHtml(){
   return lines.join("<br>"); }
 const INPUTMAP={s1min:["s1","min"],s1max:["s1","max"],s2d2:["s2","d2"],
   s6dval:["s6","dval"],exitAd2:["exitA","d2"],exitBlen:["exitB","len"],
-  rtmin:["rt","min"],rtangMajor:["rt","angMajor"],rtangMinor:["rt","angMinor"]};
+  rtmin:["rt","min"],rtangMajor:["rt","angMajor"],rtangMinor:["rt","angMinor"],
+  simAd2:["simA","d2"],simBlen:["simB","len"],simD1min:["simD1","min"],
+  simD7major:["simD7","major"],simD7minor:["simD7","minor"]};
 function harvest(){ Object.keys(INPUTMAP).forEach(id=>{ const el=document.getElementById(id);
   if(el) S[INPUTMAP[id][0]][INPUTMAP[id][1]]=el.value; }); }
 function captionFor(id){
   const stg=STAGES.find(s=>s.id===id);
   if(S.test&&stg&&stg.exit) return "测试模式：正式题面已遮蔽。";
-  if(id==="s6") return "横轴是弦心距 d，纵轴是弦长 L。";
+  if(id==="s6") return "横轴是弦心距 d（刻度 0–3），纵轴是弦长 L（局部取 8–10）。橙色是探索游标，紫色空心点是已保存候选点，紫色菱形是吸附后的精确交点。";
   if(id==="s5"||(id==="rt"&&S.rt.view==="d7")) return "C 始终在圆上，拖动 C 沿圆移动；C 与 A、B 重合时角没有定义。";
-  return "弦始终过 P，A、B 是直线与圆的交点；旋转 180° 是同一条弦。"; }
+  return "图中是过 P 的直线，A、B 是它与圆的交点，线段 AB 是弦；P 在圆外时 P 不在弦段上。方向角相对水平正向，旋转 180° 是同一条直线。"; }
 function renderGraphOnly(){
   $("#main").innerHTML=svgHtml(S.cur);
   $("#caption").textContent=captionFor(S.cur);
@@ -888,7 +1033,10 @@ function bindInputs(){
   Object.keys(INPUTMAP).forEach(id=>{ const el=document.getElementById(id);
     if(!el) return;
     el.addEventListener("input",()=>{ harvest(); clearFb();
-      invalidate(INPUTMAP[id][0]); save();
+      if(INPUTMAP[id][0].indexOf("sim")===0){ S[INPUTMAP[id][0]].done=false;
+        const sd=document.getElementById("sim-done-"+INPUTMAP[id][0]);
+        if(sd)sd.remove(); }
+      else invalidate(INPUTMAP[id][0]); save();
       $("#nav").innerHTML=navHtml();
       const pr=document.querySelector(".progress");
       if(pr) pr.outerHTML=progressHtml(S.cur); }); }); }
@@ -901,8 +1049,9 @@ function bindSliders(){
       const path=sl.dataset.slider;
       if(SLIDER_LOCK[path]&&!SLIDER_LOCK[path]()){
         const p=path.split("."); sl.value=String(S[p[0]][p[1]]); return; }
-      setPath(path,Number(sl.value)); clearFb();
-      invalidate(path.split(".")[0]);
+      setPath(path,Number(sl.value));
+      if(path!=="s6.d"){ clearFb(); invalidate(path.split(".")[0]); }
+      /* s6.d 是探索游标：只拖游标不撤完成勾、不撤成功文案 */
       save(); renderGraphOnly(); });
     sl.addEventListener("change",()=>{ save(); render(true); }); }); }
 function svgPoint(evt){
@@ -944,7 +1093,7 @@ function bindDrag(){
   svg.addEventListener("pointermove",e=>{
     if(!dragState) return;
     const p=svgPoint(e), cfg=dragState;
-    clearFb();
+    if(cfg.kind!=="graph") clearFb();
     if(cfg.kind==="chord"){
       const info=chordInfo(cfg.p,0,cfg.alpha);
       if(V.dist(p,info.P)<0.3) return;
@@ -955,9 +1104,8 @@ function bindDrag(){
       let phi=Math.atan2(p[1],p[0])*180/Math.PI;
       phi=((Math.round(phi)%360)+360)%360;
       S[cfg.stage].phi=phi; invalidate(cfg.stage);
-    }else{
-      S.s6.d=Math.max(0,Math.min(3,Math.round(p[0]*100)/100));
-      invalidate("s6"); }
+    }else{ /* 探索游标与提交作品分离：拖游标不撤完成勾 */
+      S.s6.d=Math.max(0,Math.min(3,Math.round(p[0]*100)/100)); }
     save(); renderGraphOnly(); });
   const end=()=>{ if(dragState){ dragState=null; save(); render(true); } };
   svg.addEventListener("pointerup",end);
@@ -975,8 +1123,12 @@ function numCheck(fields){
   for(const [v,target,label,tol] of fields){
     const p=parseNum(v);
     if(!p.ok) return {kind:"format",msg:label+" 的输入格式不对（可填小数或分数，如 2.5 或 5/2），这不是数学错误，改格式再交。"};
-    if(Math.abs(p.value-target)>(tol==null?TOL.exact:tol)+1e-12)
-      return {kind:"math",msg:label+" 的数值还不对。回到图上重新估计或计算，再改这一格。"}; }
+    if(Math.abs(p.value-target)>(tol==null?TOL.exact:tol)+1e-12){
+      if(tol!=null&&tol>=TOL.twoDecimal)
+        return {kind:"math",msg:label+" 的近似值还不对：要保留两位小数，粗定位候选不能代替精确值再取近似。重新计算再改这一格。"};
+      if(Math.abs(p.value-target)<=0.1)
+        return {kind:"math",msg:label+" 填的是近似值，这里要精确值（可填分数），近似不算相等。再改这一格。"};
+      return {kind:"math",msg:label+" 的数值还不对。回到图上重新估计或计算，再改这一格。"}; } }
   return null; }
 document.addEventListener("click",e=>{
   const b=e.target.closest("[data-act]"); if(!b) return;
@@ -1033,7 +1185,8 @@ document.addEventListener("click",e=>{
       el.focus({preventScroll:true}); }
     return; }
   if(act==="opt"){ if(S[stage].ans[b.dataset.q]!==Number(b.dataset.i)){
-      S[stage].ans[b.dataset.q]=Number(b.dataset.i); invalidate(stage);
+      S[stage].ans[b.dataset.q]=Number(b.dataset.i);
+      if(stage.indexOf("sim")===0)S[stage].done=false; else invalidate(stage);
       if(stage==="rt"&&b.dataset.q==="rtd1count") S.rt.d1Done=false; }
     save(); render(true); return; }
   if(act==="guess-opt"){ S[stage].guessDraft=S[stage].guessDraft||{};
@@ -1047,9 +1200,21 @@ document.addEventListener("click",e=>{
     save(); render(true); return; }
   if(act==="sel"){ S[stage].sel[b.dataset.key]=b.dataset.val; save(); render(true); return; }
   if(act==="proof"){ invalidate("s3"); const seq=S.s3.proof, v=b.dataset.val;
-    const i=seq.indexOf(v); if(i>=0) seq.splice(i,1); else if(seq.length<5) seq.push(v);
+    const i=seq.indexOf(v); if(i>=0) seq.splice(i,1); else if(seq.length<4) seq.push(v);
     save(); render(true); return; }
   if(act==="proof-clear"){ invalidate("s3"); S.s3.proof=[]; save(); render(true); return; }
+  if(act==="construct"){
+    S.s3.construct=S.s3.construct||{conds:[],c1:null,c2:null,inter:null,ends:null};
+    const g=b.dataset.group, v=b.dataset.val;
+    if(g==="conds"&&!S.s3.construct.conds.includes(v)&&S.s3.construct.conds.length>=2){
+      setFb("info","H 的条件只选两个：先取消一个，再换。"); render(true); return; }
+    if(g!=="conds"&&S.s3.construct[g]===v){ render(true); return; }
+    invalidate("s3");
+    if(g==="conds"){ const arr=S.s3.construct.conds, i=arr.indexOf(v);
+      if(i>=0)arr.splice(i,1); else arr.push(v); }
+    else S.s3.construct[g]=v;
+    recordAttempt("s3","construct"+g+v);
+    save(); render(true); return; }
   if(act==="rt-view"){ S.rt.view=b.dataset.val; save(); render(true); return; }
   if(act==="toggle-reflect"){
     if(!S.s2.reflect&&S.s2.frames.length<1){
@@ -1086,9 +1251,10 @@ document.addEventListener("click",e=>{
     if(!sincereSubmit([S.s1.min===""?null:S.s1.min,S.s1.max===""?null:S.s1.max,
         S.s1.ans.s1shortPos,S.s1.ans.s1longPos])){
       setFb("bad","还差：最短、最长填完，两个判断选完，再提交。"); render(true); return; }
-    recordAttempt("s1",JSON.stringify([S.s1.min,S.s1.max]));
     const nc=numCheck([[S.s1.min,8,"最短弦长"],[S.s1.max,10,"最长弦长"]]);
-    if(nc){ setFb("bad",nc.msg); render(true); return; }
+    if(nc){ if(nc.kind!=="format")recordAttempt("s1",JSON.stringify([S.s1.min,S.s1.max]));
+      setFb("bad",nc.msg); render(true); return; }
+    recordAttempt("s1",JSON.stringify([S.s1.min,S.s1.max]));
     if(!(qCorrect("s1","s1shortPos")&&qCorrect("s1","s1longPos"))){
       setFb("bad","数值对了，位置判断尚未成立。回到图上看最短、最长时弦与 OP、圆心的关系，再改选。");
       render(true); return; }
@@ -1102,8 +1268,13 @@ document.addEventListener("click",e=>{
     if(Math.abs(info.L-9)>TOL.measure){
       setFb("info","当前弦长 "+info.L.toFixed(2)+"，还不是 9。旋转弦让弦长接近 9 再保存。");
       render(true); return; }
-    if(S[st].frames.some(f=>thetaDiff(f.theta,info.theta)<15)){
-      setFb("bad","这条与已保存的弦是同一条（方向相同或只差旋转 180°），不算新的一条。换到 OP 另一侧再找。");
+    const nearF=S[st].frames.find(f=>thetaDiff(f.theta,info.theta)<15);
+    if(nearF){ const diff=thetaDiff(nearF.theta,info.theta);
+      if(thetaNearKind(diff)==="exact")
+        setFb("bad","这条与已保存的弦是同一条（方向相同或只差旋转 180°），不算新的一条。换到 OP 另一侧再找。");
+      else
+        setFb("bad","这条与已保存的一条在同一解附近（方向只差 "+
+          diff.toFixed(0)+"°），不是同一条，但也不是 OP 另一侧的新解，不算新的一条。换到 OP 另一侧再找。");
       render(true); return; }
     invalidate(st);
     S[st].frames.push({theta:info.theta,L:info.L});
@@ -1118,7 +1289,7 @@ document.addEventListener("click",e=>{
     invalidate(st); invalidate("s3");
     S[st].evidence.push({from:f,to:t});
     recordAttempt(st,"evidence"+f+t);
-    setFb("info","已画下 "+f+t+"。看它与弦、半径拼成什么图形。");
+    setFb("info","已画下 "+f+t+"。想想它能支撑理由链的哪一步，还需要哪条线。");
     save(); render(true); return; }
   if(act==="clear-evidence"){ const st=stage||"s2";
     invalidate(st); invalidate("s3");
@@ -1130,9 +1301,10 @@ document.addEventListener("click",e=>{
     if(!sincereSubmit([S.s2.d2===""?null:S.s2.d2,S.s2.ans.s2count9,
         S.s2.ans.s2ends,S.s2.ans.s2none])){
       setFb("bad","还差：d² 填完、三个判断选完，再提交。"); render(true); return; }
-    recordAttempt("s2",JSON.stringify([S.s2.d2,S.s2.ans]));
     const nc=numCheck([[S.s2.d2,19/4,"弦心距的平方 d²"]]);
-    if(nc){ setFb("bad",nc.msg); render(true); return; }
+    if(nc){ if(nc.kind!=="format")recordAttempt("s2",JSON.stringify([S.s2.d2,S.s2.ans]));
+      setFb("bad",nc.msg); render(true); return; }
+    recordAttempt("s2",JSON.stringify([S.s2.d2,S.s2.ans]));
     if(!(qCorrect("s2","s2count9")&&qCorrect("s2","s2ends")&&qCorrect("s2","s2none"))){
       setFb("bad","d² 对了，条数判断尚未成立。想想临界长度与范围之外的长度各有几条，再改选。");
       render(true); return; }
@@ -1140,19 +1312,29 @@ document.addEventListener("click",e=>{
     setFb("good","成立：长 9 的恰好两条（d² = 19/4，方向在 OP 两侧）；长 8、长 10 各一条；长 7、长 11 没有。");
     save(); render(true); return; }
   if(act==="submit-s3"){
-    if((S.s3.proof||[]).length<5){ setFb("bad","还差：理由拼句选满 5 步，再提交。");
+    if((S.s3.proof||[]).length<4){ setFb("bad","还差：理由拼句选满 4 步，再提交。");
       render(true); return; }
     const cov=evidenceCoverage(S.s2.evidence);
     if(!(cov.perp&&cov.radius)){
-      setFb("bad","还差：证明要用到你亲手画的证据线（圆心到弦的一条、半径一条），现在还不齐。回到第二阶段补画，再提交。");
+      setFb("bad","还差：证明要用到你亲手画的证据线（需要两条能支撑理由的线），现在还不齐。回到第二阶段补画，再提交。");
       render(true); return; }
-    recordAttempt("s3",JSON.stringify(S.s3.proof));
+    recordAttempt("s3",JSON.stringify([S.s3.proof,S.s3.construct]));
+    const cj=constructJudge(S.s3.construct);
+    if(!cj.ok){
+      setFb("bad",cj.code==="conds"?
+        "构造尚未成立：H 同时满足的两个条件还没选对。想想 H 到 O 的距离、PH 与 OH 的关系，再改。":
+        cj.code==="circles"?
+        "构造尚未成立：选的圆不对（用错圆）。每个条件对应哪个圆的圆心/半径/直径，再核对。":
+        cj.code==="branch"?
+        "构造尚未成立：交点分支还不对。两个圆的交点关于 OP 在哪里、少没少一支，再想。":
+        "构造尚未成立：d = 0 与 d = 3 的端点情形还不对。这两种情形不用两圆，H 分别与谁重合？");
+      render(true); return; }
     const P=proofFrags();
     if(!proofJudgePartial(S.s3.proof,P.correct,P.precedence)){
       setFb("bad","理由链尚未成立。检查每一步的依据与先后、是否与你画的证据线对应，再改。");
       render(true); return; }
     S.done.s3=true;
-    setFb("good","理由链完整：垂足平分弦，(L/2)² + d² = 25 且 d ≤ 3；垂足的独立构造给出 OP 两侧两个交点，故中间长度两条、临界合并为一条。");
+    setFb("good","理由链完整：垂足平分弦，(L/2)² + d² = 25 且 d ≤ 3；你自己选的两圆在 OP 两侧交出两个 H，故中间长度两条、临界情形合并为一条。");
     save(); render(true); return; }
   if(act==="frame-s4"){ if(!S.s4.guess){
       setFb("bad","还差：先锁定首猜，再保存帧。"); render(true); return; }
@@ -1201,29 +1383,55 @@ document.addEventListener("click",e=>{
       save(); render(true); }); return; }
   if(act==="frame-s6"){ const L=lengthForD(S.s6.d);
     recordAttempt("s6","frame"+S.s6.d.toFixed(2));
-    if(Math.abs(L-9)>TOL.measure){
-      setFb("info","当前 L = "+L.toFixed(2)+"，还不是 9。拖动点让 L 接近 9 再保存。");
+    if(Math.abs(L-9)>0.2){
+      setFb("info","当前实际 L = "+L.toFixed(3)+"，离 9 还远，不能作夹逼候选。"+
+        "拖游标让 L 接近 9（相差不超过 0.20）再保存候选点。");
       render(true); return; }
-    if(S.s6.frames.some(f=>Math.abs(f.d-S.s6.d)<1e-9)){
-      setFb("bad","这个点已保存过，不算新的独立证据。"); render(true); return; }
+    if(S.s6.frames.some(f=>f.kind!=="exact"&&Math.abs(f.d-S.s6.d)<1e-9)){
+      setFb("bad","这个候选点已保存过，不算新的独立证据。"); render(true); return; }
     invalidate("s6");
-    S.s6.frames.push({d:S.s6.d,L:L});
-    setFb("good","已保存 L = 9 的点：d ≈ "+S.s6.d.toFixed(2)+"。");
+    S.s6.frames.push({d:S.s6.d,L:L,kind:"candidate"});
+    const ev=s6Evidence(S.s6.frames);
+    setFb("good","已保存候选点：d = "+S.s6.d.toFixed(2)+"，实际 L = "+L.toFixed(3)+
+      "（L"+(L>9?"＞9":"＜9")+"）。这是粗定位候选，不是 L = 9 的精确点。"+
+      (ev.bracket?"两侧夹逼已成立，现在可吸附到真交点，再填 d。":
+       "还差另一侧候选点夹逼。"));
     save(); render(true); return; }
+  if(act==="snap-s6"){
+    const ev=s6Evidence(S.s6.frames);
+    if(!ev.bracket&&!ev.exact){
+      setFb("bad","还差：先在 L = 9 两侧各保存一个候选点夹逼，再吸附到真交点——先粗定位，后精确。");
+      render(true); return; }
+    recordAttempt("s6","snap");
+    S.s6.d=Math.sqrt(19)/2;
+    if(!ev.exact){ invalidate("s6");
+      S.s6.frames.push({d:S.s6.d,L:9,kind:"exact"}); }
+    setFb("good","已吸附到真交点：d = √19/2 ≈ "+S.s6.d.toFixed(5)+"，L = 9.000。"+
+      "候选点是近似位置，这个才是精确点；填 d 时保留两位小数。");
+    save(); render(true); return; }
+  if(act==="del-s6-frame"){ const i=Number(b.dataset.i);
+    if(i>=0&&i<S.s6.frames.length){ S.s6.frames.splice(i,1);
+      invalidate("s6");
+      setFb("info","已删除一个见证点。见证不齐时完成勾退回待核验，补齐夹逼或精确点再提交。");
+      save(); render(true); } return; }
   if(act==="submit-s6"){
     const miss=missing("s6").filter(x=>x.indexOf("提交")<0&&x.indexOf("填")<0);
-    if(miss.length){ setFb("bad","还差："+miss.join("；")+"。"); render(true); return; }
+    if(miss.length){ const ev=s6Evidence(S.s6.frames);
+      setFb("bad","还差："+miss.join("；")+"。"+
+        ((ev.above||ev.below)&&!ev.ok?"单侧近点只是粗定位，不能当精确点。":""));
+      render(true); return; }
     if(!sincereSubmit([S.s6.dval===""?null:S.s6.dval,S.s6.ans.s6mono,
         S.s6.ans.s6why,S.s6.ans.s6eq])){
       setFb("bad","还差：d 填完、三个判断选完，再提交。"); render(true); return; }
-    recordAttempt("s6",JSON.stringify([S.s6.dval,S.s6.ans]));
     const nc=numCheck([[S.s6.dval,Math.sqrt(19)/2,"L = 9 时的 d（保留两位小数）",TOL.twoDecimal]]);
-    if(nc){ setFb("bad",nc.msg); render(true); return; }
+    if(nc){ if(nc.kind!=="format")recordAttempt("s6",JSON.stringify([S.s6.dval,S.s6.ans]));
+      setFb("bad",nc.msg); render(true); return; }
+    recordAttempt("s6",JSON.stringify([S.s6.dval,S.s6.ans]));
     if(!(qCorrect("s6","s6mono")&&qCorrect("s6","s6why")&&qCorrect("s6","s6eq"))){
       setFb("bad","d 对了，判断尚未成立。看图象走势，并想一个 d 值对应几条弦，再改选。");
       render(true); return; }
     S.done.s6=true;
-    setFb("good","成立：L 随 d 增大而减小；L = 9 解出 d = √19/2 ≈ 2.18，一个 d 值对应 OP 两侧两条弦；(L/2)² + d² = 25 与圆方程同形。");
+    setFb("good","成立：L 随 d 增大而减小；候选点两侧夹逼（或吸附精确点）定位 L = 9，精确 d = √19/2 ≈ 2.18（近似值不等于精确值），一个 d 值对应 OP 两侧两条弦；(L/2)² + d² = 25 与圆方程同形。");
     save(); render(true); return; }
   if(act==="submit-exitA"){
     if(S.test){ setFb("info","测试模式：正式出口题面已遮蔽，不计正式。"); render(true); return; }
@@ -1231,9 +1439,10 @@ document.addEventListener("click",e=>{
     if(miss.length){ setFb("bad","还差："+miss.join("；")+"。"); render(true); return; }
     if(!sincereSubmit([S.exitA.d2===""?null:S.exitA.d2,S.exitA.ans.exitAcount])){
       setFb("bad","还差：d² 填完并选判断，再提交。"); render(true); return; }
-    recordAttempt("exitA",JSON.stringify([S.exitA.d2,S.exitA.ans]));
     const nc=numCheck([[S.exitA.d2,19/4,"弦心距的平方 d²"]]);
-    if(nc){ setFb("bad",nc.msg); render(true); return; }
+    if(nc){ if(nc.kind!=="format")recordAttempt("exitA",JSON.stringify([S.exitA.d2,S.exitA.ans]));
+      setFb("bad",nc.msg); render(true); return; }
+    recordAttempt("exitA",JSON.stringify([S.exitA.d2,S.exitA.ans]));
     if(!qCorrect("exitA","exitAcount")){
       setFb("bad","d² 对了，条数判断尚未成立。数一数你保存的弦，再改选。");
       render(true); return; }
@@ -1242,8 +1451,12 @@ document.addEventListener("click",e=>{
     save(); render(true); return; }
   if(act==="frame-exitB"){ const info=chordInfo(0,S.exitB.theta,0);
     recordAttempt("exitB","frame"+info.theta);
-    if(S.exitB.frames.some(f=>thetaDiff(f.theta,info.theta)<15)){
-      setFb("bad","这个方向与已保存的弦太接近（或只差旋转 180°），换一个明显不同的方向再保存。");
+    const nearB=S.exitB.frames.find(f=>thetaDiff(f.theta,info.theta)<15);
+    if(nearB){ const diffB=thetaDiff(nearB.theta,info.theta);
+      setFb("bad",thetaNearKind(diffB)==="exact"?
+        "这个方向与已保存的弦是同一条（方向相同或只差旋转 180°），换一个明显不同的方向再保存。":
+        "这个方向与已保存的一条在同一解附近（只差 "+diffB.toFixed(0)+
+        "°），不是同一条，但太接近不能算新的独立方向。换一个明显不同的方向再保存。");
       render(true); return; }
     invalidate("exitB");
     S.exitB.frames.push({theta:info.theta,L:info.L});
@@ -1255,9 +1468,10 @@ document.addEventListener("click",e=>{
     if(miss.length){ setFb("bad","还差："+miss.join("；")+"。"); render(true); return; }
     if(!sincereSubmit([S.exitB.len===""?null:S.exitB.len,S.exitB.ans.exitBcount])){
       setFb("bad","还差：弦长填完并选判断，再提交。"); render(true); return; }
-    recordAttempt("exitB",JSON.stringify([S.exitB.len,S.exitB.ans]));
     const nc=numCheck([[S.exitB.len,10,"过 P 的弦长"]]);
-    if(nc){ setFb("bad",nc.msg); render(true); return; }
+    if(nc){ if(nc.kind!=="format")recordAttempt("exitB",JSON.stringify([S.exitB.len,S.exitB.ans]));
+      setFb("bad",nc.msg); render(true); return; }
+    recordAttempt("exitB",JSON.stringify([S.exitB.len,S.exitB.ans]));
     if(!qCorrect("exitB","exitBcount")){
       setFb("bad","弦长对了，条数判断尚未成立。方向还能继续换吗？再改选。");
       render(true); return; }
@@ -1267,6 +1481,37 @@ document.addEventListener("click",e=>{
     setFb("good","出口 B 通过：P 在圆心时弦长只剩 10，但这样的弦有无穷多条。复测已排定：D+1 "+
       S.rtDue1+"，D+7 "+S.rtDue7+"，未到期不能提前提交。");
     save(); render(true); return; }
+  if(act==="submit-sim"){ const k=b.dataset.sim;
+    if(!S.test){ setFb("info","仿真只在测试模式（家长入口）可用，不计正式。"); render(true); return; }
+    const fail=msg=>{ S[k].done=false; setFb("bad",msg); testLog("sim-"+k); render(true); };
+    const pass=msg=>{ S[k].done=true; setFb("good",msg); testLog("sim-"+k); render(true); };
+    const simNum=(fields)=>{ const nc=numCheck(fields);
+      if(nc){ if(nc.kind!=="format")recordAttempt(k,JSON.stringify(fields.map(f=>f[0])));
+        fail(nc.msg); return false; } return true; };
+    if(k==="simA"){
+      if(S.simA.ans.simAcount==null){ fail("还差：仿真条数判断选完再提交。"); return; }
+      if(!simNum([[S.simA.d2,9,"仿真 d²"]]))return;
+      recordAttempt(k,"simA");
+      if(!qCorrect("simA","simAcount")){ fail("仿真 d² 对了，条数判断尚未成立。d 与 OP 比大小再想。"); return; }
+      pass("仿真出口 A 通过（异数 OP = 4、长 8）：d² = 9，恰好两条。不计正式。"); return; }
+    if(k==="simB"){
+      if(S.simB.ans.simBcount==null){ fail("还差：仿真条数判断选完再提交。"); return; }
+      if(!simNum([[S.simB.len,12,"仿真弦长"]]))return;
+      recordAttempt(k,"simB");
+      if(!qCorrect("simB","simBcount")){ fail("仿真弦长对了，条数判断尚未成立。方向还能继续换吗？"); return; }
+      pass("仿真出口 B 通过（异数半径 6）：弦长只剩 12，无穷多条。不计正式。"); return; }
+    if(k==="simD1"){
+      if(S.simD1.ans.simD1count==null){ fail("还差：仿真条数判断选完再提交。"); return; }
+      if(!simNum([[S.simD1.min,16,"仿真最短弦长"]]))return;
+      recordAttempt(k,"simD1");
+      if(!qCorrect("simD1","simD1count")){ fail("仿真最短弦长对了，条数判断尚未成立。长 18 时 d 与 OP 比大小再想。"); return; }
+      pass("仿真 D+1 通过（异数半径 10、距心 6）：最短 16，长 18 的恰好两条。不计正式。"); return; }
+    if(k==="simD7"){
+      if(!simNum([[S.simD7.major,40,"仿真大弧上 ∠ACB"],
+          [S.simD7.minor,140,"仿真小弧上 ∠ACB"]]))return;
+      recordAttempt(k,"simD7");
+      pass("仿真 D+7 通过（异数圆心角 80°）：大弧上 40°、小弧上 140°。不计正式。"); return; }
+    return; }
   if(act==="frame-rt"){ const info=chordInfo(4,S.rt.theta,0);
     recordAttempt("rt","frame"+info.theta);
     if(S.rt.frames.some(f=>thetaDiff(f.theta,info.theta)<1e-9)){
@@ -1303,12 +1548,13 @@ document.addEventListener("click",e=>{
       S.rt.angMinor===""?null:S.rt.angMinor);
     if(!sincereSubmit(parts)){
       setFb("bad","还差：把到期部分的数值填完、判断选完，再提交。"); render(true); return; }
-    recordAttempt("rt",JSON.stringify([S.rt.min,S.rt.ans,S.rt.angMajor,S.rt.angMinor]));
     if(canD1){
       if(!S.rt.frames.some(f=>Math.abs(f.L-6)<=TOL.measure)){
         setFb("bad","还差：旋转弦找到最短弦并保存一帧，再提交。"); render(true); return; }
       const nc=numCheck([[S.rt.min,6,"最短弦长"]]);
-      if(nc){ setFb("bad",nc.msg); render(true); return; }
+      if(nc){ if(nc.kind!=="format")recordAttempt("rt",JSON.stringify([S.rt.min,S.rt.ans]));
+        setFb("bad",nc.msg); render(true); return; }
+      recordAttempt("rt",JSON.stringify([S.rt.min,S.rt.ans]));
       if(!qCorrect("rt","rtd1count")){
         setFb("bad","最短弦长对了，条数判断尚未成立。长 8 时弦心距与 OP 比大小，再改选。");
         render(true); return; } }
@@ -1318,7 +1564,9 @@ document.addEventListener("click",e=>{
         setFb("bad","还差：C 在大弧、小弧各存一帧，再提交。"); render(true); return; }
       const nc=numCheck([[S.rt.angMajor,50,"大弧上 ∠ACB"],
         [S.rt.angMinor,130,"小弧上 ∠ACB"]]);
-      if(nc){ setFb("bad",nc.msg); render(true); return; } }
+      if(nc){ if(nc.kind!=="format")recordAttempt("rt",JSON.stringify([S.rt.angMajor,S.rt.angMinor]));
+        setFb("bad",nc.msg); render(true); return; }
+      recordAttempt("rt",JSON.stringify([S.rt.angMajor,S.rt.angMinor])); }
     if(canD1) S.rt.d1Done=true;
     if(canD7){ S.done.rt=true;
       setFb("good","复测通过：距心 4 时最短弦长 6、长 8 的有两条；圆心角 100° 时大弧上 50°、小弧上 130°。"); }
@@ -1334,7 +1582,8 @@ document.addEventListener("click",e=>{
 })();
 window.__geo10={V,angleAt,normTheta,thetaDiff,lengthForD,dForLength,countLines,TOL,coincident,
   chordInfo,reflectTheta,arcPoint,inscribedInfo,distinctThetaFrames,nineFramesOk,
-  s1FramesOk,evidenceCoverage,s4FramesOk,s5FramesOk,QUESTIONS,shuffledOpts,correctPos,
+  s1FramesOk,evidenceCoverage,s4FramesOk,s5FramesOk,s6Evidence,constructJudge,thetaNearKind,
+  QUESTIONS,shuffledOpts,correctPos,
   dateGate,addDaysStr,hintGate,parseNum,sincereSubmit,valueJudge,proofJudgePartial,
   BUILD:BUILD,state:()=>S};
 render(false);

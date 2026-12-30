@@ -78,6 +78,7 @@
   .build{ font-size:12px; color:var(--muted); }
   .graphbox svg line,.graphbox svg text{ pointer-events:none; }
   .graphbox svg circle[data-point]{ pointer-events:all; }
+  .simnum{ width:110px; min-height:44px; font:inherit; border:1.5px solid var(--line); border-radius:10px; background:var(--card); color:var(--ink); padding:6px 10px; }
   textarea.note{ width:100%; min-height:64px; font:inherit; border:1.5px solid var(--line);
     border-radius:10px; background:var(--card); color:var(--ink); padding:10px; }
 </style>
@@ -106,7 +107,7 @@ html,body{overflow-anchor:none}
 </div>
 <script>
 "use strict";
-const BUILD="geo01-20261228-r5";
+const BUILD="geo01-20261230-r6";
 const SANDBOX=/[?&]archive=sandbox(&|$)/.test(location.search);
 const KEY=SANDBOX?"geo01-v1-sandbox":"geo01-v1";
 const LOGKEY=SANDBOX?"geo01-test-log-sandbox":"geo01-test-log";
@@ -124,13 +125,13 @@ const EXPS=[
 function makeScene(A,B,C){ return {A:A.slice(),B:B.slice(),C:C.slice(),aux:[],segs:[],lines:[],
   nextName:0,nextLine:1,tool:"drag",pending:[],measure:false,view:{k:1,x:0,y:0}}; }
 function fresh(){ return {cur:"q1",test:false,notesOpen:false,hints:{},hintTexts:{},attempts:{},attemptSigs:{},log:[],build:BUILD,
-  rtDue1:null,rtDue7:null,done:{},histDone:{},stepsDone:{},
+  rtDue1:null,rtDue7:null,done:{},histDone:{},stepsDone:{},hintBase:{},attemptLast:{},
   main:Object.assign(makeScene([-2,5],[-5,0],[5,0]),
     {guess:"",guessLocked:false,firstGuess:"",expl:{},note:"",pendingReview:false,routeName:""}),
   q2:{diff:"",diffReason:"",absReason:"",frames:{between:false,outside:false},
     eqBetween:"",eqOutside:"",copyOpen:false,copyA:COPY_START.slice(),copyMoved:false,copyJudge:"",copyReason:"",
     copyPredict:"",copyPredictLocked:false,copyEvidence:{low:null,up:null,base:null},
-    invBound:"",invBasis:"",reach:""},
+    invBound:"",invBasis:"",reach:"",framePick:"",reachNum:""},
   q3:{stage:0,placedF:false,placedG:false,fVariant:"",gVariant:"",fTarget:"",gTarget:"",fWhat:"",fProof:"",gWhat:"",gProof:""},
   q4:{stage:0,scene:makeScene([2.5,4.5],[-5.5,-0.5],[4.5,-1]),expl:{},hintFor:"",
     bJudge:{"1":"","4":"","6":""},bReason:{"1":"","4":"","6":""},bLocked:false,
@@ -162,6 +163,12 @@ try{ const raw=localStorage.getItem(KEY); if(raw){ const p=JSON.parse(raw);
       &&!S.q2.copyEvidence.low&&!S.q2.copyEvidence.up&&!S.q2.copyEvidence.base)
       S.q2.copyA=COPY_START.slice();
     S.hintTexts=p.hintTexts||{}; S.log=p.log||[];
+    S.hintBase=p.hintBase||{}; S.attemptLast=p.attemptLast||{};
+    Object.keys(S.hints).forEach(k=>{ if(S.hints[k]>0&&S.hintBase[k]==null)
+      S.hintBase[k]=(S.attempts||{})[k]||0; });
+    /* r6：旧版三等分可达范围判据错误，仅撤该题完成证据，历史与到期日保留 */
+    if(p.build!==BUILD&&S.stepsDone["q2:3"]){ delete S.stepsDone["q2:3"];
+      delete S.done.q2; S.q2.reach=""; S.q2.framePick=""; S.q2.reachNum=""; }
     S.histDone=Object.assign({},p.done||{},p.histDone||{});
     /* 旧档缺新证据：保留历史完成，当前步标待补验，不冒充已验 */
     if(!p.build){
@@ -218,11 +225,8 @@ function formalEntitlement(){ const now=Date.now();
   else if(S.stepsDone["rt:0"]&&S.rtDue7!=null&&now>=S.rtDue7) rtStage=1;
   else if(S.done.q4&&S.rtDue1!=null&&now>=S.rtDue1) rtStage=0;
   return {q4Stage:q4Stage,rtStage:rtStage}; }
-function testMasked(kind){ if(!S.test) return false;
-  if(!snapshotFormal) return kind==="q4"||kind==="rt";
-  if(kind==="q4") return S.q4.stage>snapshotFormal.q4Stage;
-  if(kind==="rt") return S.rt.stage>snapshotFormal.rtStage;
-  return false; }
+function testMasked(kind){ return !!S.test&&(kind==="q4"||kind==="rt"); }
+function reviewLocked(){ return exitLocked()||(S.test&&(S.cur==="q4"||S.cur==="rt")); }
 function saveTestTrace(final){ if(!S.test) return;
   try{ const raw=localStorage.getItem(LOGKEY);
     let arr=raw?JSON.parse(raw):[]; if(!Array.isArray(arr)) arr=[];
@@ -236,12 +240,7 @@ function exitLocked(){
   if(S.cur==="q4") return !S.done.q4&&!testMasked("q4");
   if(S.cur==="rt") return !S.done.rt&&!!S.done.q4&&rtDueNow()&&!testMasked("rt");
   return false; }
-function maskedPanel(kind){ const name=kind==="rt"?"延迟复测":"出口";
-  return '<h1>'+name+'</h1><div class="task"><p><b>测试模式：正式'+name
-  +'题面已遮蔽，不计正式。</b></p><p>正式解锁或到期后，题面才会在正式记录中显示；'
-  +'测试模式里的作答只留 test 标记并与正式档隔离。</p></div>'
-  +'<div class="inrow"><button class="btn small" data-act="abandon">返回学习</button></div>'
-  +fbHTML(); }
+function maskedPanel(kind){ return simPanelHTML(kind); }
 function maskedSVG(){ return '<svg viewBox="0 0 '+VW+' '+VH+'" role="img" aria-label="遮蔽画布">'
   +'<rect x="0" y="0" width="'+VW+'" height="'+VH+'" style="fill:var(--card2)"/>'
   +'<text x="360" y="270" text-anchor="middle" font-size="20" style="fill:var(--muted)">'
@@ -275,23 +274,29 @@ function judgeableNote(t){ const n=String(t||"").replace(/\s+/g," ").trim();
   if(n.length<6) return false;
   return /(AB|AC|AD|BC|BD|DC|中点|中位线|全等|平行|三角形|坐标|代数|向量|勾股|不等|证明|线段|对称|延长|截取|面积|比例|相似|对顶角|内错角|等长|相等)/.test(n)
     ||/[A-Z]{2}\s*[=<>+\-*/]/.test(n); }
+function constructSig(scene){ if(!scene) return "";
+  const aux=(scene.aux||[]).filter(o=>o.kind!=="free")
+    .map(o=>[o.name,o.kind,o.p||"",o.q||"",o.l1||"",o.l2||""].join(":")).sort().join(",");
+  const segs=(scene.segs||[]).map(sg=>sg.slice().sort().join("")).sort().join(",");
+  const lines=(scene.lines||[]).map(l=>[l.kind,l.p||l.through||"",l.q||"",l.dirP||"",l.dirQ||""].join(":")).sort().join(",");
+  return aux+"#"+segs+"#"+lines; }
 function relevantSig(key){
   const norm=t=>String(t||"").replace(/\s+/g," ").trim();
-  if(key==="q1") return [routeSig(S.main),JSON.stringify(S.main.expl),S.main.guess,
+  if(key==="q1") return [routeSig(S.main),constructSig(S.main),JSON.stringify(S.main.expl),S.main.guess,
     judgeableNote(S.main.note)?norm(S.main.note):"",collinear(S.main)].join("|");
-  if(key==="q2") return [routeSig(S.main),S.q2.diff,S.q2.diffReason,S.q2.absReason].join("|");
+  if(key==="q2") return [routeSig(S.main),constructSig(S.main),S.q2.diff,S.q2.diffReason,S.q2.absReason].join("|");
   if(key==="q2eq") return [S.q2.frames.between,S.q2.frames.outside,S.q2.eqBetween,S.q2.eqOutside].join("|");
   if(key==="q2copy") return [S.q2.copyPredict,S.q2.copyJudge,S.q2.copyReason,
     S.q2.copyA.map(v=>Math.round(v*20)/20).join(","),
     !!(S.q2.copyEvidence&&S.q2.copyEvidence.low),!!(S.q2.copyEvidence&&S.q2.copyEvidence.up),
     !!(S.q2.copyEvidence&&S.q2.copyEvidence.base)].join("|");
-  if(key==="q2inv") return [S.q2.invBound,S.q2.invBasis,S.q2.reach].join("|");
+  if(key==="q2inv") return [S.q2.invBound,S.q2.invBasis,S.q2.reach,S.q2.framePick,S.q2.reachNum].join("|");
   if(key==="q3") return JSON.stringify(S.q3);
-  if(key==="q4a") return [routeSig(S.q4.scene),JSON.stringify(S.q4.expl)].join("|");
+  if(key==="q4a") return [routeSig(S.q4.scene),constructSig(S.q4.scene),JSON.stringify(S.q4.expl)].join("|");
   if(key==="q4b") return [JSON.stringify(S.q4.bJudge),JSON.stringify(S.q4.bReason),S.q4.bLocked,
     JSON.stringify(S.q4.bB),S.q4.bD,JSON.stringify(S.q4.bC)].join("|");
   if(key==="rt0"){ const pts=scenePoints(S.rt.scene);
-    return [routeSig(S.rt.scene),JSON.stringify(S.rt.expl),
+    return [routeSig(S.rt.scene),constructSig(S.rt.scene),JSON.stringify(S.rt.expl),
       [dist(pts.A,pts.B),dist(pts.A,pts.C),dist(pts.A,pts.D)].map(v=>Math.round(v*100)/100).join(",")].join("|"); }
   if(key==="rt1") return [S.rt.d7.phase,S.rt.d7.snapped,JSON.stringify(S.rt.d7.expl),
     S.rt.d7.failD.map(v=>Math.round(v*20)/20).join(","),S.rt.d7.concl].join("|");
@@ -321,12 +326,15 @@ function recordAttempt(act,preSig,fbTxt,empty,preKeys,preRel){ if(empty) return;
   (preKeys||attemptKeysFor(act)).forEach(key=>{ const arr=S.attemptSigs[key]||(S.attemptSigs[key]=[]);
     /* 只认与本子任务相关的实质变化：改空格、平移视图、无关点线不算新证据 */
     const sig=(preRel&&preRel[key])||relevantSig(key);
-    if(arr.includes(sig)) return; arr.push(sig);
+    if(!S.attemptLast) S.attemptLast={};
+    if(S.attemptLast[key]===sig) return;
+    S.attemptLast[key]=sig;
+    if(!arr.includes(sig)) arr.push(sig);
     S.attempts[key]=(S.attempts[key]||0)+1; }); }
 function hintGate(key){ const n=S.hints[key]||0, cap=hintCap(key);
   if(n>=cap) return cap===1?"出口与复测最多一级提示；取提示后只记辅助完成、不记独立完成，独立验收另换新题。":"提示已用满三级。";
-  if((S.attempts[key]||0)<=n)
-    return "提示还没解锁：先自己提交一次可判的答案（空交、同一内容重复交不算），再来要提示。每多一级提示，要再提交一次。";
+  if((S.attempts[key]||0)<=n||(S.attempts[key]||0)<=((S.hintBase||{})[key]||0))
+    return "提示还没解锁：先自己提交一次可判的答案（空交、同一内容重复交不算），再来要提示。每多一级提示，要新增构造或修改判断后再提交一次。";
   return ""; }
 const HINTS={
  q1:["先想清：你想让哪几个量能直接比较？现在还缺什么关系？",
@@ -357,22 +365,32 @@ function hintText(key,level){
   if(key==="q1"||key==="q4a"){ const scene=key==="q1"?S.main:S.q4.scene;
     const expl=key==="q1"?S.main.expl:S.q4.expl; const r=routeOf(scene);
     if(r){ const slots=explSlots(r); const w=firstWrongSlot(expl,slots);
-      if(w){ if(w.key==="s0") return "构造已有效，卡点在依据：等长不能只靠「D 是中点」推出，要指出哪两个三角形全等或哪组对边平行且相等。";
-        if(w.key==="s5") return "构造与等长已对，卡点在严格性：想清三点共线时三边关系会变成什么，不共线时为什么取严格不等号。";
-        return "构造已有效，第一个未成立的推理在「"+w.label+"」：只核对这一格，不要推倒重画。"; }
-      return "解释各格已对，检查图是否退化或关键线是否还在。"; } }
+      if(w){ if(w.key==="s5"){
+          if(level===0) return "哪一步用到了三点不共线？只定位那一步，先不改构造。";
+          if(level===1) return "亲手造一张取等图验证严格性：把 A 拖到直线 BC 上，记录此时哪两个量恰好相等，再回来改严格性依据。";
+          return "取等图里相等的是两边之和与 2AD；非退化时三边关系取严格不等号。把这一对照写回严格性那一格。"; }
+        if(w.key==="s0"){
+          if(level===0) return "构造已有效，卡点在依据：等长不能只靠「D 是中点」推出，要指出哪两个三角形全等或哪组对边平行且相等。";
+          if(level===1) return "只核对依据这一格：你造的等长关系由哪两个三角形的对应边、或哪组对边平行且相等保证？";
+          return "把依据格的每个选项代回图上：哪一个能同时说清等长与中点条件，哪个只是把结论重说一遍？"; }
+        if(level===0) return "构造已有效，第一个未成立的推理在「"+w.label+"」：只核对这一格，不要推倒重画。";
+        if(level===1) return "只核对「"+w.label+"」：这一格比较的是哪两个量、依据图上哪条等长关系？";
+        return "把「"+w.label+"」的选项逐个代回图上量一量，排除与读数和等长关系矛盾的选项。"; }
+      return level===0?"解释各格已对，检查图是否退化或关键线是否还在。"
+        :"逐项核对关键线是否还在、A 是否在直线 BC 外，再提交。"; } }
   if(key==="rt0"&&routeOf(S.rt.scene))
-    return "构造已有效，逐格核对新三角形三边、勾股关系与角度换回，第一个对不上的格就是卡点。";
+    return level===0?"构造已有效，逐格核对新三角形三边、勾股关系与角度换回，第一个对不上的格就是卡点。"
+      :"先写新三角形三边，再用勾股逆定理，最后把直角换回 ∠BAC。";
   return (HINTS[key]||[])[level]||"先提交一次自己的判断，再看方向。"; }
 function hintHTML(id){ const n=S.hints[id]||0, cap=hintCap(id); let h="";
   for(let i=0;i<n;i++) h+='<div class="feedback info show">本子任务提示'+(i+1)+'：'
     +esc((S.hintTexts&&S.hintTexts[id]&&S.hintTexts[id][i])||HINTS[id][i]||"")+'</div>';
   if(n>0) h+='<div class="sub">用过提示后，本子任务不记独立完成'+(cap===1?"，只记辅助完成，独立验收另换新题":"")+'。</div>';
-  if(n<cap){ const ready=(S.attempts[id]||0)>n;
+  if(n<cap){ const ready=(S.attempts[id]||0)>n&&(S.attempts[id]||0)>((S.hintBase||{})[id]||0);
     h+='<div class="inrow"><button class="btn small" data-act="hint" data-arg="'+id+'">'
      +(ready?"我卡住了，给我一个方向":"提示（先提交一次自己的答案后解锁）")+'</button></div>'; }
   else if(cap===1) h+='<div class="sub">出口与复测最多一级提示；取提示后只记辅助完成、不记独立完成，独立验收另换新题。</div>';
-  h+='<div class="sub">提示规则（按子任务单独计算，不跨子任务）：先自己提交一次可判的答案（空交不算），解锁一级提示；每多一级，要再提交一次。'
+  h+='<div class="sub">提示规则（按子任务单独计算，不跨子任务）：先自己提交一次可判的答案（空交不算），解锁一级提示；每多一级，要新增构造或修改判断后再提交一次，原样重交不升级。'
     +(cap===1?"本环节最多一级提示，取提示后只记辅助完成、不记独立完成，独立验收另换新题。":"")+'</div>';
   return h; }
 function progressHTML(id){ const e=EXPS.find(x=>x.id===id);
@@ -623,12 +641,13 @@ function q3Variants(){ const g=q3Geom(),A=g.A,B=g.B,C=g.C;
 function q3Variant(kind){ const list=q3Variants()[kind];
   const id=S.q3[kind==="diff"?"fVariant":"gVariant"];
   return list.find(v=>v.id===id)||list[0]; }
+function segNameEq(a,b){ return !!a&&!!b&&(a===b||a===b[1]+b[0]); }
 function q3TargetOpts(kind,pointName){ const v=q3Variant(kind);
   const order="ABCD FG".replace(" ","");
   const canon=(a,b)=>order.indexOf(a)<=order.indexOf(b)?a+b:b+a;
   const pool=[v.target,canon("A",pointName),canon("B",pointName),
     canon("C",pointName),"AB","AD"];
-  const opts=[]; pool.forEach(t=>{ if(!opts.includes(t)) opts.push(t); });
+  const opts=[]; pool.forEach(t=>{ if(!opts.some(o=>segNameEq(o,t))) opts.push(t); });
   const four=opts.slice(0,4),idx=q3Variants()[kind].findIndex(x=>x.id===v.id);
   const rot=(idx+1)%4;
   return four.slice(rot).concat(four.slice(0,rot)).map(t=>[t,t]); }
@@ -875,7 +894,7 @@ function panelQ2(){ const q=S.q2,route=routeOf(S.main);
   +'<h3>破坏条件副本：D 改为三等分点</h3>'
   +'<div class="sub">在副本里 D 不再是中点（BD=2，DC=4），主图与原证据不受影响。'
   +'先锁预测（预测前不看读数），再亲手拖出三帧：两界都成立、下界失效、上界失效，任意顺序保存；'
-  +'起始图不算证据，须拖离起始位置再保存。</div>'
+  +'起始图附近 0.5 单位内不算证据，须拖离起始位置超过 0.5 单位再保存。</div>'
   +'<div class="inrow"><button class="btn" data-act="q2-copy-toggle">'
   +(q.copyOpen?"返回主图":"打开副本图")+'</button></div>';
   if(q.copyOpen){ const A=q.copyA,B=[0,0],C=[6,0],D=[2,0],j=copyJudgeAt(A);
@@ -921,12 +940,22 @@ function panelQ2(){ const q=S.q2,route=routeOf(S.main);
        ["vec","向量满足 3·AD=2·AB+AC（D 按 1:2 分 BC 的加权平均），再对向量用三边关系"],
        ["mid","AD 向量=(AB+AC)/2，和中点时一样"],
        ["drag","三帧拖出来都成立，所以恒成立"]])
-    +'<h3>AB、AC 固定时，2AD 能取到哪些值？</h3>'
+    +'<h3>你刚才存的哪一张图，能推翻中点时的区间 (|AB−AC|, AB+AC)？</h3>'
+    +'<div class="sub">三帧读数：两界都成立图 2AD='+(q.copyEvidence.base?fmt(q.copyEvidence.base.X):"—")
+    +'；下界失效图 2AD='+(q.copyEvidence.low?fmt(q.copyEvidence.low.X):"—")
+    +'；上界失效图 2AD='+(q.copyEvidence.up?fmt(q.copyEvidence.up.X):"—")
+    +'。选出落在中点区间之外的那一帧。</div>'
+    +chipGroup("q2.framePick",q.framePick,
+      [["base","两界都成立图"],["low","下界失效图"],["up","上界失效图"]])
+    +'<h3>D 仍是三等分点（BD:DC=1:2）、AB 与 AC 固定（BC 随夹角改变）时，2AD 能取到哪些值？</h3>'
     +chipGroup("q2.reach",q.reach,
-      [["closed","端点也能取到，且是非退化三角形"],
-       ["open","只能取开区间 (|AB−AC|, AB+AC) 内的值，端点只能退化；区间内每个值在 BC 两侧各有一图"],
-       ["int","只能取整数值"],
-       ["one","区间内每个值只有一张图"]])
+      [["midrange","只能取开区间 (|AB−AC|, AB+AC) 内的值，端点只能退化"],
+       ["open","只能取开区间 (2|2AB−AC|/3, 2(2AB+AC)/3) 内的值，端点只能退化；固定一条已知边的位置，另一顶点在其所在直线两侧各有一个镜像位置"],
+       ["closed","能取闭区间 [2|2AB−AC|/3, 2(2AB+AC)/3] 内的值，端点也是非退化三角形"],
+       ["swaprange","只能取开区间 (2|AB−2AC|/3, 2(AB+2AC)/3) 内的值，端点只能退化"]])
+    +'<h3>取 AB=7、AC=5，D 是三等分点时，下列哪个 2AD 能实现？</h3>'
+    +chipGroup("q2.reachNum",q.reachNum,
+      [["4","2AD=4"],["6","2AD=6"],["12","2AD=12"],["38/3","2AD=38/3"]])
     +'<div class="inrow"><button class="btn primary" data-act="q2-inv-check">提交保留界核对</button></div>'
     +hintHTML("q2inv");
   h+=fbHTML()+hintHTML("q2")+hintHTML("q2eq");
@@ -1141,10 +1170,89 @@ function panelRT(){ if(testMasked("rt")) return maskedPanel("rt"); const q=S.rt;
       +'<button class="btn primary" data-act="rt2-check">提交陌生图核对</button></div>'
       +fbHTML()+hintHTML("rt2"); } }
   return h; }
+/* ===== 家长异数仿真：独立内存对象，不写正式存档、不改到期日 ===== */
+let SIM={vals:{},ans:{},done:{},placed:{},hintA:false,strangerLocked:false};
+function simReset(){ SIM={vals:{},ans:{},done:{},placed:{},hintA:false,strangerLocked:false}; }
+function simNum(id,label){ return '<div class="inrow"><label>'+label
+  +' <input class="simnum" type="text" inputmode="decimal" data-sim="'+id
+  +'" value="'+esc(SIM.vals[id]||"")+'"></label></div>'; }
+function simOpt(qid,opts){ return '<div class="inrow">'+opts.map(o=>
+  '<button class="chip'+(SIM.ans[qid]===o[0]?" sel":"")+'" data-act="sim-opt" data-arg="'
+  +qid+":"+o[0]+'">'+o[1]+'</button>').join("")+'</div>'; }
+function simDoneHTML(id){ return SIM.done[id]
+  ?'<div class="progress">仿真已通过 ✓（异数，不计正式，正式到期日不变）'
+   +(id==="exitA"&&SIM.hintA?"；用过提示，只记辅助完成、不记独立完成":"")+'</div>':""; }
+function simPanelHTML(kind){ const name=kind==="rt"?"延迟复测":"出口";
+  let h='<h1>'+name+'（家长仿真）</h1><div class="task"><p><b>测试模式：正式'+name
+    +'题面已遮蔽，不计正式。</b></p><p>下面是异参数仿真题，判分口径与正式相同，'
+    +'可完整操作核对；仿真只存内存、只留 test 标记，不写正式存档、不改到期日。'
+    +'仿真期间手记与导出锁定，退出测试恢复正式记录。</p></div>'
+    +'<div class="inrow"><button class="btn small" data-act="abandon">返回学习</button></div>';
+  if(kind==="q4"){
+    h+='<h3>仿真出口 A：AB=9、AC=4，D 是 BC 的中点，A 在直线 BC 外。2AD 的范围是？</h3>'
+      +simNum("aLow","下界（不含）=")+simNum("aUp","上界（不含）=")
+      +'<h3>为什么两端都取不到？</h3>'
+      +simOpt("aStrict",[["meas","量出来总是严格介于两端之间"],
+        ["noncol","取等对应三点共线退化，非退化时三边关系取严格不等号"],
+        ["mid","因为 D 是中点，所以取等号"]])
+      +'<div class="inrow"><button class="btn small" data-act="sim-hint">仿真提示</button>'
+      +'<button class="btn primary" data-act="sim-check" data-arg="exitA">提交仿真出口 A</button></div>'
+      +(SIM.hintA?'<div class="feedback info show">仿真提示：先把 2AD 与两边和、差分别比较，再看取等对应什么图。用过提示只记辅助完成。</div>':"")
+      +simDoneHTML("exitA")
+      +'<h3>仿真出口 B：AB=9、AC=4，D 是 BC 的中点。AD 取下列哪个值能构成非退化三角形？</h3>'
+      +simOpt("bPick",[["2.5","AD=2.5"],["6.5","AD=6.5"],["5","AD=5"]])
+      +simNum("bLow","AD 下界（不含）=")+simNum("bUp","AD 上界（不含）=")
+      +'<div class="sub">亲手落反构点后再提交；没有反构图会被拒绝。</div>'
+      +'<div class="inrow"><button class="btn" data-act="sim-place" data-arg="exitB">'
+      +(SIM.placed.exitB?"✓ 反构点已落":"落反构点（仿真）")+'</button>'
+      +'<button class="btn primary" data-act="sim-check" data-arg="exitB">提交仿真出口 B</button></div>'
+      +simDoneHTML("exitB");
+  } else {
+    h+='<h3>仿真 D+1：△ABC 中 D 是 BC 的中点，AB=5、AC=12、AD=6.5。证明 ∠BAC 为直角。</h3>'
+      +'<h3>你选哪条构造路线？</h3>'
+      +simOpt("d1Route",[["none","不作辅助线，直接由三边读出直角"],
+        ["extend","作 E 使 D 是 AE 的中点，连 EC"],
+        ["drop","过 A 作 BC 的垂线"]])
+      +simNum("d1CE","CE =")+simNum("d1AE","AE =")+simNum("d1Ang","∠BAC =（度）")
+      +'<div class="inrow"><button class="btn primary" data-act="sim-check" data-arg="rtD1">提交仿真 D+1</button></div>'
+      +simDoneHTML("rtD1")
+      +'<h3>仿真 D+7：对角线交于 O，AO=OC。令 D=O+λ(O−B)，去掉平行条件后造失败图（BO≠OD）。</h3>'
+      +simNum("d7Lam","λ =")
+      +'<h3>这说明什么？</h3>'
+      +simOpt("d7Concl",[["no","平行条件可有可无"],
+        ["need","平行条件不可少：去掉后 BO=OD 可以不成立"],
+        ["eq","BO 仍必然等于 OD"]])
+      +'<div class="inrow"><button class="btn primary" data-act="sim-check" data-arg="rtD7">提交仿真 D+7</button></div>'
+      +simDoneHTML("rtD7")
+      +'<h3>仿真陌生图：平行四边形中 O 是对角线 PR 的中点，XP=10、XR=4。先判断 XO 的范围。</h3>'
+      +simNum("stLow","XO 下界（不含）=")+simNum("stUp","XO 上界（不含）=")
+      +'<h3>下列哪个 XO 能构成非退化图？</h3>'
+      +simOpt("stPick",[["3","XO=3"],["7","XO=7"],["5","XO=5"]]);
+    if(!SIM.strangerLocked)
+      h+='<div class="inrow"><button class="btn primary" data-act="sim-check" data-arg="strangerJudge">锁定仿真陌生图判断</button></div>';
+    else h+='<div class="progress">判断已锁定。现在展开造图，亲手落点后提交。</div>'
+      +'<div class="inrow"><button class="btn" data-act="sim-place" data-arg="stranger">'
+      +(SIM.placed.stranger?"✓ 造图点已落":"落造图点（仿真）")+'</button>'
+      +'<button class="btn primary" data-act="sim-check" data-arg="stranger">提交仿真陌生图</button></div>'
+      +simDoneHTML("stranger");
+  }
+  return h+fbHTML(); }
+function simParse(v){ const t=String(v==null?"":v).trim().replace(/−/g,"-");
+  if(!t) return null;
+  const m=t.match(/^(-?\d+(?:\.\d+)?)\s*\/\s*(-?\d+(?:\.\d+)?)$/);
+  if(m){ const d=Number(m[2]); return d===0?NaN:Number(m[1])/d; }
+  return /^-?\d+(?:\.\d+)?$/.test(t)?Number(t):NaN; }
+function simCheckNums(fields){ for(const f of fields){ const v=simParse(SIM.vals[f[0]]);
+    if(v==null) return "还差："+f[2]+"尚未填写。";
+    if(!isFinite(v)) return f[2]+"格式不对：填整数、小数或分数。";
+    if(Math.abs(v-f[1])>1e-9*Math.max(1,Math.abs(f[1])))
+      return Math.abs(v-f[1])<0.05?f[2]+"是近似值，近似不算相等，填精确值。"
+        :f[2]+"还不对，再算一遍。"; }
+  return ""; }
 const PANELS={q1:panelQ1,q2:panelQ2,q3:panelQ3,q4:panelQ4,rt:panelRT};
 function notesHTML(){ const lines={
   q1:"上界 AB+AC &gt; 2AD，严格性来自三点不共线。",
-  q2:"差的限制来自同一三角形的另一条三边关系；共线取等分位置；D 改三等分后原双界可分别失效，保留界 |2AB−AC| &lt; 3AD &lt; 2AB+AC（向量加权）；2AD 可达开区间、端点退化、内值两镜像。",
+  q2:"差的限制来自同一三角形的另一条三边关系；共线取等分位置；D 改三等分后原双界可分别失效，保留界 |2AB−AC| &lt; 3AD &lt; 2AB+AC（向量加权）；2AD 可达开区间 (2|2AB−AC|/3, 2(2AB+AC)/3)、端点退化、内值两镜像（AB=7、AC=5 时为 (6,38/3)）。",
   q3:"截取造出差、延长造出和；造出和差不等于已证明不等式。",
   q4:"出口A 清空重建；出口B 先锁三组判断再反构可行图。",
   rt:"隔日定长证直角；隔周去平行造失败图；陌生图识别隐藏中点。"};
@@ -1179,11 +1287,11 @@ function render(){ const bn=$("#buildNo"); if(bn) bn.textContent="构建 "+BUILD
   $("#main").innerHTML=graphSVG();
   $("#caption").textContent=captionFor();
   $("#panel").innerHTML=PANELS[S.cur]();
-  $("#notesCard").classList.toggle("hidden",!S.notesOpen||exitLocked());
+  $("#notesCard").classList.toggle("hidden",!S.notesOpen||reviewLocked());
   $("#notes").innerHTML=notesHTML();
   const tb=$("#testBtn"); tb.textContent=S.test?"退出测试模式（家长）":"测试模式（家长）";
   tb.classList.toggle("hidden",!(parentEntry||parentRevealed||S.test));
-  $("#exportBtn").disabled=exitLocked(); $("#notesBtn").disabled=exitLocked();
+  $("#exportBtn").disabled=reviewLocked(); $("#notesBtn").disabled=reviewLocked();
   save(); }
 function setPath(path,val){ const p=path.split("."); let o=S;
   for(let i=0;i<p.length-1;i++) o=o[p[i]]; o[p[p.length-1]]=val; }
@@ -1193,7 +1301,8 @@ function revokeForPath(path){
   if(path.startsWith("main.expl")) revoke("q1",[1]);
   else if(path==="q2.copyPredict") { if(S.q2.copyPredictLocked) S.q2.copyPredictLocked=false;
     revoke("q2",[2,3]); }
-  else if(path==="q2.invBound"||path==="q2.invBasis"||path==="q2.reach") revoke("q2",[3]);
+  else if(path==="q2.invBound"||path==="q2.invBasis"||path==="q2.reach"
+    ||path==="q2.framePick"||path==="q2.reachNum") revoke("q2",[3]);
   else if(path.startsWith("q2.diff")||path==="q2.absReason") revoke("q2",[0]);
   else if(path.startsWith("q2.eq")) revoke("q2",[1]);
   else if(path.startsWith("q2.copy")) revoke("q2",[2,3]);
@@ -1386,17 +1495,17 @@ const ACTIONS={
  "toggle-test":()=>{ if(!S.test){ if(!(parentEntry||parentRevealed)) return;
     snapshot=JSON.stringify(S); snapshotFormal=formalEntitlement();
     try{ localStorage.setItem(USEDKEY,String(testUsedCount()+1)); }catch(e){}
-    testSessionId="t"+Date.now(); S.test=true; resetTools();
+    testSessionId="t"+Date.now(); S.test=true; simReset(); resetTools();
     logEv(S.cur,"进入测试模式（test 标记，与正式档隔离）");
     fb("info","测试模式（不计正式）：出口与延迟正式题面遮蔽，作答留 test 标记并与正式档隔离；退出后恢复正式记录与延迟门控。"); }
    else { saveTestTrace(true);
     if(snapshot) S=JSON.parse(snapshot); snapshot=null; snapshotFormal=null;
     testSessionId=null; S.test=false; parentRevealed=false; resetTools();
     fb("info","已退出测试模式，恢复正式进度、进入前页面与正式延迟门控；测试作答已留痕隔离保存，不写入正式档。"); } },
- "toggle-notes":()=>{ if(exitLocked()){ S.notesOpen=false;
+ "toggle-notes":()=>{ if(reviewLocked()){ S.notesOpen=false;
      fb("bad","出口与复测期间手记锁定，独立完成后再看。"); }
    else S.notesOpen=!S.notesOpen; },
- "export":()=>{ if(exitLocked()){ fb("bad","出口/复测进行中，导出已锁定；完成后再导出。"); return; }
+ "export":()=>{ if(reviewLocked()){ fb("bad","出口/复测进行中，导出已锁定；完成后再导出。"); return; }
    const data=S.test?{test:true,build:BUILD,testUsed:testUsedCount(),cur:S.cur,done:S.done,
      stepsDone:S.stepsDone,log:(S.log||[]).filter(x=>x.test)}
      :Object.assign({},S,{build:BUILD,testUsed:testUsedCount()});
@@ -1408,11 +1517,58 @@ const ACTIONS={
    if(!S.hintTexts) S.hintTexts={};
    (S.hintTexts[id]=S.hintTexts[id]||[])[lvl]=hintText(id,lvl);
    S.hints[id]=Math.min(hintCap(id),lvl+1);
+   if(!S.hintBase) S.hintBase={}; S.hintBase[id]=S.attempts[id]||0;
    if(id==="q4a"){ const r=routeOf(S.q4.scene);
      const w=r?firstWrongSlot(S.q4.expl,explSlots(r)):null;
      S.q4.hintFor=w?w.key:"construct"; }
    logEv(id.startsWith("q2")?"q2":id.startsWith("q4")?"q4":id.startsWith("rt")?"rt":id,
      "取提示第"+(lvl+1)+"级（"+id+"）"); },
+ "sim-opt":arg=>{ const i=arg.indexOf(":");
+   SIM.ans[arg.slice(0,i)]=arg.slice(i+1); },
+ "sim-place":arg=>{ if(!S.test) return; SIM.placed[arg]=true;
+   fb("info","仿真点已落，提交核对（不计正式）。"); },
+ "sim-hint":()=>{ if(!S.test) return; SIM.hintA=true;
+   logEv("q4","仿真出口A 用过提示（只记辅助完成）"); },
+ "sim-check":arg=>{ if(!S.test){ fb("bad","异数仿真只在家长测试模式可用。"); return; }
+   const spec={exitA:{nums:[["aLow",5,"2AD 下界"],["aUp",13,"2AD 上界"]],
+       ans:[["aStrict","noncol","严格性理由"]]},
+     exitB:{nums:[["bLow",2.5,"AD 下界"],["bUp",6.5,"AD 上界"]],
+       ans:[["bPick","5","可行 AD"]]},
+     rtD1:{nums:[["d1CE",5,"CE"],["d1AE",13,"AE"],["d1Ang",90,"∠BAC"]],
+       ans:[["d1Route","extend","构造路线"]]},
+     strangerJudge:{nums:[["stLow",3,"XO 下界"],["stUp",7,"XO 上界"]],
+       ans:[["stPick","5","可行 XO"]]}}[arg];
+   if(arg==="exitB"&&!SIM.placed.exitB){
+     fb("bad","仿真出口 B 还没有反构图：先落反构点，再提交。无图拒绝。"); return; }
+   if(arg==="stranger"){ if(!SIM.strangerLocked){
+       fb("bad","先完成判断并锁定，再提交造图。"); return; }
+     if(!SIM.placed.stranger){ fb("bad","判断已锁定，但造图还没落点。"); return; }
+     SIM.done.stranger=true; logEv("rt","仿真陌生图通过（异数，不计正式）");
+     fb("good","仿真陌生图通过（异数，不计正式）：先判断范围、后造图，正式到期日不变。");
+     return; }
+   if(arg==="rtD7"){ const lam=simParse(SIM.vals.d7Lam);
+     if(lam==null){ fb("bad","还差：λ 尚未填写。"); return; }
+     if(!isFinite(lam)){ fb("bad","λ 格式不对：填整数、小数或分数。"); return; }
+     if(lam<=0){ fb("bad","λ≤0 时 O 不再位于线段 BD 内部，原条件丢了，拒绝。"); return; }
+     if(Math.abs(lam-1)<=1e-9){ fb("bad","λ=1 时 D 在原位置，平行仍在、BO=OD，不是失败图，拒绝。"); return; }
+     if(SIM.ans.d7Concl!=="need"){ fb("bad","结论还不对：失败图说明平行条件怎样？"); return; }
+     SIM.done.rtD7=true; logEv("rt","仿真 D+7 通过（异数，不计正式）");
+     fb("good","仿真 D+7 通过（异数，不计正式）：λ>0 且 λ≠1 时 BO≠OD，平行条件不可少。");
+     return; }
+   if(!spec) return;
+   const miss=spec.ans.filter(a=>!SIM.ans[a[0]]).map(a=>a[2]);
+   if(miss.length){ fb("bad","还差："+miss.join("、")+"尚未选择。"); return; }
+   const numErr=simCheckNums(spec.nums);
+   if(numErr){ fb("bad",numErr); return; }
+   const wrong=spec.ans.find(a=>SIM.ans[a[0]]!==a[1]);
+   if(wrong){ fb("bad",wrong[2]+"还不对，再想一遍。"); return; }
+   if(arg==="strangerJudge"){ SIM.strangerLocked=true;
+     logEv("rt","仿真陌生图判断已锁定（异数，不计正式）");
+     fb("good","仿真陌生图判断已锁定（异数，不计正式）。现在展开造图。"); return; }
+   SIM.done[arg]=true;
+   logEv(arg.startsWith("rt")?"rt":"q4","仿真 "+arg+" 通过（异数，不计正式）");
+   fb("good","仿真通过（异数，不计正式）：判分口径与正式一致，正式存档与到期日未改动。"
+     +(arg==="exitA"&&SIM.hintA?"用过提示，只记辅助完成、不记独立完成。":"")); },
  "abandon":()=>{ /* 只清当前阶段草稿，已完成阶段的证据与勾保留 */
    if(S.cur==="q4"&&!S.done.q4){
      if(S.q4.stage===0){ S.q4.scene=makeScene([2.5,4.5],[-5.5,-0.5],[4.5,-1]); S.q4.expl={}; }
@@ -1536,7 +1692,8 @@ const ACTIONS={
        +((j.lowEq||j.upEq)?"，恰好取等算严格不等式失效":"")+"），改判断再保存。");
      logEv("q2","副本提交未过：判断与当前图不符"); return; }
    if(dist(q.copyA,COPY_START)<0.5){
-     fb("bad","起始图不算证据：亲手把 A 拖离起始位置，造出你自己的图再保存。"); return; }
+     fb("bad","离起点还太近：起始图附近 0.5 单位内不算证据（当前距离 "
+       +fmt(dist(q.copyA,COPY_START))+"），亲手把 A 拖远一点，造出你自己的图再保存。"); return; }
    if(!q.copyEvidence) q.copyEvidence={low:null,up:null,base:null};
    const ev=q.copyEvidence;
    const nearOther=["base","low","up"].some(k=>ev[k]
@@ -1563,8 +1720,8 @@ const ACTIONS={
  "q2-inv-check":()=>{ const q=S.q2,ev=q.copyEvidence||{};
    if(!S.stepsDone["q2:2"]||!ev.base||!ev.low||!ev.up){
      fb("bad","先完成副本三帧，再提交保留界。"); return; }
-   if(!q.invBound||!q.invBasis||!q.reach){
-     fb("bad","还没选完：保留的界、依据、可达范围都要选。"); return; }
+   if(!q.invBound||!q.invBasis||!q.reach||!q.framePick||!q.reachNum){
+     fb("bad","还没选完：保留的界、依据、推翻中点区间的帧、可达范围、数值例都要选。"); return; }
    const framesOk=[ev.base,ev.low,ev.up].every(f=>{ const A=f.A;
      const ab=dist(A,[0,0]),ac=dist(A,[6,0]),ad=dist(A,[2,0]);
      const tol=1e-9*Math.max(1,ab,ac,ad);
@@ -1574,20 +1731,30 @@ const ACTIONS={
      +"对照你三帧的 AB、AC、AD 读数再选。"); logEv("q2","保留界提交未过：界"); return; }
    if(q.invBasis!=="vec"){ fb("bad","依据还不对：长度不能直接加权相加，"
      +"先想 D 分 BC 的比怎样进入向量式。"); logEv("q2","保留界提交未过：依据"); return; }
-   if(q.reach!=="open"){ fb("bad","可达范围还不对：端点对应什么图？"
-     +"区间内一个值在 BC 两侧有几张图？"); logEv("q2","保留界提交未过：可达范围"); return; }
+   if(q.framePick!=="low"&&q.framePick!=="up"){
+     fb("bad","推翻中点区间的帧选错了：两界都成立图落在中点区间内，"
+       +"要选你存的失效帧——它的 2AD 已在中点区间之外。");
+     logEv("q2","保留界提交未过：推翻帧"); return; }
+   if(q.reach!=="open"){ fb("bad",q.reach==="midrange"
+     ?"可达范围还不对：那是 D 为中点时的区间。你存的失效帧已经推翻它；"
+       +"D 是三等分点时先由保留界 |2AB−AC| < 3AD < 2AB+AC 换算 2AD。"
+     :"可达范围还不对：由保留界换算 2AD，并想清端点对应什么图。");
+     logEv("q2","保留界提交未过：可达范围"); return; }
+   if(q.reachNum!=="12"){ fb("bad","数值例还不对：AB=7、AC=5 时三等分下 2AD 的范围是 (6,38/3)，"
+     +"端点 6 与 38/3 只能退化，4 在范围外。"); logEv("q2","保留界提交未过：数值例"); return; }
    markDone("q2",3); logEv("q2","保留界与可达范围通过");
    fb("good","对：原双界失效后，保留界 |2AB−AC| < 3AD < 2AB+AC 仍成立，"
      +"来自向量加权 3·AD=2·AB+AC——这一步贯通向量与坐标。"
-     +"2AD 只能取开区间内的值，端点只能退化，区间内每个值在 BC 两侧各有一图（临界与多解）。"
+     +"换算得 2AD 只能取开区间 (2|2AB−AC|/3, 2(2AB+AC)/3) 内的值，端点只能退化；"
+     +"AB=7、AC=5 时为 (6,38/3)，2AD=12 能实现、4 不能。"
      +"可以去出口了。"); },
  "q3-check":()=>{ const q=S.q3;
    if(!q.placedF||!q.placedG){
      fb("bad","两个点还没落准：自己决定先造差还是先造和，亲手落准再提交。"); return; }
    if(!q.fTarget||!q.gTarget){ fb("bad","先交出你造的目标线段是哪条，再开验证。"); return; }
    const fv=q3Variant("diff"),gv=q3Variant("sum");
-   if(q.fTarget!==fv.target||q.gTarget!==gv.target){
-     fb("bad","目标线段指错了："+(q.fTarget!==fv.target?"表示差的不是你指的那条":"表示和的不是你指的那条")
+   if(!segNameEq(q.fTarget,fv.target)||!segNameEq(q.gTarget,gv.target)){
+     fb("bad","目标线段指错了："+(!segNameEq(q.fTarget,fv.target)?"表示差的不是你指的那条":"表示和的不是你指的那条")
        +"，重新点选对应边。"); logEv("q3","提交未过：目标线段指错"); return; }
    if(!q.fWhat||!q.fProof||!q.gWhat||!q.gProof){
      fb("bad","还没选完：两种操作各造出什么、是否已证明不等式，都要选。"); return; }
@@ -1596,7 +1763,7 @@ const ACTIONS={
    if(q.fProof!=="notyet"||q.gProof!=="notyet"){
      fb("bad","造出和差不等于已证明不等式：还须把造出的线段与 2AD 联系起来比较。"); return; }
    markDone("q3",0); markDone("q3",1); logEv("q3","差与和的目标线段及关系通过");
-   fb("good","对：表示差的线段 "+fv.target+"=AB−AC=2，表示和的线段 "+gv.target+"=AB+AC=12，图上数值现已显示；"
+   fb("good","对：表示差的线段 "+q.fTarget+"=AB−AC=2，表示和的线段 "+q.gTarget+"=AB+AC=12，图上数值现已显示；"
      +"两者都只是把量变成单条线段，还须与 2AD 联系才成证明。"); },
  "q4-stage":arg=>{ const st=Number(arg);
    if(st===1&&!S.stepsDone["q4:0"]&&!S.test){
@@ -1777,6 +1944,8 @@ document.addEventListener("click",ev=>{
     if(sp[0]<0||sp[0]>VW||sp[1]<0||sp[1]>VH){ fb("info","点在画布外，未落点。"); render(); return; }
     const m=mathFromSvg(sp); placeAt(m[0],m[1]); render(); } });
 document.addEventListener("input",ev=>{
+  const sm=ev.target.closest&&ev.target.closest("[data-sim]");
+  if(sm){ SIM.vals[sm.dataset.sim]=sm.value; return; }
   const b=ev.target.closest&&ev.target.closest("[data-bind]");
   if(b){ setPath(b.dataset.bind,b.value); save(); } });
 /* 家长入口：长按标题 2 秒临时显示测试模式按钮 */
@@ -1791,7 +1960,7 @@ if(!parentEntry&&!S.test){ const ci=EXPS.findIndex(e=>e.id===S.cur);
   if(ci>0&&!unlocked(ci)){ const first=EXPS.findIndex((e,i)=>unlocked(i)&&!currentComplete(e.id));
     S.cur=EXPS[first>=0?first:0].id; } }
 window.__geo01={state:()=>S,render,notesHTML,routeOf,scenePoints,svgPoint,movePoint,placeAt,
-  copyJudgeAt,BUILD,hintGate,relevantSig,q3Variants,q3Variant,testMasked,judgeableNote,d7Lambda,strangeBounds,
+  copyJudgeAt,BUILD,hintGate,relevantSig,q3Variants,q3Variant,q3TargetOpts,segNameEq,sim:()=>SIM,testMasked,judgeableNote,d7Lambda,strangeBounds,
   setCur:id=>{S.cur=id;render();},SANDBOX,KEY,LOGKEY,USEDKEY,testUsedCount,COPY_START};
 render();
 </script>

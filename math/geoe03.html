@@ -88,7 +88,7 @@
 <body>
 <div class="topbar">
   <span class="crumb" id="crumb" title="几何探究">几何探究 · <b>两段路程价格不同，怎样找到最便宜的路径？</b></span>
-  <span class="sub" id="buildTag">构建 geoe03-20261229-r2</span><span class="spacer"></span>
+  <span class="sub" id="buildTag">构建 geoe03-20261230-r3</span><span class="spacer"></span>
   <button class="btn small hidden" data-act="toggle-test" id="testBtn">测试模式</button>
   <button class="btn small" data-act="toggle-notes" id="notesBtn">实验手记</button>
   <button class="btn small" data-act="export" id="exportBtn">导出记录</button>
@@ -137,6 +137,12 @@ function optK(k){
   if(k>=3/5) return {x:0,cost:5,boundary:true};
   const s=Math.sqrt(1-k*k);
   return {x:3-4*k/s,cost:3*k+4*s,boundary:false}; }
+function costMig(x,k){ return Math.hypot(x-4,3)+k*Math.abs(x); } /* 迁移 A=(4,3) */
+function optMig(k){ if(k>=4/5) return {x:0,cost:5,boundary:true};
+  const s=Math.sqrt(1-k*k); return {x:4-3*k/s,cost:4*k+3*s,boundary:false}; }
+function tangentSlope(k){ return k-3/5; } /* 费用曲线在 x=0 处斜率 */
+function nearestGrid(x,step){ return Math.round(x/step)*step; }
+function equalityGap(x){ return paLen(x)+x/2-(1.5+2*Math.sqrt(3)); } /* PA+PH−AH，x≥0 */
 function auxFoot(deg){ const th=deg*Math.PI/180,u=[Math.cos(th),Math.sin(th)];
   const t=V.dot(APT,u); return {u:u,H:V.mul(u,t),t:t}; }
 function auxDist(x,deg){ return Math.abs(x*Math.sin(deg*Math.PI/180)); }
@@ -165,20 +171,26 @@ function framesSpread(frames,key,minSpread){
   const vs=frames.map(f=>f[key]);
   return Math.max.apply(null,vs)-Math.min.apply(null,vs)>=minSpread&&
     new Set(vs.map(v=>Math.round(v*20))).size>=3; }
-function evidenceJudge(route,evidence){
-  const set=(evidence||[]).map(e=>[e.from,e.to].sort().join("")).sort().join(",");
-  if(route==="dist") return set==="AH,HP";
-  if(route==="coord") return set==="AB,AP";
-  return false; }
+function evidenceRequired(route){
+  if(route==="dist") return ["AH","HP"];
+  if(route==="coord") return ["AB","AP"];
+  return []; }
+function evidenceSet(evidence){
+  return new Set((evidence||[]).map(e=>[e.from,e.to].sort().join(""))); }
+function evidenceMissing(route,evidence){ const set=evidenceSet(evidence);
+  return evidenceRequired(route).filter(x=>!set.has(x)); }
+function evidenceJudge(route,evidence){ /* 核必需关系；冗余真线段不破坏证据，顺序与点选方向不限 */
+  if(!route) return false;
+  return evidenceMissing(route,evidence).length===0; }
 function proofFragsFor(route){
   if(route==="coord") return {correct:["f1","f2","f3","f4"],
     precedence:[["f1","f2"],["f2","f3"],["f3","f4"]],frags:[
-    {id:"f3",text:"平方后两边之差是 (3/4)(x−x*)² ≥ 0，其中 x* 是取等位置，故费用不小于该下界"},
+    {id:"f3",text:"两边平方之差是 (3/4)(x−x*)² ≥ 0，故根式不小于 |m−x/2|（根式非负），更不小于 m−x/2，移项得费用不小于 m"},
     {id:"d1",text:"反射 A 到横轴下方，连直线就得到 PA+PB/2 的最短路线"},
     {id:"f1",text:"设 P=(x,0)，费用写成 √((x−3)²+16)+x/2（x≥0）"},
     {id:"f4",text:"取等时 x=x*≥0 可行，故该下界就是最低费用"},
     {id:"d2",text:"导数为零的点不用检查 x≥0，一定可行"},
-    {id:"f2",text:"猜想下界 m=3/2+2√3，把不等式移项为 √((x−3)²+16) ≥ m−x/2 后平方"}]};
+    {id:"f2",text:"猜想下界 m=3/2+2√3，要证 √((x−3)²+16) ≥ m−x/2；右边可正可负，不能无条件平方当等价"}]};
   return {correct:["f1","f2","f3","f4"],
     precedence:[["f1","f2"],["f2","f3"],["f3","f4"]],frags:[
     {id:"f3",text:"故 PA+PB/2 = PA+P 到 ℓ 的垂距 ≥ AH（点到直线的距离不超过经 P 的折线）"},
@@ -207,6 +219,12 @@ const QUESTIONS={
     "在 k=1/2 时为零"],correct:2},
   s6judge:{pos:0,opts:["临界由边界处斜率变号决定，与公式分母无关",
     "临界是公式分母为零处","费用函数是线性的","斜率变号与最优点位置无关"],correct:0},
+  s2plus:{pos:1,opts:["垂距相同，所以也能取等，只是位置不同",
+    "垂距仍是 PB/2，但垂足 H 在 A 与交点之间，P 不在 A−H 之间，折线严格大于 AH",
+    "上方线的垂距其实不等于 PB/2","把 P 移到交点处费用就是 AH"],correct:1},
+  migBasis:{pos:3,opts:["临界是公式分母为零处 k=1","A 的纵坐标是 3，所以临界是 3/5",
+    "AB=5，所以临界是 1/5","x=0 处 PA 的斜率是 −4/5，费用斜率 k−4/5 在 k=4/5 变号"],correct:3},
+  simB:{pos:2,opts:["选公式给的负半轴点","选 A 正下方","选 P=B，费用 5","没有最低费用"],correct:2},
   exitAaux:{pos:1,opts:["与正横轴成 30°、位于上方","与正横轴成 30°、位于下方",
     "与正横轴成 60°、位于下方","竖直向下"],correct:1},
   exitAorder:{pos:3,opts:["H−A−P","P−A−H","A−H−P","A−P−H"],correct:3},
@@ -271,59 +289,78 @@ function hintGate(attemptsSinceHint,level,maxLevel){
 
 /*CORE-END*/
 
-const BUILD="geoe03-20261229-r2";
+const BUILD="geoe03-20261230-r3";
 const SANDBOX=/[?&]archive=sandbox(&|$)/.test(location.search);
 const KEY=SANDBOX?"geoe03-v1-sandbox":"geoe03-v1";
 const LOGKEY=SANDBOX?"geoe03-v1-test-log-sandbox":"geoe03-v1-test-log";
 const USEDKEY=SANDBOX?"geoe03-v1-test-used-sandbox":"geoe03-v1-test-used";
 
 const STAGES=[
- {id:"s1",name:"一 先试候选",steps:["锁定首猜","自己移动 P 存三帧","填两端费用并提交"]},
- {id:"s2",name:"二 把半段变成距离",steps:["自己选辅助线方向","移动 P 核对取等顺序","填最优点与最低费用"]},
+ {id:"s1",name:"一 先试候选",steps:["锁定首猜","自己移动 P 存帧","点出决定性的一帧","填两端费用并提交"]},
+ {id:"s2",name:"二 把半段变成距离",steps:["自己选辅助线方向","锁定取等位置","做 +30° 对照","填最优点与最低费用"]},
  {id:"s3",name:"三 写下理由",steps:["自己选路线并画证据线","按顺序拼理由链","提交"]},
- {id:"s4",name:"四 改变单价",steps:["锁定首猜","三种单价各存一帧","填临界单价并提交"]},
- {id:"s5",name:"五 去掉一个条件",steps:["锁定首猜","允许负半轴存一帧","提交判断"]},
- {id:"s6",name:"陌生图二",steps:["存两种单价的帧","填边界斜率并提交"],optional:true},
+ {id:"s4",name:"四 改变单价",steps:["锁定首猜","自己选价移动 P","预测第一次停在 B","开放分类并提交"]},
+ {id:"s5",name:"五 去掉一个条件",steps:["锁定首猜","允许负半轴存帧","指出两条费用曲线的分叉","提交判断"]},
+ {id:"mig",name:"迁移 A=(4,3)",steps:["先预测临界单价","选价移动 P 验证","给出依据并提交"]},
+ {id:"s6",name:"陌生图二",steps:["在曲线上画边界切线","再填边界斜率并提交"],optional:true},
  {id:"exitA",name:"出口 A 造辅助角",steps:["独立选辅助线与顺序","填最优点与最低费用"],exit:true},
  {id:"exitB",name:"出口 B 单价变大",steps:["独立判断选哪里"],exit:true},
  {id:"rt",name:"延迟复测",steps:["D+1 单价为零","D+7 路段受限"],exit:true}
 ];
 const GUESS_QS={s1:["s1guess"],s4:["s4guess"],s5:["s5guess"]};
 function freshStages(){ return {
-  s1:{guess:null,guessDraft:{},ans:{},x:0,frames:[],vB:"",vA:""},
-  s2:{ans:{},deg:-60,x:0,frames:[],auxOk:false,vx:"",vc:""},
+  s1:{guess:null,guessDraft:{},ans:{},x:0,frames:[],vB:"",vA:"",refuteIdx:null},
+  s2:{ans:{},deg:-60,x:0,frames:[],auxOk:false,vx:"",vc:"",lockX:null,lockMode:null,
+    constructed:false,plusSeen:false,plusView:false},
   s3:{route:null,sel:{},evidence:[],proof:[],ans:{}},
-  s4:{guess:null,guessDraft:{},ans:{},k:0.5,x:0.7,frames:[],claim:null,vcrit:""},
-  s5:{guess:null,guessDraft:{},ans:{},x:0,frames:[],vx:"",vc:""},
-  s6:{ans:{},k:0.5,frames:[],v1:"",v2:""},
+  s4:{guess:null,guessDraft:{},ans:{},k:0.5,x:0.7,frames:[],claim:null,vcrit:"",
+    predLocked:false,predHistory:[],kIn:""},
+  s5:{guess:null,guessDraft:{},ans:{},x:0,frames:[],vx:"",vc:"",forkX:-2,forkTouched:false},
+  mig:{ans:{},pred:"",predLocked:false,predHistory:[],k:0.5,x:1,frames:[],kIn:""},
+  s6:{ans:{},k:0.5,frames:[],v1:"",v2:"",tanM:0,tanFrames:[]},
   exitA:{ans:{},vx:"",vc:""}, exitB:{ans:{}},
   rt:{view:"d1",ans:{},d1x:"",d1c:"",d1Done:false}}; }
 const INPUTMAP={s1vB:["s1","vB"],s1vA:["s1","vA"],s2vx:["s2","vx"],s2vc:["s2","vc"],
-  s4vcrit:["s4","vcrit"],s5vx:["s5","vx"],s5vc:["s5","vc"],s6v1:["s6","v1"],
+  s4vcrit:["s4","vcrit"],s4kIn:["s4","kIn"],s5vx:["s5","vx"],s5vc:["s5","vc"],
+  migPred:["mig","pred"],migkIn:["mig","kIn"],s6v1:["s6","v1"],
   s6v2:["s6","v2"],exitAvx:["exitA","vx"],exitAvc:["exitA","vc"],
-  rtd1x:["rt","d1x"],rtd1c:["rt","d1c"]};
-function s4FramesOk(){ const f=S.s4.frames;
-  const has=(lo,hi)=>f.some(fr=>fr.k>=lo&&fr.k<hi&&fr.x>=0&&
-    costK(fr.x,fr.k)<=optK(fr.k).cost+0.09);
-  return has(0,0.6)&&f.some(fr=>Math.abs(fr.k-0.6)<0.011&&fr.x<=0.15)&&has(0.601,1.01); }
+  rtd1x:["rt","d1x"],rtd1c:["rt","d1c"],
+  simAx:["sim","ax"],simAc:["sim","ac"],simRtx:["sim","rtx"],simRtc:["sim","rtc"]};
+function s4FramesOk(){ const f=S.s4.frames; /* 比较 x 的位置，不只凭费用读数判相等 */
+  const interior=f.some(fr=>fr.k<0.6&&fr.x>0.03&&Math.abs(fr.x-optK(fr.k).x)<=0.12);
+  const atCrit=f.some(fr=>Math.abs(fr.k-0.6)<0.011&&fr.x<=0.05);
+  const above=f.some(fr=>fr.k>0.6&&fr.x<=0.05);
+  return interior&&atCrit&&above; }
+function migFramesOk(){ const f=S.mig.frames;
+  return f.some(fr=>fr.k<0.8&&fr.x>0.03&&Math.abs(fr.x-optMig(fr.k).x)<=0.2)&&
+    f.some(fr=>fr.k>=0.8&&fr.x<=0.05); }
+function s6TanOk(){ const f=S.s6.tanFrames||[];
+  return f.some(fr=>fr.k<0.6)&&f.some(fr=>fr.k>0.6); }
 /* 旧档迁移（r2 精确判分）：已填近似值的完成勾转 ◐ 待核验，不清整节、延迟到期日不重置、存档键不变 */
 function migrationCheck(){
   if(S.rt.d1Done&&!(valueJudge(S.rt.d1x,3)&&valueJudge(S.rt.d1c,4)&&ansOk("rt","rtd1"))){
     S.rt.d1Done=false; S.historyDone=S.historyDone||{}; S.historyDone.rt=true; }
   if(S.done.s1&&!(S.s1.guess&&framesSpread(S.s1.frames,"x",2.5)&&
-    S.s1.frames.some(f=>costK(f.x,0.5)<4.99)&&valueJudge(S.s1.vB,5)&&
+    S.s1.frames.some(f=>costK(f.x,0.5)<4.99)&&
+    S.s1.refuteIdx!=null&&S.s1.frames[S.s1.refuteIdx]&&
+    costK(S.s1.frames[S.s1.refuteIdx].x,0.5)<4.99&&valueJudge(S.s1.vB,5)&&
     valueJudge(S.s1.vA,5.5)&&ansOk("s1","s1judge"))) dropDone("s1");
   if(S.done.s2&&!(S.s2.auxOk&&orderJudge(-30,parseNum(S.s2.vx).value).ok&&
+    (S.s2.lockMode==="construct"||(S.s2.lockMode==="grid"&&Math.abs(S.s2.lockX-0.69)<1e-9))&&
+    S.s2.plusSeen&&ansOk("s2","s2plus")&&
     valueJudge(S.s2.vc,1.5+2*Math.sqrt(3))&&ansOk("s2","s2judge"))) dropDone("s2");
   if(S.done.s3&&!(S.s3.route&&evidenceJudge(S.s3.route,S.s3.evidence)&&
     proofJudgePartial(S.s3.proof,proofFragsFor(S.s3.route).correct,
       proofFragsFor(S.s3.route).precedence))) dropDone("s3");
-  if(S.done.s4&&!(S.s4.guess&&s4FramesOk()&&valueJudge(S.s4.vcrit,0.6)&&
+  if(S.done.s4&&!(S.s4.guess&&S.s4.predLocked&&s4FramesOk()&&valueJudge(S.s4.vcrit,0.6)&&
     ansOk("s4","s4crit")&&ansOk("s4","s4judge"))) dropDone("s4");
   if(S.done.s5&&!(S.s5.guess&&S.s5.frames.some(f=>f.x<0&&costK(f.x,0.8)>5)&&
+    S.s5.forkTouched&&Math.abs(S.s5.forkX)<=0.1&&
     valueJudge(S.s5.vx,0)&&valueJudge(S.s5.vc,5)&&
     ansOk("s5","s5judge"))) dropDone("s5");
-  if(S.done.s6&&!(S.s6.frames.some(f=>f.k<0.6)&&S.s6.frames.some(f=>f.k>0.6)&&
+  if(S.done.mig&&!(S.mig.predLocked&&valueJudge(S.mig.pred,0.8)&&migFramesOk()&&
+    ansOk("mig","migBasis"))) dropDone("mig");
+  if(S.done.s6&&!(s6TanOk()&&
     valueJudge(S.s6.v1,-0.1)&&valueJudge(S.s6.v2,0.2)&&
     ansOk("s6","s6slope")&&ansOk("s6","s6judge"))) dropDone("s6");
   if(S.done.exitA&&!(ansOk("exitA","exitAaux")&&ansOk("exitA","exitAorder")&&
@@ -337,21 +374,29 @@ function missing(id){ const m=[];
   if(id==="s1"){ if(!S.s1.guess)m.push("先锁定首猜");
     if(!framesSpread(S.s1.frames,"x",2.5))m.push("自己选三个明显不同的位置保存三帧");
     if(!S.s1.frames.some(f=>costK(f.x,0.5)<4.99))m.push("找到一个费用低于两端的位置并保存");
+    if(S.s1.refuteIdx==null)m.push("点出哪一帧推翻或证实了首猜");
     if(!S.done.s1)m.push("填两端费用并提交判断"); }
   if(id==="s2"){ if(!S.s2.auxOk)m.push("选一条能把 PB/2 变成垂距的辅助线并核对");
-    if(!S.done.s2)m.push("移动 P 到取等位置，填最优点与最低费用并提交"); }
+    if(!S.s2.lockMode)m.push("锁定取等位置（最近可达档，或自己作垂线求交）");
+    if(!S.s2.plusSeen||!ansOk("s2","s2plus"))m.push("做 +30° 对照并说明为何仍不能取等");
+    if(!S.done.s2)m.push("填最优点与最低费用并提交"); }
   if(id==="s3"){ if(!S.s3.route)m.push("先选一条证明路线");
-    else if(!evidenceJudge(S.s3.route,S.s3.evidence))m.push("按你选的路线画下证据线");
+    else if(!evidenceJudge(S.s3.route,S.s3.evidence))
+      m.push("补画必需关系 "+evidenceMissing(S.s3.route,S.s3.evidence).join("、"));
     if(!S.done.s3)m.push("拼出理由链并提交"); }
   if(id==="s4"){ if(!S.s4.guess)m.push("先锁定首猜");
-    if(!s4FramesOk())m.push("单价小于、等于、大于临界时各保存一帧接近最优的位置");
-    if(!S.done.s4)m.push("填临界单价并提交判断"); }
+    if(!S.s4.predLocked)m.push("自己选价移动 P，预测第一次停在 B 的单价并锁定");
+    if(!s4FramesOk())m.push("在预测值两侧及附近各保存一帧接近最优的位置（看 x 的位置）");
+    if(!S.done.s4)m.push("开放分类后提交判断"); }
   if(id==="s5"){ if(!S.s5.guess)m.push("先锁定首猜");
     if(!S.s5.frames.some(f=>f.x<0))m.push("在负半轴保存一帧");
+    if(!S.s5.forkTouched)m.push("指出带符号费用与真实费用的分叉起点");
     if(!S.done.s5)m.push("填最优点与最低费用并提交判断"); }
-  if(id==="s6"){ if(!S.s6.frames.some(f=>f.k<0.6))m.push("临界以下保存一帧");
-    if(!S.s6.frames.some(f=>f.k>0.6))m.push("临界以上保存一帧");
-    if(!S.done.s6)m.push("填边界斜率并提交判断"); }
+  if(id==="mig"){ if(!S.mig.predLocked)m.push("先独立预测临界单价并锁定");
+    if(!migFramesOk())m.push("选价移动 P，在预测值两侧各保存一帧接近最优的位置");
+    if(!S.done.mig)m.push("给出依据并提交"); }
+  if(id==="s6"){ if(!s6TanOk())m.push("在两种单价下各画一条边界切线并保存");
+    if(!S.done.s6)m.push("切线画完后再填边界斜率并提交"); }
   if(id==="exitA"&&!S.done.exitA)m.push("选辅助线与顺序、填数值并提交");
   if(id==="exitB"&&!S.done.exitB)m.push("提交判断");
   if(id==="rt"&&!S.done.rt)m.push("完成到期复测题");
@@ -364,34 +409,63 @@ function pSvg(x,drag){ const P=[x,0];
   return line(APT,P,"stroke:var(--curve);stroke-width:0.09")+
     line([0,0],P,"stroke:var(--target);stroke-width:0.07",true)+
     pt(P,"P","var(--target)",!!drag); }
-function auxSvg(deg,x){
+function auxSvg(deg,x,showAH){
   const th=deg*Math.PI/180,u=[Math.cos(th),Math.sin(th)];
-  const f=auxFoot(deg),H=f.H,P=[x,0];
-  return line(V.mul(u,-4.5),V.mul(u,7),"stroke:var(--predict);stroke-width:0.06",true)+
-    line(APT,H,"stroke:var(--target);stroke-width:0.08",true)+
-    line(P,H,"stroke:var(--good);stroke-width:0.08")+
-    pt(H,"H","var(--target)",false); }
+  const f=auxFoot(deg),H=f.H,P=[x,0],foot=V.mul(u,V.dot(P,u));
+  let s=line(V.mul(u,-4.5),V.mul(u,7),"stroke:var(--predict);stroke-width:0.06",true)+
+    line(P,foot,"stroke:var(--good);stroke-width:0.08");
+  if(showAH){ const c=auxCrossX(deg);
+    s+=line(APT,H,"stroke:var(--target);stroke-width:0.08",true)+pt(H,"H","var(--target)",false);
+    if(c&&Math.abs(c.x)<=7) s+=pt([c.x,0],"交点","var(--target)",false); }
+  return s; }
+function s5CurvesSvg(){ /* 同图叠带符号费用与真实费用，指出分叉 */
+  const Y=c=>0.55+(c-4.5)*0.32; let d1="",d2="";
+  for(let x=-4;x<=2.001;x+=0.1){ const pa=paLen(x);
+    d1+=(d1?"L":"M")+x.toFixed(2)+" "+Y(pa+0.8*x).toFixed(2)+" ";
+    d2+=(d2?"L":"M")+x.toFixed(2)+" "+Y(pa+0.8*Math.abs(x)).toFixed(2)+" "; }
+  return '<path d="'+d1+'" style="fill:none;stroke:var(--predict);stroke-width:0.07" stroke-dasharray="0.22 0.16"/>'+
+    '<path d="'+d2+'" style="fill:none;stroke:var(--curve);stroke-width:0.09"/>'+
+    '<text x="-4.35" y="0.98" font-size="0.38" style="fill:var(--predict)">带符号费用 PA+0.8x（误）</text>'+
+    '<text x="-4.35" y="2.92" font-size="0.4" style="fill:var(--curve)">真实费用 PA+0.8|x|</text>'+
+    line([S.s5.forkX,-0.2],[S.s5.forkX,-2.8],"stroke:var(--target);stroke-width:0.07",true)+
+    '<text x="'+(S.s5.forkX+0.15)+'" y="1.05" font-size="0.4" style="fill:var(--target)">你指的分叉</text>'; }
 function svgHtml(id){
   const stg=STAGES.find(s=>s.id===id), vb=vbFor(id);
   const open='<svg id="cv" viewBox="'+vb.join(" ")+
     '" preserveAspectRatio="xMidYMid meet" role="img" aria-label="几何图形">';
-  if(S.test&&stg&&stg.exit) return open+
-    '<text x="-4.3" y="-4" font-size="0.5" style="fill:var(--muted)">测试模式：正式出口 / 延迟题面已遮蔽</text></svg>';
+  if(S.test&&stg&&stg.exit) return open+gridSvg(-4.5,7.5,-3,5)+
+    line([0,0],[7,0],"stroke:var(--orig);stroke-width:0.09")+
+    pt([0,0],"B","var(--orig)",false)+pt([4,3],"A","var(--orig)",false)+
+    '<text x="-4.3" y="-4" font-size="0.5" style="fill:var(--muted)">隔离仿真（异题）：正式题面已遮蔽</text></svg>';
+  if(id==="mig"){ let s=open+gridSvg(-4.5,7.5,-3,5)+
+      line([0,0],[7,0],"stroke:var(--orig);stroke-width:0.09")+
+      pt([0,0],"B","var(--orig)",false)+pt([4,3],"A","var(--orig)",false);
+    if(S.mig.predLocked){ const P=[S.mig.x,0];
+      s+=line([4,3],P,"stroke:var(--curve);stroke-width:0.09")+
+        line([0,0],P,"stroke:var(--target);stroke-width:0.07",true)+
+        pt(P,"P","var(--target)",true); }
+    return s+"</svg>"; }
   let s=open+baseSvg();
   if(id==="s1") s+=pSvg(S.s1.x,!!S.s1.guess);
-  else if(id==="s2") s+=auxSvg(S.s2.deg,S.s2.x)+pSvg(S.s2.x,true);
+  else if(id==="s2"){ const deg=S.s2.plusView?30:S.s2.deg;
+    s+=auxSvg(deg,S.s2.x,S.s2.plusView||S.s2.constructed)+pSvg(S.s2.x,true); }
   else if(id==="s3"){ const pts={A:APT,B:[0,0],P:[0.69,0],H:auxFoot(-30).H};
-    if(S.s3.route==="dist") s+=auxSvg(-30,0.69);
+    if(S.s3.route==="dist") s+=auxSvg(-30,0.69,true);
     (S.s3.evidence||[]).forEach(e=>{ if(pts[e.from]&&pts[e.to])
       s+=line(pts[e.from],pts[e.to],"stroke:var(--target);stroke-width:0.1",true); });
     s+=pSvg(0.69,false)+pt(pts.H,"H","var(--target)",false); }
   else if(id==="s4") s+=pSvg(S.s4.x,!!S.s4.guess);
-  else if(id==="s5") s+=pSvg(S.s5.x,!!S.s5.guess);
+  else if(id==="s5"){ s+=pSvg(S.s5.x,!!S.s5.guess);
+    if(S.s5.guess) s+=s5CurvesSvg(); }
   else if(id==="s6"){ /* 费用函数图：横轴 x，纵轴费用（压缩） */
     let d=""; for(let x=0;x<=6.001;x+=0.2){ const y=costK(x,S.s6.k);
       d+=(d?"L":"M")+(-4+x*1.8).toFixed(2)+" "+(-(y-4)*2.2).toFixed(2)+" "; }
     s+='<path d="'+d+'" style="fill:none;stroke:var(--orig);stroke-width:0.09"/>';
-    s+='<text x="-4.3" y="-4.2" font-size="0.5" style="fill:var(--ink)">费用随 x 变化（k='+S.s6.k.toFixed(2)+'）</text>'; }
+    const m=S.s6.tanM; /* 学生自己画的边界切线：过 (0,5)，斜率 m */
+    s+=line([-4,-(5-4)*2.2],[-4+2*1.8,-(5+2*m-4)*2.2],
+      "stroke:var(--curve);stroke-width:0.09")+
+      pt([-4,-(5-4)*2.2],"","var(--curve)",false);
+    s+='<text x="-4.3" y="-4.2" font-size="0.5" style="fill:var(--ink)">费用随 x 变化（k='+S.s6.k.toFixed(2)+'），橙线是你画的边界切线</text>'; }
   else if(id==="exitA"||id==="exitB") s+=pSvg(id==="exitA"?0.69:0,false);
   else if(id==="rt"){
     if(dateGate(S.rtDue1,todayStr()).open||dateGate(S.rtDue7,todayStr()).open)
@@ -402,18 +476,29 @@ function readoutHtml(id){ let h="";
   if(id==="s1"){ const x=S.s1.x;
     h="P=("+x.toFixed(2)+",0)，PA="+paLen(x).toFixed(3)+"，PB/2="+(Math.abs(x)/2).toFixed(3)+
       "，费用 PA+PB/2="+costK(x,0.5).toFixed(3)+"。系统只报读数，最低处由你找。"; }
-  else if(id==="s2"){ const x=S.s2.x,f=auxFoot(S.s2.deg);
-    h="辅助线方向 "+S.s2.deg+"°，P=("+x.toFixed(2)+",0)：P 到辅助线的垂距="+
-      auxDist(x,S.s2.deg).toFixed(3)+"，PB/2="+(Math.abs(x)/2).toFixed(3)+
-      "，PA+垂距="+(paLen(x)+auxDist(x,S.s2.deg)).toFixed(3)+
-      "，A 到辅助线的距离 AH="+V.dist(APT,f.H).toFixed(3)+"。"; }
-  else if(id==="s3") h="紫色虚线是你画的证据线；换路线时旧证据与理由一并撤销。";
+  else if(id==="s2"){ const x=S.s2.x,deg=S.s2.plusView?30:S.s2.deg,f=auxFoot(deg);
+    h=(S.s2.plusView?"对照图（+30°，主图锁定不变）：":"")+
+      "辅助线方向 "+deg+"°，P=("+x.toFixed(2)+",0)：P 到辅助线的垂距="+
+      auxDist(x,deg).toFixed(3)+"，PB/2="+(Math.abs(x)/2).toFixed(3)+
+      "，PA+垂距="+(paLen(x)+auxDist(x,deg)).toFixed(6)+
+      "，A 到辅助线的距离 AH="+V.dist(APT,f.H).toFixed(6)+
+      "，两者差 "+(paLen(x)+auxDist(x,deg)-V.dist(APT,f.H)).toFixed(6)+
+      "（差不为零就是没取等，费用接近不算共线）。"+
+      (S.s2.lockMode?(" 已锁定取等位置："+(S.s2.lockMode==="construct"?
+        "自己作垂线求得的交点":"最近可达档 x=0.69")+"。"):""); }
+  else if(id==="s3") h="紫色虚线是你画的证据线。只核必需关系，多画真实线段（如费用段 BP）不破坏证据；换路线时旧证据与理由一并撤销。";
   else if(id==="s4"){ const k=S.s4.k,x=S.s4.x;
     h="单价 k="+k.toFixed(2)+"，P=("+x.toFixed(2)+",0)，费用 PA+k·PB="+costK(x,k).toFixed(3)+
       (S.s4.claim?"。已记录最优点主张（k="+S.s4.claim.k.toFixed(2)+"，x="+S.s4.claim.x.toFixed(2)+"）；改 k 后旧主张自动撤销。":"。"); }
   else if(id==="s5"){ const x=S.s5.x;
-    h="k=4/5，允许 x 为负。P=("+x.toFixed(2)+",0)，费用="+costK(x,0.8).toFixed(3)+"。"; }
-  else if(id==="s6") h="k="+S.s6.k.toFixed(2)+"。曲线在 x=0 处的斜率自己判断，系统不替你求导。";
+    h="k=4/5，允许 x 为负。P=("+x.toFixed(2)+",0)，真实费用="+costK(x,0.8).toFixed(3)+
+      "。下方同图叠了带符号费用与真实费用，紫线是你指的分叉起点 x="+S.s5.forkX.toFixed(2)+"。"; }
+  else if(id==="mig"){ h=S.mig.predLocked?
+      "A=(4,3)，k="+S.mig.k.toFixed(2)+"，P=("+S.mig.x.toFixed(2)+",0)，费用 PA+k·PB="+
+      costMig(S.mig.x,S.mig.k).toFixed(3)+"。你锁定的临界预测是 "+S.mig.pred+"，用帧验证它。":
+      "A=(4,3)，B=(0,0)，P=(x,0)，x≥0。先独立预测临界单价，锁定后才开放选价探索。"; }
+  else if(id==="s6") h="k="+S.s6.k.toFixed(2)+"，你画的切线斜率 m="+S.s6.tanM.toFixed(2)+
+    "。先把切线画贴合曲线在 x=0 附近的走向，代数解释随后开放。";
   else if(id==="exitA") h="k=1/2，x≥0。独立造辅助角，说明等量与取等可行。";
   else if(id==="exitB") h="k=4/5，x≥0。独立判断选哪里。";
   else if(id==="rt") h=(dateGate(S.rtDue1,todayStr()).open||dateGate(S.rtDue7,todayStr()).open)?
@@ -426,9 +511,28 @@ function panelHtml(id){
   h+=progressHtml(id);
   const stg=STAGES.find(s=>s.id===id);
   if(S.test&&stg&&stg.exit){
-    h+='<div class="task"><p><b>测试模式：独立命名空间。</b>正式出口与延迟复测的题面已遮蔽，'+
-       '不能预看、不能练题，也不计正式成绩；测试作答只记入测试日志，与正式档隔离，退出后恢复正式记录。</p></div>';
-    if(feedback) h+='<div class="feedback show '+feedback.kind+'">'+feedback.text+"</div>";
+    h+='<div class="task"><p><b>测试模式：隔离仿真（同难度异题）。</b>正式出口与延迟复测的题面已遮蔽，'+
+       '不能预看正式题；下面是换了数字的仿真题，只记入测试日志、不计正式成绩，退出后恢复正式记录。</p></div>';
+    if(id==="exitA"){
+      h+='<div class="task"><p>仿真 A：A=(4,3)，B=(0,0)，P=(x,0)，x≥0，费用 PA+(3/5)·PB。'+
+         '自己造辅助线，求最优点与最低费用。</p></div>';
+      h+='<div class="inrow"><button class="btn'+(S.sim.aside==="below"?" sel":"")+
+         '" data-act="sim-aside" data-val="below">辅助线在横轴下方</button>'+
+         '<button class="btn'+(S.sim.aside==="above"?" sel":"")+
+         '" data-act="sim-aside" data-val="above">辅助线在横轴上方</button></div>';
+      h+=numInput("simAx",S.sim.ax,"仿真最优点 x =");
+      h+=numInput("simAc",S.sim.ac,"仿真最低费用 =");
+      h+='<div class="inrow"><button class="btn primary" data-act="submit-simA">提交仿真 A</button></div>'; }
+    if(id==="exitB"){
+      h+='<div class="task"><p>仿真 B：A=(4,3)，费用 PA+(9/10)·PB，x≥0。应选哪里？</p></div>';
+      h+=qHtml("sim","simB","仿真判断：应选哪里？");
+      h+='<div class="inrow"><button class="btn primary" data-act="submit-simB">提交仿真 B</button></div>'; }
+    if(id==="rt"){
+      h+='<div class="task"><p>仿真复测：A=(4,3)，k=0，x≥0。最优点与最低费用？</p></div>';
+      h+=numInput("simRtx",S.sim.rtx,"仿真最优点 x =");
+      h+=numInput("simRtc",S.sim.rtc,"仿真最低费用 =");
+      h+='<div class="inrow"><button class="btn primary" data-act="submit-simRt">提交仿真复测</button></div>'; }
+    if(feedback) h+='<div class="feedback show '+feedback.kind+'" id="mainFb">'+feedback.text+"</div>";
     return h; }
   if(id==="s1"){
     h+='<div class="task"><p>B=(0,0)，A=(3,4)，P=(x,0)，x≥0。费用为 PA+PB/2。请确定最低费用和对应位置。</p>'+
@@ -438,8 +542,11 @@ function panelHtml(id){
     h+=readoutHtml(id);
     h+='<div class="inrow"><button class="btn" data-act="frame-s1">保存当前一帧</button><span>已存 '+
        S.s1.frames.length+" 帧</span></div>";
-    if(S.s1.frames.length) h+='<div class="readout">已存帧：'+
+    if(S.s1.frames.length){ h+='<div class="readout">已存帧：'+
       S.s1.frames.map(f=>"x="+f.x.toFixed(2)+"（费用 "+costK(f.x,0.5).toFixed(3)+"）").join("、")+"</div>";
+      h+="<h3>点出决定性的一帧：哪一帧推翻（或证实）了你的首猜？</h3><div class=\"inrow\">"+
+        S.s1.frames.map((f,i)=>'<button class="chip'+(S.s1.refuteIdx===i?" sel":"")+
+          '" data-act="refute-s1" data-val="'+i+'">x='+f.x.toFixed(2)+"</button>").join("")+"</div>"; }
     h+=numInput("s1vB",S.s1.vB,"x=0 时费用 =");
     h+=numInput("s1vA",S.s1.vA,"x=3 时费用 =");
     h+=qHtml("s1","s1judge","探索后判断：最优点在哪里？");
@@ -452,6 +559,13 @@ function panelHtml(id){
     h+=readoutHtml(id);
     h+='<div class="inrow"><button class="btn" data-act="check-aux">核对我选的辅助线</button>'+
        '<button class="btn" data-act="frame-s2">保存当前一帧</button><span>已存 '+S.s2.frames.length+" 帧</span></div>";
+    h+='<div class="inrow"><button class="btn" data-act="construct-s2">我来作 A 到 ℓ 的垂线并求交点</button>'+
+       '<button class="btn" data-act="lock-s2pos">锁定当前 P 为取等位置</button>'+
+       '<button class="btn'+(S.s2.plusView?" sel":"")+'" data-act="plus-s2">'+
+       (S.s2.plusView?"返回主图":"看 +30° 对照图")+"</button></div>";
+    h+='<div class="readout">数值与构造分开判：填的精确值对，不等于图上位置已取等。'+
+       '滑杆步长 0.01，最终须锁定最近可达档，或自己作垂线求交。</div>';
+    if(S.s2.plusSeen) h+=qHtml("s2","s2plus","对照判断：+30° 时垂距相同，为什么仍不能取等？");
     h+=numInput("s2vx",S.s2.vx,"最优点 x ≈");
     h+=numInput("s2vc",S.s2.vc,"最低费用 ≈");
     h+=qHtml("s2","s2judge","探索后判断：哪条辅助线能取等？");
@@ -478,13 +592,17 @@ function panelHtml(id){
             (i>=0?("第 "+(i+1)+" 步："):"")+f.text+"</button>"; });
         h+='<div class="inrow"><button class="btn" data-act="proof-clear">清空顺序</button><span>已选 '+
            seq.length+" / 4 步</span></div>"; }
-      else h+='<div class="readout">证据线还没有围出可用的图形，画齐后再拼理由。</div>'; }
+      else h+='<div class="readout">还缺必需关系 '+
+        evidenceMissing(S.s3.route,S.s3.evidence).join("、")+
+        '；多画真实线段不破坏证据，补齐必需关系后再拼理由。</div>'; }
     h+='<div class="inrow"><button class="btn primary" data-act="submit-s3">提交理由链</button></div>'; }
   if(id==="s4"){
     h+='<div class="task"><p>改变单价：费用为 PA+k·PB，0≤k≤1，x≥0。单价变大时，最优点会怎样？</p>'+
        "<p>先锁定首猜，再自己调 k 与 x，在单价较小、临界、较大时各保存一帧接近最优的位置。改 k 后，旧最优点主张自动撤销。</p></div>";
     h+=guessHtml("s4",{s4guess:"k 变大时，最优点会怎样？"});
-    if(S.s4.guess){ h+=slider("s4.k",0,1,0.05,S.s4.k,"单价 k");
+    if(S.s4.guess){ h+=slider("s4.k",0,1,0.01,S.s4.k,"单价 k（步长 0.01）");
+      h+=numInput("s4kIn",S.s4.kIn,"精确选价 k =");
+      h+='<div class="inrow"><button class="btn small" data-act="setk-s4">按输入设定 k</button></div>';
       h+=slider("s4.x",0,4,0.05,S.s4.x,"P 的位置 x"); }
     h+=readoutHtml(id);
     h+='<div class="inrow"><button class="btn" data-act="frame-s4">保存当前一帧</button>'+
@@ -492,15 +610,25 @@ function panelHtml(id){
        S.s4.frames.length+" 帧</span></div>";
     if(S.s4.frames.length) h+='<div class="readout">已存帧：'+
       S.s4.frames.map(f=>"k="+f.k.toFixed(2)+"，x="+f.x.toFixed(2)).join("；")+"</div>";
-    h+=numInput("s4vcrit",S.s4.vcrit,"临界单价 k =");
-    h+=qHtml("s4","s4crit","最优点停到 B 的临界单价是？");
-    h+=qHtml("s4","s4judge","探索后判断：单价超过临界后选哪里？");
-    h+='<div class="inrow"><button class="btn primary" data-act="submit-s4">提交判断</button></div>'; }
+    if(S.s4.guess&&!S.s4.predLocked){
+      h+="<h3>先独立预测：k 增大到多少时，最优点第一次停在 B？</h3>";
+      h+='<div class="readout">分类结论尚未开放。先自己选价、移动 P，看最优点 x 的位置怎样随 k 变，'+
+         '再把预测填下并锁定；比较位置，不要只凭三位费用读数判相等。</div>';
+      h+=numInput("s4vcrit",S.s4.vcrit,"我预测的临界单价 k =");
+      h+='<div class="inrow"><button class="btn primary" data-act="lockpred-s4">锁定临界预测，再开放分类</button></div>'; }
+    if(S.s4.predLocked){
+      h+='<div class="readout">临界预测已锁定：k='+esc(S.s4.vcrit)+
+         '。现在开放分类，用帧验证你的预测；改预测会撤下分类与旧判语，历史样本保留。</div>';
+      h+=numInput("s4vcrit",S.s4.vcrit,"临界单价 k =");
+      h+=qHtml("s4","s4crit","最优点停到 B 的临界单价是？");
+      h+=qHtml("s4","s4judge","探索后判断：单价超过临界后选哪里？");
+      h+='<div class="inrow"><button class="btn primary" data-act="submit-s4">提交判断</button></div>'; } }
   if(id==="s5"){
     h+='<div class="task"><p>去掉一个条件：k=4/5，但不再要求 x≥0，P 可以到负半轴。公式给的点在负半轴，最优点会跟过去吗？</p>'+
        "<p>先锁定首猜，再自己移动 P 保存一帧。</p></div>";
     h+=guessHtml("s5",{s5guess:"去掉 x≥0 后，最优点会怎样？"});
-    if(S.s5.guess) h+=slider("s5.x",-4,2,0.05,S.s5.x,"P 的位置 x（可为负）");
+    if(S.s5.guess){ h+=slider("s5.x",-4,2,0.05,S.s5.x,"P 的位置 x（可为负）");
+      h+=slider("s5.forkX",-4,2,0.05,S.s5.forkX,"指出分叉起点（紫线位置）"); }
     h+=readoutHtml(id);
     h+='<div class="inrow"><button class="btn" data-act="frame-s5">保存当前一帧</button><span>已存 '+
        S.s5.frames.length+" 帧</span></div>";
@@ -508,17 +636,44 @@ function panelHtml(id){
     h+=numInput("s5vc",S.s5.vc,"最低费用 ≈");
     h+=qHtml("s5","s5judge","探索后判断：限制 x≥0 起了什么作用？");
     h+='<div class="inrow"><button class="btn primary" data-act="submit-s5">提交判断</button></div>'; }
+  if(id==="mig"){
+    h+='<div class="task"><p>迁移：把 A 换成 (4,3)，B=(0,0)，P=(x,0)，x≥0，费用 PA+k·PB。</p>'+
+       "<p>先独立预测临界单价（最优点第一次停在 B 的 k），锁定后再选价移动 P 验证，并给出依据。</p></div>";
+    if(!S.mig.predLocked){
+      h+=numInput("migPred",S.mig.pred,"我预测的临界单价 k =");
+      h+='<div class="inrow"><button class="btn primary" data-act="lockpred-mig">锁定预测，再开始验证</button></div>'; }
+    else{
+      h+='<div class="readout">预测已锁定：k='+esc(S.mig.pred)+'。改预测会撤下依据与旧判语，历史样本保留。</div>';
+      h+=numInput("migPred",S.mig.pred,"临界单价 k =");
+      h+=slider("mig.k",0,1,0.01,S.mig.k,"单价 k（步长 0.01）");
+      h+=numInput("migkIn",S.mig.kIn,"精确选价 k =");
+      h+='<div class="inrow"><button class="btn small" data-act="setk-mig">按输入设定 k</button></div>';
+      h+=slider("mig.x",0,5,0.05,S.mig.x,"P 的位置 x");
+      h+='<div class="inrow"><button class="btn" data-act="frame-mig">保存当前一帧</button><span>已存 '+
+         S.mig.frames.length+" 帧</span></div>";
+      if(S.mig.frames.length) h+='<div class="readout">已存帧：'+
+        S.mig.frames.map(f=>"k="+f.k.toFixed(2)+"，x="+f.x.toFixed(2)).join("；")+"</div>";
+      h+=qHtml("mig","migBasis","依据：临界单价为什么是这个值？");
+      h+='<div class="inrow"><button class="btn primary" data-act="submit-mig">提交迁移</button></div>'; }
+    h+=readoutHtml(id); }
   if(id==="s6"){
-    h+='<div class="task"><p>陌生图二（选做）：把费用看成 x 的函数。临界单价为什么恰好在那里？看曲线在 x=0 处的斜率。</p></div>';
-    h+=slider("s6.k",0,1,0.05,S.s6.k,"单价 k");
+    h+='<div class="task"><p>陌生图二（选做）：把费用看成 x 的函数。先在曲线上画出 x=0 处的边界切线，'+
+       "再看代数解释。切线由你画，系统只报你画的斜率。</p></div>";
+    h+=slider("s6.k",0,1,0.01,S.s6.k,"单价 k（步长 0.01）");
+    h+=slider("s6.tanM",-0.6,0.6,0.01,S.s6.tanM,"我画的边界切线斜率 m");
     h+=readoutHtml(id);
-    h+='<div class="inrow"><button class="btn" data-act="frame-s6">保存当前 k 一帧</button><span>已存 '+
-       S.s6.frames.length+" 帧</span></div>";
-    h+=numInput("s6v1",S.s6.v1,"k=1/2 时 x=0 处斜率 =");
-    h+=numInput("s6v2",S.s6.v2,"k=4/5 时 x=0 处斜率 =");
-    h+=qHtml("s6","s6slope","x=0 处斜率随 k 怎样变号？");
-    h+=qHtml("s6","s6judge","临界由什么决定？");
-    h+='<div class="inrow"><button class="btn primary" data-act="submit-s6">提交判断</button></div>'; }
+    h+='<div class="inrow"><button class="btn" data-act="frame-s6">保存这条切线</button><span>已存切线 '+
+       (S.s6.tanFrames||[]).length+" 条</span></div>";
+    if((S.s6.tanFrames||[]).length) h+='<div class="readout">已存切线：'+
+      S.s6.tanFrames.map(f=>"k="+f.k.toFixed(2)+"，m="+f.m.toFixed(2)).join("；")+"</div>";
+    if(s6TanOk()){
+      h+='<div class="readout">两种单价的切线都画过了，现在开放代数解释。</div>';
+      h+=numInput("s6v1",S.s6.v1,"k=1/2 时 x=0 处斜率 =");
+      h+=numInput("s6v2",S.s6.v2,"k=4/5 时 x=0 处斜率 =");
+      h+=qHtml("s6","s6slope","x=0 处斜率随 k 怎样变号？");
+      h+=qHtml("s6","s6judge","临界由什么决定？");
+      h+='<div class="inrow"><button class="btn primary" data-act="submit-s6">提交判断</button></div>'; }
+    else h+='<div class="readout">代数解释尚未开放：先在临界两侧各画一条贴合的边界切线并保存。</div>'; }
   if(id==="exitA"){
     h+='<div class="task"><p>出口 A：k=1/2，x≥0。自己造辅助角，说明等量与取等可行，独立求最优点与最低费用。</p></div>';
     h+=readoutHtml(id);
@@ -554,32 +709,41 @@ function panelHtml(id){
     h+=readoutHtml(id);
     h+='<div class="inrow"><button class="btn primary" data-act="submit-rt">提交复测</button></div>'; }
   h+=hintHtml(id);
-  if(feedback) h+='<div class="feedback show '+feedback.kind+'">'+feedback.text+"</div>";
+  if(feedback) h+='<div class="feedback show '+feedback.kind+'" id="mainFb">'+feedback.text+"</div>";
   return h; }
 function captionFor(id){
   const stg=STAGES.find(s=>s.id===id);
-  if(S.test&&stg&&stg.exit) return "测试模式：正式题面已遮蔽。";
+  if(S.test&&stg&&stg.exit) return "测试模式：隔离仿真，正式题面已遮蔽。";
   if(id==="s1"||id==="s4"||id==="s5") return "拖 P 改变位置，读数随操作更新。";
   if(id==="s2") return "虚线是你选的辅助线，H 是 A 的垂足。";
   if(id==="s3") return "紫色虚线是你画的证据线。";
-  if(id==="s6") return "横轴是 x，曲线是费用。";
+  if(id==="s6") return "横轴是 x，蓝曲线是费用，橙线是你画的边界切线。";
+  if(id==="mig") return "迁移图：A=(4,3)，预测锁定后可拖 P。";
+  if(id==="s5") return "上方是几何图，下方同图叠带符号费用与真实费用。";
   return "图按条件绘制，读数随操作更新。"; }
 function sliderLocked(path){
   if(path.indexOf("s1.")===0&&!S.s1.guess) return true;
   if(path.indexOf("s4.")===0&&!S.s4.guess) return true;
   if(path.indexOf("s5.")===0&&!S.s5.guess) return true;
+  if(path.indexOf("mig.")===0&&!S.mig.predLocked) return true;
   return false; }
 function onSliderChange(path){
-  if(path==="s2.deg"){ S.s2.auxOk=false; }
+  if(path==="s2.deg"){ S.s2.auxOk=false; S.s2.constructed=false;
+    S.s2.lockX=null; S.s2.lockMode=null; S.s2.plusView=false; }
+  if(path==="s2.x"&&S.s2.lockMode==="grid"&&Math.abs(S.s2.x-0.69)>1e-9){
+    S.s2.lockX=null; S.s2.lockMode=null; }
+  if(path==="s5.forkX") S.s5.forkTouched=true;
   if(path==="s4.k"){ if(S.s4.claim){ S.s4.claim=null; } } }
 function dragTargets(){ const id=S.cur,t=[];
   if(id==="s1"&&S.s1.guess) t.push({kind:"x",path:"s1.x",pt:[S.s1.x,0],min:0,max:6});
   if(id==="s2") t.push({kind:"x",path:"s2.x",pt:[S.s2.x,0],min:0,max:3});
   if(id==="s4"&&S.s4.guess) t.push({kind:"x",path:"s4.x",pt:[S.s4.x,0],min:0,max:4});
   if(id==="s5"&&S.s5.guess) t.push({kind:"x",path:"s5.x",pt:[S.s5.x,0],min:-4,max:2});
+  if(id==="mig"&&S.mig.predLocked) t.push({kind:"x",path:"mig.x",pt:[S.mig.x,0],min:0,max:5});
   return t; }
 function dragApply(t,p){
-  setPath(t.path,Math.max(t.min,Math.min(t.max,Math.round(p[0]*20)/20))); }
+  setPath(t.path,Math.max(t.min,Math.min(t.max,Math.round(p[0]*20)/20)));
+  onSliderChange(t.path); }
 function abandonClear(){ const id=S.cur;
   if(id==="exitA"){ S.exitA.ans={}; S.exitA.vx=""; S.exitA.vc=""; }
   if(id==="exitB"){ S.exitB.ans={}; }
@@ -594,19 +758,133 @@ function handleAct(act,b){
   if(act==="draw-evidence"){
     const f=S.s3.sel.from,t=S.s3.sel.to;
     if(!f||!t||f===t){ setFb("bad","还差：先选两个不同的端点，再画证据线。"); render(true); return true; }
-    invalidate("s3"); S.s3.proof=[]; S.s3.evidence.push({from:f,to:t});
+    const key=[f,t].sort().join("");
+    if(evidenceSet(S.s3.evidence).has(key)){
+      setFb("info",f+t+" 已经画过了，证据不变。"); render(true); return true; }
+    const wasOk=evidenceJudge(S.s3.route,S.s3.evidence);
+    S.s3.evidence.push({from:f,to:t});
     recordAttempt("s3","evidence"+f+t);
+    if(!evidenceJudge(S.s3.route,S.s3.evidence)) invalidate("s3");
     setFb("info","已画下 "+f+t+"。"+(evidenceJudge(S.s3.route,S.s3.evidence)?
-      "证据齐了，现在拼理由链。":"还围不出可用的图形，继续画或清除重画。"));
+      (wasOk?"必需关系仍齐，冗余真线段不破坏证据，理由链保留。":"必需关系齐了，现在拼理由链。"):
+      "还缺必需关系 "+evidenceMissing(S.s3.route,S.s3.evidence).join("、")+"，继续画。"));
     save(); render(true); return true; }
-  if(act==="clear-evidence"){ invalidate("s3"); S.s3.evidence=[]; S.s3.proof=[];
-    setFb("info","证据线已清除，依赖它的理由一并撤销，可重新选一条画。");
+  if(act==="clear-evidence"){ invalidate("s3"); S.s3.evidence=[];
+    setFb("info","证据线已清除，理由草稿保留；补齐必需关系后可继续提交。");
     save(); render(true); return true; }
   if(act==="proof"){ invalidate("s3"); const seq=S.s3.proof,v=b.dataset.val;
     const i=seq.indexOf(v); if(i>=0)seq.splice(i,1); else if(seq.length<4)seq.push(v);
     save(); render(true); return true; }
   if(act==="proof-clear"){ invalidate("s3"); S.s3.proof=[]; save(); render(true); return true; }
   if(act==="rt-view"){ S.rt.view=b.dataset.val; save(); render(true); return true; }
+  if(act==="refute-s1"){ S.s1.refuteIdx=Number(b.dataset.val); invalidate("s1");
+    recordAttempt("s1","refute"+b.dataset.val);
+    const fr=S.s1.frames[S.s1.refuteIdx];
+    setFb("info","已点出 x="+fr.x.toFixed(2)+" 一帧（费用 "+costK(fr.x,0.5).toFixed(3)+
+      "）。提交时系统会核这一帧是否足以推翻或证实首猜。");
+    save(); render(true); return true; }
+  if(act==="construct-s2"){
+    if(!S.s2.auxOk){ setFb("bad","还差：先选对辅助线并核对，再作垂线求交。"); render(true); return true; }
+    S.s2.constructed=true; S.s2.plusView=false;
+    S.s2.lockMode="construct"; S.s2.lockX=auxCrossX(-30).x; invalidate("s2");
+    recordAttempt("s2","construct");
+    setFb("good","垂线已作：AH 与横轴的交点已标出（x≈"+S.s2.lockX.toFixed(3)+
+      "），构造锁定。精确值仍由你填，数值与构造分开判。");
+    save(); render(true); return true; }
+  if(act==="lock-s2pos"){
+    if(!S.s2.auxOk){ setFb("bad","还差：先选对辅助线并核对，再锁定取等位置。"); render(true); return true; }
+    if(S.s2.constructed){ S.s2.lockMode="construct"; S.s2.lockX=auxCrossX(-30).x;
+      setFb("good","构造交点已锁定为取等位置。"); save(); render(true); return true; }
+    const near=Math.round(nearestGrid(3-4/Math.sqrt(3),0.01)*100)/100;
+    if(Math.abs(S.s2.x-near)<1e-9){ S.s2.lockMode="grid"; S.s2.lockX=near; invalidate("s2");
+      recordAttempt("s2","lockgrid");
+      setFb("good","已锁定最近可达档 x=0.69。PA+垂距与 AH 之差约 "+
+        equalityGap(0.69).toFixed(6)+"，这是步长 0.01 下最接近取等的一档。"); }
+    else{ const dang=Math.round(Math.abs(near-S.s2.x)/0.01);
+      setFb("bad","当前 x="+S.s2.x.toFixed(2)+" 距最近可达档还差 "+dang+
+        " 档，PA+垂距与 AH 之差 "+equalityGap(S.s2.x).toFixed(6)+
+        "，不为零就不是三点共线，费用接近不能当取等。移近交点再锁定，或自己作垂线求交。"); }
+    save(); render(true); return true; }
+  if(act==="plus-s2"){ S.s2.plusView=!S.s2.plusView;
+    if(S.s2.plusView){ S.s2.plusSeen=true; recordAttempt("s2","plus30"); }
+    setFb("info",S.s2.plusView?
+      "对照图：+30° 时垂距仍是 PB/2，但垂足 H 与交点的顺序变了。看图回答下面的对照判断，主图锁定不变。":
+      "已返回主图。");
+    save(); render(true); return true; }
+  if(act==="setk-s4"||act==="setk-mig"){
+    const st=act==="setk-s4"?"s4":"mig", p=parseNum(S[st].kIn);
+    if(!p.ok||p.value<0||p.value>1){
+      setFb("bad","精确选价格式不对或超出 0≤k≤1（如填 0.59），改后再设定。"); render(true); return true; }
+    S[st].k=Math.round(p.value*100)/100; onSliderChange(st+".k"); invalidate(st);
+    recordAttempt(st,"setk"+S[st].k.toFixed(2));
+    setFb("good","已精确设定 k="+S[st].k.toFixed(2)+"。移动 P 看最优点 x 的位置，再保存一帧。");
+    save(); render(true); return true; }
+  if(act==="lockpred-s4"){
+    if(!S.s4.guess){ setFb("bad","还差：先锁定首猜。"); render(true); return true; }
+    const interior=S.s4.frames.some(f=>f.x>0.03);
+    const boundary=S.s4.frames.some(f=>f.x<=0.05&&
+      S.s4.frames.some(g=>g.x>0.03&&f.k>g.k));
+    if(!interior||!boundary){
+      setFb("bad","还差：先自己选价移动 P，保存最优点在内部的一帧、和单价更大时停在 B 的一帧，再预测。");
+      render(true); return true; }
+    if(!parseNum(S.s4.vcrit).ok){
+      setFb("bad","还差：把你预测的临界单价填下（如分数或小数），再锁定。"); render(true); return true; }
+    S.s4.predLocked=true; S.s4.predHistory=(S.s4.predHistory||[]).concat([S.s4.vcrit]);
+    recordAttempt("s4","pred"+S.s4.vcrit);
+    setFb("info","临界预测已锁定，现在开放分类。用帧验证：比较预测值两侧最优点 x 的位置。");
+    save(); render(true); return true; }
+  if(act==="lockpred-mig"){
+    if(!parseNum(S.mig.pred).ok){
+      setFb("bad","还差：把你预测的临界单价填下，再锁定。"); render(true); return true; }
+    S.mig.predLocked=true; S.mig.predHistory=(S.mig.predHistory||[]).concat([S.mig.pred]);
+    recordAttempt("mig","pred"+S.mig.pred);
+    setFb("info","预测已锁定。现在选价移动 P 验证，并给出依据。");
+    save(); render(true); return true; }
+  if(act==="frame-mig"){ if(!S.mig.predLocked){
+      setFb("bad","还差：先锁定临界预测，再保存帧。"); render(true); return true; }
+    invalidate("mig"); S.mig.frames.push({k:S.mig.k,x:S.mig.x});
+    recordAttempt("mig","frame"+S.mig.k.toFixed(2)+","+S.mig.x.toFixed(2));
+    setFb("good","已保存 k="+S.mig.k.toFixed(2)+"、x="+S.mig.x.toFixed(2)+
+      " 一帧，费用 "+costMig(S.mig.x,S.mig.k).toFixed(3)+"。");
+    save(); render(true); return true; }
+  if(act==="submit-mig"){
+    if(!S.mig.predLocked){ setFb("bad","还差：先锁定临界预测。"); render(true); return true; }
+    if(!migFramesOk()){
+      setFb("bad","还差：在预测值两侧各保存一帧接近最优的位置（看 x 的位置），再提交。");
+      render(true); return true; }
+    if(S.mig.ans.migBasis==null){ setFb("bad","还差：选出临界单价的依据，再提交。"); render(true); return true; }
+    recordAttempt("mig","pred"+S.mig.pred);
+    if(!valueJudge(S.mig.pred,0.8)){
+      S.mig.predLocked=false; S.mig.ans={}; invalidate("mig");
+      setFb("bad","预测与你存的帧对不上：最优点停到 B 的位置不在你预测处。重新选价探索、改预测（历史样本保留）。");
+      save(); render(true); return true; }
+    if(!qCorrect("mig","migBasis")){
+      setFb("bad","临界值对了，依据尚未成立。想想 x=0 处两段费用各自怎样变，再改选。");
+      render(true); return true; }
+    S.done.mig=true;
+    setFb("good","迁移成立：A=(4,3) 时临界单价是 4/5，依据是 x=0 处费用斜率 k−4/5 变号。");
+    save(); render(true); return true; }
+  if(act==="sim-aside"){ S.sim.aside=b.dataset.val; save(); render(true); return true; }
+  if(act==="submit-simA"){
+    if(!sincereSubmit([S.sim.ax===""?null:S.sim.ax,S.sim.ac===""?null:S.sim.ac,S.sim.aside])){
+      setFb("bad","仿真还差：辅助线侧别、最优点与最低费用填完再提交。"); render(true); return true; }
+    const nc=numCheck([[S.sim.ax,1.75,"仿真最优点 x"],[S.sim.ac,4.8,"仿真最低费用"]]);
+    if(nc){ setFb("bad",nc.msg); render(true); return true; }
+    if(S.sim.aside!=="below"){ setFb("bad","仿真顺序尚未成立：辅助线侧别再想想。"); render(true); return true; }
+    setFb("good","仿真 A 通过（异题，不计正式）：下方辅助线，x=7/4，最低费用 24/5。");
+    render(true); return true; }
+  if(act==="submit-simB"){
+    if(S.sim.ans.simB==null){ setFb("bad","仿真还差：先选判断。"); render(true); return true; }
+    if(!qCorrect("sim","simB")){ setFb("bad","仿真判断尚未成立，再想想临界两侧。"); render(true); return true; }
+    setFb("good","仿真 B 通过（异题，不计正式）：选 P=B，费用 5。");
+    render(true); return true; }
+  if(act==="submit-simRt"){
+    if(!sincereSubmit([S.sim.rtx===""?null:S.sim.rtx,S.sim.rtc===""?null:S.sim.rtc])){
+      setFb("bad","仿真还差：最优点与最低费用填完再提交。"); render(true); return true; }
+    const nc=numCheck([[S.sim.rtx,4,"仿真最优点 x"],[S.sim.rtc,3,"仿真最低费用"]]);
+    if(nc){ setFb("bad",nc.msg); render(true); return true; }
+    setFb("good","仿真复测通过（异题，不计正式）：P=(4,0)，费用 3。");
+    render(true); return true; }
   if(act==="frame-s1"){ if(!S.s1.guess){ setFb("bad","还差：先锁定首猜，再保存帧。"); render(true); return true; }
     invalidate("s1"); S.s1.frames.push({x:S.s1.x});
     recordAttempt("s1","frame"+S.s1.x.toFixed(2));
@@ -620,6 +898,10 @@ function handleAct(act,b){
     recordAttempt("s1",JSON.stringify([S.s1.vB,S.s1.vA]));
     const nc=numCheck([[S.s1.vB,5,"x=0 时费用"],[S.s1.vA,5.5,"x=3 时费用"]]);
     if(nc){ setFb("bad",nc.msg); render(true); return true; }
+    const rf=S.s1.refuteIdx!=null?S.s1.frames[S.s1.refuteIdx]:null;
+    if(!rf||costK(rf.x,0.5)>=4.99){
+      setFb("bad","你点出的帧费用不低于两端，推翻不了首猜。点出费用低于两端的那一帧，再提交。");
+      render(true); return true; }
     if(!qCorrect("s1","s1judge")){ setFb("bad","两端费用对了，判断尚未成立。比较你存的帧，再改选。"); render(true); return true; }
     S.done.s1=true;
     setFb("good","成立：x=0 费用 5，x=3 费用 5.5，中间某处更低，最优点在内部。下一步把 PB/2 变成距离。");
@@ -628,7 +910,7 @@ function handleAct(act,b){
     const j=auxJudge(S.s2.deg);
     if(j.ok){ S.s2.auxOk=true; invalidate("s2");
       setFb("good","这条线可以：垂距恒等于 PB/2，且 AH 交横轴处顺序 A−P−H，能取等。现在移动 P 到交点附近。"); }
-    else if(j.reason==="order"){ S.s2.auxOk=false; invalidate("s2");
+    else if(j.reason==="order"){ S.s2.auxOk=false; S.s2.plusSeen=true; invalidate("s2");
       setFb("bad","角度对了、顺序错了：辅助线在上方时 A、H、交点顺序不对，PA+PH 严格大于 AH，不能宣称取等。换到另一侧再试。"); }
     else { S.s2.auxOk=false; invalidate("s2");
       setFb("bad","这个方向垂距不等于 PB/2。想想直角三角形里谁等于斜边一半，再换方向。"); }
@@ -646,6 +928,15 @@ function handleAct(act,b){
     const nc=numCheck([[S.s2.vx,3-4/Math.sqrt(3),"最优点 x"],
       [S.s2.vc,1.5+2*Math.sqrt(3),"最低费用"]]);
     if(nc){ setFb("bad",nc.msg); render(true); return true; }
+    if(!S.s2.lockMode){
+      setFb("bad","数值与构造分开判：精确值填对了，但图上取等位置还没锁定。锁定最近可达档 x=0.69，或自己作垂线求交，再提交。");
+      render(true); return true; }
+    if(!S.s2.plusSeen||S.s2.ans.s2plus==null){
+      setFb("bad","还差 +30° 对照：看对照图并回答垂距相同为何仍不能取等，再提交。");
+      render(true); return true; }
+    if(!qCorrect("s2","s2plus")){
+      setFb("bad","对照判断尚未成立：垂距相同，差在垂足与交点的顺序。再看对照图改选。");
+      render(true); return true; }
     const px=parseNum(S.s2.vx);
     if(!orderJudge(-30,px.value).ok){
       setFb("bad","你填的位置不在 AH 与横轴的交点处，顺序/取等不成立。移动 P 让 PA+垂距与 AH 相等，再填。");
@@ -656,7 +947,9 @@ function handleAct(act,b){
     save(); render(true); return true; }
   if(act==="submit-s3"){
     if(!S.s3.route||!evidenceJudge(S.s3.route,S.s3.evidence)){
-      setFb("bad","还差：证明要用到你亲手画的证据线，现在还围不出可用的图形。补画再提交。");
+      setFb("bad","还差必需关系 "+
+        (S.s3.route?evidenceMissing(S.s3.route,S.s3.evidence).join("、"):"（先选路线）")+
+        "。多画真实线段不破坏证据，漏必需关系才拦。");
       render(true); return true; }
     if((S.s3.proof||[]).length<4){ setFb("bad","还差：理由拼句选满 4 步，再提交。"); render(true); return true; }
     recordAttempt("s3",JSON.stringify(S.s3.proof));
@@ -667,7 +960,7 @@ function handleAct(act,b){
     S.done.s3=true;
     setFb("good",S.s3.route==="dist"?
       "理由链完整：垂距等于 PB/2，折线不短于 AH，顺序 A−P−H 取等且可行。":
-      "理由链完整：移项平方后差为平方项，下界在可行点取等。");
+      "理由链完整：平方差为平方项，根式非负推出不小于 |m−x/2|，下界在可行点取等。");
     save(); render(true); return true; }
   if(act==="frame-s4"){ if(!S.s4.guess){ setFb("bad","还差：先锁定首猜，再保存帧。"); render(true); return true; }
     invalidate("s4"); S.s4.frames.push({k:S.s4.k,x:S.s4.x});
@@ -679,13 +972,21 @@ function handleAct(act,b){
     setFb("info","已记录最优点主张（k="+S.s4.k.toFixed(2)+"）。改 k 后旧主张自动撤销，须重新判断。");
     save(); render(true); return true; }
   if(act==="submit-s4"){
-    const miss=missing("s4").filter(x=>x.indexOf("提交")<0&&x.indexOf("填临界")<0);
+    if(!S.s4.predLocked){
+      setFb("bad","还差：先独立预测第一次停在 B 的单价并锁定，分类结论随后开放。");
+      render(true); return true; }
+    const miss=missing("s4").filter(x=>x.indexOf("提交")<0&&x.indexOf("开放分类")<0&&
+      x.indexOf("预测第一次")<0);
     if(miss.length){ setFb("bad","还差："+miss.join("；")+"。"); render(true); return true; }
     if(!sincereSubmit([S.s4.vcrit===""?null:S.s4.vcrit,S.s4.ans.s4crit,S.s4.ans.s4judge])){
       setFb("bad","还差：临界单价填完、判断选完，再提交。"); render(true); return true; }
     recordAttempt("s4","vcrit"+S.s4.vcrit);
-    const nc=numCheck([[S.s4.vcrit,0.6,"临界单价"]]);
-    if(nc){ setFb("bad",nc.msg); render(true); return true; }
+    if(!valueJudge(S.s4.vcrit,0.6)){
+      const p=parseNum(S.s4.vcrit);
+      S.s4.predLocked=false; S.s4.ans={}; invalidate("s4");
+      setFb("bad",!p.ok?"临界单价格式不对，改格式再预测。":
+        "预测与帧证据对不上：比较你预测值两侧最优点 x 的位置，重新选价探索、改预测（历史样本保留，分类已撤下）。");
+      save(); render(true); return true; }
     if(!(qCorrect("s4","s4crit")&&qCorrect("s4","s4judge"))){
       setFb("bad","临界值对了，判断尚未成立。比较临界两侧你存的帧，再改选。"); render(true); return true; }
     S.done.s4=true;
@@ -701,6 +1002,9 @@ function handleAct(act,b){
     if(miss.length){ setFb("bad","还差："+miss.join("；")+"。"); render(true); return true; }
     if(!sincereSubmit([S.s5.vx===""?null:S.s5.vx,S.s5.vc===""?null:S.s5.vc,S.s5.ans.s5judge])){
       setFb("bad","还差：最优点与最低费用填完、判断选完，再提交。"); render(true); return true; }
+    if(!S.s5.forkTouched||Math.abs(S.s5.forkX)>0.1){
+      setFb("bad","分叉起点指得不对：看下方两条曲线从哪里开始分开，把紫线移到那里，再提交。");
+      render(true); return true; }
     recordAttempt("s5",JSON.stringify([S.s5.vx,S.s5.vc]));
     const nc=numCheck([[S.s5.vx,0,"最优点 x"],[S.s5.vc,5,"最低费用"]]);
     if(nc){ setFb("bad",nc.msg); render(true); return true; }
@@ -708,12 +1012,22 @@ function handleAct(act,b){
     S.done.s5=true;
     setFb("good","成立：PB=|x| 不是带符号的 x，公式给的负点费用约 8.53；去掉 x≥0 后最优点仍是 B，费用 5。");
     save(); render(true); return true; }
-  if(act==="frame-s6"){ invalidate("s6"); S.s6.frames.push({k:S.s6.k});
-    recordAttempt("s6","frame"+S.s6.k.toFixed(2));
-    setFb("good","已保存 k="+S.s6.k.toFixed(2)+" 一帧。");
+  if(act==="frame-s6"){ invalidate("s6");
+    if(Math.abs(S.s6.tanM-tangentSlope(S.s6.k))>0.03){
+      setFb("bad","这条线还没贴合曲线在 x=0 附近的走向：调整斜率 m，让橙线与曲线在边界处相切，再保存。");
+      render(true); return true; }
+    S.s6.tanFrames=(S.s6.tanFrames||[]).concat([{k:S.s6.k,m:S.s6.tanM}]);
+    S.s6.frames.push({k:S.s6.k});
+    recordAttempt("s6","tan"+S.s6.k.toFixed(2)+","+S.s6.tanM.toFixed(2));
+    setFb("good","切线已保存（k="+S.s6.k.toFixed(2)+"，m="+S.s6.tanM.toFixed(2)+"）。"+
+      (s6TanOk()?"两种单价都画过了，代数解释已开放。":"再换一种单价画一条。"));
     save(); render(true); return true; }
   if(act==="submit-s6"){
-    const miss=missing("s6").filter(x=>x.indexOf("提交")<0&&x.indexOf("填边界")<0);
+    if(!s6TanOk()){
+      setFb("bad","还差：先在两种单价下各画一条边界切线并保存，代数解释随后开放。");
+      render(true); return true; }
+    const miss=missing("s6").filter(x=>x.indexOf("提交")<0&&x.indexOf("填边界")<0&&
+      x.indexOf("切线画完")<0);
     if(miss.length){ setFb("bad","还差："+miss.join("；")+"。"); render(true); return true; }
     if(!sincereSubmit([S.s6.v1===""?null:S.s6.v1,S.s6.v2===""?null:S.s6.v2,
         S.s6.ans.s6slope,S.s6.ans.s6judge])){
@@ -774,6 +1088,7 @@ function handleAct(act,b){
 }
 
 function fresh(){ return Object.assign({cur:"s1",test:false,notesOpen:false,done:{},historyDone:{},
+  sim:{ans:{},ax:"",ac:"",aside:null,rtx:"",rtc:""},
   hints:{},hintAttemptBase:{},attempts:{},attemptSigs:{},assisted:{},
   rtDue1:null,rtDue7:null,exitDoneDate:null},freshStages()); }
 let S=fresh(), snapshot=null, feedback=null,
@@ -814,12 +1129,13 @@ const HINTS={
       "只示从 B 出发的辅助线方向（下方），取等位置由你找。"],
   s3:["垂距路线要用到 AH 与 PH；坐标路线要用到 AB 与 AP 的关系。",
       "先画下你选的证据线，再拼理由；换路线要先撤销旧证据。"],
-  s4:["把 k 调到 0.8，再试 x=0 与 x>0 哪边便宜。",
-      "临界处公式给的 x 恰好等于 0，解这个方程。"],
+  s4:["选一个较大的 k，再试 x=0 与 x>0 哪边便宜，看最优点 x 的位置。",
+      "把 k 逐步调小，盯住最优点第一次离开 B 的位置。"],
   s5:["公式给的点在哪里？在那里 PB 等于多少？",
       "在负半轴试一个位置，比较费用与 5；PB 是长度。"],
-  s6:["PA 在 x=0 附近的变化率与 A、B 的方向有关。",
-      "斜率 = k 加上 PA 那部分的斜率，后者在 x=0 处是 −3/5。"],
+  s6:["先画切线：让橙线贴合曲线在 x=0 附近的走向。",
+      "斜率 = k 加上 PA 那部分的斜率；PA 那部分与 A、B 的方向有关。"],
+  mig:["先想 x=0 处两段费用各自怎样变，再预测。"],
   exitA:["先分清辅助线在哪一侧、顺序对不对，再填数值。"],
   exitB:["先看公式给的点可不可行，再选。"],
   rt:["D+1 只剩一段；D+7 先看原最优点还可不可行。"]
@@ -845,11 +1161,11 @@ function stageLocked(id){
   return null; }
 function qHtml(stage,qid,label){
   const ans=(S[stage].ans||{})[qid];
-  let h="<h3>"+label+"</h3>";
+  let h='<div id="q-'+qid+'"><h3>'+label+"</h3>";
   shuffledOpts(qid).forEach((o,i)=>{
     h+='<button class="opt'+(ans===i?" sel":"")+'" data-act="opt" data-stage="'+stage+
       '" data-q="'+qid+'" data-i="'+i+'">'+"ABCD"[i]+". "+o.text+"</button>"; });
-  return h; }
+  return h+"</div>"; }
 function qCorrect(stage,qid){ return ansOk(stage,qid); }
 function guessHtml(stage,labels){
   const st=S[stage];
@@ -920,6 +1236,7 @@ function notesHtml(){
 function harvest(){ Object.keys(INPUTMAP).forEach(id=>{ const el=document.getElementById(id);
   if(el) S[INPUTMAP[id][0]][INPUTMAP[id][1]]=el.value; }); }
 function renderGraphOnly(){
+  feedback=null; const fb=document.getElementById("mainFb"); if(fb) fb.remove();
   $("#main").innerHTML=svgHtml(S.cur);
   $("#caption").textContent=captionFor(S.cur);
   const r=$("#readout"); if(r) r.outerHTML=readoutHtml(S.cur);
@@ -953,11 +1270,22 @@ function bindInputs(){
     if(!el) return;
     el.addEventListener("input",()=>{ harvest();
       const st=INPUTMAP[id][0];
+      feedback=null; const fb=document.getElementById("mainFb"); if(fb) fb.remove();
+      let unlockRender=false;
+      if(id==="s4vcrit"&&S.s4.predLocked){ S.s4.predLocked=false; S.s4.ans={};
+        unlockRender=true; }
+      if(id==="migPred"&&S.mig.predLocked){ S.mig.predLocked=false; S.mig.ans={};
+        unlockRender=true; }
       if(st==="rt"&&INPUTMAP[id][1].indexOf("d1")===0) S.rt.d1Done=false;
       invalidate(st); save();
       $("#nav").innerHTML=navHtml();
       const pr=document.querySelector(".progress");
-      if(pr) pr.outerHTML=progressHtml(S.cur); }); }); }
+      if(pr) pr.outerHTML=progressHtml(S.cur);
+      if(unlockRender){ render(true);
+        const e2=document.getElementById(id);
+        if(e2){ e2.focus({preventScroll:true});
+          try{ e2.setSelectionRange(e2.value.length,e2.value.length); }catch(err){} } }
+      }); }); }
 function setPath(path,val){ const p=path.split("."); S[p[0]][p[1]]=val; }
 function bindSliders(){
   document.querySelectorAll("[data-slider]").forEach(sl=>{
@@ -1063,20 +1391,22 @@ document.addEventListener("click",e=>{
     else{ testLog("exit-test"); S=JSON.parse(snapshot); snapshot=null;
       setFb("info","已退出测试模式，正式记录已恢复，正式延迟门控不变。"); }
     render(true); return; }
-  if(act==="sign"){ const el=document.getElementById(b.dataset.target);
+  if(act==="sign"){ feedback=null; const el=document.getElementById(b.dataset.target);
     if(el){ const v=el.value.trim();
       el.value=v.startsWith("-")||v.startsWith("−")?v.slice(1):("-"+v);
       harvest(); const m=INPUTMAP[b.dataset.target];
       if(m){ invalidate(m[0]); save(); }
+      el.dispatchEvent(new Event("input",{bubbles:true}));
       el.focus({preventScroll:true}); }
     return; }
-  if(act==="sym"){ const el=document.getElementById(b.dataset.target);
+  if(act==="sym"){ feedback=null; const el=document.getElementById(b.dataset.target);
     if(el){ const sym=b.dataset.sym, st=el.selectionStart==null?el.value.length:el.selectionStart,
         en=el.selectionEnd==null?st:el.selectionEnd;
       el.value=el.value.slice(0,st)+sym+el.value.slice(en);
       harvest(); const m=INPUTMAP[b.dataset.target];
       if(m){ if(m[0]==="rt"&&m[1].indexOf("d1")===0) S.rt.d1Done=false;
         invalidate(m[0]); save(); }
+      el.dispatchEvent(new Event("input",{bubbles:true}));
       el.focus({preventScroll:true});
       try{ el.setSelectionRange(st+sym.length,st+sym.length); }catch(e){} }
     return; }
@@ -1109,8 +1439,9 @@ document.addEventListener("click",e=>{
   ["pointerup","pointerleave","pointercancel"].forEach(ev=>el.addEventListener(ev,stop));
 })();
 
-window.__geoe03={V,paLen,costK,optK,auxFoot,auxDist,auxCrossX,auxJudge,orderJudge,
-  framesSpread,evidenceJudge,proofFragsFor,QUESTIONS,shuffledOpts,correctPos,
+window.__geoe03={V,paLen,costK,optK,costMig,optMig,tangentSlope,nearestGrid,equalityGap,
+  auxFoot,auxDist,auxCrossX,auxJudge,orderJudge,
+  framesSpread,evidenceJudge,evidenceMissing,proofFragsFor,QUESTIONS,shuffledOpts,correctPos,
   dateGate,addDaysStr,hintGate,parseNum,sincereSubmit,valueJudge,proofJudgePartial,
   vbFor,BUILD:BUILD,state:()=>S};
 

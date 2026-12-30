@@ -88,7 +88,7 @@
 <body>
 <div class="topbar">
   <span class="crumb" id="crumb" title="几何探究">几何探究 · <b>三个目的地，碰头位置应该选在哪里？</b></span>
-  <span class="sub" id="buildTag">构建 geoe02-20261229-r2</span><span class="spacer"></span>
+  <span class="sub" id="buildTag">构建 geoe02-20261230-r3</span><span class="spacer"></span>
   <button class="btn small hidden" data-act="toggle-test" id="testBtn">测试模式</button>
   <button class="btn small" data-act="toggle-notes" id="notesBtn">实验手记</button>
   <button class="btn small" data-act="export" id="exportBtn">导出记录</button>
@@ -109,7 +109,7 @@
 const $=s=>document.querySelector(s);
 /*CORE-BEGIN*/
 /* 数学验算（选修 E02，费马点）：A、B、C 不共线，P 可取平面任一点（含顶点），
-   最小化 PA+PB+PC。绕 A 把 B 转 60° 到远离 C 一侧 B′，P 同转到 P′：
+   最小化 PA+PB+PC。绕 A 把 B 转 60° 到与 C 异侧（叉积符号选向）得 B′，P 同转到 P′：
    P′P=AP，B′P′=BP，三段和 = B′P′+P′P+PC ≥ B′C，
    取等须 B′、P′、P、C 依次共线（顺序核对，不能只看共线）。
    各内角 <120° 时内部点最优，三夹角 ∠APB=∠BPC=∠CPA=120°；
@@ -139,7 +139,7 @@ function rotatePt(P,center,deg){
   const th=deg*Math.PI/180, u=V.sub(P,center);
   return V.add(center,[u[0]*Math.cos(th)-u[1]*Math.sin(th),
     u[0]*Math.sin(th)+u[1]*Math.cos(th)]); }
-function optimumKind(A,B,C){ return maxAngle(A,B,C)>=120-1e-9?"vertex":"interior"; }
+function optimumKind(A,B,C){ return maxAngle(A,B,C)>=120-1e-7?"vertex":"interior"; }
 function equilSum(side){ return side*Math.sqrt(3); }
 function isoOptimum(h){
   const t=1/Math.sqrt(3);
@@ -154,25 +154,76 @@ function rotationSetup(center){
   if(!others) return null;
   return {center:center,rotated:others[0],fixed:others[1],
     segments:[others[0]+"′P′","PP′","P"+others[1]]}; }
-function evidenceJudge(center,dir,evidence){
+function cross2(u,v){ return u[0]*v[1]-u[1]*v[0]; }
+/* 旋转方向判定：以直线 center-X 为界，用叉积符号看 X′ 与第三点 Y 是否异侧。
+   dir 只记学生选的顺/逆时针（cw/ccw），界面不提示该朝哪边转。
+   外转（X′ 与 Y 异侧）时折线才可能拉直取等；同侧则下界取不到。 */
+function rotationDeg(center,dir,tri){
+  if(dir==="cw") return -60;
+  if(dir==="ccw") return 60;
+  return null; }
+function rotationAway(center,dir,tri){
+  const setup=rotationSetup(center), deg=rotationDeg(center,dir,tri);
+  if(!setup||deg===null||!tri) return false;
+  const cen=tri[center], X=tri[setup.rotated], Y=tri[setup.fixed];
+  const Xp=rotatePt(X,cen,deg);
+  const sideY=cross2(V.sub(X,cen),V.sub(Y,cen));
+  const sideXp=cross2(V.sub(X,cen),V.sub(Xp,cen));
+  return sideY*sideXp<0; }
+function evidenceJudge(center,dir,evidence,tri){
   const setup=rotationSetup(center);
-  if(!setup||dir!=="away") return false;
+  if(!setup||!rotationAway(center,dir,tri)) return false;
   const set=new Set(evidence||[]);
   return setup.segments.every(s=>set.has(s)); }
+function orderOpts(center){
+  const s=rotationSetup(center), X=s.rotated, Y=s.fixed;
+  const correct=X+"′、P′、P、"+Y;
+  const wrong=[X+"′、P、P′、"+Y, "P′、"+X+"′、"+Y+"、P", X+"′、P′、"+Y+"、P"];
+  const pos={A:1,B:2,C:0}[center];
+  const opts=wrong.slice(0,pos).concat([correct],wrong.slice(pos));
+  return {opts:opts,correct:correct}; }
+/* 实验一证据：候选帧须主动与三个顶点中最小的三段和比较，且候选严格更小 */
+function vertexSums(tri){
+  return ["A","B","C"].map(k=>({k:k,sum:sumDist(tri[k],[tri.A,tri.B,tri.C])})); }
+function minVertex(tri){
+  return vertexSums(tri).reduce((m,v)=>v.sum<m.sum?v:m); }
+function candidateJudge(frames,candIdx,comp,tri){
+  if(!framesDistinct(frames)) return {ok:false,why:"frames"};
+  if(candIdx===null||candIdx===undefined||!frames[candIdx])
+    return {ok:false,why:"no-candidate"};
+  const mv=minVertex(tri);
+  if(!comp||comp.cand!==candIdx) return {ok:false,why:"no-compare"};
+  if(comp.vertex!==mv.k) return {ok:false,why:"wrong-vertex"};
+  if(!(frames[candIdx].sum<mv.sum-1e-9)) return {ok:false,why:"not-better",
+    candSum:frames[candIdx].sum,vertexSum:mv.sum,vertex:mv.k};
+  return {ok:true,candSum:frames[candIdx].sum,vertexSum:mv.sum,vertex:mv.k}; }
+/* 实验三夹逼：内部帧最大角与顶点帧最小角夹住临界角 */
+function bracketOf(frames){
+  const ins=(frames||[]).filter(f=>f.kind==="interior").map(f=>f.ang);
+  const vts=(frames||[]).filter(f=>f.kind==="vertex").map(f=>f.ang);
+  if(!ins.length||!vts.length) return null;
+  return {lo:Math.max.apply(null,ins),hi:Math.min.apply(null,vts)}; }
+function exactFramesOk(frames){
+  return [119,120,121].every(t=>(frames||[]).some(f=>f.exact===t)); }
 function proofFragsFor(center){
   const s=rotationSetup(center), X=s.rotated, Y=s.fixed;
   return {correct:["f1","f2","f3","f4"],
     precedence:[["f1","f2"],["f2","f3"],["f3","f4"]],frags:[
     {id:"f3",text:"三段和等于折线 "+X+"′P′+P′P+P"+Y+"，至少是直线段 "+X+"′"+Y},
-    {id:"d1",text:"拖到三个角都约 120°，就证明了最小"},
-    {id:"f1",text:"绕 "+center+" 把 "+X+" 转 60° 到远离 "+Y+" 的一侧得 "+X+"′，P 同转得 P′"},
-    {id:"f4",text:"取等还要核对 "+X+"′、P′、P、"+Y+" 依次共线；最大角不小于 120° 时取等点退到顶点"},
+    {id:"d1",text:"拖到三个角都约相等，就证明了最小"},
+    {id:"f1",text:"绕 "+center+" 把 "+X+" 转 60° 到我选定的方向得 "+X+"′，P 按同一旋转得 P′"},
+    {id:"f4",text:"取等还要核对四点在直线上的先后次序；若这样的 P 不存在，直线下界取不到，最优点要另行判断"},
     {id:"d2",text:"只要四点共线就取等，不用看顺序"},
     {id:"f2",text:"旋转保持距离："+X+"′P′ = P"+X+"，且 △"+center+"PP′ 是等边三角形，P′P = P"+center}]};
 }
 const QUESTIONS={
-  s1guess:{pos:2,opts:["某个顶点","三边中点的连线交点","三角形内部某一点","离三顶点最远处"],correct:2},
+  s1guess:{pos:2,opts:["某个顶点","三条中线的交点","三角形内部某一点","离三顶点最远处"],correct:2},
   s3guess:{pos:0,opts:["可能退到某个顶点","永远在内部","会跑到三角形外","会消失、没有最小值"],correct:0},
+  s1concl:{pos:1,opts:["顶点一定最小","内部点可以比三个顶点都更小",
+    "离三顶点最远处最小","三段和处处相等"],correct:1},
+  s3eq:{pos:2,opts:["因为临界角是整数，约定归顶点","P 与顶点重合时夹角算不出来，所以归顶点",
+    "取等要求折线拉直且次序正确，此时只有 P 与该顶点重合，内部点三段和严格更大",
+    "内部点和顶点一样小，任选其一"],correct:2},
   s3class:{pos:3,opts:["最大角越小越退到顶点","与最大角无关，只看边长",
     "最大角超过 90° 就退到顶点","各角都小于 120° 时在内部，最大角不小于 120° 时在对应顶点"],correct:3},
   s4guess:{pos:1,opts:["内部仍有最小值","可能只有下确界、取不到","最小值跑到三角形外","和可以任意小"],correct:1},
@@ -190,7 +241,14 @@ const QUESTIONS={
   rtd1:{pos:0,opts:["最优点就是该顶点，此时不计算零向量夹角",
     "最优点在内部，三夹角 120°","没有最优点","最优点在对边中点"],correct:0},
   rtd7:{pos:3,opts:["最优点永远在内部","最大角 130° 时内部点仍最优",
-    "把 P 拖到约 120° 就能反驳","最大角 130° 的顶点就是最优点，内部说法被反驳"],correct:3}
+    "把 P 拖到约 120° 就能反驳","最大角 130° 的顶点就是最优点，内部说法被反驳"],correct:3},
+  simAloc:{pos:3,opts:["某个顶点","一边中点","三角形外","中心，三夹角都是 120°"],correct:3},
+  simBcase:{pos:0,opts:["h 较大时在内部，h 较小时在顶点 A","两种 h 都在内部",
+    "两种 h 都在顶点","h 较大时在顶点，h 较小时在内部"],correct:0},
+  simRtLoc:{pos:1,opts:["最优点在内部，三夹角 120°","最优点就是该顶点，此时不计算零向量夹角",
+    "没有最优点","最优点在对边中点"],correct:1},
+  simRtRebut:{pos:2,opts:["最优点永远在内部","最大角 140° 时内部点仍最优",
+    "最大角 140° 的顶点就是最优点，内部说法被反驳","把 P 拖到约 120° 就能反驳"],correct:2}
 };
 function shuffledOpts(qid){ const q=QUESTIONS[qid];
   const others=q.opts.map((t,i)=>i).filter(i=>i!==q.correct);
@@ -246,66 +304,105 @@ function hintGate(attemptsSinceHint,level,maxLevel){
   return {ok:true,level:level+1}; }
 /*CORE-END*/
 
-const BUILD="geoe02-20261229-r2";
+const BUILD="geoe02-20261230-r3";
 const KEYBASE="geoe02-v1", LOGBASE="geoe02-test-log-v1", USEDBASE="geoe02-test-used-v1";
 const EXPORTFILE="geoe02-record.json", EXPORT_NAME="__geoe02";
 const STAGES=[
- {id:"s1",name:"一 先试最好的位置",steps:["锁定首猜","自己移动 P 存三帧","比较三段和"]},
- {id:"s2",name:"二 把三段接成折线",steps:["自己选中心与方向","连下证据段","拼理由链"]},
- {id:"s3",name:"三 改变三角形形状",steps:["锁定首猜","内部与顶点各存一帧","提交分类"]},
- {id:"s4",name:"四 去掉一个条件",steps:["锁定首猜","严格内部与共线","提交判断"]},
- {id:"s5",name:"五 多路线核算",steps:["选一条路线","算出最小和","连到 120°"]},
- {id:"s6",name:"陌生图二",steps:["等腰三角形","标出临界高度","提交判断"],optional:true},
+ {id:"s1",name:"一 先试最好的位置",steps:["锁定首猜","自己移动 P 存三帧","选最优候选与顶点比较"]},
+ {id:"s2",name:"二 把三段接成折线",steps:["自己选中心与转向","拖 P 尝试拉直","连证据段并拼理由链"]},
+ {id:"s3",name:"三 改变三角形形状",steps:["锁定首猜","从两侧夹出临界角","精确验证三帧"]},
+ {id:"s4",name:"四 去掉一个条件",steps:["锁定首猜","构造逼近序列","放开边界并判断"]},
+ {id:"s5",name:"五 多路线核算",steps:["选一条路线","写下路线证据","算出最小和"]},
+ {id:"s6",name:"陌生图二",steps:["标出固定最优点","拖 A 穿越它","填临界高度"],optional:true},
  {id:"exitA",name:"出口 A 等边三角形",steps:["独立判断位置","填最小和并提交"],exit:true},
  {id:"exitB",name:"出口 B 两种高度",steps:["独立判断两种情形","提交"],exit:true},
  {id:"rt",name:"延迟复测",steps:["D+1 恰好临界","D+7 反驳永远内部"],exit:true}
 ];
 const GUESS_QS={s1:["s1guess"],s3:["s3guess"],s4:["s4guess"]};
 const TRI1={A:[-3,2.5],B:[-3.5,-2],C:[3.5,-2]};
+const TRI2={A:[3,2.5],B:[3.5,-2],C:[-3.5,-2]}; /* 实验二用镜像图，转向须自己决定 */
 function triS3(h){ return {A:[0,-1.5+h],B:[-2.5,-1.5],C:[2.5,-1.5]}; }
 function fresh(){ return {cur:"s1",test:false,notesOpen:false,done:{},historyDone:{},
   hints:{},hintAttemptBase:{},attempts:{},attemptSigs:{},assisted:{},
   rtDue1:null,rtDue7:null,exitDoneDate:null,
-  s1:{guess:null,guessDraft:{},ans:{},px:0,py:0.2,frames:[]},
-  s2:{center:null,dir:null,evidence:[],proof:[],ans:{}},
-  s3:{guess:null,guessDraft:{},ans:{},h:2.6,px:0,py:-0.2,claim:null,frames:[]},
-  s4:{guess:null,guessDraft:{},ans:{}},
-  s5:{ans:{},route:null,val:""},
-  s6:{ans:{},h:1,crit:""},
+  s1:{guess:null,guessDraft:{},ans:{},px:0,py:0.2,frames:[],cand:null,comp:null},
+  s2:{center:null,dir:null,evidence:[],proof:[],ans:{},px:-0.4,py:-0.2,order:null,bestGap:null},
+  s3:{guess:null,guessDraft:{},ans:{},h:2.6,px:0,py:-0.2,claim:null,frames:[],
+    critGuess:"",critLocked:null,exactTarget:null},
+  s4:{guess:null,guessDraft:{},ans:{},mode:"inside",px:0,py:-1.4,seq:[],boundary:null,
+    lineX:2,lineFrames:[]},
+  s5:{ans:{},route:null,val:"",px:"",py:"",mid:"",dir5:null},
+  s6:{ans:{},h:1,crit:"",marker:0.3,half:false,claim:null,frames:[]},
+  simA:{ans:{},val:""},simB:{ans:{},py1:"",py2:""},simRt:{ans:{},sum:""},simDone:{},
   exitA:{ans:{},val:""},
   exitB:{ans:{},py1:"",py2:""},
   rt:{view:"d1",ans:{},d1sum:"",d1Done:false}}; }
 const HINTS={
   s1:["先把 P 放到你认为最好的位置，再往四周挪，比较三段和。",
       "顶点也试一试：内部点和顶点谁的三段和更小？"],
-  s2:["能不能把三段路接成一条折线？",
+  s2:["能不能把三段路接成一条折线？比较折线长与直线段长，拖 P 看差距怎样变。",
       "怎样使一个点和它的像之间的距离恰等于它到中心的距离？",
-      "只演示一个点绕中心转 60°，相应的另一个像点由你选择。"],
+      "转向选错时折线永远拉不直：换一个转向，比较直线段长与三段和。"],
   s3:["把最大角慢慢变大，观察最优点往哪里退。",
       "顶点候选别丢：比较内部点与顶点的三段和。"],
-  s4:["最优点在边界上时，把边界拿走会发生什么？",
+  s4:["让 P 从内部一步步靠近顶点，记录三段和往哪个值靠。",
       "三点共线时，中间点到两端的距离和有什么特点？"],
   s5:["等边三角形里先用对称性定位置，再算距离。",
       "120° 是结论的一部分，证明仍要回到折线或投影。"],
-  s6:["临界出现在顶点角跨过某个值时，自己算这个高度。"],
+  s6:["画出半顶角：临界出现在半顶角跨过某个值时，固定最优点的位置自己算。"],
   exitA:["先定位置再算和；中心到顶点的距离自己算。"],
   exitB:["两种高度分别与临界值比较，再定 P 的位置。"],
   rt:["D+1 恰好临界时最优点退到哪里？D+7 用顶点候选反驳。"]
 };
-/* 旧档迁移（r2 精确判分）：已填近似值的完成勾转 ◐ 待核验，不清整节、延迟到期日不重置、存档键不变 */
+/* 各阶段证据判定（迁移与提交共用同一口径） */
+function s2Gap(){
+  if(!S.s2.center||!S.s2.dir) return null;
+  const setup=rotationSetup(S.s2.center), cen=TRI2[S.s2.center];
+  const Xp=rotatePt(TRI2[setup.rotated],cen,rotationDeg(S.s2.center,S.s2.dir,TRI2));
+  const P=[S.s2.px,S.s2.py];
+  return sumDist(P,[TRI2.A,TRI2.B,TRI2.C])-V.dist(Xp,TRI2[setup.fixed]); }
+function s2EvidenceOk(){
+  return evidenceJudge(S.s2.center,S.s2.dir,S.s2.evidence,TRI2)&&
+    S.s2.order===orderOpts(S.s2.center).correct&&
+    S.s2.bestGap!==null&&S.s2.bestGap<=0.6&&
+    proofJudgePartial(S.s2.proof,proofFragsFor(S.s2.center).correct,
+      proofFragsFor(S.s2.center).precedence); }
+function s3EvidenceOk(){
+  const br=bracketOf(S.s3.frames);
+  return !!(S.s3.guess&&br&&br.hi-br.lo<=25&&S.s3.critLocked!==null&&
+    exactFramesOk(S.s3.frames)&&ansOk("s3","s3eq")&&ansOk("s3","s3class")); }
+function s4SeqOk(){
+  const seq=S.s4.seq||[];
+  if(seq.length<3) return false;
+  for(let i=1;i<seq.length;i++) if(!(seq[i].dist<seq[i-1].dist-1e-9)) return false;
+  return seq[seq.length-1].dist<=0.25; }
+function s4LineOk(){
+  const f=S.s4.lineFrames||[];
+  return f.some(x=>Math.abs(x.x)>=1)&&f.some(x=>Math.abs(x.x)<=0.25); }
+function s5RouteOk(){
+  if(S.s5.route==="coord")
+    return valueJudge(S.s5.px,3)&&valueJudge(S.s5.py,Math.sqrt(3))&&
+      valueJudge(S.s5.mid,2*Math.sqrt(3));
+  if(S.s5.route==="symmetry") return valueJudge(S.s5.mid,2*Math.sqrt(3));
+  if(S.s5.route==="rotate")
+    return S.s5.dir5==="cw"&&valueJudge(S.s5.mid,6*Math.sqrt(3));
+  return false; }
+function s6EvidenceOk(){
+  return Math.abs(S.s6.marker-1/Math.sqrt(3))<=0.06&&
+    S.s6.frames.some(f=>f.kind==="fixed")&&S.s6.frames.some(f=>f.kind==="vertex"); }
+/* 旧档迁移（r3 新证据）：缺新证据的完成勾转 ◐ 待核验，不清整节、延迟到期日不重置、存档键不变 */
 function validateMigration(){
   if(S.rt.d1Done&&!(valueJudge(S.rt.d1sum,4/Math.sqrt(3))&&ansOk("rt","rtd1"))){
     S.rt.d1Done=false; S.historyDone=S.historyDone||{}; S.historyDone.rt=true; }
-  if(S.done.s1&&!(S.s1.guess&&framesDistinct(S.s1.frames))) dropDone("s1");
-  if(S.done.s2&&!(evidenceJudge(S.s2.center,S.s2.dir,S.s2.evidence)&&
-    proofJudgePartial(S.s2.proof,proofFragsFor(S.s2.center).correct,
-      proofFragsFor(S.s2.center).precedence))) dropDone("s2");
-  if(S.done.s3&&!(S.s3.guess&&S.s3.frames.some(f=>f.kind==="interior")&&
-    S.s3.frames.some(f=>f.kind==="vertex")&&ansOk("s3","s3class"))) dropDone("s3");
-  if(S.done.s4&&!(S.s4.guess&&ansOk("s4","s4strict")&&ansOk("s4","s4collinear"))) dropDone("s4");
-  if(S.done.s5&&!(S.s5.route&&valueJudge(S.s5.val,equilSum(6))&&
+  if(S.done.s1&&!(S.s1.guess&&candidateJudge(S.s1.frames,S.s1.cand,S.s1.comp,TRI1).ok&&
+    ansOk("s1","s1concl"))) dropDone("s1");
+  if(S.done.s2&&!s2EvidenceOk()) dropDone("s2");
+  if(S.done.s3&&!s3EvidenceOk()) dropDone("s3");
+  if(S.done.s4&&!(S.s4.guess&&s4SeqOk()&&S.s4.boundary&&s4LineOk()&&
+    ansOk("s4","s4strict")&&ansOk("s4","s4collinear"))) dropDone("s4");
+  if(S.done.s5&&!(s5RouteOk()&&valueJudge(S.s5.val,equilSum(6))&&
     ansOk("s5","s5angle"))) dropDone("s5");
-  if(S.done.s6&&!(valueJudge(S.s6.crit,1/Math.sqrt(3))&&
+  if(S.done.s6&&!(s6EvidenceOk()&&valueJudge(S.s6.crit,1/Math.sqrt(3))&&
     ansOk("s6","s6class"))) dropDone("s6");
   if(S.done.exitA&&!(valueJudge(S.exitA.val,equilSum(6))&&
     ansOk("exitA","exitAloc"))) dropDone("exitA");
@@ -318,22 +415,51 @@ function missing(id){
   const m=[];
   if(id==="s1"){ if(!S.s1.guess)m.push("先锁定首猜");
     if(!framesDistinct(S.s1.frames))m.push("在三个明显不同的位置各保存一帧");
-    if(!S.done.s1)m.push("提交判断"); }
-  if(id==="s2"){ if(!S.s2.center||!S.s2.dir)m.push("先选旋转中心与方向");
-    else if(!evidenceJudge(S.s2.center,S.s2.dir,S.s2.evidence))m.push("连下折线的三段证据");
+    else if(S.s1.cand===null||S.s1.cand===undefined)m.push("点选你自己的最优候选帧");
+    else if(!S.s1.comp||S.s1.comp.cand!==S.s1.cand)
+      m.push("把候选与一个顶点的三段和主动比较");
+    else if(!candidateJudge(S.s1.frames,S.s1.cand,S.s1.comp,TRI1).ok)
+      m.push("候选还要比三个顶点中最小的三段和更小");
+    if(!S.done.s1)m.push("选修正判断并提交"); }
+  if(id==="s2"){ if(!S.s2.center||!S.s2.dir)m.push("先自己选旋转中心与转向");
+    else if(S.s2.bestGap===null||S.s2.bestGap>0.6)
+      m.push("拖 P 尝试拉直，让折线与直线段的差距明显变小");
+    else if(!evidenceJudge(S.s2.center,S.s2.dir,S.s2.evidence,TRI2))
+      m.push("连下折线的三段证据");
+    else if(S.s2.order!==orderOpts(S.s2.center).correct)
+      m.push("说明取等时四点的先后次序");
     if(!S.done.s2)m.push("拼出理由链并提交"); }
   if(id==="s3"){ if(!S.s3.guess)m.push("先锁定首猜");
-    if(!S.s3.frames.some(f=>f.kind==="interior"))m.push("存一帧最优点在内部的形状");
-    if(!S.s3.frames.some(f=>f.kind==="vertex"))m.push("存一帧最优点在顶点的形状");
-    if(!S.done.s3)m.push("提交分类"); }
+    else if(S.s3.critLocked===null){
+      const br=bracketOf(S.s3.frames);
+      if(!br)m.push("存一帧最优点在内部、一帧在顶点的形状");
+      else if(br.hi-br.lo>25)m.push("把两帧的最大角夹得更近（相差不超过 25°）");
+      else m.push("输入你夹出的临界角猜测"); }
+    else if(!exactFramesOk(S.s3.frames))
+      m.push("完成 119°、120°、121° 三帧精确验证");
+    if(!S.done.s3)m.push("解释等号归属并提交分类"); }
   if(id==="s4"){ if(!S.s4.guess)m.push("先锁定首猜");
-    if(!S.done.s4)m.push("提交判断"); }
-  if(id==="s5"&&!S.done.s5)m.push("选路线、填最小和并提交");
-  if(id==="s6"&&!S.done.s6)m.push("填临界高度并提交");
+    else if(!s4SeqOk())m.push("从内部向 A 记录至少三帧越来越近的逼近位置（不落在 A 上）");
+    else if(!S.s4.boundary)m.push("放开边界，把 P 放到 A 记录同一极限值");
+    else if(!s4LineOk())m.push("共线情形各存一帧：远离中间点与落在中间点附近");
+    if(!S.done.s4)m.push("提交两个判断"); }
+  if(id==="s5"){ if(!S.s5.route)m.push("先选一条路线");
+    else if(!s5RouteOk())m.push("写下这条路线的证据（坐标、中心距或转向与直线段长）");
+    if(!S.done.s5)m.push("填最小和并提交"); }
+  if(id==="s6"){ if(!S.s6.frames.some(f=>f.kind==="fixed"))
+      m.push("标出固定最优点（拖动标记 M），A 在标记上方时记录一帧（P 不动）");
+    else if(!S.s6.frames.some(f=>f.kind==="vertex"))
+      m.push("拖 A 穿越标记到下方，再记录一帧（P 随 A 移动）");
+    if(!S.done.s6)m.push("填临界高度并提交"); }
   if(id==="exitA"&&!S.done.exitA)m.push("判断位置、填最小和并提交");
   if(id==="exitB"&&!S.done.exitB)m.push("填两种情形的 P 位置并提交");
   if(id==="rt"&&!S.done.rt)m.push("完成到期复测题");
   return m; }
+function submitRow(act,label,id){
+  const miss=missing(id).filter(x=>x.indexOf("提交")<0);
+  return '<div class="inrow"><button class="btn primary" data-act="'+act+'">'+label+
+    "</button><span>"+(miss.length?("还差："+miss.join("；")):"证据已齐，可以提交")+
+    "</span></div>"; }
 function triSvg(T,P,opts){
   opts=opts||{};
   let s=gridSvg();
@@ -351,15 +477,15 @@ function svgHtml(id){
   let inner="";
   if(id==="s1") inner=triSvg(TRI1,S.s1.guess?[S.s1.px,S.s1.py]:null);
   else if(id==="s2"){
-    const T=TRI1, P=[-0.4,-0.2]; let extra="";
+    const T=TRI2, P=[S.s2.px,S.s2.py]; let extra="";
     if(S.s2.center&&S.s2.dir){
       const setup=rotationSetup(S.s2.center), cen=T[S.s2.center];
       const X=T[setup.rotated], Y=T[setup.fixed];
-      const sign=(V.sub(Y,cen)[0]*V.sub(X,cen)[1]-V.sub(Y,cen)[1]*V.sub(X,cen)[0])>0?1:-1;
-      const deg=(S.s2.dir==="away"?-sign:sign)*60;
+      const deg=rotationDeg(S.s2.center,S.s2.dir,T);
       const Xp=rotatePt(X,cen,deg), Pp=rotatePt(P,cen,deg);
       extra+=line(cen,Xp,"stroke:var(--target);stroke-width:0.06",true);
       extra+=line(cen,Pp,"stroke:var(--target);stroke-width:0.06",true);
+      extra+=line(Xp,Y,"stroke:var(--predict);stroke-width:0.05",true,0.8);
       const segPts={}; segPts[setup.rotated+"′P′"]=[Xp,Pp];
       segPts["PP′"]=[P,Pp]; segPts["P"+setup.fixed]=[P,Y];
       (S.s2.evidence||[]).forEach(seg=>{ if(segPts[seg])
@@ -368,10 +494,28 @@ function svgHtml(id){
       extra+=pt(Pp,"P′","var(--target)",false); }
     inner=triSvg(T,P,{extra:extra}); }
   else if(id==="s3") inner=triSvg(triS3(S.s3.h),S.s3.guess?[S.s3.px,S.s3.py]:null);
-  else if(id==="s4"){ const T=triS3(0.7); inner=triSvg(T,T.A); }
+  else if(id==="s4"){
+    if(S.s4.mode==="line"){
+      inner=gridSvg();
+      inner+=line([-3,0],[3,0],"stroke:var(--orig);stroke-width:0.09");
+      inner+=pt([-3,0],"A","var(--orig)",false)+pt([0,0],"B","var(--orig)",false)+
+        pt([3,0],"C","var(--orig)",false);
+      if(S.s4.guess) inner+=pt([S.s4.lineX,0],"P","var(--target)",true);
+    }else{
+      const T=triS3(0.7); let extra="";
+      (S.s4.seq||[]).forEach(f=>{ extra+=pt(f.P,"","var(--predict)",false); });
+      inner=triSvg(T,S.s4.guess?[S.s4.px,S.s4.py]:null,{extra:extra}); } }
   else if(id==="s5") inner=triSvg(equilTri(),S.s5.route?[0,-0.2]:null);
-  else if(id==="s6"){ const T={A:[0,-1.5+S.s6.h*2],B:[-2,-1.5],C:[2,-1.5]};
-    inner=triSvg(T,null); }
+  else if(id==="s6"){
+    const T={A:[0,-1.5+S.s6.h*2],B:[-2,-1.5],C:[2,-1.5]};
+    const M=[0,-1.5+S.s6.marker*2]; let extra="";
+    extra+=line([-2.6,M[1]],[2.6,M[1]],"stroke:var(--predict);stroke-width:0.05",true,0.8);
+    if(S.s6.half){
+      extra+=line(T.A,[0,-1.5],"stroke:var(--target);stroke-width:0.07",true);
+      extra+='<text x="0.35" y="'+(-(T.A[1]-0.55))+
+        '" font-size="0.42" style="fill:var(--target)">半顶角</text>'; }
+    extra+=pt(M,"M","var(--target)",true);
+    inner=triSvg(T,null,{extra:extra}); }
   else if(id==="exitA") inner=triSvg(equilTri(),null);
   else if(id==="exitB") inner=triSvg({A:[0,0.5],B:[-2,-1.5],C:[2,-1.5]},null);
   else if(id==="rt"){
@@ -380,12 +524,27 @@ function svgHtml(id){
     else if(g1.open||g7.open) inner=triSvg({A:[0,-0.35],B:[-2,-1.5],C:[2,-1.5]},[0,-0.35]);
     else inner='<text x="-8.5" y="-4" font-size="0.55" style="fill:var(--muted)">复测图形到期后显示</text>'; }
   return svgShell(id,inner); }
+function simSvgHtml(id){
+  let inner="";
+  if(id==="exitA") inner=triSvg({A:[0,1.95],B:[-2.25,-1.95],C:[2.25,-1.95]},null);
+  else if(id==="exitB") inner=triSvg({A:[0,2.5],B:[-2,-1.5],C:[2,-1.5]},null);
+  else inner=triSvg({A:[0,-0.35],B:[-2,-1.5],C:[2,-1.5]},[0,-0.35]);
+  return '<svg id="cv" viewBox="'+vbFor(id).join(" ")+
+    '" preserveAspectRatio="xMidYMid meet" role="img" aria-label="仿真几何图形">'+inner+"</svg>"; }
 function readoutHtml(id){
   let h="";
   if(id==="s1"){ const P=[S.s1.px,S.s1.py];
     h="三段和 PA+PB+PC = "+sumDist(P,[TRI1.A,TRI1.B,TRI1.C]).toFixed(2)+
-      "（当前观察值，系统不给自动最优点）。"; }
-  else if(id==="s2") h="紫色粗线是你连下的折线段；中心或方向换了，旧证据与理由一并撤销。";
+      "（当前观察值，系统不给自动最优点）。顶点处的三段和要你自己去试、自己比较。"; }
+  else if(id==="s2"){
+    if(S.s2.center&&S.s2.dir){
+      const setup=rotationSetup(S.s2.center), gap=s2Gap();
+      const P=[S.s2.px,S.s2.py];
+      h="折线长（= 三段和）"+sumDist(P,[TRI2.A,TRI2.B,TRI2.C]).toFixed(2)+
+        "，直线段 "+setup.rotated+"′"+setup.fixed+" 长 "+
+        (sumDist(P,[TRI2.A,TRI2.B,TRI2.C])-gap).toFixed(2)+
+        "，差距 "+gap.toFixed(2)+"。拖 P 尝试把折线拉直；差距拉不小就想想转向。";
+    }else h="先自己选旋转中心与转向（顺时针或逆时针转 60°），再拖 P 尝试拉直。"; }
   else if(id==="s3"){ const T=triS3(S.s3.h), P=[S.s3.px,S.s3.py];
     const atA=V.dist(P,T.A)<1e-9;
     h="∠A = "+angleAt(T.A,T.B,T.C).toFixed(1)+"°，三段和 = "+
@@ -393,10 +552,22 @@ function readoutHtml(id){
       sumDist(T.A,[T.A,T.B,T.C]).toFixed(2)+"。"+
       (atA?"P 与 A 重合，不计算零向量夹角。":
         "P 处三夹角约 "+[angleAt(P,T.A,T.B),angleAt(P,T.B,T.C),angleAt(P,T.C,T.A)]
-          .map(x=>x.toFixed(0)+"°").join("、")+"（拖出约 120° 只是观察，不代替证明）。"); }
-  else if(id==="s4") h="图中 P 已退到顶点 A。把 P 限定严格在内部，或让三点共线，结论怎样变？";
-  else if(id==="s5") h="等边三角形边长 6。最小和自己算，可填小数。";
-  else if(id==="s6") h="B = (−1, 0)，C = (1, 0)，A = (0, h)，当前 h = "+S.s6.h.toFixed(2)+"。";
+          .map(x=>x.toFixed(0)+"°").join("、")+"（拖出某个角度只是观察，不代替证明）。"); }
+  else if(id==="s4"){
+    if(S.s4.mode==="line"){
+      const x=S.s4.lineX;
+      h="A、B、C 共线，P 在直线上：三段和 = "+
+        (Math.abs(x+3)+Math.abs(x)+Math.abs(x-3)).toFixed(2)+"。拖 P 比较不同位置。";
+    }else{
+      const T=triS3(0.7), P=[S.s4.px,S.s4.py];
+      h="最大角在 A 处。P 到 A 的距离 "+V.dist(P,T.A).toFixed(2)+
+        "，三段和 "+sumDist(P,[T.A,T.B,T.C]).toFixed(3)+
+        "；顶点 A 处三段和 "+sumDist(T.A,[T.A,T.B,T.C]).toFixed(3)+
+        "。限定 P 严格在内部时不许落在 A 上。"; } }
+  else if(id==="s5") h="等边三角形边长 6。先写下你这条路线的证据，再填最小和（精确值，用根式）。";
+  else if(id==="s6") h="B = (−1, 0)，C = (1, 0)，A = (0, h)，当前 h = "+S.s6.h.toFixed(2)+
+    "；标记 M 的高度 "+S.s6.marker.toFixed(2)+"。"+
+    (S.s6.half?"半顶角 ∠A/2 约 "+(Math.atan(1/S.s6.h)*180/Math.PI).toFixed(1)+"°。":"");
   else if(id==="exitA") h="等边三角形边长 6，P 可取平面任一点。";
   else if(id==="exitB") h="B = (−1, 0)，C = (1, 0)。h = 1 与 h = 1/2 两种情形分别判断。";
   else if(id==="rt"){
@@ -410,7 +581,7 @@ function panelHtml(id){
   let h="";
   if(id==="s1"){
     h+='<div class="task"><p>选修：A、B、C 是三个不共线的点，P 可取平面上任一点，包括三个顶点。怎样使 PA+PB+PC 最小？</p>'+
-       "<p>先锁定首猜，再拖 P（或用滑杆）试你认为最好的位置，在三个明显不同的位置各保存一帧，比较三段和。下一笔画在哪里，由你决定。</p></div>";
+       "<p>先锁定首猜，再拖 P（或用滑杆）试你认为最好的位置，在三个明显不同的位置各保存一帧；然后点选你自己的最优候选，把它与一个顶点的三段和主动比较。下一笔画在哪里，由你决定。</p></div>";
     h+=guessHtml("s1",{s1guess:"最优点大概在哪里？"});
     if(S.s1.guess){
       h+=slider("s1.px",-4,4,0.25,S.s1.px,"P 的横坐标");
@@ -418,17 +589,34 @@ function panelHtml(id){
     h+=readoutHtml(id);
     h+='<div class="inrow"><button class="btn" data-act="frame-s1">保存当前 P 一帧</button>'+
        "<span>已存 "+S.s1.frames.length+" 帧</span></div>";
-    if(S.s1.frames.length) h+='<div class="readout">已存帧三段和：'+
-      S.s1.frames.map(f=>f.sum.toFixed(2)).join("、")+"</div>";
-    h+='<div class="inrow"><button class="btn primary" data-act="submit-s1">提交判断</button></div>'; }
+    if(S.s1.frames.length){
+      h+="<h3>点选你自己的最优候选帧</h3>";
+      S.s1.frames.forEach((f,i)=>{
+        h+='<button class="opt'+(S.s1.cand===i?" sel":"")+'" data-act="cand" data-val="'+i+
+          '">候选帧 '+(i+1)+"：P = ("+f.P[0].toFixed(2)+", "+f.P[1].toFixed(2)+
+          ")，三段和 "+f.sum.toFixed(2)+"</button>"; });
+      if(S.s1.cand!==null&&S.s1.cand!==undefined){
+        h+="<h3>把候选与哪个顶点比较？（自己选，点选即比较）</h3><div class=\"inrow\">"+
+          ["A","B","C"].map(k=>'<button class="chip'+
+            (S.s1.comp&&S.s1.comp.cand===S.s1.cand&&S.s1.comp.vertex===k?" sel":"")+
+            '" data-act="compare" data-val="'+k+'">与顶点 '+k+" 比较</button>").join("")+"</div>";
+        if(S.s1.comp&&S.s1.comp.cand===S.s1.cand)
+          h+='<div class="readout">你的比较：候选三段和 '+
+            S.s1.frames[S.s1.cand].sum.toFixed(2)+"，顶点 "+S.s1.comp.vertex+
+            " 处三段和 "+S.s1.comp.vertexSum.toFixed(2)+"。</div>"; } }
+    if(S.s1.comp) h+=qHtml("s1","s1concl","比较之后，你的修正判断是？");
+    h+=submitRow("submit-s1","提交判断","s1"); }
   if(id==="s2"){
-    h+='<div class="task"><p>把三段接成一条折线：自己选旋转中心与方向（转 60°），再连下折线的三段，拼出理由链。</p></div>';
+    h+='<div class="task"><p>把三段接成一条折线：这张图与上一实验左右镜像。自己选旋转中心与转向（转 60°，朝哪边转由你决定），拖 P 尝试把折线拉直，再连下折线的三段，说明取等次序，拼出理由链。</p></div>';
     h+="<h3>旋转中心（自己选）</h3><div class=\"inrow\">"+
       ["A","B","C"].map(c=>'<button class="chip'+(S.s2.center===c?" sel":"")+
         '" data-act="center" data-val="'+c+'">绕 '+c+"</button>").join("")+"</div>";
-    h+="<h3>转向（自己选）</h3><div class=\"inrow\">"+
-      [["away","转到远离第三点一侧"],["toward","转到靠近第三点一侧"]].map(([v,t])=>
+    h+="<h3>转向（自己决定）</h3><div class=\"inrow\">"+
+      [["cw","顺时针转 60°"],["ccw","逆时针转 60°"]].map(([v,t])=>
         '<button class="chip'+(S.s2.dir===v?" sel":"")+'" data-act="dir" data-val="'+v+'">'+t+"</button>").join("")+"</div>";
+    if(S.s2.center&&S.s2.dir){
+      h+=slider("s2.px",-4,4,0.25,S.s2.px,"P 的横坐标");
+      h+=slider("s2.py",-2.5,2.5,0.25,S.s2.py,"P 的纵坐标"); }
     h+=readoutHtml(id);
     if(S.s2.center){
       const setup=rotationSetup(S.s2.center);
@@ -436,7 +624,11 @@ function panelHtml(id){
       h+="<h3>连下折线段（自己选，点选切换）</h3>"+opts.map(seg=>
         '<button class="opt'+(S.s2.evidence.includes(seg)?" sel":"")+
         '" data-act="evidence" data-val="'+seg+'">连 '+seg+"</button>").join("");
-      if(evidenceJudge(S.s2.center,S.s2.dir,S.s2.evidence)){
+      if(evidenceJudge(S.s2.center,S.s2.dir,S.s2.evidence,TRI2)){
+        const oo=orderOpts(S.s2.center);
+        h+="<h3>取等时，四点在直线上的先后次序是？（自己说明）</h3>"+
+          oo.opts.map(t=>'<button class="opt'+(S.s2.order===t?" sel":"")+
+            '" data-act="order" data-val="'+t+'">'+t+"</button>").join("");
         const P=proofFragsFor(S.s2.center), seq=S.s2.proof||[];
         h+="<h3>理由拼句：点选 4 个片段，按证明顺序排列（再点一次可取消）</h3>";
         P.frags.forEach(f=>{ const i=seq.indexOf(f.id);
@@ -444,13 +636,13 @@ function panelHtml(id){
             (i>=0?("第 "+(i+1)+" 步："):"")+f.text+"</button>"; });
         h+='<div class="inrow"><button class="btn" data-act="proof-clear" data-stage="s2">清空顺序</button>'+
            "<span>已选 "+seq.length+" / 4 步</span></div>"; }
-      else h+='<div class="readout">折线还没有接完整，或方向选得不对。证据齐了再拼理由；借另一中心的依据不算。</div>'; }
-    h+='<div class="inrow"><button class="btn primary" data-act="submit-s2">提交理由链</button></div>'; }
+      else h+='<div class="readout">折线还没有接完整。证据齐了再说明取等次序、拼理由；借另一中心的依据不算。</div>'; }
+    h+=submitRow("submit-s2","提交理由链","s2"); }
   if(id==="s3"){
-    h+='<div class="task"><p>改变三角形形状：把 A 压低，最大角变大。先锁定首猜，再分别存一帧最优点在内部、一帧在顶点的形状。</p></div>';
+    h+='<div class="task"><p>改变三角形形状：把 A 压低，最大角变大。先锁定首猜，再从两侧夹出最优点位置改变的临界角——一帧最优点在内部、一帧在顶点，把两帧的最大角夹近，输入你的临界角猜测后，再做精确验证。</p></div>';
     h+=guessHtml("s3",{s3guess:"最大角变大时，最优点会怎样？"});
     if(S.s3.guess){
-      h+=slider("s3.h",0.4,3,0.1,S.s3.h,"A 的高度（越小 ∠A 越大）");
+      h+=slider("s3.h",0.4,3,0.05,S.s3.h,"A 的高度（越小 ∠A 越大）");
       h+=slider("s3.px",-2.5,2.5,0.25,S.s3.px,"P 的横坐标");
       h+=slider("s3.py",-1.5,1.5,0.25,S.s3.py,"P 的纵坐标");
       h+='<div class="inrow"><button class="btn" data-act="snap-vertex">把 P 放到顶点 A（你决定）</button></div>';
@@ -461,45 +653,102 @@ function panelHtml(id){
     h+='<div class="inrow"><button class="btn" data-act="frame-s3">保存当前形状一帧</button>'+
        "<span>已存 "+S.s3.frames.length+" 帧</span></div>";
     if(S.s3.frames.length) h+='<div class="readout">已存帧：'+
-      S.s3.frames.map(f=>"∠A="+f.ang.toFixed(0)+"° 时最优点在"+
-        (f.kind==="interior"?"内部":"顶点")).join("、")+"</div>";
-    h+=qHtml("s3","s3class","最优点的位置由什么决定？");
-    h+='<div class="inrow"><button class="btn primary" data-act="submit-s3">提交分类</button></div>'; }
+      S.s3.frames.map(f=>(f.exact?("精确 "+f.exact+"°"):"∠A="+f.ang.toFixed(1)+"°")+
+        " 时最优点在"+(f.kind==="interior"?"内部":"顶点")).join("、")+"</div>";
+    const br=bracketOf(S.s3.frames);
+    if(S.s3.guess&&S.s3.critLocked===null){
+      if(br) h+='<div class="readout">你夹出的范围：内部帧最大角 '+br.lo.toFixed(1)+
+        "°，顶点帧最小角 "+br.hi.toFixed(1)+"°，相差 "+(br.hi-br.lo).toFixed(1)+"°。</div>";
+      h+=numInput("s3critGuess",S.s3.critGuess,"我猜临界角约（度）=");
+      h+='<div class="inrow"><button class="btn" data-act="lock-crit">提交临界角猜测，开放精确验证</button></div>'; }
+    if(S.s3.critLocked!==null){
+      h+='<div class="readout">临界角猜测已锁定：约 '+S.s3.critLocked+
+        "°。现在精确验证：依次调到 119°、120°、121°，各判断一次最优点位置并存帧（恰好临界那帧把 P 放到顶点 A）。</div>";
+      h+='<div class="inrow">'+[119,120,121].map(t=>
+        '<button class="btn'+(S.s3.exactTarget===t?" sel":"")+
+        '" data-act="exact" data-val="'+t+'">调到 '+t+"°</button>").join("")+"</div>";
+      h+=qHtml("s3","s3eq","恰好临界时，等号为什么归顶点？");
+      h+=qHtml("s3","s3class","最优点的位置由什么决定？"); }
+    h+=submitRow("submit-s3","提交分类","s3"); }
   if(id==="s4"){
-    h+='<div class="task"><p>去掉一个条件：最大角不小于 120° 时最优点在顶点。若限定 P 严格在内部，或让 A、B、C 共线，结论怎样变？先锁定首猜。</p></div>';
+    h+='<div class="task"><p>去掉一个条件：最大角过大时最优点在顶点 A。若限定 P 严格在内部，先亲手构造逼近序列——从内部向 A 一步步靠近（不许落在 A 上），再放开边界取到同一极限值；然后看三点共线。先锁定首猜。</p></div>';
     h+=guessHtml("s4",{s4guess:"限定 P 严格在内部时，会怎样？"});
+    if(S.s4.guess){
+      h+='<div class="inrow">'+[["inside","严格内部逼近"],["line","三点共线"]].map(([v,t])=>
+        '<button class="btn'+(S.s4.mode===v?" sel":"")+'" data-act="mode4" data-val="'+v+'">'+t+"</button>").join("")+"</div>";
+      if(S.s4.mode==="inside"){
+        h+=slider("s4.px",-2,2,0.25,S.s4.px,"P 的横坐标");
+        h+=slider("s4.py",-1.5,-0.8,0.1,S.s4.py,"P 的纵坐标（向 A 靠近）");
+        h+='<div class="inrow"><button class="btn" data-act="seq-s4">记录当前内部位置（逼近一帧）</button>'+
+           "<span>已记录 "+S.s4.seq.length+" 帧</span></div>";
+        if(S.s4.seq.length) h+='<div class="readout">逼近序列：'+
+          S.s4.seq.map(f=>"距 A "+f.dist.toFixed(2)+"，三段和 "+f.sum.toFixed(3)).join(" → ")+"</div>";
+        h+='<div class="inrow"><button class="btn" data-act="boundary-s4">放开边界：把 P 放到 A 并记录</button>'+
+           (S.s4.boundary?("<span>边界处三段和 "+S.s4.boundary.sum.toFixed(3)+"</span>"):"")+"</div>";
+      }else{
+        h+=slider("s4.lineX",-3,3,0.25,S.s4.lineX,"P 在直线上的位置");
+        h+='<div class="inrow"><button class="btn" data-act="line-s4">记录当前共线位置一帧</button>'+
+           "<span>已记录 "+S.s4.lineFrames.length+" 帧</span></div>";
+        if(S.s4.lineFrames.length) h+='<div class="readout">共线记录：'+
+          S.s4.lineFrames.map(f=>"P 横坐标 "+f.x.toFixed(2)+"，三段和 "+f.sum.toFixed(2)).join("、")+"</div>"; } }
     h+=readoutHtml(id);
-    h+=qHtml("s4","s4strict","最大角不小于 120°、P 严格在内部时？");
-    h+=qHtml("s4","s4collinear","A、B、C 共线时，最优点在哪里？");
-    h+='<div class="inrow"><button class="btn primary" data-act="submit-s4">提交判断</button></div>'; }
+    if(S.s4.boundary&&s4LineOk()){
+      h+=qHtml("s4","s4strict","最大角过大、P 严格在内部时？");
+      h+=qHtml("s4","s4collinear","A、B、C 共线时，最优点在哪里？"); }
+    else h+='<div class="readout">先构造逼近序列、放开边界，并记录共线情形，再下判断。</div>';
+    h+=submitRow("submit-s4","提交判断","s4"); }
   if(id==="s5"){
-    h+='<div class="task"><p>自主取样、多路线核算：等边三角形边长 6。选一条路线，算出最小和，再连到 120°。</p></div>';
+    h+='<div class="task"><p>自主取样、多路线核算：等边三角形边长 6。选一条路线，写下这条路线的证据，再算出最小和。</p></div>';
     h+='<div class="inrow">'+[["rotate","旋转折线"],["symmetry","对称性"],["coord","坐标 / 函数"]].map(([v,t])=>
       '<button class="btn'+(S.s5.route===v?" sel":"")+'" data-act="route5" data-val="'+v+'">'+t+"</button>").join("")+"</div>";
     h+=readoutHtml(id);
+    if(S.s5.route==="coord"){
+      h+='<div class="readout">坐标法：取 B = (0, 0)，C = (6, 0)，A = (3, 3√3)。写出最优点 P 的坐标与中心到顶点的距离。</div>';
+      h+=numInput("s5px",S.s5.px,"P 的横坐标 =");
+      h+=numInput("s5py",S.s5.py,"P 的纵坐标 =");
+      h+=numInput("s5mid",S.s5.mid,"中心到顶点的距离 ="); }
+    else if(S.s5.route==="symmetry"){
+      h+='<div class="readout">对称性：最优点在中心。写出中心到顶点的距离。</div>';
+      h+=numInput("s5mid",S.s5.mid,"中心到顶点的距离 ="); }
+    else if(S.s5.route==="rotate"){
+      h+='<div class="readout">旋转折线：绕 A 把 B 转 60° 得 B′，朝哪边转由你决定；写出直线段 B′C 的长。</div>';
+      h+='<div class="inrow">'+[["cw","顺时针转 60°"],["ccw","逆时针转 60°"]].map(([v,t])=>
+        '<button class="chip'+(S.s5.dir5===v?" sel":"")+'" data-act="dir5" data-val="'+v+'">'+t+"</button>").join("")+"</div>";
+      h+=numInput("s5mid",S.s5.mid,"直线段 B′C 的长 ="); }
     h+=numInput("s5val",S.s5.val,"最小和 PA+PB+PC =");
-    h+=qHtml("s5","s5angle","内部最优点处，三个夹角怎样？");
-    h+='<div class="inrow"><button class="btn primary" data-act="submit-s5">提交判断</button></div>'; }
+    if(S.s5.route) h+=qHtml("s5","s5angle","内部最优点处，三个夹角怎样？");
+    h+=submitRow("submit-s5","提交判断","s5"); }
   if(id==="s6"){
-    h+='<div class="task"><p>陌生图二（选做）：B = (−1, 0)，C = (1, 0)，A = (0, h)，h &gt; 0。标出最优点从内部退到顶点的临界高度。</p></div>';
-    h+=slider("s6.h",0.2,1.6,0.05,S.s6.h,"h 的大小");
+    h+='<div class="task"><p>陌生图二（选做）：B = (−1, 0)，C = (1, 0)，A = (0, h)，h &gt; 0。先标出不随 A 移动的固定最优点 M（拖动标记或用滑杆），再拖 A 穿越它：A 在上方时 P 不动、A 穿到下方时 P 随 A 移动，各记录一帧，最后填临界高度。</p></div>';
+    h+=slider("s6.marker",0.1,1.4,0.05,S.s6.marker,"标记 M 的高度");
+    h+=slider("s6.h",0.2,1.6,0.05,S.s6.h,"A 的高度 h");
+    h+='<div class="inrow"><button class="btn'+(S.s6.half?" sel":"")+
+       '" data-act="half">画出半顶角（自己决定画不画）</button></div>';
     h+=readoutHtml(id);
+    h+="<h3>当前情形下，最优点 P 怎样？（先判断再记录）</h3><div class=\"inrow\">"+
+      [["fixed","P 不动，停在固定点"],["vertex","P 随 A 移动，落在 A"]].map(([v,t])=>
+        '<button class="chip'+(S.s6.claim===v?" sel":"")+'" data-act="claim6" data-val="'+v+'">'+t+"</button>").join("")+"</div>";
+    h+='<div class="inrow"><button class="btn" data-act="frame-s6">记录当前情形一帧</button>'+
+       "<span>已记录 "+S.s6.frames.length+" 帧</span></div>";
+    if(S.s6.frames.length) h+='<div class="readout">已记录：'+
+      S.s6.frames.map(f=>"h="+f.h.toFixed(2)+" 时 "+(f.kind==="fixed"?"P 不动":"P 随 A 移动")).join("、")+"</div>";
     h+=numInput("s6crit",S.s6.crit,"临界高度 h =");
-    h+=qHtml("s6","s6class","h 与临界值比较时，最优点在哪里？");
-    h+='<div class="inrow"><button class="btn primary" data-act="submit-s6">提交判断</button></div>'; }
+    if(s6EvidenceOk()) h+=qHtml("s6","s6class","h 与临界值比较时，最优点在哪里？");
+    else h+='<div class="readout">先标出固定最优点并记录穿越前后的两帧，再下判断。</div>';
+    h+=submitRow("submit-s6","提交判断","s6"); }
   if(id==="exitA"){
     h+='<div class="task"><p>出口 A：等边三角形边长 6。独立判断最优点位置，填出最小和。</p></div>';
     h+=readoutHtml(id);
     h+=qHtml("exitA","exitAloc","最优点在哪里？");
     h+=numInput("exitAval",S.exitA.val,"最小和 =");
-    h+='<div class="inrow"><button class="btn primary" data-act="submit-exitA">提交出口 A</button></div>'; }
+    h+=submitRow("submit-exitA","提交出口 A","exitA"); }
   if(id==="exitB"){
     h+='<div class="task"><p>出口 B：B = (−1, 0)，C = (1, 0)，A = (0, h)。h = 1 与 h = 1/2 两种情形，独立填出最优点 P 的纵坐标。</p></div>';
     h+=readoutHtml(id);
     h+=numInput("exitBpy1",S.exitB.py1,"h = 1 时 P 的纵坐标 =");
     h+=numInput("exitBpy2",S.exitB.py2,"h = 1/2 时 P 的纵坐标 =");
     h+=qHtml("exitB","exitBcase","两种情形分别怎样？");
-    h+='<div class="inrow"><button class="btn primary" data-act="submit-exitB">提交出口 B</button></div>'; }
+    h+=submitRow("submit-exitB","提交出口 B","exitB"); }
   if(id==="rt"){
     const g1=dateGate(S.rtDue1,todayStr()), g7=dateGate(S.rtDue7,todayStr());
     h+='<div class="task"><p>延迟复测：D+1 到期日 '+(S.rtDue1||"未排定")+"，D+7 到期日 "+
@@ -519,28 +768,70 @@ function panelHtml(id){
       h+=qHtml("rt","rtd7","怎样反驳？");
     }else h+='<div class="readout">D+7 未到期（'+g7.reason+"），到期后再做。</div>";
     h+=readoutHtml(id);
-    h+='<div class="inrow"><button class="btn primary" data-act="submit-rt">提交复测</button></div>'; }
+    h+=submitRow("submit-rt","提交复测","rt"); }
   return panelShell(id,h); }
-const INPUTMAP={s5val:["s5","val"],s6crit:["s6","crit"],
+function simPanelHtml(id){
+  let h='<div class="task"><p><b>测试模式仿真（同难度异题）：</b>正式题面已遮蔽，下面是隔离的仿真题，作答只记测试日志、不计正式成绩，退出后恢复正式记录。</p></div>';
+  if(id==="exitA"){
+    h+='<div class="task"><p>仿真出口 A：等边三角形边长 4。独立判断最优点位置，填出最小和。</p></div>';
+    h+=qHtml("simA","simAloc","最优点在哪里？");
+    h+=numInput("simAval",S.simA.val,"最小和 =");
+    h+='<div class="inrow"><button class="btn primary" data-act="submit-simA">提交仿真出口 A</button>'+
+       (S.simDone.exitA?"<span>仿真已通过 ✓（不计正式）</span>":"")+"</div>"; }
+  else if(id==="exitB"){
+    h+='<div class="task"><p>仿真出口 B：B = (−2, 0)，C = (2, 0)，A = (0, h)。h = 2 与 h = 1 两种情形，独立填出最优点 P 的纵坐标。</p></div>';
+    h+=numInput("simBpy1",S.simB.py1,"h = 2 时 P 的纵坐标 =");
+    h+=numInput("simBpy2",S.simB.py2,"h = 1 时 P 的纵坐标 =");
+    h+=qHtml("simB","simBcase","两种情形分别怎样？");
+    h+='<div class="inrow"><button class="btn primary" data-act="submit-simB">提交仿真出口 B</button>'+
+       (S.simDone.exitB?"<span>仿真已通过 ✓（不计正式）</span>":"")+"</div>"; }
+  else{
+    h+='<div class="task"><p>仿真延迟复测：B = (−2, 0)，C = (2, 0)，A = (0, 2/√3)，最大角恰好 120°，求最小和并判断最优点；再反驳「最大角 140° 时最优点仍在内部」。</p></div>';
+    h+=numInput("simRtsum",S.simRt.sum,"最小和 =");
+    h+=qHtml("simRt","simRtLoc","最优点在哪里？");
+    h+=qHtml("simRt","simRtRebut","怎样反驳？");
+    h+='<div class="inrow"><button class="btn primary" data-act="submit-simRt">提交仿真延迟复测</button>'+
+       (S.simDone.rt?"<span>仿真已通过 ✓（不计正式）</span>":"")+"</div>"; }
+  return h; }
+const INPUTMAP={s5val:["s5","val"],s5px:["s5","px"],s5py:["s5","py"],s5mid:["s5","mid"],
+  s6crit:["s6","crit"],s3critGuess:["s3","critGuess"],
   exitAval:["exitA","val"],exitBpy1:["exitB","py1"],exitBpy2:["exitB","py2"],
-  rtd1sum:["rt","d1sum"]};
+  rtd1sum:["rt","d1sum"],simAval:["simA","val"],simBpy1:["simB","py1"],
+  simBpy2:["simB","py2"],simRtsum:["simRt","sum"]};
 function captionFor(id){
   const stg=STAGES.find(s=>s.id===id);
-  if(S.test&&stg&&stg.exit) return "测试模式：正式题面已遮蔽。";
-  if(id==="s1"||id==="s3") return "拖 P 改变位置，读数只给三段和与角度观察。";
+  if(S.test&&stg&&stg.exit) return "测试模式仿真：正式题面已遮蔽，仿真不计正式。";
+  if(id==="s1"||id==="s2"||id==="s3"||id==="s4") return "拖 P 改变位置，读数只给观察值。";
+  if(id==="s6") return "拖 A 或标记 M，读数只给高度与半顶角观察。";
   return "图按条件绘制，读数随操作更新。"; }
 function sliderLocked(path){
   if(path.indexOf("s1.")===0&&!S.s1.guess) return true;
   if(path.indexOf("s3.")===0&&!S.s3.guess) return true;
+  if(path.indexOf("s4.")===0&&!S.s4.guess) return true;
   return false; }
+function noteGap(){
+  if(S.s2.center&&S.s2.dir&&rotationAway(S.s2.center,S.s2.dir,TRI2)){
+    const g=s2Gap();
+    if(g!==null&&(S.s2.bestGap===null||g<S.s2.bestGap)) S.s2.bestGap=g; } }
 function dragTargets(){
-  const t=[];
+  const t=[], snap=(v,lo,hi,st)=>Math.max(lo,Math.min(hi,Math.round(v/st)*st));
   if(S.cur==="s1"&&S.s1.guess) t.push({stage:"s1",pt:[S.s1.px,S.s1.py],
-    move:p=>{ S.s1.px=Math.max(-4,Math.min(4,Math.round(p[0]*4)/4));
-      S.s1.py=Math.max(-2.5,Math.min(2.5,Math.round(p[1]*4)/4)); }});
+    move:p=>{ S.s1.px=snap(p[0],-4,4,0.25); S.s1.py=snap(p[1],-2.5,2.5,0.25); }});
+  if(S.cur==="s2"&&S.s2.center&&S.s2.dir) t.push({stage:"s2",pt:[S.s2.px,S.s2.py],
+    move:p=>{ S.s2.px=snap(p[0],-4,4,0.25); S.s2.py=snap(p[1],-2.5,2.5,0.25); noteGap(); }});
   if(S.cur==="s3"&&S.s3.guess) t.push({stage:"s3",pt:[S.s3.px,S.s3.py],
-    move:p=>{ S.s3.px=Math.max(-2.5,Math.min(2.5,Math.round(p[0]*4)/4));
-      S.s3.py=Math.max(-1.5,Math.min(1.5,Math.round(p[1]*4)/4)); }});
+    move:p=>{ S.s3.px=snap(p[0],-2.5,2.5,0.25); S.s3.py=snap(p[1],-1.5,1.5,0.25); }});
+  if(S.cur==="s4"&&S.s4.guess&&S.s4.mode==="inside")
+    t.push({stage:"s4",pt:[S.s4.px,S.s4.py],
+      move:p=>{ S.s4.px=snap(p[0],-2,2,0.25); S.s4.py=snap(p[1],-1.5,-0.8,0.1); }});
+  if(S.cur==="s4"&&S.s4.guess&&S.s4.mode==="line")
+    t.push({stage:"s4",pt:[S.s4.lineX,0],
+      move:p=>{ S.s4.lineX=snap(p[0],-3,3,0.25); }});
+  if(S.cur==="s6"){
+    t.push({stage:"s6",pt:[0,-1.5+S.s6.marker*2],
+      move:p=>{ S.s6.marker=snap((p[1]+1.5)/2,0.1,1.4,0.05); }});
+    t.push({stage:"s6",pt:[0,-1.5+S.s6.h*2],
+      move:p=>{ S.s6.h=snap((p[1]+1.5)/2,0.2,1.6,0.05); }}); }
   return t; }
 function abandonStage(id){
   if(id==="exitA"){ S.exitA.ans={}; S.exitA.val=""; }
@@ -550,15 +841,43 @@ function handleAction(act,b,stage){
   if(act==="center"||act==="dir"){
     const key=act==="center"?"center":"dir";
     if(S.s2[key]!==b.dataset.val){ S.s2[key]=b.dataset.val;
-      S.s2.evidence=[]; S.s2.proof=[]; invalidate("s2");
-      recordAttempt("s2",key+b.dataset.val); }
+      S.s2.evidence=[]; S.s2.proof=[]; S.s2.order=null; S.s2.bestGap=null;
+      invalidate("s2"); recordAttempt("s2",key+b.dataset.val); noteGap(); }
     save(); render(true); return true; }
-  if(act==="evidence"){ invalidate("s2"); S.s2.proof=[];
+  if(act==="evidence"){ invalidate("s2"); S.s2.proof=[]; S.s2.order=null;
     const v=b.dataset.val, i=S.s2.evidence.indexOf(v);
     if(i>=0) S.s2.evidence.splice(i,1); else S.s2.evidence.push(v);
     recordAttempt("s2","evidence"+S.s2.evidence.join(","));
     save(); render(true); return true; }
+  if(act==="order"){ invalidate("s2"); S.s2.order=b.dataset.val;
+    recordAttempt("s2","order"+b.dataset.val); save(); render(true); return true; }
+  if(act==="cand"){ invalidate("s1"); S.s1.cand=Number(b.dataset.val);
+    if(S.s1.comp&&S.s1.comp.cand!==S.s1.cand) S.s1.comp=null;
+    recordAttempt("s1","cand"+b.dataset.val); save(); render(true); return true; }
+  if(act==="compare"){
+    if(S.s1.cand===null||S.s1.cand===undefined||!S.s1.frames[S.s1.cand]){
+      setFb("bad","还差：先点选你自己的最优候选帧，再比较。"); render(true); return true; }
+    invalidate("s1");
+    const k=b.dataset.val, vs=vertexSums(TRI1).find(v=>v.k===k);
+    S.s1.comp={cand:S.s1.cand,vertex:k,vertexSum:vs.sum,
+      candSum:S.s1.frames[S.s1.cand].sum};
+    recordAttempt("s1","compare"+S.s1.cand+k);
+    const mv=minVertex(TRI1);
+    if(k!==mv.k)
+      setFb("info","已比较：候选 "+S.s1.comp.candSum.toFixed(2)+"，顶点 "+k+" 处 "+
+        vs.sum.toFixed(2)+"。但三个顶点里还有更小的，再与另一个顶点比较。");
+    else if(S.s1.comp.candSum<vs.sum-1e-9)
+      setFb("good","已比较：候选 "+S.s1.comp.candSum.toFixed(2)+" 小于三个顶点中最小的 "+
+        vs.sum.toFixed(2)+"（顶点 "+k+"）。这批证据支持内部点更小。");
+    else
+      setFb("bad","已比较：候选 "+S.s1.comp.candSum.toFixed(2)+" 不小于三个顶点中最小的 "+
+        vs.sum.toFixed(2)+"（顶点 "+k+"）。这批证据还支持不了结论，换位置再试、再存帧。");
+    save(); render(true); return true; }
   if(act==="claim"){ S.s3.claim=b.dataset.val; save(); render(true); return true; }
+  if(act==="claim6"){ S.s6.claim=b.dataset.val; save(); render(true); return true; }
+  if(act==="half"){ S.s6.half=!S.s6.half; invalidate("s6");
+    recordAttempt("s6","half"+S.s6.half); save(); render(true); return true; }
+  if(act==="mode4"){ S.s4.mode=b.dataset.val; save(); render(true); return true; }
   if(act==="snap-vertex"){ const T=triS3(S.s3.h);
     S.s3.px=T.A[0]; S.s3.py=T.A[1]; invalidate("s3");
     recordAttempt("s3","snap-vertex");
@@ -566,6 +885,8 @@ function handleAction(act,b,stage){
     save(); render(true); return true; }
   if(act==="route5"){ S.s5.route=b.dataset.val; invalidate("s5");
     recordAttempt("s5","route"+b.dataset.val); save(); render(true); return true; }
+  if(act==="dir5"){ S.s5.dir5=b.dataset.val; invalidate("s5");
+    recordAttempt("s5","dir5"+b.dataset.val); save(); render(true); return true; }
   if(act==="frame-s1"){
     if(!S.s1.guess){ setFb("bad","还差：先锁定首猜，再保存帧。"); render(true); return true; }
     const P=[S.s1.px,S.s1.py];
@@ -575,114 +896,235 @@ function handleAction(act,b,stage){
     S.s1.frames.push({P:P,sum:sumDist(P,[TRI1.A,TRI1.B,TRI1.C])});
     recordAttempt("s1","frame"+P.join(","));
     setFb("good","已保存一帧，三段和 "+sumDist(P,[TRI1.A,TRI1.B,TRI1.C]).toFixed(2)+
-      "。"+(framesDistinct(S.s1.frames)?"三帧已齐，比较后提交。":"再换位置存一帧比较。"));
+      "。"+(framesDistinct(S.s1.frames)?"三帧已齐，点选你的最优候选并与顶点比较。":"再换位置存一帧比较。"));
     save(); render(true); return true; }
   if(act==="submit-s1"){
-    if(!S.s1.guess||!framesDistinct(S.s1.frames)){
-      setFb("bad","还差："+missing("s1").join("；")+"。"); render(true); return true; }
-    recordAttempt("s1","submit");
+    const miss=missing("s1").filter(x=>x.indexOf("提交")<0);
+    if(miss.length){ setFb("bad","还差："+miss.join("；")+"。"); render(true); return true; }
+    if(!sincereSubmit([S.s1.ans.s1concl])){
+      setFb("bad","还差：修正判断选完，再提交。"); render(true); return true; }
+    recordAttempt("s1","submit"+S.s1.ans.s1concl);
+    if(!qCorrect("s1","s1concl")){
+      setFb("bad","判断尚未成立。回到你的候选与顶点的比较数字，再改选。");
+      render(true); return true; }
     S.done.s1=true;
-    setFb("good","成立：内部点可以比顶点更小。下一步把三段接成折线，证明为什么不能再小。");
+    setFb("good","成立：你的候选内部点比三个顶点都更小。下一步把三段接成折线，证明为什么不能再小。");
     save(); render(true); return true; }
   if(act==="submit-s2"){
-    if(!evidenceJudge(S.s2.center,S.s2.dir,S.s2.evidence)){
-      setFb("bad",S.s2.dir==="toward"?
-        "方向选得不对：转到靠近第三点一侧，折线接不成可取等的直线。换方向再连。":
-        "还差：证明要用到你亲手连下的折线三段，现在还没接完整。补齐再提交。");
-      render(true); return true; }
+    const miss=missing("s2").filter(x=>x.indexOf("提交")<0);
+    if(miss.length){ setFb("bad","还差："+miss.join("；")+"。"); render(true); return true; }
     if((S.s2.proof||[]).length<4){ setFb("bad","还差：理由拼句选满 4 步，再提交。");
       render(true); return true; }
     recordAttempt("s2",JSON.stringify(S.s2.proof));
     const P=proofFragsFor(S.s2.center);
     if(!proofJudgePartial(S.s2.proof,P.correct,P.precedence)){
-      setFb("bad","理由链尚未成立。拖出约 120° 不代替证明；检查取等顺序与每一步依据，再改。");
+      setFb("bad","理由链尚未成立。拖出某个角度不代替证明；检查取等次序与每一步依据，再改。");
       render(true); return true; }
     S.done.s2=true;
-    setFb("good","理由链完整：旋转把三段接成折线，折线至少是直线段，取等核对顺序；最大角不小于 120° 时退到顶点。");
+    setFb("good","理由链完整：旋转把三段接成折线，折线至少是直线段，取等核对次序；若取等点不存在，直线下界取不到，最优点另行判断。");
     save(); render(true); return true; }
   if(act==="frame-s3"){
     if(!S.s3.guess){ setFb("bad","还差：先锁定首猜，再保存帧。"); render(true); return true; }
     if(!S.s3.claim){ setFb("bad","还差：先判断最优点在内部还是顶点，再保存帧。"); render(true); return true; }
     const T=triS3(S.s3.h), kind=optimumKind(T.A,T.B,T.C);
-    recordAttempt("s3","frame"+S.s3.h+","+S.s3.claim);
+    recordAttempt("s3","frame"+S.s3.h+","+S.s3.claim+","+(S.s3.exactTarget||""));
+    if(S.s3.exactTarget===120&&V.dist([S.s3.px,S.s3.py],T.A)>1e-9){
+      setFb("bad","恰好临界这一帧：先把 P 放到顶点 A，再存帧，看等号归谁。");
+      render(true); return true; }
     if(S.s3.claim!==kind){
       setFb("bad",kind==="vertex"?
-        "判断不对：这个形状最大角已不小于临界值，比较顶点 A 的三段和再判断。":
-        "判断不对：这个形状各角都还小于临界值，内部点还能更小，再试。");
+        "判断不对：这个形状的最优点不在内部，比较顶点 A 的三段和再判断。":
+        "判断不对：这个形状的内部点还能更小，再试。");
       render(true); return true; }
     invalidate("s3");
-    S.s3.frames.push({h:S.s3.h,ang:angleAt(T.A,T.B,T.C),kind:kind});
-    setFb("good","已保存一帧：∠A="+angleAt(T.A,T.B,T.C).toFixed(0)+"° 时最优点在"+
+    const frame={h:S.s3.h,ang:angleAt(T.A,T.B,T.C),kind:kind};
+    if(S.s3.exactTarget) frame.exact=S.s3.exactTarget;
+    S.s3.frames=S.s3.frames.filter(f=>!(frame.exact&&f.exact===frame.exact));
+    S.s3.frames.push(frame);
+    setFb("good","已保存一帧：∠A="+frame.ang.toFixed(1)+"° 时最优点在"+
       (kind==="interior"?"内部":"顶点")+"。");
+    save(); render(true); return true; }
+  if(act==="lock-crit"){
+    const p=parseNum(S.s3.critGuess);
+    if(!p.ok){ setFb("bad","临界角猜测的输入格式不对（填一个角度数值），这不是数学错误，改格式再交。");
+      render(true); return true; }
+    const br=bracketOf(S.s3.frames);
+    if(!br){ setFb("bad","还差：先存一帧最优点在内部、一帧在顶点的形状，夹住临界角。");
+      render(true); return true; }
+    if(br.hi-br.lo>25){
+      setFb("bad","还差：两帧最大角相差 "+(br.hi-br.lo).toFixed(1)+
+        "°，夹得太宽。调整形状把范围夹到 25° 以内，再猜。");
+      render(true); return true; }
+    recordAttempt("s3","crit"+p.value);
+    if(p.value<br.lo-1e-9||p.value>br.hi+1e-9){
+      setFb("bad","你的猜测 "+p.value+"° 不在你夹出的范围 "+br.lo.toFixed(1)+
+        "° 到 "+br.hi.toFixed(1)+"° 内。回到两帧之间再想。");
+      render(true); return true; }
+    invalidate("s3"); S.s3.critLocked=p.value;
+    setFb("good","临界角猜测已锁定：约 "+p.value+"°。现在开放精确验证。");
+    save(); render(true); return true; }
+  if(act==="exact"){
+    const t=Number(b.dataset.val);
+    S.s3.h=2.5/Math.tan(t/2*Math.PI/180);
+    S.s3.exactTarget=t; S.s3.claim=null; invalidate("s3");
+    recordAttempt("s3","exact"+t);
+    setFb("info","已调到 ∠A = "+t+"°。先判断最优点在内部还是顶点"+
+      (t===120?"，把 P 放到顶点 A":"")+"，再保存这一帧。");
     save(); render(true); return true; }
   if(act==="submit-s3"){
     const miss=missing("s3").filter(x=>x.indexOf("提交")<0);
     if(miss.length){ setFb("bad","还差："+miss.join("；")+"。"); render(true); return true; }
-    if(!sincereSubmit([S.s3.ans.s3class])){
-      setFb("bad","还差：分类选完，再提交。"); render(true); return true; }
-    recordAttempt("s3","class"+S.s3.ans.s3class);
+    if(!sincereSubmit([S.s3.ans.s3eq,S.s3.ans.s3class])){
+      setFb("bad","还差：等号解释与分类选完，再提交。"); render(true); return true; }
+    recordAttempt("s3","class"+S.s3.ans.s3class+","+S.s3.ans.s3eq);
+    if(!qCorrect("s3","s3eq")){
+      setFb("bad","等号归属的解释尚未成立。想想取等时折线拉直、次序正确要求 P 在哪里，再改选。");
+      render(true); return true; }
     if(!qCorrect("s3","s3class")){
-      setFb("bad","分类尚未成立。比较你存的两帧最大角，再改选。"); render(true); return true; }
+      setFb("bad","分类尚未成立。比较 119°、120°、121° 三帧，再改选。");
+      render(true); return true; }
     S.done.s3=true;
-    setFb("good","成立：各角都小于 120° 时内部点最优且三夹角 120°；最大角不小于 120° 时对应顶点最优。");
+    setFb("good","成立：各角都小于 120° 时内部点最优且三夹角 120°；最大角不小于 120° 时对应顶点最优，恰好 120° 时等号归顶点。");
+    save(); render(true); return true; }
+  if(act==="seq-s4"){
+    if(!S.s4.guess){ setFb("bad","还差：先锁定首猜，再记录。"); render(true); return true; }
+    const T=triS3(0.7), P=[S.s4.px,S.s4.py], dist=V.dist(P,T.A);
+    const halfW=2.5*(T.A[1]-P[1])/0.7;
+    if(dist<1e-9){ setFb("bad","P 落在 A 上，不算严格内部。先退回内部一步步靠近，边界最后再放开。");
+      render(true); return true; }
+    if(!(P[1]>-1.5+0.01&&P[1]<T.A[1]-0.01&&Math.abs(P[0])<halfW-0.02)){
+      setFb("bad","P 不在三角形严格内部。把 P 移回内部再记录。"); render(true); return true; }
+    const last=S.s4.seq[S.s4.seq.length-1];
+    if(last&&!(dist<last.dist-1e-9)){
+      setFb("bad","这一帧没有比上一帧更靠近 A（距 A "+dist.toFixed(2)+
+        "，上一帧 "+last.dist.toFixed(2)+"）。再靠近一步再记录。");
+      render(true); return true; }
+    invalidate("s4");
+    S.s4.seq.push({P:P,dist:dist,sum:sumDist(P,[T.A,T.B,T.C])});
+    recordAttempt("s4","seq"+dist.toFixed(3));
+    setFb("good","已记录逼近一帧：距 A "+dist.toFixed(2)+"，三段和 "+
+      sumDist(P,[T.A,T.B,T.C]).toFixed(3)+"。"+
+      (s4SeqOk()?"序列已够近，现在放开边界记录。":"继续向 A 靠近再记录。"));
+    save(); render(true); return true; }
+  if(act==="boundary-s4"){
+    if(!s4SeqOk()){
+      setFb("bad","还差：先从内部向 A 记录至少三帧越来越近的位置（最后一帧距 A 不超过 0.25），再放开边界。");
+      render(true); return true; }
+    const T=triS3(0.7);
+    invalidate("s4");
+    S.s4.px=T.A[0]; S.s4.py=T.A[1];
+    S.s4.boundary={sum:sumDist(T.A,[T.A,T.B,T.C])};
+    recordAttempt("s4","boundary");
+    setFb("good","已放开边界：P 落在 A，三段和 "+S.s4.boundary.sum.toFixed(3)+
+      "，正是逼近序列靠向的极限值。严格内部时这个值只能逼近、取不到。");
+    save(); render(true); return true; }
+  if(act==="line-s4"){
+    if(!S.s4.guess){ setFb("bad","还差：先锁定首猜，再记录。"); render(true); return true; }
+    const x=S.s4.lineX;
+    if(S.s4.lineFrames.some(f=>Math.abs(f.x-x)<0.24)){
+      setFb("bad","这一帧与已记录位置太近，换一个明显不同的位置再记录。");
+      render(true); return true; }
+    invalidate("s4");
+    S.s4.lineFrames.push({x:x,sum:Math.abs(x+3)+Math.abs(x)+Math.abs(x-3)});
+    recordAttempt("s4","line"+x);
+    setFb("good","已记录共线一帧：P 横坐标 "+x.toFixed(2)+"，三段和 "+
+      (Math.abs(x+3)+Math.abs(x)+Math.abs(x-3)).toFixed(2)+"。");
     save(); render(true); return true; }
   if(act==="submit-s4"){
-    if(!S.s4.guess){ setFb("bad","还差：先锁定首猜，再提交。"); render(true); return true; }
+    const miss=missing("s4").filter(x=>x.indexOf("提交")<0);
+    if(miss.length){ setFb("bad","还差："+miss.join("；")+"。"); render(true); return true; }
     if(!sincereSubmit([S.s4.ans.s4strict,S.s4.ans.s4collinear])){
       setFb("bad","还差：两个判断选完，再提交。"); render(true); return true; }
     recordAttempt("s4",JSON.stringify([S.s4.ans.s4strict,S.s4.ans.s4collinear]));
     if(!(qCorrect("s4","s4strict")&&qCorrect("s4","s4collinear"))){
-      setFb("bad","判断尚未成立。最优点在边界上时把边界拿走，想想还取不取得到，再改选。");
+      setFb("bad","判断尚未成立。回到你的逼近序列与共线记录：极限值取不取得到、共线时哪帧最小，再改选。");
       render(true); return true; }
     S.done.s4=true;
-    setFb("good","成立：严格内部时只有下确界、取不到；三点共线时中间点最优。条件去掉，结论跟着变。");
+    setFb("good","成立：严格内部时只有下确界、取不到，逼近序列靠向顶点处的和；三点共线时中间点最优。条件去掉，结论跟着变。");
     save(); render(true); return true; }
   if(act==="submit-s5"){
     if(!S.s5.route){ setFb("bad","还差：先选一条路线，再提交。"); render(true); return true; }
-    if(!sincereSubmit([S.s5.val===""?null:S.s5.val,S.s5.ans.s5angle])){
-      setFb("bad","还差：最小和填完、判断选完，再提交。"); render(true); return true; }
+    const fields=[];
+    if(S.s5.route==="coord") fields.push([S.s5.px,3,"P 的横坐标"],
+      [S.s5.py,Math.sqrt(3),"P 的纵坐标"],[S.s5.mid,2*Math.sqrt(3),"中心到顶点的距离"]);
+    else if(S.s5.route==="symmetry") fields.push([S.s5.mid,2*Math.sqrt(3),"中心到顶点的距离"]);
+    else fields.push([S.s5.mid,6*Math.sqrt(3),"直线段 B′C 的长"]);
+    fields.push([S.s5.val,equilSum(6),"最小和"]);
+    if(fields.some(f=>f[0]==="")||!sincereSubmit([S.s5.ans.s5angle])){
+      setFb("bad","还差：路线证据与最小和填完、判断选完，再提交。"); render(true); return true; }
+    const nc=numCheck(fields);
+    if(nc){ if(nc.kind!=="format") recordAttempt("s5","val"+S.s5.val);
+      setFb("bad",nc.msg); render(true); return true; }
     recordAttempt("s5","val"+S.s5.val);
-    const nc=numCheck([[S.s5.val,equilSum(6),"最小和"]]);
-    if(nc){ setFb("bad",nc.msg); render(true); return true; }
+    if(S.s5.route==="rotate"&&S.s5.dir5!=="cw"){
+      setFb("bad","转向尚未成立：这个转向下折线拉不直，直线段长也对不上三段和。换转向再交。");
+      render(true); return true; }
     if(!qCorrect("s5","s5angle")){
-      setFb("bad","数值对了，判断尚未成立。拖出约 120° 不代替证明，再改选。");
+      setFb("bad","数值对了，判断尚未成立。拖出某个角度不代替证明，再改选。");
       render(true); return true; }
     S.done.s5=true;
-    setFb("good","成立：最小和 6√3，中心处三夹角都是 120°；旋转、对称、坐标三条路线殊途同归。");
+    setFb("good","成立：最小和 6√3，中心到顶点 2√3，中心处三夹角都是 120°；旋转、对称、坐标三条路线殊途同归。");
+    save(); render(true); return true; }
+  if(act==="frame-s6"){
+    if(!S.s6.claim){ setFb("bad","还差：先判断 P 不动还是随 A 移动，再记录。");
+      render(true); return true; }
+    recordAttempt("s6","frame"+S.s6.h+","+S.s6.marker+","+S.s6.claim);
+    if(Math.abs(S.s6.marker-1/Math.sqrt(3))>0.06){
+      setFb("bad","标记 M 的位置还不对：固定最优点不在那里。画出半顶角，想想它跨过临界值时 A 的高度，再调整标记。");
+      render(true); return true; }
+    const crit=1/Math.sqrt(3), kind=S.s6.h>crit?"fixed":"vertex";
+    if(Math.abs(S.s6.h-crit)<=0.12){
+      setFb("bad","A 离标记太近，分不清 P 动不动。把 A 拖得离标记远一些再记录。");
+      render(true); return true; }
+    if(S.s6.claim!==kind){
+      setFb("bad",kind==="fixed"?
+        "判断不对：A 还在标记上方，P 停在固定点不动。再想想。":
+        "判断不对：A 已穿到标记下方，P 随 A 移动、落在 A。再想想。");
+      render(true); return true; }
+    invalidate("s6");
+    S.s6.frames=S.s6.frames.filter(f=>f.kind!==kind);
+    S.s6.frames.push({h:S.s6.h,kind:kind});
+    setFb("good","已记录一帧：h="+S.s6.h.toFixed(2)+" 时 "+
+      (kind==="fixed"?"P 不动，停在固定点":"P 随 A 移动，落在 A")+"。");
     save(); render(true); return true; }
   if(act==="submit-s6"){
+    const miss=missing("s6").filter(x=>x.indexOf("提交")<0);
+    if(miss.length){ setFb("bad","还差："+miss.join("；")+"。"); render(true); return true; }
     if(!sincereSubmit([S.s6.crit===""?null:S.s6.crit,S.s6.ans.s6class])){
       setFb("bad","还差：临界高度填完、判断选完，再提交。"); render(true); return true; }
-    recordAttempt("s6","crit"+S.s6.crit);
     const nc=numCheck([[S.s6.crit,1/Math.sqrt(3),"临界高度 h"]]);
-    if(nc){ setFb("bad",nc.msg); render(true); return true; }
+    if(nc){ if(nc.kind!=="format") recordAttempt("s6","crit"+S.s6.crit);
+      setFb("bad",nc.msg); render(true); return true; }
+    recordAttempt("s6","crit"+S.s6.crit);
     if(!qCorrect("s6","s6class")){
-      setFb("bad","临界值对了，判断尚未成立。h 大时顶点角大还是小，再改选。");
+      setFb("bad","临界值对了，判断尚未成立。回到你记录的两帧：h 大时 P 动不动，再改选。");
       render(true); return true; }
     S.done.s6=true;
-    setFb("good","成立：临界 h = 1/√3；h 更大时 P = (0, 1/√3)，h 不大于临界时 P = A。");
+    setFb("good","成立：临界 h = 1/√3（半底 1、半顶角 60°）；h 更大时 P 停在固定点 (0, 1/√3)，h 不大于临界时 P = A 随 A 移动。");
     save(); render(true); return true; }
   if(act==="submit-exitA"){
-    if(S.test){ setFb("info","测试模式：正式出口题面已遮蔽，不计正式。"); render(true); return true; }
+    if(S.test){ setFb("info","测试模式：正式出口题面已遮蔽，请做仿真题，不计正式。"); render(true); return true; }
     if(!sincereSubmit([S.exitA.val===""?null:S.exitA.val,S.exitA.ans.exitAloc])){
       setFb("bad","还差：位置选完、最小和填完，再提交。"); render(true); return true; }
-    recordAttempt("exitA","val"+S.exitA.val);
     const nc=numCheck([[S.exitA.val,equilSum(6),"最小和"]]);
-    if(nc){ setFb("bad",nc.msg); render(true); return true; }
+    if(nc){ if(nc.kind!=="format") recordAttempt("exitA","val"+S.exitA.val);
+      setFb("bad",nc.msg); render(true); return true; }
+    recordAttempt("exitA","val"+S.exitA.val);
     if(!qCorrect("exitA","exitAloc")){
       setFb("bad","数值对了，位置尚未成立。再改选。"); render(true); return true; }
     S.done.exitA=true;
     setFb("good","出口 A 通过：中心最优，最小和 6√3。");
     save(); render(true); return true; }
   if(act==="submit-exitB"){
-    if(S.test){ setFb("info","测试模式：正式出口题面已遮蔽，不计正式。"); render(true); return true; }
+    if(S.test){ setFb("info","测试模式：正式出口题面已遮蔽，请做仿真题，不计正式。"); render(true); return true; }
     if(!sincereSubmit([S.exitB.py1===""?null:S.exitB.py1,
         S.exitB.py2===""?null:S.exitB.py2,S.exitB.ans.exitBcase])){
       setFb("bad","还差：两种情形填完、判断选完，再提交。"); render(true); return true; }
-    recordAttempt("exitB",JSON.stringify([S.exitB.py1,S.exitB.py2]));
     const nc=numCheck([[S.exitB.py1,1/Math.sqrt(3),"h = 1 时 P 的纵坐标"],
       [S.exitB.py2,0.5,"h = 1/2 时 P 的纵坐标"]]);
-    if(nc){ setFb("bad",nc.msg); render(true); return true; }
+    if(nc){ if(nc.kind!=="format") recordAttempt("exitB",JSON.stringify([S.exitB.py1,S.exitB.py2]));
+      setFb("bad",nc.msg); render(true); return true; }
+    recordAttempt("exitB",JSON.stringify([S.exitB.py1,S.exitB.py2]));
     if(!qCorrect("exitB","exitBcase")){
       setFb("bad","数值对了，情形判断尚未成立。再改选。"); render(true); return true; }
     S.done.exitB=true;
@@ -692,7 +1134,7 @@ function handleAction(act,b,stage){
       S.rtDue1+"，D+7 "+S.rtDue7+"，未到期不能提前提交。");
     save(); render(true); return true; }
   if(act==="submit-rt"){
-    if(S.test){ setFb("info","测试模式：正式延迟题面已遮蔽，不计正式，也不能同日交正式延迟。");
+    if(S.test){ setFb("info","测试模式：正式延迟题面已遮蔽，请做仿真题，不计正式，也不能同日交正式延迟。");
       render(true); return true; }
     const g1=dateGate(S.rtDue1,todayStr()), g7=dateGate(S.rtDue7,todayStr());
     const canD1=g1.open&&!S.rt.d1Done, canD7=g7.open&&!S.done.rt;
@@ -705,12 +1147,13 @@ function handleAction(act,b,stage){
     if(canD7) parts.push(S.rt.ans.rtd7);
     if(!sincereSubmit(parts)){
       setFb("bad","还差：把到期部分的数值填完、判断选完，再提交。"); render(true); return true; }
-    recordAttempt("rt",JSON.stringify([S.rt.d1sum,canD1,canD7]));
     if(canD1){ const nc=numCheck([[S.rt.d1sum,4/Math.sqrt(3),"最小和"]]);
-      if(nc){ setFb("bad",nc.msg); render(true); return true; }
-      if(!qCorrect("rt","rtd1")){
-        setFb("bad","D+1 尚未成立。恰好临界时最优点退到哪里、夹角还算不算，再改选。");
-        render(true); return true; } }
+      if(nc){ if(nc.kind!=="format") recordAttempt("rt","d1"+S.rt.d1sum);
+        setFb("bad",nc.msg); render(true); return true; } }
+    recordAttempt("rt",JSON.stringify([S.rt.d1sum,canD1,canD7]));
+    if(canD1&&!qCorrect("rt","rtd1")){
+      setFb("bad","D+1 尚未成立。恰好临界时最优点退到哪里、夹角还算不算，再改选。");
+      render(true); return true; }
     if(canD7&&!qCorrect("rt","rtd7")){
       setFb("bad","D+7 尚未成立。用顶点候选反驳，不要靠拖角度。再改选。");
       render(true); return true; }
@@ -719,9 +1162,45 @@ function handleAction(act,b,stage){
       setFb("good","复测通过：恰好 120° 时顶点最优且不算零向量夹角；130° 时顶点反驳永远内部。"); }
     else setFb("good","D+1 已通过；D+7 到 "+S.rtDue7+" 再做，未到期不能提前提交。");
     save(); render(true); return true; }
+  if(act==="submit-simA"||act==="submit-simB"||act==="submit-simRt"){
+    if(!S.test){ setFb("info","仿真题只在测试模式出现。"); render(true); return true; }
+    if(act==="submit-simA"){
+      if(!sincereSubmit([S.simA.val===""?null:S.simA.val,S.simA.ans.simAloc])){
+        setFb("bad","还差：仿真位置选完、最小和填完，再提交。"); render(true); return true; }
+      const nc=numCheck([[S.simA.val,4*Math.sqrt(3),"仿真最小和"]]);
+      if(nc){ setFb("bad",nc.msg); render(true); return true; }
+      if(!qCorrect("simA","simAloc")){
+        setFb("bad","仿真数值对了，位置尚未成立。再改选。"); render(true); return true; }
+      S.simDone.exitA=true;
+      setFb("good","仿真出口 A 通过：中心最优，最小和 4√3。（不计正式）"); }
+    else if(act==="submit-simB"){
+      if(!sincereSubmit([S.simB.py1===""?null:S.simB.py1,
+          S.simB.py2===""?null:S.simB.py2,S.simB.ans.simBcase])){
+        setFb("bad","还差：仿真两种情形填完、判断选完，再提交。"); render(true); return true; }
+      const nc=numCheck([[S.simB.py1,2/Math.sqrt(3),"仿真 h = 2 时 P 的纵坐标"],
+        [S.simB.py2,1,"仿真 h = 1 时 P 的纵坐标"]]);
+      if(nc){ setFb("bad",nc.msg); render(true); return true; }
+      if(!qCorrect("simB","simBcase")){
+        setFb("bad","仿真数值对了，情形判断尚未成立。再改选。"); render(true); return true; }
+      S.simDone.exitB=true;
+      setFb("good","仿真出口 B 通过：h = 2 时 P = (0, 2/√3)，h = 1 时 P = A。（不计正式）"); }
+    else{
+      if(!sincereSubmit([S.simRt.sum===""?null:S.simRt.sum,
+          S.simRt.ans.simRtLoc,S.simRt.ans.simRtRebut])){
+        setFb("bad","还差：仿真最小和填完、两个判断选完，再提交。"); render(true); return true; }
+      const nc=numCheck([[S.simRt.sum,8/Math.sqrt(3),"仿真最小和"]]);
+      if(nc){ setFb("bad",nc.msg); render(true); return true; }
+      if(!(qCorrect("simRt","simRtLoc")&&qCorrect("simRt","simRtRebut"))){
+        setFb("bad","仿真判断尚未成立。恰好临界与大角时最优点退到哪里，再改选。");
+        render(true); return true; }
+      S.simDone.rt=true;
+      setFb("good","仿真延迟复测通过：恰好 120° 时顶点最优；140° 时顶点反驳永远内部。（不计正式）"); }
+    render(true); return true; }
   return false; }
 const EXPORTS={V,angleAt,triAngles,maxAngle,sumDist,rotatePt,optimumKind,equilSum,
-  isoOptimum,framesDistinct,rotationSetup,evidenceJudge,proofFragsFor};
+  isoOptimum,framesDistinct,rotationSetup,evidenceJudge,proofFragsFor,cross2,
+  rotationDeg,rotationAway,orderOpts,vertexSums,minVertex,candidateJudge,
+  bracketOf,exactFramesOk,TRI1,TRI2};
 
 /* ===== 通用框架（仿 geo12 结构/CSS/存档模式，内容全新） ===== */
 const SANDBOX=/[?&]archive=sandbox(&|$)/.test(location.search);
@@ -825,7 +1304,7 @@ function numInput(id,val,label){
 function slider(path,min,max,step,val,label){
   return "<h3>"+label+'</h3><input type="range" data-slider="'+path+'" min="'+min+
     '" max="'+max+'" step="'+step+'" value="'+val+'">'; }
-function vbFor(id){ return [-9,-6,18,12]; }
+function vbFor(id){ return id==="s2"?[-9.5,-6.5,19,13]:[-9,-6,18,12]; }
 function pt(p,label,color,halo){
   return (halo?'<circle cx="'+p[0]+'" cy="'+(-p[1])+'" r="0.62" style="fill:transparent"/>':"")+
     '<circle cx="'+p[0]+'" cy="'+(-p[1])+'" r="'+(halo?0.17:0.13)+
@@ -846,8 +1325,7 @@ function panelShell(id,body){
   h+=progressHtml(id);
   const stg=STAGES.find(s=>s.id===id);
   if(S.test&&stg&&stg.exit){
-    h+='<div class="task"><p><b>测试模式：独立命名空间。</b>正式出口与延迟复测的题面已遮蔽，'+
-       '不能预看、不能练题，也不计正式成绩；测试作答只记入测试日志，与正式档隔离，退出后恢复正式记录。</p></div>';
+    h+=simPanelHtml(id);
     if(feedback) h+='<div class="feedback show '+feedback.kind+'">'+feedback.text+"</div>";
     return h; }
   h+=body;
@@ -858,8 +1336,7 @@ function svgShell(id,inner){
   const stg=STAGES.find(s=>s.id===id), vb=vbFor(id);
   const open='<svg id="cv" viewBox="'+vb.join(" ")+
     '" preserveAspectRatio="xMidYMid meet" role="img" aria-label="几何图形">';
-  if(S.test&&stg&&stg.exit) return open+
-    '<text x="-8.5" y="-4" font-size="0.55" style="fill:var(--muted)">测试模式：正式出口 / 延迟题面已遮蔽</text></svg>';
+  if(S.test&&stg&&stg.exit) return simSvgHtml(id);
   return open+inner+"</svg>"; }
 function notesHtml(){
   const lines=[];
@@ -907,7 +1384,10 @@ function bindInputs(){
     el.addEventListener("input",()=>{ harvest();
       const st=INPUTMAP[id][0];
       if(st==="rt"&&id.indexOf("rtd1")===0) S.rt.d1Done=false;
-      invalidate(st); save();
+      if(st==="s3") S.s3.critLocked=S.s3.critLocked; /* 猜测改动不撤已锁猜测，提交时以新证据核 */
+      invalidate(st); feedback=null;
+      const fb=document.querySelector(".feedback.show"); if(fb) fb.remove();
+      save();
       $("#nav").innerHTML=navHtml();
       const pr=document.querySelector(".progress");
       if(pr) pr.outerHTML=progressHtml(S.cur); }); }); }
@@ -917,7 +1397,11 @@ function bindSliders(){
     sl.addEventListener("input",()=>{ /* 拖滑杆只刷图与读数，松手刷面板 */
       if(sliderLocked(sl.dataset.slider)){ render(true); return; }
       setPath(sl.dataset.slider,Number(sl.value));
+      if(sl.dataset.slider==="s3.h") S.s3.exactTarget=null;
+      if(sl.dataset.slider.indexOf("s2.")===0) noteGap();
       invalidate(sl.dataset.slider.split(".")[0]);
+      feedback=null;
+      const fb=document.querySelector(".feedback.show"); if(fb) fb.remove();
       save(); renderGraphOnly(); });
     sl.addEventListener("change",()=>{ save(); render(true); }); }); }
 function svgPoint(evt){
@@ -942,19 +1426,13 @@ function bindDrag(){
   svg.addEventListener("pointermove",e=>{
     if(!dragState) return;
     dragState.move(svgPoint(e));
+    recordAttempt(dragState.stage,"drag");
     invalidate(dragState.stage);
+    feedback=null;
     save(); renderGraphOnly(); });
   const end=()=>{ if(dragState){ dragState=null; save(); render(true); } };
   svg.addEventListener("pointerup",end);
   svg.addEventListener("pointercancel",end); }
-function submitQuestions(stage,qids,onOk){
-  const un=qids.filter(q=>S[stage].ans[q]==null);
-  if(un.length){ setFb("bad","还有未选的问，先选完再提交。"); render(true); return; }
-  recordAttempt(stage,JSON.stringify(qids.map(q=>S[stage].ans[q])));
-  const wrong=qids.filter(q=>!qCorrect(stage,q));
-  if(wrong.length){ setFb("bad","判断尚未成立。回到图上逐问核对所指的对象，再改选——不直接给出正确选项。");
-    render(true); return; }
-  onOk(); }
 function numCheck(fields){ /* 精确填空 1e-9；近似值点名，不当精确结论 */
   for(const [v,target,label] of fields){
     const p=parseNum(v);
@@ -963,16 +1441,6 @@ function numCheck(fields){ /* 精确填空 1e-9；近似值点名，不当精确
       return {kind:"math",msg:Math.abs(p.value-target)<=0.11?
         label+" 只是接近，近似值不能当精确结论。用分数或根式给出精确值，再改这一格。":
         label+" 的数值还不对。回到图上重新估计或计算，再改这一格。"}; }
-  return null; }
-function pairCheck(v1,v2,t1,t2,label){ /* 精确填空 1e-9；近似值点名 */
-  const p1=parseNum(v1), p2=parseNum(v2);
-  if(!p1.ok||!p2.ok) return {kind:"format",msg:label+" 的输入格式不对（可填小数、分数或根式，如 √2），这不是数学错误，改格式再交。"};
-  const a=[p1.value,p2.value].sort((x,y)=>x-y), t=[t1,t2].sort((x,y)=>x-y);
-  const d=Math.max(Math.abs(a[0]-t[0]),Math.abs(a[1]-t[1]));
-  if(d>1e-9)
-    return {kind:"math",msg:d<=0.11?
-      label+" 只是接近，近似值不能当精确结论。用根式给出精确值，再改。":
-      label+" 的两个数值还不对（先后顺序可以换）。回到图上重新计算，再改。"};
   return null; }
 document.addEventListener("click",e=>{
   const b=e.target.closest("[data-act]"); if(!b) return;

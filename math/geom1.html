@@ -88,7 +88,7 @@
 <body>
 <div class="topbar">
   <span class="crumb" id="crumb" title="几何探究">几何探究 · <b>陌生图一</b></span>
-  <span class="sub" id="buildTag">构建 geom1-20261229-r3</span><span class="spacer"></span>
+  <span class="sub" id="buildTag">构建 geom1-20261230-r4</span><span class="spacer"></span>
   <button class="btn small hidden" data-act="toggle-test" id="testBtn">测试模式</button>
   <button class="btn small" data-act="toggle-notes" id="notesBtn">实验手记</button>
   <button class="btn small" data-act="export" id="exportBtn">导出记录</button>
@@ -248,7 +248,7 @@ const QUESTIONS={
   simAjudge:{pos:2,opts:["BE 比 CF 长","BE 比 CF 短",
     "BE = CF 仍成立","条件不足，无法判断"],correct:2},
   simBjudge:{pos:1,opts:["这时比值规律被推翻",
-    "BE = CF = 0，不能用来否定比值规律","这时 BE 是 CF 的三倍",
+    "BE = CF = 0，此时不能用 BE / CF 相除，也不能否定非重合时的比值规律","这时 BE 是 CF 的三倍",
     "这时垂足不存在"],correct:1},
   simD1judge:{pos:3,opts:["D 是中点","BE、CF 是垂线段","直线过 D","AB = AC"],correct:3},
   simD7judge:{pos:0,opts:["「D 是 BC 的中点」是关键条件，偏离它结论可失效",
@@ -315,7 +315,7 @@ function hintGate(attemptsSinceHint,level,maxLevel){
 
 /*CORE-END*/
 
-const BUILD="geom1-20261229-r3";
+const BUILD="geom1-20261230-r4";
 const SANDBOX=/[?&]archive=sandbox(&|$)/.test(location.search);
 const KEY=SANDBOX?"geom1-v1-sandbox":"geom1-v1";
 const LOGKEY=SANDBOX?"geom1-test-log-v1-sandbox":"geom1-test-log-v1";
@@ -345,7 +345,7 @@ function fresh(){ return {cur:"s1",test:false,notesOpen:false,done:{},historyDon
   s5:{ans:{},ang:30,frames:[],maxv:"",axis:"theta",seenPhi:false},
   exitA:{ans:{},val:""}, exitB:{ans:{},val:""},
   rt:{view:"d1",ans:{},d1val:"",d1Done:false,dx:1,ang:50,frames:[]},
-  sim:{ans:{},aVal:"",bVal:"",d1Val:"",d7Val:"",done:{}}}; }
+  sim:{ans:{},sel:{},aVal:"",bVal:"",d1Val:"",d7Val:"",bDx:0,bAng:50,bLines:[],bFrames:[],done:{}}}; }
 let S=fresh();
 try{ const raw=localStorage.getItem(KEY);
   if(raw){ const p=JSON.parse(raw); if(p&&p.s1){ const f=fresh(); S=Object.assign(f,p);
@@ -380,6 +380,23 @@ function s4EvidenceOk(){ const f=S.s4.frames;
   return !!(f.length>=2&&f.every(x=>x.dx===f[0].dx)&&
     (s4Discriminating(f)||s4ProofOk())); }
 function s3Frame(kind){ return S.s3.frames.find(f=>f.kind===kind); }
+/* 反推挑战证据帧：D 明显偏离中点、直线与 BC 重合、BE=CF=0（旧帧无 dx 不算） */
+function revFrameOk(){ return (S.s3.frames||[]).some(f=>f.kind==="flat"&&
+  Math.abs(f.dx||0)>=0.5&&Math.abs(f.be)<1e-9&&Math.abs(f.cf)<1e-9); }
+/* 仿真 B 重建：斜置 BC 上按 BD:DC=3:1 放 D（BC=8，偏离量 2），亲手补 BE、CF，
+   非重合帧与重合帧各一；多画真线、帧序任意都认可，重复帧不加数 */
+function simBLinesOk(){ const set=new Set((S.sim.bLines||[]).map(l=>[l.from,l.to].sort().join("")));
+  return set.has("BE")&&set.has("CF"); }
+function simBBuildOk(){ const f=S.sim.bFrames||[];
+  return !!(simBLinesOk()&&
+    f.some(x=>x.dx===2&&x.ang%180!==0&&x.cf>0&&Math.abs(x.be/x.cf-3)<1e-9)&&
+    f.some(x=>x.dx===2&&x.ang%180===0&&Math.abs(x.be)<1e-9&&Math.abs(x.cf)<1e-9)); }
+function simBMissing(){ const m=[], f=S.sim.bFrames||[];
+  if(S.sim.bDx!==2) m.push("把 D 放到使 BD : DC = 3 : 1 的位置");
+  if(!simBLinesOk()) m.push("亲手补两条垂线段（选端点连线）");
+  if(!f.some(x=>x.dx===2&&x.ang%180!==0)) m.push("直线不与 BC 重合时保存一帧");
+  if(!f.some(x=>x.dx===2&&x.ang%180===0)) m.push("把直线转至与 BC 重合再保存一帧");
+  return m; }
 function doneOk(id){
   if(id==="s1") return !!(S.s1.guess&&framesAngleDiff(S.s1.frames)&&ansOk("s1","s1judge"));
   if(id==="s2"){ const P=fragsFor("s2");
@@ -403,6 +420,9 @@ function doneOk(id){
   return false; }
 STAGES.forEach(st=>{ if(S.done[st.id]&&!doneOk(st.id)){
   S.historyDone[st.id]=true; delete S.done[st.id]; } });
+/* r4 新证据迁移：旧档缺证据转待核验，不清整节、到期日不重置 */
+if(S.s3.revDone&&!revFrameOk()) S.s3.revDone=false;
+if(S.sim.done&&S.sim.done.simB&&!simBBuildOk()) delete S.sim.done.simB;
 (function(){ const firstReq=STAGES.find(st=>!st.optional&&!S.done[st.id]);
   const curIdx=STAGES.findIndex(st=>st.id===S.cur);
   if(firstReq&&curIdx>STAGES.indexOf(firstReq)&&!S.done[S.cur]) S.cur=firstReq.id; })();
@@ -550,6 +570,38 @@ function s5PlotHtml(){
   return '<div class="readout">'+g+"<br>"+note+"</div>"; }
 function simDoneText(k,label){ return (S.sim.done&&S.sim.done[k])?
   ' <span id="simDone-'+k+'" style="color:var(--good);font-weight:700">✓ '+label+"已通过（改答即撤销）</span>":""; }
+function simBSvg(){
+  const P=geom1Pts(0,S.sim.bDx,S.sim.bAng), rot=25*Math.PI/180;
+  const T=p=>[p[0]*Math.cos(rot)-p[1]*Math.sin(rot),p[0]*Math.sin(rot)+p[1]*Math.cos(rot)];
+  const all={B:T(P.B),C:T(P.C),D:T(P.D),E:T(P.E),F:T(P.F)};
+  let s='<svg viewBox="-9 -6 18 12" preserveAspectRatio="xMidYMid meet" role="img" aria-label="仿真 B 斜置图形" style="width:100%;height:auto">';
+  s+=line(all.B,all.C,"stroke:var(--orig);stroke-width:0.09");
+  const e1=T(V.add(P.D,V.mul(P.u,-7))), e2=T(V.add(P.D,V.mul(P.u,7)));
+  s+=line(e1,e2,"stroke:var(--curve);stroke-width:0.07",true,0.85);
+  (S.sim.bLines||[]).forEach(l=>{ if(all[l.from]&&all[l.to])
+    s+=line(all[l.from],all[l.to],"stroke:var(--target);stroke-width:0.09"); });
+  const drawn=new Set(); (S.sim.bLines||[]).forEach(l=>{ drawn.add(l.from); drawn.add(l.to); });
+  [["B","var(--orig)"],["C","var(--orig)"],["D","var(--curve)"]].forEach(x=>{
+    s+=pt(all[x[0]],"",x[1],false); });
+  ["E","F"].forEach(x=>{ if(drawn.has(x)) s+=pt(all[x],"","var(--target)",false); });
+  const groups=[];
+  [["B",all.B],["C",all.C],["D",all.D]].concat(
+    ["E","F"].filter(x=>drawn.has(x)).map(x=>[x,all[x]])).forEach(x=>{
+    const g=groups.find(g=>V.dist(g.pt,x[1])<0.3);
+    if(g) g.names.push(x[0]); else groups.push({pt:x[1],names:[x[0]]}); });
+  const cand=[[0.26,-0.22],[-0.62,-0.22],[0.26,0.48],[-0.62,0.48],[0.26,-0.78],[-0.62,-0.78]];
+  const placed=[];
+  groups.forEach(g=>{ let chosen=cand[0];
+    for(const c of cand){ const bx=g.pt[0]+c[0], by=-g.pt[1]+c[1];
+      if(!placed.some(q=>Math.abs(q[0]-bx)<0.55&&Math.abs(q[1]-by)<0.55)){ chosen=c; break; } }
+    placed.push([g.pt[0]+chosen[0],-g.pt[1]+chosen[1]]);
+    s+='<text x="'+(g.pt[0]+chosen[0])+'" y="'+(-g.pt[1]+chosen[1])+
+      '" font-size="0.5" font-weight="700" style="fill:var(--ink)">'+g.names.join("=")+"</text>"; });
+  return s+"</svg>"; }
+function simBReadout(){ const P=geom1Pts(0,S.sim.bDx,S.sim.bAng);
+  return '<div class="readout">当前 BD = '+P.BD.toFixed(1)+"，DC = "+P.CD.toFixed(1)+
+    "，方向角 "+S.sim.bAng+"°"+(S.sim.bAng%180===0?"（直线与 BC 重合）":"")+
+    "。垂线段长 BE = "+P.BE.toFixed(2)+"，CF = "+P.CF.toFixed(2)+"（约数，精确值自己算）。</div>"; }
 function panelHtml(id){
   let h=exitLocked()?('<div class="task"><p><b>导航已锁定：</b>'+(id==="rt"?"延迟复测":"出口")+
     '进行中不能切换实验，手记、导出与重置也锁定。完成本页，或点下面「放弃本次，返回学习」即可离开。</p></div>'+
@@ -567,15 +619,33 @@ function panelHtml(id){
       h+='<div class="inrow"><button class="btn primary" data-act="submit-simA">提交仿真 A</button>'+
         simDoneText("simA","仿真 A")+"</div>"; }
     if(id==="exitB"){
-      h+='<div class="task"><p>家长仿真 B：BD : DC = 3 : 1，直线不与 BC 重合，BE = 9。求 CF；再判断直线与 BC 重合时那一帧的意义。</p></div>';
+      h+='<div class="task"><p>家长仿真 B（须独立重建）：斜置的 BC 长为 8。先把 D 放到使 BD : DC = 3 : 1 的位置，'+
+        '自己选端点补两条垂线段，再转动过 D 的直线：不与 BC 重合时保存一帧，转至与 BC 重合再保存一帧。'+
+        '非重合那一帧量得 BE = 9，求 CF，并解释重合帧为什么不能相除。只填数值只算「数值已核」，不算通过。</p></div>';
+      h+='<div id="simBSvgWrap">'+simBSvg()+"</div>";
+      h+=slider("sim.bDx",-3,3,1,S.sim.bDx,"D 的位置（偏离 BC 中点的量，向 C 为正）");
+      h+=slider("sim.bAng",0,175,5,S.sim.bAng,"过 D 的直线与 BC 的方向角（度，0 表示与 BC 重合）");
+      h+='<div id="simBReadoutWrap">'+simBReadout()+"</div>";
+      h+="<h3>连线起点（自己选）</h3>"+chips("sim","from",["B","C","D","E","F"],(S.sim.sel||{}).from);
+      h+="<h3>连线终点（自己选）</h3>"+chips("sim","to",["B","C","D","E","F"],(S.sim.sel||{}).to);
+      h+='<div class="inrow"><button class="btn" data-act="sim-b-line">连下这条线</button>'+
+         '<button class="btn" data-act="sim-b-clear">清除连线</button>'+
+         "<span>已连 "+((S.sim.bLines||[]).map(l=>l.from+l.to).join("、")||"尚未连线")+"</span></div>";
+      h+='<div class="inrow"><button class="btn" data-act="sim-b-frame">保存当前一帧</button>'+
+         "<span>已存 "+(S.sim.bFrames||[]).length+" 帧</span></div>";
+      if((S.sim.bFrames||[]).length) h+='<div class="readout">已存帧：'+
+        S.sim.bFrames.map(f=>f.ang+"°（BE="+f.be.toFixed(2)+"，CF="+f.cf.toFixed(2)+"）").join("、")+"</div>";
+      const bm=simBMissing();
+      h+='<div class="readout">'+(bm.length?("重建还差："+bm.join("；")+"。"):"重建证据已齐。")+"</div>";
       h+=numInput("simBval",S.sim.bVal,"CF =");
       h+=qHtml("sim","simBjudge","直线与 BC 重合时，BE = CF = 0 说明什么？");
       h+='<div class="inrow"><button class="btn primary" data-act="submit-simB">提交仿真 B</button>'+
         simDoneText("simB","仿真 B")+"</div>"; }
     if(id==="rt"){
-      h+='<div class="task"><p>家长仿真 D+1：BD : DC = 5 : 3，直线不与 BC 重合，CF = 6。求 BE，并指出哪条题设条件删去后原结论仍成立。</p></div>';
-      h+=numInput("simD1val",S.sim.d1Val,"BE =");
-      h+=qHtml("sim","simD1judge","哪条条件删去后 BE = CF 仍成立？");
+      h+='<div class="task"><p>家长仿真 D+1，分两张前提不同的图。第一张图：BD : DC = 5 : 3，直线不与 BC 重合，CF = 6。求 BE（这张图里 BE ≠ CF）。</p></div>';
+      h+=numInput("simD1val",S.sim.d1Val,"第一张图 BE =");
+      h+='<div class="task"><p>第二张图（另一前提）：把 D 恢复为 BC 的中点，其余题设不变。哪条条件删去后 BE = CF 仍成立？</p></div>';
+      h+=qHtml("sim","simD1judge","第二张图（D 已恢复为中点）：哪条条件删去后 BE = CF 仍成立？");
       h+='<div class="inrow"><button class="btn primary" data-act="submit-simD1">提交仿真 D+1</button>'+
         simDoneText("simD1","仿真 D+1")+"</div>";
       h+='<div class="task"><p>家长仿真 D+7：D 偏离中点，BD = 6、CD = 2，直线垂直于 BC。求 BE − CF，并下结论。</p></div>';
@@ -595,8 +665,9 @@ function panelHtml(id){
        "<span>"+frameCountText(S.s1.frames)+"</span></div>";
     if(S.s1.frames.length) h+='<div class="readout">已存帧：'+
       S.s1.frames.map(f=>f.ang+"°（BE="+f.be.toFixed(2)+"，CF="+f.cf.toFixed(2)+"）").join("、")+"</div>";
-    if(S.s1.guess){ h+=qHtml("s1","s1judge","探索后判断：BE 与 CF 的关系是？");
-      h+='<div class="inrow"><button class="btn primary" data-act="submit-s1">提交判断</button></div>'; } }
+    if(S.s1.guess&&framesAngleDiff(S.s1.frames)){ h+=qHtml("s1","s1judge","探索后判断：BE 与 CF 的关系是？");
+      h+='<div class="inrow"><button class="btn primary" data-act="submit-s1">提交判断</button></div>'; }
+    else if(S.s1.guess) h+='<div class="readout">保存方向明显不同的两帧后，再开放判断选项。</div>'; }
   if(id==="s2"){
     h+='<div class="task"><p>把理由写完整。工具由你选、下一笔由你决定：标一组对应点、连线围图形，或比较两段距离。先画下证据，再拼理由链。</p></div>';
     h+='<div class="inrow">'+
@@ -650,15 +721,20 @@ function panelHtml(id){
       if(S.s3.frames.length) h+='<div class="readout">已存帧：'+
         S.s3.frames.map(f=>({iso:"删 AB=AC",doff:"D 偏离",flat:"直线与 BC 重合"}[f.kind])+
           "（BE="+f.be.toFixed(2)+"，CF="+f.cf.toFixed(2)+"）").join("、")+"</div>";
-      h+=qHtml("s3","s3judge","探索后判断：哪条能删、哪条不能？");
-      h+=qHtml("s3","s3special","直线与 BC 重合的那一帧说明什么？");
-      h+='<div class="inrow"><button class="btn primary" data-act="submit-s3">提交判断</button></div>';
+      if(s3Frame("iso")&&s3Frame("doff")&&s3Frame("flat")){
+        h+=qHtml("s3","s3judge","探索后判断：哪条能删、哪条不能？");
+        h+=qHtml("s3","s3special","直线与 BC 重合的那一帧说明什么？");
+        h+='<div class="inrow"><button class="btn primary" data-act="submit-s3">提交判断</button></div>';
+      }else h+='<div class="readout">三类情形各保存一帧后，再开放判断选项。</div>';
       h+='<div class="task"><p><b>独立挑战（不阻塞出口）：反推中点。</b>'+
-        '反过来，若量得 BE = CF，能否反推 D 是 BC 的中点？分两种情况判断——两段非零时、两段同为零时，结论一样吗？</p></div>';
-      h+=qHtml("s3","s3revPos","直线不与 BC 重合，且 BE = CF &gt; 0 时：");
-      h+=qHtml("s3","s3revZero","BE = CF = 0 时：");
-      h+='<div class="inrow"><button class="btn" data-act="submit-s3rev">提交独立挑战</button>'+
-        (S.s3.revDone?' <span id="revDoneMark" style="color:var(--good);font-weight:700">✓ 独立挑战已通过（改答即撤销）</span>':"")+"</div>"; } }
+        '反过来，若量得 BE = CF，能否反推 D 是 BC 的中点？先自己保存一张检验图：D 明显偏离中点、直线与 BC 重合（此时 BE = CF = 0），保存后才开放两种情况的判断选项。</p></div>';
+      if(revFrameOk()){
+        h+='<div class="readout">检验图已保存：D 偏离中点且 BE = CF = 0。</div>';
+        h+=qHtml("s3","s3revPos","直线不与 BC 重合，且 BE = CF &gt; 0 时：");
+        h+=qHtml("s3","s3revZero","BE = CF = 0 时：");
+        h+='<div class="inrow"><button class="btn" data-act="submit-s3rev">提交独立挑战</button>'+
+          (S.s3.revDone?' <span id="revDoneMark" style="color:var(--good);font-weight:700">✓ 独立挑战已通过（改答即撤销）</span>':"")+"</div>";
+      }else h+='<div class="readout">还差检验图：在「让 D 偏离中点」情形把方向角转到 0° 保存一帧，判断选项随后开放。</div>'; } }
   if(id==="s4"){
     h+='<div class="task"><p>D 偏离中点后 BE = CF 失效了。失效之后，还有什么规律保留下来？固定 D 的位置，转动直线保存两帧，自己找保留的量。</p></div>';
     h+=slider("s4.dx",-2,2,0.5,S.s4.dx,"D 的偏离量（存帧后别再改）");
@@ -730,9 +806,10 @@ function panelHtml(id){
        '" data-act="rt-view" data-val="d7">D+7 图</button></div>';
     if(S.rt.d1Done) h+='<div class="readout">D+1 已完成 ✓</div>';
     else if(g1.open){
-      h+="<h3>D+1：BD : DC = 3 : 2，直线不与 BC 重合，CF = 4。求 BE，并指出哪条题设条件删去后原结论仍成立。</h3>";
-      h+=numInput("rtd1val",S.rt.d1val,"BE =");
-      h+=qHtml("rt","rtd1judge","哪条条件删去后 BE = CF 仍成立？");
+      h+="<h3>D+1，分两张前提不同的图。第一张图：BD : DC = 3 : 2，直线不与 BC 重合，CF = 4。求 BE（这张图里 BE ≠ CF）。</h3>";
+      h+=numInput("rtd1val",S.rt.d1val,"第一张图 BE =");
+      h+="<h3>第二张图（另一前提）：把 D 恢复为 BC 的中点，其余题设不变。哪条条件删去后 BE = CF 仍成立？</h3>";
+      h+=qHtml("rt","rtd1judge","第二张图（D 已恢复为中点）：哪条条件删去后 BE = CF 仍成立？");
     }else h+='<div class="readout">D+1 未到期（'+g1.reason+"），到期后再做。</div>";
     if(g7.open){
       h+="<h3>D+7：自己造一张让 BE = CF 失效的图。移动 D、转动直线，保存一帧两段明显不等的图，再下结论。</h3>";
@@ -784,6 +861,7 @@ function applyDrag(t,p){
   setPath(t.path,v); onSliderHook(t.path,v);
   return true; }
 function onSliderHook(path,val){
+  if((path==="sim.bDx"||path==="sim.bAng")&&S.sim.done) delete S.sim.done.simB;
   if(path==="s2.ang"){ S.s2.degenSeen=S.s2.degenSeen||{zero:false,perp:false};
     if(val%180===0) S.s2.degenSeen.zero=true;
     if(val%180===90) S.s2.degenSeen.perp=true; } }
@@ -902,7 +980,7 @@ function handleAct(act,b,stage){
         "这一帧还造不出失败图：让 D 明显偏离中点（至少 0.5），直线别与 BC 重合、也别太贴近，再保存。");
       render(true); return true; }
     invalidate("s3");
-    S.s3.frames.push({kind:kind,ang:S.s3.ang,be:P.BE,cf:P.CF});
+    S.s3.frames.push({kind:kind,ang:S.s3.ang,ax:ax,dx:dx,be:P.BE,cf:P.CF});
     recordAttempt("s3","frame"+kind+S.s3.ang);
     setFb("good",kind==="flat"?"已保存直线与 BC 重合一帧：BE = CF = 0。":
       kind==="iso"?"已保存删去 AB = AC 一帧。比较 BE 与 CF。":
@@ -916,6 +994,9 @@ function handleAct(act,b,stage){
       setFb("good","成立：删去 AB = AC 结论仍成立；D 偏离中点且直线不与 BC 重合时可失效；直线与 BC 重合时两者同为 0，不是反例。");
       save(); render(true); }); return true; }
   if(act==="submit-s3rev"){
+    if(!revFrameOk()){
+      setFb("bad","还差检验图：先保存一张 D 明显偏离中点、直线与 BC 重合且 BE = CF = 0 的图，再判断。");
+      render(true); return true; }
     if(S.s3.ans.s3revPos==null||S.s3.ans.s3revZero==null){
       setFb("bad","还差：非零与零距离两种情况都选完，再提交独立挑战。");
       render(true); return true; }
@@ -1050,14 +1131,39 @@ function handleAct(act,b,stage){
     setFb("good","成立，分开说：BE = 4sinθ 随方向角 θ 先增大后减小，θ = 90° 时最大，最大值 BD = 4；"+
       "BE = 4sinφ 随通常夹角 φ 增大而增大，φ = 90° 时最大。θ 与 180°−θ 给出同一个 φ、同一个 BE。");
     save(); render(true); return true; }
+  if(act==="sim-b-line"||act==="sim-b-clear"||act==="sim-b-frame"){
+    if(!S.test){ setFb("info","家长仿真只在测试模式出现。"); render(true); return true; }
+    if(S.sim.done) delete S.sim.done.simB;
+    S.sim.bLines=S.sim.bLines||[]; S.sim.bFrames=S.sim.bFrames||[];
+    if(act==="sim-b-clear"){ S.sim.bLines=[]; S.sim.sel={};
+      setFb("info","连线已清除，端点选择一并清除，可重新连。"); }
+    else if(act==="sim-b-line"){ const f=(S.sim.sel||{}).from, t=(S.sim.sel||{}).to;
+      if(!f||!t||f===t){ setFb("bad","还差：先选两个不同的端点，再连线。"); render(true); return true; }
+      if(!S.sim.bLines.some(l=>[l.from,l.to].sort().join("")===[f,t].sort().join("")))
+        S.sim.bLines.push({from:f,to:t});
+      recordAttempt("sim","bline"+f+t);
+      setFb("info","已连下 "+f+t+"。"+(simBLinesOk()?"两条垂线段已补齐。":"还差另一条垂线段。")); }
+    else { if(!simBLinesOk()){
+        setFb("bad","还差：先亲手补两条垂线段，再保存帧。"); render(true); return true; }
+      if(S.sim.bDx!==2){ const P0=geom1Pts(0,S.sim.bDx,S.sim.bAng);
+        setFb("bad","D 的位置还不对：当前 BD : DC = "+P0.BD.toFixed(0)+" : "+P0.CD.toFixed(0)+
+          "，题面要求 3 : 1。先把 D 放对，再保存帧。"); render(true); return true; }
+      const P=geom1Pts(0,S.sim.bDx,S.sim.bAng);
+      const dup=S.sim.bFrames.some(x=>x.dx===S.sim.bDx&&x.ang===S.sim.bAng);
+      if(!dup) S.sim.bFrames.push({dx:S.sim.bDx,ang:S.sim.bAng,be:P.BE,cf:P.CF});
+      recordAttempt("sim","bframe"+S.sim.bAng);
+      setFb(dup?"info":"good",dup?"这一帧已存过，重复帧不增加证据。":
+        S.sim.bAng%180===0?"已保存重合帧：BE = CF = 0。想想此时为什么不能用 BE / CF 相除。":
+        "已保存非重合帧。再把直线转至与 BC 重合保存一帧。"); }
+    save(); render(true); return true; }
   if(act.indexOf("submit-sim")===0){
     if(!S.test){ setFb("info","家长仿真只在测试模式出现。"); render(true); return true; }
     const SIM={ "submit-simA":{k:"simA",val:S.sim.aVal,target:3,label:"BE",q:"simAjudge",
         ok:"仿真 A 通过：BE = 6·sin30° = 3，AB ≠ AC 时 BE = CF 仍成立。"},
       "submit-simB":{k:"simB",val:S.sim.bVal,target:3,label:"CF",q:"simBjudge",
-        ok:"仿真 B 通过：CF = 3；重合时同为 0，不能否定比值规律。"},
+        ok:"仿真 B 通过：重建完成，CF = 3；重合时同为 0，此时不能相除，也不能否定非重合时的比值规律。"},
       "submit-simD1":{k:"simD1",val:S.sim.d1Val,target:10,label:"BE",q:"simD1judge",
-        ok:"仿真 D+1 通过：BE = 10；可删的是 AB = AC。"},
+        ok:"仿真 D+1 通过：第一张图 BE = 10（与 CF = 6 不等）；第二张图 D 恢复为中点后，可删的是 AB = AC。"},
       "submit-simD7":{k:"simD7",val:S.sim.d7Val,target:4,label:"BE − CF",q:"simD7judge",
         ok:"仿真 D+7 通过：BE − CF = 4；中点是关键条件。"} }[act];
     if(!SIM) return false;
@@ -1069,6 +1175,9 @@ function handleAct(act,b,stage){
       setFb("bad",nc.msg); render(true); return true; }
     if(!qCorrect("sim",SIM.q)){ if(S.sim.done) delete S.sim.done[SIM.k];
       setFb("bad","数值对了，判断尚未成立，再改选。"); render(true); return true; }
+    if(SIM.k==="simB"&&!simBBuildOk()){ if(S.sim.done) delete S.sim.done.simB;
+      setFb("bad","数值已核、判断已核，但独立重建还没完成，不算通过。还差："+simBMissing().join("；")+"。");
+      render(true); return true; }
     S.sim.done=S.sim.done||{}; S.sim.done[SIM.k]=true;
     setFb("good",SIM.ok+"（非正式题，不计正式成绩。）");
     save(); render(true); return true; }
@@ -1284,6 +1393,8 @@ function renderGraphOnly(){
   $("#main").innerHTML=svgHtml(S.cur);
   $("#caption").textContent=captionFor(S.cur);
   const r=$("#readout"); if(r) r.outerHTML=readoutHtml(S.cur);
+  const sw=$("#simBSvgWrap"); if(sw) sw.innerHTML=simBSvg();
+  const sr=$("#simBReadoutWrap"); if(sr) sr.innerHTML=simBReadout();
   bindDrag(); }
 function navHtml(){
   return STAGES.map(st=>{

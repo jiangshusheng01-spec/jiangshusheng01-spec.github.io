@@ -88,7 +88,7 @@
 <body>
 <div class="topbar">
   <span class="crumb" id="crumb" title="几何探究">几何探究 · <b>一个垂足，为什么能决定另一条线的方向？</b></span>
-  <span class="sub" id="buildTag">构建 geo02-20261230-r5</span><span class="spacer"></span>
+  <span class="sub" id="buildTag">构建 geo02-20261230-r6</span><span class="spacer"></span>
   <button class="btn small hidden" data-act="toggle-test" id="testBtn">测试模式</button>
   <button class="btn small" data-act="toggle-notes" id="notesBtn">实验手记</button>
   <button class="btn small" data-act="export" id="exportBtn">导出记录</button>
@@ -201,9 +201,6 @@ const QUESTIONS={
   mhTwoSol:{seed:148,opts:["只有一个 AB = AC + 2k","有无穷多个 AB","有两个 AB = AC + 2k 或 AC − 2k","只有一个 AB = AC − 2k"],correct:2},
   tiltInvariant:{seed:143,opts:["MH ∥ AB 与 MH = |AB − AC| / 2 都保留","什么关系都不保留",
     "MH = BE / 2 且 MH ∥ BE 保留，但 MH ∥ AB 一般不再成立","MH ∥ AB 保留，只是长度公式改变"],correct:2},
-  boundaryReason:{seed:149,opts:["x = 0 时 B 与 A 重合，AB 不是正长度，不能构成三角形的一边",
-    "x = 0 时 MH 也为 0，所以这个候选要删去","x = 0 的候选在滑杆范围外，所以数学上不存在这个候选",
-    "两个候选只能保留较大的一个"],correct:0},
   tiltBeReason:{seed:151,opts:["H、M 分别是 CE、BC 的中点，由中位线得 MH = BE / 2 且 MH ∥ BE",
     "AD 仍平分 ∠BAC，所以 MH = BE / 2","BE = BC，所以 MH = BE / 2","MH ∥ AB，所以 MH = BE / 2"],correct:0},
   tiltAbReason:{seed:157,opts:["E 已离开直线 AB，BE 不再沿 AB 方向；MH ∥ BE，故 MH 一般不再沿 AB",
@@ -312,10 +309,22 @@ function mhSliderSolutions(c,k,lo,hi){ /* 屏幕滑杆可达解：数学解再�
   const m=mhSolutions(c,k), reach=m.valid.filter(x=>x>=lo-1e-12&&x<=hi+1e-12);
   return {math:m,reachable:reach,count:reach.length,lo:lo,hi:hi};
 }
-function boundaryJudge(c,k,deleted,reason){ /* k=c/2 时一候选恰落 x=0，须亲手删去并说明非正 */
-  const at=Math.abs(k-c/2)<=1e-9;
-  return {atBoundary:at,candidates:[c-2*k,c+2*k],
-    ok:at&&!!deleted&&reason==="nonpositive"};
+function candidateLabel(c,k,x){ /* 提交后才标注：重合/零/负数/可达/数学可行但屏幕不可达 */
+  if(Math.abs(k)<=1e-12) return "coincide";
+  if(x<=-1e-12) return "negative";
+  if(x<=1e-12) return "zero";
+  return (x>=3&&x<=11)?"reachable":"unreachable";
+}
+function boundaryJudge(c,k,del){ /* 学生先决定每个候选保留/删去，提交后才分开标注；
+  k=0 两候选重合只算一解（都留）；临界/超临界删非正、留正候选（哪怕屏幕不可达） */
+  const cand=[c-2*k,c+2*k];
+  const kind=Math.abs(k)<=1e-12?"zero":(Math.abs(k-c/2)<=1e-9?"crit":
+    (k>c/2?"over":"mid"));
+  const expectedDel=kind==="zero"?[false,false]:cand.map(x=>x<=1e-12);
+  const d=Array.isArray(del)?del:[false,false];
+  return {kind:kind,candidates:cand,labels:cand.map(x=>candidateLabel(c,k,x)),
+    expectedDel:expectedDel,
+    ok:!!d[0]===expectedDel[0]&&!!d[1]===expectedDel[1]};
 }
 function mirrorPairInfo(frames){ /* 镜像对照：区分近似同高与精确相等 */
   const fs=frames||[]; let best=null;
@@ -335,16 +344,21 @@ function tiltEvidence(frames,extra){ /* 去条件：两侧帧与所选线段是�
   const beSide=sign=>ts.some(f=>sign*f.tilt>=4&&f.cmp==="BE"&&
     Math.abs(f.MH-f.BE/2)<=0.03&&f.angBE!=null&&f.angBE<=2);
   const beObserve=beSide(1)&&beSide(-1);
-  const be=beObserve||!!ex.beReason;
+  /* 理由三态：null 未填（靠观测可过）、true 正确、false 已填但错误——
+     错误解释不被正确观测掩盖，只撤该解释与综合通过，观测保留 */
+  const beReasonWrong=ex.beReason===false, abReasonWrong=ex.abReason===false;
+  const be=(beObserve||ex.beReason===true)&&!beReasonWrong;
   const abAngle=ts.some(f=>Math.abs(f.tilt)>=4&&f.cmp==="AB"&&
     ((f.cmpAng!=null&&f.cmpAng>3)||(f.angAB!=null&&f.angAB>3)));
   const abEoff=(ex.eoff||[]).some(o=>Math.abs(o.tilt)>=4&&o.dist>0.08);
-  const ab=abAngle||abEoff||!!ex.abReason;
+  const ab=(abAngle||abEoff||ex.abReason===true)&&!abReasonWrong;
   const picks=ex.verifyPicks||[];
   const verify=picks.includes("beKeep")&&picks.includes("abFail");
   const insufficient=sides&&!(be&&ab);
   return {sidePos:sidePos,sideNeg:sideNeg,sides:sides,beObserve:beObserve,be:be,
     abAngle:abAngle,abEoff:abEoff,ab:ab,verify:verify,insufficient:insufficient,
+    beReasonWrong:beReasonWrong,abReasonWrong:abReasonWrong,
+    reasonWrong:beReasonWrong||abReasonWrong,
     ok:sides&&be&&ab&&verify};
 }
 function s4Evidence(frames,tiltFrames,extra){ /* 交换/退化/同 MH 两侧帧/去平分证据 */
@@ -369,7 +383,7 @@ function hintGate(attemptsSinceHint,level,maxLevel){
   return {ok:true,level:level+1}; }
 /*CORE-END*/
 
-const BUILD="geo02-20261230-r5";
+const BUILD="geo02-20261230-r6";
 const SANDBOX=/[?&]archive=sandbox(&|$)/.test(location.search);
 const KEY=SANDBOX?"geo02-v1-sandbox":"geo02-v1";
 const LOGKEY=SANDBOX?"geo02-test-log-v1-sandbox":"geo02-test-log-v1";
@@ -392,7 +406,7 @@ function fresh(){ return {cur:"s1",test:false,notesOpen:false,done:{},stale:{},l
     firstHint:0,lastDesc:"",lastRoute:"",lastHint:0,constructLog:[]},
   s3:{ans:{},proof:[],idH:[],idM:[],identified:false,be:"",snapshot:null,degenObserved:false},
   s4:{frames:[],ans:{},tilt:0,tiltFrames:[],tiltGuess:null,tiltGuessPick:null,cmp:"",
-    verifyPicks:[],eoffObs:[],boundary:{k:null,deleted:false,reason:null,done:false}},
+    verifyPicks:[],eoffObs:[],boundary:{k:null,del:[false,false],cases:{zero:false,crit:false,over:false},done:false,last:null}},
   s5:{P:[0.5,2.2],frames:[],ans:{},snapOn:false},
   exitA:{method:"",sel:{},E:null,spec:null,links:[],hist:[],mh:"",ans:{}},
   exitB:{method:"",sel:{},E:null,spec:null,links:[],hist:[],ans:{},proof:[],
@@ -405,7 +419,8 @@ function fresh(){ return {cur:"s1",test:false,notesOpen:false,done:{},stale:{},l
     identified:false,predict:null,predictLocked:false,done:false},
   simRt:{ans:{},bd:"",dc:"",ratioA:"",ratioB:"",ratioC:"",ratioD:"",perpShown:false,
     d1Frame:null,perpAB:false,perpAC:false,height:false,triSel:[],done:false,
-    d1Done:false,pPos:""}}; }
+    d1Done:false,P:[-2.2,2.6],snapOn:false}}; }
+const SIM_RT_P0=[-2.2,2.6]; /* 仿真 D+1 自由点默认位置（角内），不动不算作品 */
 let S=fresh(), snapshot=null, feedback=null, parentRevealed=/[?&]parent=1(&|$)/.test(location.search);
 try{ const raw=localStorage.getItem(KEY);
   if(raw){ const p=JSON.parse(raw); if(p&&p.s1){ const f=fresh(); S=Object.assign(f,p);
@@ -438,6 +453,19 @@ function migrateStale(){
   if(S.done.exitB&&(!S.exitB.predictLocked||!S.exitB.identified||!proofOk("exitB"))) stale("exitB");
   if(S.done.rt&&!(S.rt.d1Done&&S.rt.d1Frame&&S.rt.perpAB&&S.rt.perpAC&&S.rt.height)) stale("rt");
 }
+function normBoundary(){ /* 旧档边界只有删 x=0 一项证据，缺三情形新证据转待核验 */
+  let bd=S.s4.boundary;
+  if(!bd||typeof bd!=="object"||!bd.cases){
+    S.s4.boundary={k:(bd&&bd.k!=null)?bd.k:null,del:[!!(bd&&bd.deleted),false],
+      cases:{zero:false,crit:false,over:false},done:false,last:null};
+  }else{
+    bd.del=Array.isArray(bd.del)?[!!bd.del[0],!!bd.del[1]]:[false,false];
+    bd.cases={zero:!!bd.cases.zero,crit:!!bd.cases.crit,over:!!bd.cases.over};
+    bd.done=bd.cases.zero&&bd.cases.crit&&bd.cases.over;
+    if(!("last" in bd)) bd.last=null;
+  }
+}
+normBoundary();
 migrateStale();
 function save(){ if(!S.test){ try{localStorage.setItem(KEY,JSON.stringify(S));}catch(e){} } }
 function testLog(act){ try{
@@ -460,10 +488,16 @@ function simBABC(){ const A=[-3,4.5]; /* 仿真异数 AB=9、AC=5，垂足换到
   const B=V.add(A,V.mul(BDIR,9));
   const C=V.add(A,V.mul(V.unit([4.5,-4.2]),5));
   return {A:A,B:B,C:C}; }
+function simRtABC(){ const A=[-3,4.8]; /* 仿真 D+1 自由点仪器（异数三角形，正式题面遮蔽） */
+  const B=V.add(A,V.mul([Math.cos(-0.61),Math.sin(-0.61)],4));
+  const C=V.add(A,V.mul([Math.cos(-1.31),Math.sin(-1.31)],6));
+  return {A:A,B:B,C:C}; }
 function stageABC(id){ return id==="exitA"?exitAABC():id==="simA"?simAABC():
   id==="simB"?simBABC():mainABC(); }
+function reasonState(qid){ const a=S.s4.ans[qid];
+  return a==null?null:qCorrect("s4",qid); }
 function tiltExtra(){ return {verifyPicks:S.s4.verifyPicks||[],eoff:S.s4.eoffObs||[],
-  beReason:qCorrect("s4","tiltBeReason"),abReason:qCorrect("s4","tiltAbReason")}; }
+  beReason:reasonState("tiltBeReason"),abReason:reasonState("tiltAbReason")}; }
 function s3Tier(g){ return Math.abs(g.AB-g.AC)<=0.001?"eq":(g.AB>g.AC?"gt":"lt"); }
 function s3SnapshotMatch(){ const sn=S.s3.snapshot; if(!sn) return false;
   const m=mainABC(), g=compute(m.A,m.B,m.C);
@@ -533,17 +567,22 @@ function missing(id){
     if(!ev.swap)m.push("AB&lt;AC 存帧");
     if(!ev.pair)m.push("同 MH 对照帧（固定 AC，AB 分居 AC 两侧、MH 相同且不为 0；MH 取多大由你定）");
     if(!ev.degenerate)m.push("AB=AC 退化存帧");
-    if(!(S.s4.boundary&&S.s4.boundary.done))
-      m.push("边界探索：拖水平线 MH = k 到一个候选落在 x = 0 处，亲手删去该候选并说明理由");
+    { const bc=(S.s4.boundary&&S.s4.boundary.cases)||{};
+      const bmiss=[["zero","k = 0"],["crit","临界（一个候选恰落在 x = 0）"],
+        ["over","超临界（k 更大）"]].filter(([k2])=>!bc[k2]).map(([,t])=>t);
+      if(bmiss.length) m.push("边界探索还差情形："+bmiss.join("、")+
+        "（每个候选保留还是删去由你决定，提交后才标注）"); }
     if(S.s4.tiltGuess==null)m.push("去平分实验先锁定首猜");
     else{
       if(!te.verify)m.push("先选定去条件要验证的两个关系");
       if(!te.sides)m.push("去平分两侧帧（过 A 直线转到平分线两侧各存一帧）");
-      else if(te.insufficient)
-        m.push("去平分两侧帧已齐，但所选对照线段不足以验证判断：BE 保留与 AB 失效要分别有观察或推理支撑");
       else{
-        if(!te.be)m.push("BE 保留的支撑（两侧 BE 对照帧，或中位线推理）");
-        if(!te.ab)m.push("AB 失效的支撑（量 MH 与 AB 的夹角、指出 E 离开 AB，或推理）");
+        if(te.beReasonWrong)m.push("BE 保留的解释已填但不成立：观测帧保留，改选正确解释，或再点一次取消该解释（不填靠观测也可）");
+        else if(!te.be)m.push("BE 保留的支撑（两侧 BE 对照帧，或中位线推理）");
+        if(te.abReasonWrong)m.push("AB 失效的解释已填但不成立：观测帧保留，改选正确解释，或再点一次取消该解释（不填靠观测也可）");
+        else if(!te.ab)m.push("AB 失效的支撑（量 MH 与 AB 的夹角、指出 E 离开 AB，或推理）");
+        if(te.insufficient&&!te.reasonWrong)
+          m.push("去平分两侧帧已齐，但所选对照线段不足以验证判断：BE 保留与 AB 失效要分别有观察或推理支撑");
       }
     }
     if(!effDone("s4"))m.push("提交本阶段判断"); }
@@ -721,6 +760,19 @@ function svgHtml(id){
       '<text x="-7.3" y="1.15" font-size="0.5" style="fill:var(--muted)">异数仿真图 · 正式题面已遮蔽 · 不计正式</text></svg>';
     return t;
   }
+  if(S.test&&stg&&stg.exit&&id==="rt"){ /* 仿真 D+1：学生亲手放自由点 P（异数三角形） */
+    const sm=simRtABC(), sg=compute(sm.A,sm.B,sm.C), P=S.simRt.P||SIM_RT_P0;
+    let t='<svg id="cv" viewBox="-7.6 -8.4 15.2 9.8" preserveAspectRatio="xMidYMid meet" role="img" aria-label="异数仿真图形">';
+    t+=line(sm.A,sm.B,"stroke:var(--orig);stroke-width:0.09")+line(sm.A,sm.C,"stroke:var(--orig);stroke-width:0.09")+
+      line(sm.B,sm.C,"stroke:var(--orig);stroke-width:0.09")+line(sm.A,sg.D,"stroke:var(--accent);stroke-width:0.07");
+    if(S.simRt.perpShown){ const f1=projOnLine(P,sm.A,sm.B), f2=projOnLine(P,sm.A,sm.C);
+      t+=line(P,f1,"stroke:var(--target);stroke-width:0.07",true)+
+        line(P,f2,"stroke:var(--target);stroke-width:0.07",true)+rightMark(f1,P,sm.A)+rightMark(f2,P,sm.A); }
+    t+=pt(sm.A,"A","var(--orig)",false)+pt(sm.B,"B","var(--orig)",false)+pt(sm.C,"C","var(--orig)",false)+
+      pt(P,"P","var(--target)",true)+
+      '<text x="-7.3" y="1.15" font-size="0.5" style="fill:var(--muted)">异数仿真图 · 正式题面已遮蔽 · 不计正式</text></svg>';
+    return t;
+  }
   if(S.test&&stg&&stg.exit) return '<svg id="cv" viewBox="-7.6 -8.4 15.2 9.8" preserveAspectRatio="xMidYMid meet" role="img" aria-label="已遮蔽">'+
     '<text x="-5.6" y="-3.6" font-size="0.62" style="fill:var(--muted)">测试模式：正式出口 / 延迟题面已遮蔽（异数仿真见面板）</text></svg>';
   const {A,B,C}=stageABC(id), g=compute(A,B,C);
@@ -822,8 +874,8 @@ function readoutHtml(id){
   if(id==="rt"){
     const g1=dateGate(S.rtDue1,todayStr()), g7=dateGate(S.rtDue7,todayStr());
     if(g1.open&&!S.rt.d1Done){ const e=equidistant(A,B,C,S.rt.P);
-      return '<div class="readout">D+1 图：拖 P（或点按图面移 P）。P 到直线 AB 的距离 = '+e.d1.toFixed(2)+
-        "，到直线 AC 的距离 = "+e.d2.toFixed(2)+"。</div>"; }
+      return '<div class="readout">D+1 图：拖 P（或点按图面移 P）。P 到直线 AB 的距离 ≈ '+e.d1.toFixed(2)+
+        "，到直线 AC 的距离 ≈ "+e.d2.toFixed(2)+"。</div>"; }
     if(g7.open){ const B7=[-3.75,-0.6],C7=[3.75,-0.6],A7=[-1.6875,3.4], g7c=compute(A7,B7,C7);
       let t='<div class="readout">D+7 图：AB = 6，AC = 9，BC = 10，AD 平分 ∠BAC，D 在 BC 上。';
       if(S.rt.perpAB&&S.rt.perpAC){
@@ -835,12 +887,12 @@ function readoutHtml(id){
   const mhLab=id==="exitB"?"MH′":"MH";
   const tc=(id==="s4"&&S.s4.tilt)?tiltCompute(A,B,C,S.s4.tilt):null;
   const mhVal=id==="exitB"?g.MHb:(tc?tc.MH:g.MH);
-  let h='<div class="readout">AB = '+g.AB.toFixed(2)+"，AC = "+g.AC.toFixed(2)+
-    (id==="s3"?"":"，"+mhLab+" = "+mhVal.toFixed(2));
+  let h='<div class="readout">AB ≈ '+g.AB.toFixed(2)+"，AC ≈ "+g.AC.toFixed(2)+
+    (id==="s3"?"":"，"+mhLab+" ≈ "+mhVal.toFixed(2));
   if(tc){ h+="<br>过 A 直线已转离角平分线 "+Math.abs(S.s4.tilt)+"°（"+
       (S.s4.tilt>0?"一侧":"另一侧")+"）。";
-    if(S.s4.cmp) h+="你选的对照线段 "+S.s4.cmp+" = "+tc.seg[S.s4.cmp].toFixed(2)+
-      "，MH 与 "+S.s4.cmp+" 的夹角 = "+tc.ang[S.s4.cmp].toFixed(1)+"°。"; }
+    if(S.s4.cmp) h+="你选的对照线段 "+S.s4.cmp+" ≈ "+tc.seg[S.s4.cmp].toFixed(2)+
+      "，MH 与 "+S.s4.cmp+" 的夹角 ≈ "+tc.ang[S.s4.cmp].toFixed(1)+"°。"; }
   if(Math.abs(g.AB-g.AC)<=0.001) h+="<br>当前 AB = AC。";
   else h+="<br>"+(g.AB>g.AC?"当前 AB &gt; AC。":"当前 AB &lt; AC。");
   if(id==="s1"&&S.s1.firstGuess!=null){
@@ -848,10 +900,10 @@ function readoutHtml(id){
     const pred=[(g.AB+g.AC)/2,Math.abs(g.AB-g.AC),Math.abs(g.AB-g.AC)/2,g.BC/2]
       [shuffledOpts("predFormula")[S.s1.firstGuess].orig];
     h+="<br>首猜（已锁定）："+guessText+" → 按当前边长预测 MH = "+pred.toFixed(2)+
-      "；实测 MH = "+g.MH.toFixed(2)+"。"; }
+      "；实测 MH ≈ "+g.MH.toFixed(2)+"。"; }
   if(id==="s5"){ const e=equidistant(A,B,C,S.s5.P);
-    h+="<br>P 到直线 AB 的距离 = "+e.d1.toFixed(2)+"，到直线 AC 的距离 = "+e.d2.toFixed(2)+
-       "（垂线段长，不是到端点 A 的距离 "+e.toEndpointA.toFixed(2)+"）。"; }
+    h+="<br>P 到直线 AB 的距离 ≈ "+e.d1.toFixed(2)+"，到直线 AC 的距离 ≈ "+e.d2.toFixed(2)+
+       "（垂线段长，不是到端点 A 的距离 ≈ "+e.toEndpointA.toFixed(2)+"）。"; }
   return h+"</div>";
 }
 function mhGraphHtml(){ /* 学生存帧逐点落图，系统不拟合、不连线代画 */
@@ -869,7 +921,7 @@ function mhGraphHtml(){ /* 学生存帧逐点落图，系统不拟合、不连�
       (crit?("AC = "+f.AC.toFixed(2)+"（临界）"):f.AB.toFixed(2))+","+f.MH.toFixed(2)+"</text>"; });
   const mp=mirrorPairInfo(fs);
   const note=mp?(mp.exact?"<br>同 MH 对照：两帧 MH 精确相等（差 0.00）。"
-    :"<br>同 MH 对照：两帧 MH 近似相等（差 "+mp.mhDiff.toFixed(2)+
+    :"<br>同 MH 对照：两帧 MH 近似相等（差 ≈ "+mp.mhDiff.toFixed(2)+
      "，近似 ≠ 精确相等；可用下方精确镜像回看核对）。"):"";
   return '<div class="readout">把已存帧看成函数 MH = f(AB) 的点 (AB, MH)（固定 AC 时；只落点，不连线）：'+
     s+note+"</div>";
@@ -950,15 +1002,14 @@ function simPanelHtml(id){
     }
   }
   if(id==="rt"){
-    h+="<h3>仿真 D+1（异数）：把一个等距点作出来——先选 P 的位置，再作两条垂线并存帧，缺一不可。</h3>";
-    h+="<div class=\"inrow\">"+
-      [["insideEq","P 在角内且等距"],["outsideEq","P 在角外且等距"],["outsideNeq","P 在角外但不等距"]]
-      .map(([v,t])=>'<button class="chip'+(S.simRt.pPos===v?" sel":"")+
-        '" data-act="sim-ppos" data-val="'+v+'">'+t+"</button>").join("")+"</div>";
+    { const sm=simRtABC(), e=equidistant(sm.A,sm.B,sm.C,S.simRt.P||SIM_RT_P0);
+      h+="<h3>仿真 D+1（异数）：亲手把一个角外等距点作出来——拖 P（或点按图面移 P）到 ∠BAC 外部，使它到 AB、AC 所在直线的距离相等，再作两条垂线并存帧。默认位置不动不算。</h3>"+
+        '<div class="readout">P 到直线 AB 的距离 ≈ '+e.d1.toFixed(2)+"，到直线 AC 的距离 ≈ "+e.d2.toFixed(2)+"。</div>"; }
     h+='<div class="inrow"><button class="btn" data-act="sim-rt-perp">'+
       (S.simRt.perpShown?"两条垂线已作 ✓":"作 P 到两直线的垂线")+"</button>"+
       '<button class="btn primary" data-act="sim-rt-frame">保存仿真等距帧</button></div>';
-    if(S.simRt.d1Frame) h+='<div class="readout">已存仿真角外等距帧，两条垂线已作 ✓</div>';
+    if(S.simRt.d1Frame) h+='<div class="readout">已存仿真角外等距帧：两距离均 ≈ '+
+      S.simRt.d1Frame.d1.toFixed(2)+"，两条垂线已作 ✓（移动 P 后须重新存帧）</div>";
     h+="<h3>判断：P 在角外且等距，能否断言 P 在内角平分线上？</h3><div class=\"inrow\">"+
       [["yes","能断言"],["no","不能；也可能在外角平分线上"]]
       .map(([v,t])=>'<button class="chip'+(S.simRt.ans.d1===v?" sel":"")+
@@ -994,6 +1045,13 @@ function simPanelHtml(id){
   if(feedback) h+='<div class="feedback show '+feedback.kind+'">'+feedback.text+"</div>";
   return h;
 }
+function boundaryLabelText(label,x){
+  return {coincide:"AB ≈ "+x.toFixed(2)+"，与另一候选重合，只算一解",
+    zero:"恰为 0，是零，不构成边（B 与 A 重合，AB 不是正长度）",
+    negative:"AB ≈ "+x.toFixed(2)+"，是负数，不构成边",
+    reachable:"AB ≈ "+x.toFixed(2)+"，是正长度，滑杆可达",
+    unreachable:"AB ≈ "+x.toFixed(2)+"，数学可行但屏幕不可达（超出滑杆 [3, 11]）"}[label]||("AB ≈ "+x.toFixed(2));
+}
 function panelHtml(id){
   let h=exitLocked()?('<div class="task"><p><b>导航已锁定：</b>'+(id==="rt"?"延迟复测":"出口")+
     '进行中不能切换实验，手记与导出也锁定。完成本页，或点下面「放弃本次，返回学习」即可离开。</p></div>'+
@@ -1022,9 +1080,9 @@ function panelHtml(id){
       (ev.angle?"✓ 角度对照":"○ 角度对照（AB、AC 不变、∠A 明显不同）")+"；"+
       (ev.refute?"✓ 已推翻“MH 恒定”":"○ 自选一帧推翻“MH 恒定”")+"</div>";
     const mp1=mirrorPairInfo(S.s1.frames);
-    if(mp1) h+='<div class="readout">镜像对照：两帧 MH '+(mp1.exact?"精确相等（差 0.00）":
-      "近似相等（差 "+mp1.mhDiff.toFixed(2)+"，近似 ≠ 精确相等）")+
-      '。精确镜像回看会把 AB 设为 2·AC − 某一帧的 AB，此时 MH 与该帧精确相等。</div>'+
+    if(mp1) h+='<div class="readout">镜像对照：两帧 MH '+(mp1.exact?"精确相等（差为 0）":
+      "近似相等（差 ≈ "+mp1.mhDiff.toFixed(2)+"，近似 ≠ 精确相等）")+
+      '。精确镜像回看按符号关系 AB = 2·AC − AB₁ 设 AB（AB₁ 为某一帧的 AB），此时 MH 与该帧精确相等；读数只是近似。</div>'+
       '<div class="inrow"><button class="btn" data-act="exact-mirror">精确镜像回看</button></div>';
     h+='<div class="inrow"><button class="btn primary" data-act="frame-s1">保存当前一帧</button></div>'+frameBtns("s1");
     if(S.s1.frames.length) h+='<div class="readout">已存帧：'+S.s1.frames.map(f=>
@@ -1093,25 +1151,31 @@ function panelHtml(id){
     h+=mhGraphHtml();
     if(mirrorPairInfo(S.s4.frames))
       h+='<div class="inrow"><button class="btn" data-act="exact-mirror">精确镜像回看（把 AB 设为 2·AC − 某一帧的 AB）</button></div>';
-    { const bd=S.s4.boundary||{k:null,deleted:false,done:false};
-      const kk=bd.k==null?0:bd.k, cand=[g.AC-2*kk,g.AC+2*kk];
-      const atB=Math.abs(kk-g.AC/2)<=1e-9;
+    { const bd=S.s4.boundary, kk=bd.k==null?0:bd.k, cand=[g.AC-2*kk,g.AC+2*kk];
+      const caseDone=bd.cases||{};
       h+="<h3>边界探索：水平线 MH = k 与候选 AB</h3>"+
-        '<div class="task"><p>固定 AC = '+g.AC.toFixed(2)+'。拖动水平线 MH = k，观察由 |AB − AC| / 2 = k 解出的两个候选 AB = AC − 2k 与 AB = AC + 2k 怎样移动。把线拖到其中一个候选恰好落在 x = 0 的位置，亲手删去那个候选，并说明为什么删。</p></div>'+
+        '<div class="task"><p>固定 AC（读数 AC ≈ '+g.AC.toFixed(2)+'）。拖动水平线 MH = k，观察由 |AB − AC| / 2 = k 解出的两个候选 AB = AC − 2k 与 AB = AC + 2k 怎样移动。'+
+        "三种情形各提交一次：k = 0、一个候选恰落在 x = 0 处、k 更大时。提交前只显示候选数值；每个候选保留还是删去由你决定（也可以都留），提交后系统才标注每个候选属于哪一类。</p></div>"+
         '<h3>k 的值（拖动；靠近临界位置时吸附到精确位置）</h3>'+
         '<input type="range" id="boundarySlider" min="0" max="'+Math.max(1,g.AC).toFixed(2)+
         '" step="0.01" value="'+kk+'">'+
-        '<div class="readout">当前 k = '+kk.toFixed(2)+"；候选 AB = "+cand[0].toFixed(2)+
-        " 与 AB = "+cand[1].toFixed(2)+"。"+
-        cand.map(x=>x<=0?"候选 "+x.toFixed(2)+" 不是正长度":
-          (x>=3&&x<=11?"候选 "+x.toFixed(2)+" 在滑杆可达范围 [3, 11] 内":
-           "候选 "+x.toFixed(2)+" 是数学候选，但超出滑杆可达范围 [3, 11]")).join("；")+"。"+
-        (atB?"<br>已抵达临界位置：一个候选恰好落在 x = 0。":"")+
-        (bd.done?"<br>边界探索已完成 ✓：x = 0 的候选已删去并说明。":"")+"</div>";
-      if(atB&&!bd.done){
-        if(!bd.deleted) h+='<div class="inrow"><button class="btn primary" data-act="boundary-delete">删去落在 x = 0 的候选</button></div>';
-        else{ h+=qHtml("s4","boundaryReason","为什么删去 x = 0 的候选？");
-          h+='<div class="inrow"><button class="btn primary" data-act="boundary-submit">提交边界探索</button></div>'; }
+        '<div class="readout">当前 k ≈ '+kk.toFixed(2)+"；候选一 AB ≈ "+cand[0].toFixed(2)+
+        "，候选二 AB ≈ "+cand[1].toFixed(2)+"。"+
+        "<br>三种情形：k = 0 "+(caseDone.zero?"✓":"○")+"；临界 "+(caseDone.crit?"✓":"○")+
+        "；超临界 "+(caseDone.over?"✓":"○")+
+        (bd.done?"<br>边界探索已完成 ✓（重合、零、负数与屏幕不可达已分开）。":"")+"</div>";
+      {
+        h+='<div class="inrow">'+cand.map((x,i)=>
+          '<button class="chip'+(bd.del[i]?" sel":"")+'" data-act="boundary-toggle" data-val="'+i+'">'+
+          "候选"+(i?"二":"一")+" AB ≈ "+x.toFixed(2)+"："+(bd.del[i]?"已标记删去（再点改回保留）":"保留（点此标记删去）")+
+          "</button>").join("")+"</div>";
+        h+='<div class="inrow"><button class="btn primary" data-act="boundary-submit">提交当前 k 的候选处置</button></div>';
+      }
+      if(bd.last&&Math.abs(bd.last.k-kk)<=1e-9){
+        h+='<div class="readout">提交后标注：'+bd.last.candidates.map((x,i)=>
+          "候选"+(i?"二":"一")+" "+boundaryLabelText(bd.last.labels[i],x)+
+          "（你"+(bd.last.del[i]?"标记删去":"保留")+"）").join("；")+"。"+
+          (bd.last.ok?"处置与标注相符 ✓。":"处置与标注不符，改标记再交；已完成的情形与观测保留。")+"</div>";
       }
     }
     h+=qHtml("s4","swapFormula","AB &lt; AC 时，MH = ？");
@@ -1133,9 +1197,13 @@ function panelHtml(id){
         .map(([v,t])=>'<button class="chip'+((S.s4.verifyPicks||[]).includes(v)?" sel":"")+
           '" data-act="tilt-verify" data-val="'+v+'">'+t+"</button>").join("")+"</div>";
       { const te=tiltEvidence(S.s4.tiltFrames,tiltExtra());
-        h+='<div class="readout">去条件证据：两侧帧 '+(te.sides?"已齐 ✓":"未齐 ○")+
-          "；BE 保留支撑 "+(te.be?"✓":"○")+"；AB 失效支撑 "+(te.ab?"✓":"○")+
-          (te.insufficient?"<br>两侧帧已齐，但所选对照线段不足以验证判断——换对照线段、量夹角、指出 E 离开 AB，或用推理支撑。":"")+
+        const rtxt=q=>S.s4.ans[q]==null?"未填":(qCorrect("s4",q)?"✓":"✗ 已填但不成立");
+        h+='<div class="readout">去条件证据（两条关系分开判）：两侧帧 '+(te.sides?"已齐 ✓":"未齐 ○")+
+          "<br>BE 保留：观测 "+(te.beObserve?"✓":"○")+"，解释 "+rtxt("tiltBeReason")+
+          "；AB 失效：观测（量夹角 / E 离线）"+((te.abAngle||te.abEoff)?"✓":"○")+
+          "，解释 "+rtxt("tiltAbReason")+"。"+
+          (te.reasonWrong?"<br>已填的错误解释不被正确观测掩盖：观测帧保留，只撤该解释与综合通过，改回正确或取消后不须重存帧。":"")+
+          (te.insufficient&&!te.reasonWrong?"<br>两侧帧已齐，但所选对照线段不足以验证判断——换对照线段、量夹角、指出 E 离开 AB，或用推理支撑。":"")+
           "</div>"; }
       h+="<h3>选一条线段与 MH 对照（长度与夹角见读数栏）</h3><div class=\"inrow\">"+
         ["BC","AB","BE","AC"].map(x=>'<button class="chip'+(S.s4.cmp===x?" sel":"")+
@@ -1151,8 +1219,8 @@ function panelHtml(id){
       h+="<h3>AB 失效的另一种观察：指出 E 离开 AB</h3>"+
         '<div class="inrow"><button class="btn" data-act="tilt-eoff">指出当前 E 已离开直线 AB</button>'+
         ((S.s4.eoffObs||[]).length?'<span>已记录 '+(S.s4.eoffObs||[]).length+" 次经核对的观察</span>":"")+"</div>";
-      h+=qHtml("s4","tiltBeReason","BE 保留的推理支撑（与两侧 BE 对照帧二选一即可）");
-      h+=qHtml("s4","tiltAbReason","AB 失效的推理支撑（与量夹角 / 指出 E 离开 AB 三选一即可）");
+      h+=qHtml("s4","tiltBeReason","BE 保留的解释（可选：不填靠两侧 BE 对照帧，填了须成立；再点一次已选可取消）");
+      h+=qHtml("s4","tiltAbReason","AB 失效的解释（可选：不填靠量夹角 / 指出 E 离开 AB，填了须成立；再点一次已选可取消）");
       h+=qHtml("s4","tiltInvariant","结论：转离平分线后，哪些关系保留？");
     }
     h+='<div class="inrow"><button class="btn primary" data-act="submit-s4">提交判断</button></div>';
@@ -1275,7 +1343,11 @@ function notesHtml(){
       (effDone("s4")?"；MH = f(AB) = |AB − AC| / 2 为绝对值函数，顶点在 AB = AC；"+
         "正实数中 MH = k 的解：k = 0 一解，0 &lt; 2k &lt; AC 两解，2k ≥ AC 一解"+
         "（非正候选舍去）；滑杆可达解还要落在 AB ∈ [3, 11] 内":"")); }
-  if(S.rt.d1Frame) lines.push("D+1 证据：角外等距帧两距离均为 "+S.rt.d1Frame.d1.toFixed(2)+"，两垂线已作");
+  { const bc=(S.s4.boundary&&S.s4.boundary.cases)||{};
+    if(bc.zero||bc.crit||bc.over) lines.push("边界探索：k = 0 "+(bc.zero?"✓":"○")+
+      "、临界 "+(bc.crit?"✓":"○")+"、超临界 "+(bc.over?"✓":"○")+
+      "（重合/零/负数/屏幕不可达分开标注）"); }
+  if(S.rt.d1Frame) lines.push("D+1 证据：角外等距帧两距离均 ≈ "+S.rt.d1Frame.d1.toFixed(2)+"，两垂线已作");
   if(S.rt.perpAB||S.rt.perpAC||S.rt.height) lines.push("D+7 证据：垂线 DE "+(S.rt.perpAB?"✓":"○")+
     "、DF "+(S.rt.perpAC?"✓":"○")+"、高 AG "+(S.rt.height?"✓":"○")+"，自选面积 △"+(S.rt.triSel.join("、△")||"未选"));
   if(S.test) lines.push("家长异数仿真（不计正式）：出口 A "+(S.simA.done?"✓":"未过")+
@@ -1302,7 +1374,8 @@ function render(keepScroll){
   $("#testBtn").textContent=S.test?"退出测试模式":"测试模式";
   $("#nav").innerHTML=navHtml();
   $("#main").innerHTML=svgHtml(S.cur);
-  $("#caption").textContent=(S.test&&cur&&cur.exit)?"测试模式：正式题面已遮蔽；图中为异数仿真，不计正式。":
+  $("#caption").textContent=(S.test&&S.cur==="rt")?"测试模式：正式题面已遮蔽；拖 P 或点按图面把 P 放到角外等距处，再作两条垂线存帧（异数仿真，不计正式）。":
+    (S.test&&cur&&cur.exit)?"测试模式：正式题面已遮蔽；图中为异数仿真，不计正式。":
     S.cur==="s5"?"拖 P，或点按图面任意位置把 P 移到那里；两条虚线是 P 到两直线的垂线段。先自己找等距位置，存帧尝试后开放吸附对照。":
     S.cur==="rt"?"复测作图：D+1 拖 P 到角外等距处；D+7 用面板按钮作垂线与高。":
     (S.cur==="s4"&&S.s4.tilt)?"紫虚线是转离角平分线的过 A 直线，灰虚线是角平分线；H 为 C 在紫线上的垂足，E 使 H 为 CE 中点，紫实线是你选的对照线段。":
@@ -1329,10 +1402,10 @@ function bindSlider(){
     const m=mainABC(), AC=V.dist(m.A,m.C);
     let k=Number(bs.value);
     if(Math.abs(k-AC/2)<0.04) k=AC/2; /* 吸附到精确临界位置，近似抵达与精确抵达分开 */
-    if(!S.s4.boundary) S.s4.boundary={k:null,deleted:false,reason:null,done:false};
-    S.s4.boundary.k=k;
-    if(Math.abs(k-AC/2)>1e-9&&!S.s4.boundary.done){
-      S.s4.boundary.deleted=false; }
+    if(k<0.005) k=0;
+    const bd=S.s4.boundary;
+    if(bd.k==null||Math.abs(k-bd.k)>1e-12){ bd.del=[false,false]; bd.last=null; }
+    bd.k=k;
     recordAttempt("s4","boundary"+k.toFixed(2));
     save(); render(true); });
 }
@@ -1370,16 +1443,29 @@ function dragMove(p){
   }else if(dragState==="P"){
     S.s5.P=S.s5.snapOn?snapP(p,A,B,C):
       [Math.max(-6.8,Math.min(6.8,p[0])),Math.max(-1.2,Math.min(7.4,p[1]))];
+  }else if(dragState==="SP"){ simRtMoveP(p);
   }else if(dragState==="RP"){
     S.rt.P=S.rt.snapOn?snapP(p,A,B,C):
       [Math.max(-6.8,Math.min(6.8,p[0])),Math.max(-1.2,Math.min(7.4,p[1]))];
   }
   onParamsChanged(); save(); render(true);
 }
+function simRtMoveP(p){ /* 移动 P：旧帧与仿真通过即时撤销，须重新存帧 */
+  const sm=simRtABC();
+  const q=S.simRt.snapOn?snapP(p,sm.A,sm.B,sm.C):
+    [Math.max(-6.8,Math.min(6.8,p[0])),Math.max(-1.2,Math.min(7.4,p[1]))];
+  if(V.dist(q,S.simRt.P||SIM_RT_P0)>1e-9){
+    if(S.simRt.d1Frame||S.simRt.done)
+      feedback={kind:"info",text:"P 已移动：仿真角外等距帧与成功已撤回，重新存帧后再提交（异数，不计正式）。"};
+    S.simRt.P=q; S.simRt.d1Frame=null; S.simRt.done=false;
+    S.simRt.perpShown=false; /* 先放 P 再选垂线：移动后须按新位置重作垂线 */
+  }
+}
 function bindDrag(){
   const svg=$("#cv"); if(!svg) return;
   svg.addEventListener("pointerdown",e=>{
     const p=svgPoint(e), {A,B,C}=stageABC(S.cur);
+    if(S.test&&S.cur==="rt"){ dragState="SP"; simRtMoveP(p); save(); render(true); return; }
     if(S.cur==="s5"){ dragState="P";
       S.s5.P=S.s5.snapOn?snapP(p,A,B,C):
         [Math.max(-6.8,Math.min(6.8,p[0])),Math.max(-1.2,Math.min(7.4,p[1]))];
@@ -1505,9 +1591,14 @@ document.addEventListener("click",e=>{
     else{ testLog("exit-test"); S=JSON.parse(snapshot); snapshot=null;
       setFb("info","已退出测试模式，正式记录已恢复，正式延迟门控不变。"); }
     render(true); return; }
-  if(act==="opt"){ const v=Number(b.dataset.i);
-    if(S[stage].ans[b.dataset.q]!==v) markStale(stage);
-    S[stage].ans[b.dataset.q]=v; save(); render(true); return; }
+  if(act==="opt"){ const v=Number(b.dataset.i), qid=b.dataset.q;
+    /* 可选解释可取消：再点一次已选的去平分解释即撤回该解释（观测保留） */
+    if(stage==="s4"&&(qid==="tiltBeReason"||qid==="tiltAbReason")&&S[stage].ans[qid]===v){
+      delete S[stage].ans[qid]; markStale(stage);
+      setFb("info","已取消这条解释。观测帧保留；不填解释时靠观测判断，填了须成立。");
+      save(); render(true); return; }
+    if(S[stage].ans[qid]!==v) markStale(stage);
+    S[stage].ans[qid]=v; save(); render(true); return; }
   if(act==="guess-pick"){ S.s1.guessPick=Number(b.dataset.i); save(); render(true); return; }
   if(act==="guess-lock"){ if(S.s1.guessPick==null){
       setFb("bad","先选一个首猜，再锁定。"); render(true); return; }
@@ -1598,33 +1689,41 @@ document.addEventListener("click",e=>{
     const mp=mirrorPairInfo(frames);
     if(!mp){ setFb("info","还没有可回看的镜像对照帧。"); render(true); return; }
     const target=2*AC-mp.a.AB;
-    if(target<3||target>11){ setFb("info","精确镜像 AB = "+target.toFixed(2)+
-      " 超出滑杆可达范围 [3, 11]，这是数学位置、本页滑杆够不到。"); render(true); return; }
+    if(target<3||target>11){ setFb("info","精确镜像位置由符号关系 AB = 2·AC − AB₁ 给出，读数 AB ≈ "+
+      target.toFixed(2)+"，超出滑杆可达范围 [3, 11]，这是数学位置、本页滑杆够不到。"); render(true); return; }
     S.s1.abLen=target; onParamsChanged();
-    setFb("info","精确镜像回看：AB 已设为 2·AC − "+mp.a.AB.toFixed(2)+" = "+target.toFixed(2)+
-      "，此时 MH 与该帧精确相等（不是近似）。");
+    setFb("info","精确镜像回看：已按符号关系 AB = 2·AC − AB₁ 设 AB（AB₁ 为该帧的 AB），读数 AB ≈ "+
+      target.toFixed(2)+"，此时 MH 与该帧精确相等（不是近似）。");
     save(); render(true); return; }
-  if(act==="boundary-delete"){ const m=mainABC(), AC=V.dist(m.A,m.C);
-    const bd=S.s4.boundary||(S.s4.boundary={k:null,deleted:false,reason:null,done:false});
-    if(bd.k==null||Math.abs(bd.k-AC/2)>1e-9){
-      setFb("bad","还没抵达临界位置：先拖水平线到一个候选恰好落在 x = 0 处。");
+  if(act==="boundary-toggle"){ const i=Number(b.dataset.val), bd=S.s4.boundary;
+    bd.del[i]=!bd.del[i]; bd.last=null;
+    recordAttempt("s4","boundary-toggle"+i+(bd.del[i]?"del":"keep"));
+    save(); render(true); return; }
+  if(act==="boundary-submit"){ const m=mainABC(), AC=V.dist(m.A,m.C), bd=S.s4.boundary;
+    if(bd.k==null){ setFb("bad","先拖动 k 到要提交的情形，再决定每个候选保留还是删去。");
       render(true); return; }
-    bd.deleted=true; recordAttempt("s4","boundary-delete");
-    setFb("info","已删去落在 x = 0 的候选。再说明为什么删。");
-    save(); render(true); return; }
-  if(act==="boundary-submit"){ const m=mainABC(), AC=V.dist(m.A,m.C);
-    const bd=S.s4.boundary||{k:null,deleted:false,done:false};
-    const reasonOk=qCorrect("s4","boundaryReason");
-    if(S.s4.ans.boundaryReason==null){
-      setFb("bad","还差：选删去 x = 0 候选的理由，再提交。"); render(true); return; }
-    recordAttempt("s4","boundary"+S.s4.ans.boundaryReason);
-    if(!boundaryJudge(AC,bd.k,bd.deleted,reasonOk?"nonpositive":"other").ok){
-      markStale("s4"); S.lastError.s4="边界候选删去理由不符";
-      setFb("bad","理由尚未成立。分清：候选是被数学条件删去，还是只是滑杆够不到？再改选。");
+    const j=boundaryJudge(AC,bd.k,bd.del);
+    bd.last={k:bd.k,candidates:j.candidates,labels:j.labels,del:bd.del.slice(),
+      kind:j.kind,ok:j.ok};
+    recordAttempt("s4","boundary"+j.kind+JSON.stringify(bd.del));
+    const labels=j.candidates.map((x,i)=>"候选"+(i?"二":"一")+" "+
+      boundaryLabelText(j.labels[i],x)).join("；");
+    if(!j.ok){
+      if(bd.cases[j.kind]){ bd.cases[j.kind]=false; bd.done=false; }
+      markStale("s4"); S.lastError.s4="边界候选处置与标注不符";
+      setFb("bad","提交后标注："+labels+"。你的处置与标注不符——分清重合、零、负数与数学可行但屏幕不可达，改标记再交；已完成的情形保留。");
       save(); render(true); return; }
-    bd.done=true; bd.reason="nonpositive"; delete S.lastError.s4;
-    setFb("good","边界探索完成：k = AC / 2 时一个候选恰为 x = 0，非正长度舍去。"+
-      "这正是解数随 k 变化的临界位置，完整分类在阶段四结论里。");
+    if(bd.cases[j.kind]!==undefined) bd.cases[j.kind]=true;
+    bd.done=bd.cases.zero&&bd.cases.crit&&bd.cases.over;
+    if(bd.done) delete S.lastError.s4;
+    const remain=[["zero","k = 0"],["crit","临界"],["over","超临界"]]
+      .filter(([k2])=>!bd.cases[k2]).map(([,t])=>t);
+    setFb("good","提交后标注："+labels+"。处置相符 ✓。"+
+      (j.kind==="zero"?"k = 0 时两候选重合，只算一解。":
+       j.kind==="crit"?"临界情形完成：零不构成边，正候选保留（哪怕屏幕不可达）。":
+       j.kind==="over"?"超临界情形完成：负数不构成边，正候选保留（哪怕屏幕不可达）。":
+       "这一情形两候选均为正长度。")+
+      (remain.length?"还差情形："+remain.join("、")+"。":"边界探索三种情形已齐 ✓。"));
     save(); render(true); return; }
   if(act==="tilt-verify"){ const v=b.dataset.val;
     if(!Array.isArray(S.s4.verifyPicks)) S.s4.verifyPicks=[];
@@ -1652,21 +1751,29 @@ document.addEventListener("click",e=>{
     S.simB.predictLocked=true; recordAttempt("simB","predict"+S.simB.predict);
     setFb("info","仿真预测已锁定。接下来亲手构造验证（不计正式）。");
     save(); render(true); return; }
-  if(act==="sim-ppos"){ S.simRt.pPos=b.dataset.val; S.simRt.done=false;
-    S.simRt.d1Frame=null; save(); render(true); return; }
   if(act==="sim-ans"){ S.simRt.ans[b.dataset.q]=b.dataset.val; S.simRt.done=false;
     save(); render(true); return; }
   if(act==="sim-rt-perp"){ S.simRt.perpShown=true; S.simRt.done=false;
     recordAttempt("simRt","perp");
     setFb("info","仿真两条垂线已作（不计正式）。"); save(); render(true); return; }
-  if(act==="sim-rt-frame"){ recordAttempt("simRt","frame"+S.simRt.pPos);
-    if(!S.simRt.perpShown){ setFb("bad","仿真判分：先作两条垂线，再存帧。两条垂线缺一不可。");
-      render(true); return; }
-    if(S.simRt.pPos!=="outsideEq"){
-      setFb("bad","仿真判分：这帧不是角外等距点，不能存为 D+1 证据。");
-      render(true); return; }
-    S.simRt.d1Frame={inside:false}; S.simRt.done=false;
-    setFb("good","已存仿真角外等距帧，两条垂线已作（不计正式）。");
+  if(act==="sim-rt-frame"){ const sm=simRtABC(), P=S.simRt.P||SIM_RT_P0;
+    const e=equidistant(sm.A,sm.B,sm.C,P);
+    recordAttempt("simRt","frame"+JSON.stringify(P.map(x=>x.toFixed(2))));
+    S.simRt.snapOn=true; /* 先自己放，尝试后开放吸附对照 */
+    if(!S.simRt.perpShown){ setFb("bad","仿真判分：先亲手把 P 放到角外等距处，再作两条垂线，然后存帧。两条垂线缺一不可。");
+      save(); render(true); return; }
+    if(V.dist(P,SIM_RT_P0)<=1e-9){
+      setFb("bad","仿真判分：P 还在默认位置没有动。拖 P 或点按图面，把它亲手放到角外等距处再存帧。");
+      save(); render(true); return; }
+    if(e.inside){ setFb("bad","仿真判分：P 还在 ∠BAC 内部（两距离 ≈ "+e.d1.toFixed(2)+" / "+
+        e.d2.toFixed(2)+"）。角内等距不算角外作品，把 P 移到角外再试。");
+      save(); render(true); return; }
+    if(!e.equal){ setFb("bad","仿真判分：P 在角外但两距离还不相等（≈ "+e.d1.toFixed(2)+" 与 ≈ "+
+        e.d2.toFixed(2)+"）。拖 P 靠近平分线时会吸附，再存帧。");
+      save(); render(true); return; }
+    S.simRt.d1Frame={inside:false,d1:e.d1,d2:e.d2,P:P.slice()}; S.simRt.done=false;
+    setFb("good","已存仿真角外等距帧：P 由你亲手放到角外，两距离均 ≈ "+e.d1.toFixed(2)+
+      "，两条垂线已作（不计正式）。");
     save(); render(true); return; }
   if(act==="sim-rt-construct"){ S.simRt[b.dataset.val]=true; S.simRt.done=false;
     recordAttempt("simRt","construct"+b.dataset.val);
@@ -1716,7 +1823,11 @@ document.addEventListener("click",e=>{
     const triOk=S.simRt.triSel.length===2&&S.simRt.triSel.includes("ABD")&&
       S.simRt.triSel.includes("ACD");
     const ratioTarget=S.simRt.triSel[0]==="ABD"?2/3:3/2;
-    const d1Ok=!!S.simRt.d1Frame&&S.simRt.perpShown&&S.simRt.ans.d1==="no";
+    const smRt=simRtABC(), fr=S.simRt.d1Frame;
+    const frEq=fr&&fr.P?equidistant(smRt.A,smRt.B,smRt.C,fr.P):null;
+    const d1Ok=!!fr&&S.simRt.perpShown&&S.simRt.ans.d1==="no"&&frEq&&
+      !frEq.inside&&frEq.equal&&V.dist(fr.P,S.simRt.P||SIM_RT_P0)<=1e-9&&
+      V.dist(fr.P,SIM_RT_P0)>1e-9;
     const d7Ready=S.simRt.perpAB&&S.simRt.perpAC&&S.simRt.height&&triOk&&
       S.simRt.ans.d7reason==="area"&&
       [S.simRt.ratioA,S.simRt.ratioB,S.simRt.ratioC,S.simRt.ratioD,S.simRt.bd,S.simRt.dc]
@@ -1987,6 +2098,18 @@ document.addEventListener("click",e=>{
     else setFb("good","D+1 已通过（角外等距点与两垂线已作）；D+7 到 "+S.rtDue7+" 再做，未到期不能提前提交。");
     save(); render(true); return; }
 });
+function refreshLockDom(){ /* 改值瞬间统一恢复锁定：手记/导出禁用、手记卡收起、导航重渲染 */
+  const locked=exitLocked();
+  const nb=$("#notesBtn"), eb=$("#exportBtn");
+  if(nb) nb.disabled=locked; if(eb) eb.disabled=locked;
+  const nc=$("#notesCard"); if(nc&&locked) nc.classList.add("hidden");
+  const nav=$("#nav"); if(nav) nav.innerHTML=navHtml();
+}
+function revokeFeedbackDom(msg){ /* 成功条与状态条同步撤下，不与撤回文案并存 */
+  feedback={kind:"info",text:msg};
+  const fb=document.querySelector("#panel .feedback");
+  if(fb){ fb.className="feedback show info"; fb.textContent=msg; }
+}
 /* 数字框编辑后当前稿待核验：即时撤勾（只更新导航/进度/手记，保住输入焦点） */
 document.addEventListener("input",e=>{
   const id=e.target&&e.target.id;
@@ -1999,9 +2122,11 @@ document.addEventListener("input",e=>{
   if(id&&id.indexOf("sim")===0){
     const simStage=id.indexOf("simRt")===0?"simRt":"simA";
     if(S[simStage].done){ S[simStage].done=false;
+      const msg="仿真成功已撤回：数值已修改，待重新提交（异数，不计正式）。";
       const el=document.getElementById("simDone-"+simStage);
-      if(el) el.textContent="仿真成功已撤回：数值已修改，待重新提交（异数，不计正式）。";
-      save(); }
+      if(el) el.textContent=msg;
+      revokeFeedbackDom(msg); save(); }
+    refreshLockDom();
     return;
   }
   const map={exitAMh:"exitA",s3Be:"s3",rtBd:"rt",rtDc:"rt",
@@ -2010,7 +2135,9 @@ document.addEventListener("input",e=>{
   if(st){ const was=effDone(st); markStale(st); save();
     if(was&&!effDone(st)){ $("#nav").innerHTML=navHtml();
       const pb=$("#progressBox"); if(pb&&S.cur===st) pb.outerHTML=progressHtml(st);
-      if(S.notesOpen) $("#notes").innerHTML=notesHtml(); } }
+      if(S.notesOpen) $("#notes").innerHTML=notesHtml();
+      revokeFeedbackDom("数值已修改：当前稿待重新提交核验，历史通过作品保留。");
+      refreshLockDom(); } }
 });
 /* 长按标题 2 秒揭示测试模式（家长入口） */
 (function(){ let timer=null; const el=$("#crumb");
@@ -2023,7 +2150,7 @@ window.__geo02={compute,judgeE,judgeEb,equidistant,areaBD,QUESTIONS,shuffledOpts
   dateGate,addDaysStr,hintGate,reflectPoint,lineIntersect,projOnLine,distToLine,
   sincereSubmit,valueJudge,proofJudge,parseNum,ratioJudge,routeOf,midIdJudge,s1Evidence,
   beExpected,proofSet,tiltCompute,s4Evidence,tiltEvidence,mhSolutions,mhSliderSolutions,
-  boundaryJudge,mirrorPairInfo,BUILD,SANDBOX,KEY,state:()=>S};
+  boundaryJudge,candidateLabel,mirrorPairInfo,BUILD,SANDBOX,KEY,state:()=>S};
 render(false);
 </script>
 </body>

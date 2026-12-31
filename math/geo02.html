@@ -32,6 +32,9 @@
     padding:8px 14px; font-size:15px; min-height:44px; min-width:44px; }
   .btn.primary{ background:var(--accent); border-color:var(--accent); color:var(--accent-ink); font-weight:600; }
   .btn.small{ padding:6px 12px; font-size:14px; }
+  a.btn{ text-decoration:none; display:inline-flex; align-items:center; }
+  .legend{ font-size:13px; color:var(--muted); margin-top:4px; line-height:1.7; }
+  .legend i{ display:inline-block; width:18px; height:4px; border-radius:2px; vertical-align:middle; margin:0 4px 2px 8px; }
   .btn:disabled{ opacity:.45; cursor:not-allowed; }
   .btn.sel{ border-color:var(--accent); background:var(--accent-soft); font-weight:700; }
   .btn.danger{ border-color:var(--bad); color:var(--bad); }
@@ -87,8 +90,9 @@
 </head>
 <body>
 <div class="topbar">
+  <a class="btn small" id="dirLink" href="geo.html">← 返回目录</a>
   <span class="crumb" id="crumb" title="几何探究">几何探究 · <b>一个垂足，为什么能决定另一条线的方向？</b></span>
-  <span class="sub" id="buildTag">构建 geo02-20261230-r7</span><span class="spacer"></span>
+  <span class="sub" id="buildTag">构建 geo02-20261231-r9</span><span class="spacer"></span>
   <button class="btn small hidden" data-act="toggle-test" id="testBtn">测试模式</button>
   <button class="btn small" data-act="toggle-notes" id="notesBtn">实验手记</button>
   <button class="btn small" data-act="export" id="exportBtn">导出记录</button>
@@ -97,7 +101,7 @@
   <div class="nav" id="nav"></div>
   <div class="stage-grid">
     <div class="graphcol">
-      <div class="graphbox"><div id="main"></div><div class="caption" id="caption"></div></div>
+      <div class="graphbox"><div id="main"></div><div class="caption" id="caption"></div><div class="legend" id="legend">图例：<i style="background:var(--orig)"></i>△ABC 的边<i style="background:var(--accent)"></i>AD（角平分线，等角弧表示 ∠BAD = ∠DAC）<i style="background:var(--curve)"></i>MH（出口 B 为 MH′）<i style="background:var(--target)"></i>候选点与作图/对照线<i style="background:var(--predict)"></i>虚线为垂线段或延长线；BC 上相同刻度表示 BM = MC。</div></div>
       <div class="card hidden" id="notesCard"><h2>实验手记</h2><div class="notebook" id="notes"></div></div>
     </div>
     <div><div class="card" id="panel"></div></div>
@@ -238,11 +242,14 @@ function parseNum(v){ /* 接受 2、2.0、4/2、−2；分母为零/空分母是
   if(parts.length===2){
     if(parts[1]==="") return {ok:false,error:"format"};
     if(!numRe.test(parts[1])) return {ok:false,error:"format"};
-    const den=Number(parts[1]);
+    const den=Number(parts[1]), num=Number(parts[0]);
     if(den===0) return {ok:false,error:"zero-denominator"};
-    return {ok:true,value:Number(parts[0])/den};
+    if(!isFinite(num)||!isFinite(den)||!isFinite(num/den))
+      return {ok:false,error:"format"};
+    return {ok:true,value:num/den};
   }
-  return {ok:true,value:Number(parts[0])};
+  const val=Number(parts[0]);
+  return isFinite(val)?{ok:true,value:val}:{ok:false,error:"format"};
 }
 function valueJudge(v,target,tol){ const p=parseNum(v);
   return p.ok&&Math.abs(p.value-target)<=(tol==null?0.05:tol)+1e-9; }
@@ -276,7 +283,8 @@ function s1Evidence(frames){ /* 初见三类对照证据：镜像、角度、推
   let mirror=false,angle=false,refute=false;
   for(let i=0;i<fs.length;i++)for(let j=i+1;j<fs.length;j++){
     const a=fs[i],b=fs[j];
-    if(Math.abs(a.AB-b.AB)>=0.8&&Math.abs(a.MH-b.MH)<=0.06&&a.diff*b.diff<0) mirror=true;
+    if(Math.abs(a.AB-b.AB)>=0.8&&Math.abs(a.AC-b.AC)<=0.08&&
+       Math.abs(a.MH-b.MH)<=0.06&&a.diff*b.diff<0) mirror=true;
     if(a.angle!=null&&b.angle!=null&&Math.abs(a.AB-b.AB)<=0.08&&
        Math.abs(a.AC-b.AC)<=0.08&&Math.abs(a.angle-b.angle)>=5) angle=true;
     if(Math.abs(a.MH-b.MH)>=0.18) refute=true;
@@ -298,29 +306,32 @@ function tiltCompute(A,B,C,tiltDeg){ /* 去平分条件：ℓ 过 A 转离平分
   Object.keys(segVec).forEach(k=>{ ang[k]=angleBetweenDeg(mhVec,segVec[k]); });
   return {dir,H,E,M,MH:V.dist(M,H),BE:seg.BE,seg,ang,tilt:tiltDeg||0};
 }
+const SOL_EPS=1e-12; /* mhSolutions 与 boundaryJudge 共用同一组阈值 */
 function mhSolutions(c,k){ /* 正实数 x=AB 中 |x-c|/2=k 的解；k 为长度故 k>=0 */
   const cand=[c-2*k,c+2*k];
-  const valid=(k<0||!(c>0))?[]:cand.filter((x,i)=>x>1e-12&&(i===1||k>1e-12));
-  /* k=0 两候选重合为 x=c，只算一解；2k>=c 时 c-2k<=0 非正舍去 */
+  if(!(c>0)||k<-SOL_EPS) return {candidates:cand,valid:[],count:0,kind:"none"};
+  if(Math.abs(k)<=SOL_EPS) /* 两候选重合为 x=c，只算一解 */
+    return {candidates:cand,valid:[c],count:1,kind:"zero"};
+  const valid=cand.filter(x=>x>SOL_EPS); /* 非正候选舍去 */
   return {candidates:cand,valid,count:valid.length,
-    kind:k<0?"none":(k===0?"zero":(2*k<c?"two":"one"))};
+    kind:valid.length===2?"two":"one"};
 }
 function mhSliderSolutions(c,k,lo,hi){ /* 屏幕滑杆可达解：数学解再筛进 [lo,hi] */
   const m=mhSolutions(c,k), reach=m.valid.filter(x=>x>=lo-1e-12&&x<=hi+1e-12);
   return {math:m,reachable:reach,count:reach.length,lo:lo,hi:hi};
 }
 function candidateLabel(c,k,x){ /* 提交后才标注：重合/零/负数/可达/数学可行但屏幕不可达 */
-  if(Math.abs(k)<=1e-12) return "coincide";
-  if(x<=-1e-12) return "negative";
-  if(x<=1e-12) return "zero";
+  if(Math.abs(k)<=SOL_EPS) return "coincide";
+  if(x<-SOL_EPS) return "negative";
+  if(x<=SOL_EPS) return "zero";
   return (x>=3&&x<=11)?"reachable":"unreachable";
 }
 function boundaryJudge(c,k,del){ /* 学生先决定每个候选保留/删去，提交后才分开标注；
   k=0 两候选重合只算一解（都留）；临界/超临界删非正、留正候选（哪怕屏幕不可达） */
   const cand=[c-2*k,c+2*k];
-  const kind=Math.abs(k)<=1e-12?"zero":(Math.abs(k-c/2)<=1e-9?"crit":
-    (k>c/2?"over":"mid"));
-  const expectedDel=kind==="zero"?[false,false]:cand.map(x=>x<=1e-12);
+  const kind=Math.abs(k)<=SOL_EPS?"zero":(Math.abs(cand[0])<=SOL_EPS?"crit":
+    (cand[0]<-SOL_EPS?"over":"mid"));
+  const expectedDel=kind==="zero"?[false,false]:cand.map(x=>x<=SOL_EPS);
   const d=Array.isArray(del)?del:[false,false];
   return {kind:kind,candidates:cand,labels:cand.map(x=>candidateLabel(c,k,x)),
     expectedDel:expectedDel,
@@ -385,7 +396,7 @@ function hintGate(attemptsSinceHint,level,maxLevel){
   return {ok:true,level:level+1}; }
 /*CORE-END*/
 
-const BUILD="geo02-20261231-r8";
+const BUILD="geo02-20261231-r9";
 const SANDBOX=/[?&]archive=sandbox(&|$)/.test(location.search);
 const KEY=SANDBOX?"geo02-v1-sandbox":"geo02-v1";
 const LOGKEY=SANDBOX?"geo02-test-log-v1-sandbox":"geo02-test-log-v1";
@@ -399,7 +410,7 @@ const STAGES=[
  {id:"exitB",name:"出口 B 换垂足",steps:["先预测方向并锁定","重建候选点并标中点","拼证明依据并给出退化情形"],exit:true},
  {id:"rt",name:"延迟复测",steps:["D+1 作角外等距点与两垂线","D+7 作垂线比面积求 BD、DC"],exit:true}
 ];
-const A0=[-3,4.5], BDIR=V.unit([7,-4.5]);
+const A0=[-3,4.5], BDIR=V.unit([Math.cos(-Math.PI/18),Math.sin(-Math.PI/18)]); /* AB 方向 -10°：初始 ∠A 约 33°，C/H/D/M 不再挤团；A 与边长不变，旧档证据不失效 */
 function fresh(){ return {cur:"s1",test:false,notesOpen:false,done:{},stale:{},lastError:{},
   hints:{},hintAttemptBase:{},
   attempts:{},attemptSigs:{},assisted:{},rtDue1:null,rtDue7:null,exitDoneDate:null,
@@ -474,7 +485,8 @@ function testLog(act){ try{
   const arr=JSON.parse(localStorage.getItem(LOGKEY)||"[]");
   arr.push({t:new Date().toISOString(),act:act,stage:S.cur});
   localStorage.setItem(LOGKEY,JSON.stringify(arr.slice(-300))); }catch(e){} }
-function esc(s){ return String(s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;"); }
+function esc(s){ return String(s).replace(/&/g,"&amp;").replace(/</g,"&lt;")
+  .replace(/>/g,"&gt;").replace(/"/g,"&quot;").replace(/'/g,"&#39;"); }
 function todayStr(){ const d=new Date(),p=x=>String(x).padStart(2,"0");
   return d.getFullYear()+"-"+p(d.getMonth()+1)+"-"+p(d.getDate()); }
 function mainABC(){ const B=V.add(A0,V.mul(BDIR,S.s1.abLen)); return {A:A0,B,C:S.s1.C}; }
@@ -730,11 +742,34 @@ function pt(p,label,color,halo,dx,dy){
     '<circle cx="'+p[0]+'" cy="'+(-p[1])+'" r="'+(halo?0.17:0.13)+'" style="fill:'+color+';stroke:var(--card);stroke-width:0.05"/>'+
     '<text x="'+(p[0]+(dx==null?0.28:dx))+'" y="'+(-p[1]+(dy==null?-0.22:dy))+'" font-size="0.52" font-weight="700" style="fill:var(--ink)">'+label+"</text>";
 }
-function rightMark(H,P,Q){ /* 在 H 处画直角标记，HP、HQ 为两边方向 */
+function rightMark(H,P,Q){ /* 直角标记边长随垂线段缩短，不被短垂线吞掉 */
   const u=V.unit(V.sub(P,H)), w=V.unit(V.sub(Q,H));
-  const r1=V.add(H,V.mul(u,0.42)), r2=V.add(r1,V.mul(w,0.42)), r3=V.add(H,V.mul(w,0.42));
+  const m=Math.min(0.42,0.4*V.dist(H,P),0.4*V.dist(H,Q));
+  const r1=V.add(H,V.mul(u,m)), r2=V.add(r1,V.mul(w,m)), r3=V.add(H,V.mul(w,m));
   return '<polyline points="'+r1[0]+","+(-r1[1])+" "+r2[0]+","+(-r2[1])+" "+r3[0]+","+(-r3[1])+
     '" style="fill:none;stroke:var(--predict);stroke-width:0.05"/>';
+}
+function angleArc(A,P,Q,r){ /* ∠PAQ 的等角弧（已知平分关系的标记） */
+  const u=V.unit(V.sub(P,A)), w=V.unit(V.sub(Q,A));
+  const p1=V.add(A,V.mul(u,r)), p2=V.add(A,V.mul(w,r));
+  const sweep=V.cross(u,w)>0?1:0;
+  return '<path data-mark="angle-arc" d="M '+p1[0]+" "+(-p1[1])+" A "+r+" "+r+
+    " 0 0 "+sweep+" "+p2[0]+" "+(-p2[1])+
+    '" style="fill:none;stroke:var(--accent);stroke-width:0.05"/>';
+}
+function tickMark(P,Q){ /* 线段 PQ 中点处的等长刻度 */
+  const m=V.mid(P,Q), u=V.unit(V.sub(Q,P)), n=[-u[1],u[0]];
+  const a=V.add(m,V.mul(n,0.17)), b=V.add(m,V.mul(n,-0.17));
+  return '<line data-mark="mid-tick" x1="'+a[0]+'" y1="'+(-a[1])+'" x2="'+b[0]+
+    '" y2="'+(-b[1])+'" style="stroke:var(--ink);stroke-width:0.055" stroke-linecap="round"/>';
+}
+function rayToBox(A,dir,len){ /* 延长线裁到 viewBox 内，不画出画布 */
+  let t=len;
+  if(dir[0]>1e-12) t=Math.min(t,(7.55-A[0])/dir[0]);
+  if(dir[0]<-1e-12) t=Math.min(t,(-7.55-A[0])/dir[0]);
+  if(dir[1]>1e-12) t=Math.min(t,(8.35-A[1])/dir[1]);
+  if(dir[1]<-1e-12) t=Math.min(t,(-1.35-A[1])/dir[1]);
+  return V.add(A,V.mul(dir,Math.max(0,t)));
 }
 function line(p,q,style,dash){ return '<line x1="'+p[0]+'" y1="'+(-p[1])+'" x2="'+q[0]+'" y2="'+(-q[1])+
   '" style="'+style+'"'+(dash?' stroke-dasharray="0.22 0.16"':"")+' stroke-linecap="round"/>'; }
@@ -745,10 +780,12 @@ function svgHtml(id){
     const sH=simStage==="simB"?sg.Hb:sg.H;
     deriveE(simStage);
     let t='<svg id="cv" viewBox="-7.6 -8.4 15.2 9.8" preserveAspectRatio="xMidYMid meet" role="img" aria-label="异数仿真图形">';
-    t+=line(sm.A,V.add(sm.A,V.mul(V.unit(V.sub(sg.D,sm.A)),9.5)),"stroke:var(--predict);stroke-width:0.045",true);
+    t+=line(sm.A,rayToBox(sm.A,V.unit(V.sub(sg.D,sm.A)),9.5),"stroke:var(--predict);stroke-width:0.045",true);
     t+=line(sm.A,sm.B,"stroke:var(--orig);stroke-width:0.09")+line(sm.A,sm.C,"stroke:var(--orig);stroke-width:0.09")+
       line(sm.B,sm.C,"stroke:var(--orig);stroke-width:0.09")+line(sm.A,sg.D,"stroke:var(--accent);stroke-width:0.07")+
       line(simStage==="simB"?sm.B:sm.C,sH,"stroke:var(--predict);stroke-width:0.06",true);
+    t+=angleArc(sm.A,sm.B,sg.D,0.9)+angleArc(sm.A,sg.D,sm.C,0.9)+
+      tickMark(sm.B,sg.M)+tickMark(sg.M,sm.C);
     if(V.dist(sg.M,sH)>1e-9) t+=line(sg.M,sH,"stroke:var(--curve);stroke-width:0.11");
     const sst=S[simStage];
     if(sst.E){ (sst.links||[]).forEach(l=>{ const P={A:sm.A,B:sm.B,C:sm.C,H:sH}[l];
@@ -782,35 +819,33 @@ function svgHtml(id){
   if(id==="s4"&&S.s4.tilt){ /* 去平分条件：紫线为转离平分线的过 A 直线 */
     const tc=tiltCompute(A,B,C,S.s4.tilt);
     let t='<svg id="cv" viewBox="-7.6 -8.4 15.2 9.8" preserveAspectRatio="xMidYMid meet" role="img" aria-label="去平分条件图形">';
-    t+=line(A,V.add(A,V.mul(V.unit(V.sub(g.D,A)),9.5)),"stroke:var(--predict);stroke-width:0.045",true);
-    t+=line(A,V.add(A,V.mul(tc.dir,9.5)),"stroke:var(--target);stroke-width:0.07",true);
+    t+=line(A,rayToBox(A,V.unit(V.sub(g.D,A)),9.5),"stroke:var(--predict);stroke-width:0.045",true);
+    t+=line(A,rayToBox(A,tc.dir,9.5),"stroke:var(--target);stroke-width:0.07",true);
     t+=line(A,B,"stroke:var(--orig);stroke-width:0.09");
     t+=line(A,C,"stroke:var(--orig);stroke-width:0.09");
     t+=line(B,C,"stroke:var(--orig);stroke-width:0.09");
+    t+=angleArc(A,B,g.D,0.9)+angleArc(A,g.D,C,0.9)+tickMark(B,g.M)+tickMark(g.M,C);
     t+=line(C,tc.E,"stroke:var(--predict);stroke-width:0.06",true);
     t+=rightMark(tc.H,C,V.add(A,tc.dir));
     t+=line(g.M,tc.H,"stroke:var(--curve);stroke-width:0.11");
     const cmpSeg={BE:[B,tc.E],BC:[B,C],AC:[A,C],AB:[A,B]}[S.s4.cmp];
     if(cmpSeg) t+=line(cmpSeg[0],cmpSeg[1],"stroke:var(--target);stroke-width:0.11");
-    t+=pt(A,"A","var(--orig)",false)+pt(B,"B","var(--orig)",true)+pt(C,"C","var(--orig)",true)+
+    t+=pt(A,"A","var(--orig)",false)+pt(B,"B","var(--orig)",true)+pt(C,"C","var(--orig)",true,-0.62,0.68)+
       pt(tc.E,"E","var(--target)",false)+pt(tc.H,"H","var(--curve)",false,0.3,-0.3)+
       pt(g.M,"M","var(--curve)",false,0.3,0.62)+"</svg>";
     return t;
   }
   let s='<svg id="cv" viewBox="-7.6 -8.4 15.2 9.8" preserveAspectRatio="xMidYMid meet" role="img" aria-label="几何图形">';
   /* AD 所在直线（含延长部分） */
-  const adFar=V.add(A,V.mul(V.unit(V.sub(g.D,A)),9.5));
+  const adFar=rayToBox(A,V.unit(V.sub(g.D,A)),9.5);
   s+=line(A,adFar,"stroke:var(--predict);stroke-width:0.045",true);
   s+=line(A,B,"stroke:var(--orig);stroke-width:0.09");
   s+=line(A,C,"stroke:var(--orig);stroke-width:0.09");
   s+=line(B,C,"stroke:var(--orig);stroke-width:0.09");
   s+=line(A,g.D,"stroke:var(--accent);stroke-width:0.07");
   s+=line(HbMode?B:C,H,"stroke:var(--predict);stroke-width:0.06",true);
-  /* 直角标记 */
-  const u=V.unit(V.sub(g.D,A)), w=V.unit(V.sub(HbMode?B:C,H));
-  const r1=V.add(H,V.mul(u,0.42)), r2=V.add(r1,V.mul(w,0.42)), r3=V.add(H,V.mul(w,0.42));
-  s+='<polyline points="'+r1[0]+","+(-r1[1])+" "+r2[0]+","+(-r2[1])+" "+r3[0]+","+(-r3[1])+
-     '" style="fill:none;stroke:var(--predict);stroke-width:0.05"/>';
+  s+=angleArc(A,B,g.D,0.9)+angleArc(A,g.D,C,0.9)+tickMark(B,g.M)+tickMark(g.M,C);
+  s+=rightMark(H,HbMode?B:C,A);
   if(g.MH>1e-9||HbMode) s+=line(g.M,H,"stroke:var(--curve);stroke-width:0.11");
   const eStage=(id==="s3"||id==="s4")?"s2":id;
   const st=S[eStage]&&S[eStage].E!==undefined?S[eStage]:null;
@@ -861,11 +896,11 @@ function svgHtml(id){
   const dragBC=(id==="s1"||id==="s2"||id==="s3"||id==="s4");
   s+=pt(A,"A","var(--orig)",false);
   s+=pt(B,"B","var(--orig)",dragBC);
-  s+=pt(C,"C","var(--orig)",dragBC);
+  s+=pt(C,"C","var(--orig)",dragBC,-0.62,0.68); /* C 标签避开 H/D/M 与 CH 线 */
   const dmNear=V.dist(g.D,g.M)<0.95, hmNear=V.dist(H,g.M)<0.95;
-  s+=pt(g.D,"D","var(--accent)",false,dmNear?-0.85:-0.62,dmNear?0.15:0.55);
-  s+=pt(H,HbMode?"H′":"H","var(--curve)",false,hmNear?-0.75:0.3,hmNear?-0.55:-0.3);
-  s+=pt(g.M,"M","var(--curve)",false,dmNear||hmNear?0.42:0.3,dmNear||hmNear?0.85:0.62);
+  s+=pt(g.D,"D","var(--accent)",false,dmNear?-0.4:-0.62,dmNear?0.8:0.55);
+  s+=pt(H,HbMode?"H′":"H","var(--curve)",false,hmNear?-0.8:0.32,hmNear?-0.6:-0.32);
+  s+=pt(g.M,"M","var(--curve)",false,dmNear||hmNear?0.45:0.3,dmNear||hmNear?0.88:0.62);
   s+="</svg>";
   return s;
 }
@@ -1371,6 +1406,8 @@ function render(keepScroll){
   const cur=STAGES.find(s=>s.id===S.cur);
   $("#buildTag").textContent="构建 "+BUILD+(SANDBOX?"（隔离档案）":"");
   $("#notesBtn").disabled=exitLocked(); $("#exportBtn").disabled=exitLocked();
+  const dl=$("#dirLink"); if(dl){ dl.style.pointerEvents=exitLocked()?"none":"";
+    dl.style.opacity=exitLocked()?".45":""; dl.setAttribute("aria-disabled",String(exitLocked())); }
   $("#testBtn").classList.toggle("hidden",!(parentRevealed||S.test));
   $("#testBtn").textContent=S.test?"退出测试模式":"测试模式";
   $("#nav").innerHTML=navHtml();
@@ -1490,11 +1527,11 @@ function deriveE(stage){
   const st=S[stage]; if(!st||!st.spec) return st?st.E:null;
   const P=pointsMap(stage), sel=st.spec.sel; let E=null;
   if(st.spec.method==="extend"){ const L={AB:[P.A,P.B],AC:[P.A,P.C],BC:[P.B,P.C],AD:[P.A,P.D]}[sel.line];
-    E=lineIntersect(P[sel.p1],P[sel.p2],L[0],L[1]); }
+    if(L&&P[sel.p1]&&P[sel.p2]) E=lineIntersect(P[sel.p1],P[sel.p2],L[0],L[1]); }
   else if(st.spec.method==="reflect"){ const L={AD:[P.A,P.D],AB:[P.A,P.B],AC:[P.A,P.C],BC:[P.B,P.C]}[sel.axis];
-    E=reflectPoint(P[sel.p1],L[0],L[1]); }
-  else { const len={AB:P.g.AB,AC:P.g.AC,BC:P.g.BC}[sel.len];
-    E=V.add(P.A,V.mul(V.unit(V.sub(P[sel.ray],P.A)),len)); }
+    if(L&&P[sel.p1]) E=reflectPoint(P[sel.p1],L[0],L[1]); }
+  else if(st.spec.method==="cut"){ const len={AB:P.g.AB,AC:P.g.AC,BC:P.g.BC}[sel.len];
+    if(P[sel.ray]&&len!=null) E=V.add(P.A,V.mul(V.unit(V.sub(P[sel.ray],P.A)),len)); }
   st.E=E; return E;
 }
 function pointsMap(stage){
@@ -1510,22 +1547,24 @@ function doConstruct(stage){
   const st=S[stage], sel=st.sel, P=pointsMap(stage);
   let E=null, desc="";
   if(st.method==="extend"){
-    if(!sel.p1||!sel.p2||!sel.line||sel.p1===sel.p2){ setFb("bad","操作未完成：先选两个不同的点定一条直线，再选与哪条直线求交点。"); return; }
+    if(!sel.p1||!sel.p2||!sel.line||sel.p1===sel.p2){ setFb("bad","操作未完成：先选两个不同的点定一条直线，再选与哪条直线求交点。"); render(true); return; }
     const L={AB:[P.A,P.B],AC:[P.A,P.C],BC:[P.B,P.C],AD:[P.A,P.D]}[sel.line];
     E=lineIntersect(P[sel.p1],P[sel.p2],L[0],L[1]);
     desc="直线 "+sel.p1+sel.p2+" 与直线 "+sel.line+" 的交点";
-    if(!E){ setFb("bad","两条直线平行，没有有限交点——这是操作层原因，换一对点或一条直线再试。"); return; }
+    if(!E){ setFb("bad","两条直线平行，没有有限交点——这是操作层原因，换一对点或一条直线再试。"); render(true); return; }
   }else if(st.method==="reflect"){
-    if(!sel.p1||!sel.axis){ setFb("bad","操作未完成：先选要反射的点，再选反射轴。"); return; }
+    if(!sel.p1||!sel.axis){ setFb("bad","操作未完成：先选要反射的点，再选反射轴。"); render(true); return; }
     const L={AD:[P.A,P.D],AB:[P.A,P.B],AC:[P.A,P.C],BC:[P.B,P.C]}[sel.axis];
     E=reflectPoint(P[sel.p1],L[0],L[1]);
     desc=sel.p1+" 关于直线 "+sel.axis+" 的反射像";
-  }else{
-    if(!sel.ray||!sel.len){ setFb("bad","操作未完成：先选射线方向，再选截取长度。"); return; }
+  }else if(st.method==="cut"){
+    if(!sel.ray||!sel.len){ setFb("bad","操作未完成：先选射线方向，再选截取长度。"); render(true); return; }
     const len={AB:P.g.AB,AC:P.g.AC,BC:P.g.BC}[sel.len];
     E=V.add(P.A,V.mul(V.unit(V.sub(P[sel.ray],P.A)),len));
     desc="射线 A"+sel.ray+" 上距 A 为 "+sel.len+" 的点";
   }
+  if(!E||!isFinite(E[0])||!isFinite(E[1])){
+    setFb("bad","操作未完成：先选一种作图工具并选齐对象，再作出候选点。"); render(true); return; }
   st.hist.push({E:st.E,spec:st.spec,links:st.links.slice()});
   st.E=E; st.spec={method:st.method,sel:Object.assign({},sel)};
   if(stage==="s2"){ const route=routeOf(st.spec,"s2"), hl=S.hints.s2||0;
@@ -1667,7 +1706,9 @@ document.addEventListener("click",e=>{
       setFb("info","已撤销上一步构造，依赖原构造的证明已撤销，当前稿待重新核验。"); }
     else setFb("info","没有可撤销的构造。");
     save(); render(true); return; }
-  if(act==="clear-construct"){ const st=S[stage];
+  if(act==="clear-construct"){ const st=S[stage]; deriveE(stage);
+    if(!st.E&&!st.spec&&!(st.links||[]).length){
+      setFb("info","还没有候选点，无需清除。"); render(true); return; }
     st.hist.push({E:st.E,spec:st.spec,links:st.links.slice()}); st.E=null; st.spec=null; st.links=[];
     if(st.proof) st.proof=[];
     revokeProof(stage);
@@ -1712,7 +1753,7 @@ document.addEventListener("click",e=>{
     if(!j.ok){
       if(bd.cases[j.kind]){ bd.cases[j.kind]=false; bd.done=false; }
       markStale("s4"); S.lastError.s4="边界候选处置与标注不符";
-      setFb("bad","提交后标注："+labels+"。你的处置与标注不符——分清重合、零、负数与数学可行但屏幕不可达，改标记再交；已完成的情形保留。");
+      setFb("bad","你的处置与提交后标注不符——对照面板标注，分清重合、零、负数与数学可行但屏幕不可达，改标记再交；已完成的情形保留。");
       save(); render(true); return; }
     if(bd.cases[j.kind]!==undefined) bd.cases[j.kind]=true;
     bd.done=bd.cases.zero&&bd.cases.crit&&bd.cases.over;
@@ -2013,7 +2054,7 @@ document.addEventListener("click",e=>{
       setFb("bad","还差："+[!S.exitA.E?"图中还没有候选点":null,
         S.exitA.ans.exitADir==null?"方向未选":null,
         S.exitA.mh===""?"MH 的值未填":null].filter(Boolean).join("；")+
-        "。补齐后再提交（值保留一位小数，允许误差 ±0.05，可填等价分数）。");
+        "。补齐后再提交（值保留一位小数，可填等价分数）。");
       render(true); return; }
     const parsedA=parseNum(S.exitA.mh);
     if(!parsedA.ok){ setFb("bad","输入格式不对：MH 可以填整数、小数或 3/2 这样的分数，分母不能为 0。这不是数学错误，改格式再交。");
@@ -2023,7 +2064,7 @@ document.addEventListener("click",e=>{
       markStale("exitA");
       S.lastError.exitA=!judgeE(A,B,C,S.exitA.E).ok?"候选点不能支撑结论":
         (!qCorrect("exitA","exitADir")?"方向判断不符":"MH 的值不对");
-      setFb("bad","出口 A 尚未成立。回到图上核对你的作品缺口：构造、方向与 MH 的值（保留一位小数，允许误差 ±0.05），再改。");
+      setFb("bad","出口 A 尚未成立。回到图上核对你的作品缺口：构造、方向与 MH 的值（保留一位小数），再改。");
       save(); render(true); return; }
     S.done.exitA=true; delete S.stale.exitA; delete S.lastError.exitA;
     setFb("good","出口 A 通过：MH ∥ AB，MH = |6 − 10| / 2 = 2。");

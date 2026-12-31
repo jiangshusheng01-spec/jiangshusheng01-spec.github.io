@@ -32,6 +32,7 @@
     padding:8px 14px; font-size:15px; min-height:44px; }
   .btn.primary{ background:var(--accent); border-color:var(--accent); color:var(--accent-ink); font-weight:600; }
   .btn.small{ padding:6px 12px; font-size:14px; min-height:44px; }
+  a.btn{ display:inline-flex; align-items:center; text-decoration:none; }
   .btn:disabled{ opacity:.45; cursor:not-allowed; }
   .btn.sel{ border-color:var(--accent); background:var(--accent-soft); font-weight:700; }
   .wrap{ max-width:1240px; margin:0 auto; padding:12px 14px 44px; }
@@ -91,6 +92,7 @@ html,body{overflow-anchor:none}
 </head>
 <body>
 <div class="topbar">
+  <a class="btn small" href="geo.html">← 返回目录</a>
   <span class="crumb" id="crumb">几何探究 · <b>三条线段怎样比较</b></span><span class="build" id="buildNo"></span>
   <span class="spacer"></span>
   <button class="btn small hidden" data-act="toggle-test" id="testBtn">测试模式</button>
@@ -109,7 +111,7 @@ html,body{overflow-anchor:none}
 </div>
 <script>
 "use strict";
-const BUILD="geo01-20261231-r9";
+const BUILD="geo01-20261231-r10";
 const SANDBOX=/[?&]archive=sandbox(&|$)/.test(location.search);
 const KEY=SANDBOX?"geo01-v1-sandbox":"geo01-v1";
 const LOGKEY=SANDBOX?"geo01-test-log-sandbox":"geo01-test-log";
@@ -169,7 +171,7 @@ try{ const raw=localStorage.getItem(KEY); if(raw){ const p=JSON.parse(raw);
     Object.keys(S.hints).forEach(k=>{ if(S.hints[k]>0&&S.hintBase[k]==null)
       S.hintBase[k]=(S.attempts||{})[k]||0; });
     /* r6：旧版三等分可达范围判据错误，仅撤该题完成证据，历史与到期日保留 */
-    if(p.build&&p.build!=="geo01-20261230-r6"&&p.build!=="geo01-20261230-r7"&&p.build!=="geo01-20261230-r8"&&p.build!==BUILD&&S.stepsDone["q2:3"]){
+    if(p.build&&p.build!=="geo01-20261230-r6"&&p.build!=="geo01-20261230-r7"&&p.build!=="geo01-20261230-r8"&&p.build!=="geo01-20261231-r9"&&p.build!==BUILD&&S.stepsDone["q2:3"]){
       delete S.stepsDone["q2:3"]; delete S.done.q2;
       S.q2.reach=""; S.q2.framePick=""; S.q2.frameSide=""; S.q2.reachNum=""; }
     /* r7：旧 framePick 标签值迁移为匿名帧编号+被破坏的一边，证据不撤 */
@@ -189,7 +191,8 @@ try{ const raw=localStorage.getItem(KEY); if(raw){ const p=JSON.parse(raw);
     }
     S.build=BUILD; } } }catch(e){}
 function save(){ if(!S.test){ try{ localStorage.setItem(KEY,JSON.stringify(S)); }catch(e){} } }
-function esc(s){ return String(s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;"); }
+function esc(s){ return String(s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;")
+  .replace(/"/g,"&quot;").replace(/'/g,"&#39;"); }
 function fmt(n){ return String(Math.round(n*10000)/10000).replace("-","−"); } /* 读数显4位去尾零：近取等不与恰取等同形，判定仍用未舍入量 */
 let FB={cls:"",txt:""};
 function fb(cls,txt){ FB={cls,txt}; }
@@ -387,8 +390,8 @@ function hintText(key,level){
       return level===0?"解释各格已对，检查图是否退化或关键线是否还在。"
         :"逐项核对关键线是否还在、A 是否在直线 BC 外，再提交。"; } }
   if(key==="rt0"&&routeOf(S.rt.scene))
-    return level===0?"构造已有效，逐格核对新三角形三边、勾股关系与角度换回，第一个对不上的格就是卡点。"
-      :"先写新三角形三边，再用勾股逆定理，最后把直角换回 ∠BAC。";
+    return level===0?"构造已有效，逐格核对：新三角形三边是多少、三边平方满足什么关系、这个角怎样换回原图，第一个对不上的格就是卡点。"
+      :"先算新三角形三边，再比较三边平方，最后想这个角与原图所求角的关系。";
   return (HINTS[key]||[])[level]||"先提交一次自己的判断，再看方向。"; }
 function hintHTML(id){ const n=S.hints[id]||0, cap=hintCap(id); let h="";
   for(let i=0;i<n;i++) h+='<div class="feedback info show">本子任务提示'+(i+1)+'：'
@@ -1440,14 +1443,30 @@ function simPanelHTML(kind){ const name=kind==="rt"?"延迟复测":"出口";
       +simDoneHTML("stranger","陌生图");
   }
   return h+fbHTML(); }
-function simParse(v){ const t=String(v==null?"":v).trim().replace(/−/g,"-");
+function simParse(v){ const t=String(v==null?"":v).trim().replace(/−/g,"-").replace(/\s+/g,"");
   if(!t) return null;
-  const m=t.match(/^(-?\d+(?:\.\d+)?)\s*\/\s*(-?\d+(?:\.\d+)?)$/);
-  if(m){ const d=Number(m[2]); return d===0?NaN:Number(m[1])/d; }
-  return /^-?\d+(?:\.\d+)?$/.test(t)?Number(t):NaN; }
+  if(t.length>64) return NaN; /* 超长输入直接判格式错，不让它变 Infinity 混过 */
+  let i=0;
+  function expr(){ let x=term(); while(t[i]==="+"||t[i]==="-"){ const op=t[i++]; const y=term();
+      x=op==="+"?x+y:x-y; } return x; }
+  function term(){ let x=factor();
+    for(;;){ if(t[i]==="*"||t[i]==="/"||t[i]==="×"||t[i]==="÷"){ const op=t[i++]; const y=factor();
+        x=(op==="*"||op==="×")?x*y:(y===0?NaN:x/y); }
+      else if(t[i]==="("||t[i]==="√"||t.startsWith("sqrt",i)) x=x*factor(); /* 隐式乘法 2√3、2(1+1) */
+      else return x; } }
+  function factor(){ if(t[i]==="-"){ i++; return -factor(); }
+    if(t[i]==="+"){ i++; return factor(); } return primary(); }
+  function primary(){ if(t[i]==="("){ i++; const x=expr();
+      if(t[i]!==")") return NaN; i++; return x; }
+    if(t[i]==="√"){ i++; const x=primary(); return x<0?NaN:Math.sqrt(x); }
+    if(t.startsWith("sqrt",i)){ i+=4; const x=primary(); return x<0?NaN:Math.sqrt(x); }
+    const m=t.slice(i).match(/^\d+(?:\.\d+)?|^\.\d+/);
+    if(!m) return NaN; i+=m[0].length; return Number(m[0]); }
+  const x=expr();
+  return (i===t.length&&isFinite(x))?x:NaN; }
 function simCheckNums(fields){ for(const f of fields){ const v=simParse(SIM.vals[f[0]]);
     if(v==null) return "还差："+f[2]+"尚未填写。";
-    if(!isFinite(v)) return f[2]+"格式不对：填整数、小数或分数。";
+    if(!isFinite(v)) return f[2]+"格式不对：填整数、小数、分数或根号式（如 √2、2√3）。";
     if(Math.abs(v-f[1])>1e-9*Math.max(1,Math.abs(f[1])))
       return Math.abs(v-f[1])<0.05?f[2]+"是近似值，近似不算相等，填精确值。"
         :f[2]+"还不对，再算一遍。"; }
@@ -1938,7 +1957,7 @@ const ACTIONS={
    if(arg==="rtD7"){ const lam=simParse(SIM.vals.d7Lam);
      if(!SIM.d7.moved){ fail("还没有亲手拖 D：只填 λ 不能通过，先在画布拖出失败图。"); return; }
      if(lam==null){ fail("还差：λ 尚未填写。"); return; }
-     if(!isFinite(lam)){ fail("λ 格式不对：填整数、小数或分数。"); return; }
+     if(!isFinite(lam)){ fail("λ 格式不对：填整数、小数、分数或根号式（如 √2）。"); return; }
      const geomLam=SIM.d7.D[0]/5;
      if(Math.abs(lam-geomLam)>1e-6){ fail("λ 与你拖出的 D 位置不一致，填图上实际的 λ。"); return; }
      if(lam<=0){ fail("λ≤0 时 O 不再位于线段 BD 内部，原条件丢了，拒绝。"); return; }
@@ -2144,11 +2163,11 @@ const ACTIONS={
      logEv("q2","保留界提交未过：匿名反例帧"); return; }
    if(q.reach!=="open"){ fb("bad",q.reach==="midrange"
      ?"可达范围还不对：那是 D 为中点时的区间。你存的失效帧已经推翻它；"
-       +"D 是三等分点时先由保留界 |2AB−AC| < 3AD < 2AB+AC 换算 2AD。"
+       +"D 是三等分点时先由你选定的保留界换算 2AD，再想端点对应什么图。"
      :"可达范围还不对：由保留界换算 2AD，并想清端点对应什么图。");
      logEv("q2","保留界提交未过：可达范围"); return; }
-   if(q.reachNum!=="12"){ fb("bad","数值例还不对：AB=7、AC=5 时三等分下 2AD 的范围是 (6,38/3)，"
-     +"端点 6 与 38/3 只能退化，4 在范围外。"); logEv("q2","保留界提交未过：数值例"); return; }
+   if(q.reachNum!=="12"){ fb("bad","数值例还不对：把 AB=7、AC=5 代入你选定的保留界，"
+     +"先算 2AD 的下、上端点，再逐个排除只能退化或落在范围外的候选值。"); logEv("q2","保留界提交未过：数值例"); return; }
    markDone("q2",3); logEv("q2","保留界与可达范围通过");
    fb("good","对：原双界失效后，保留界 |2AB−AC| < 3AD < 2AB+AC 仍成立，"
      +"来自向量加权 3·AD=2·AB+AC——这一步贯通向量与坐标。"
@@ -2407,7 +2426,7 @@ if(!parentEntry&&!S.test){ const ci=EXPS.findIndex(e=>e.id===S.cur);
   if(ci>0&&!unlocked(ci)){ const first=EXPS.findIndex((e,i)=>unlocked(i)&&!currentComplete(e.id));
     S.cur=EXPS[first>=0?first:0].id; } }
 window.__geo01={state:()=>S,render,notesHTML,routeOf,scenePoints,svgPoint,movePoint,placeAt,
-  copyJudgeAt,fmt,BUILD,hintGate,relevantSig,q3Variants,q3Variant,q3TargetOpts,segNameEq,sim:()=>SIM,simPlaceAt,simSegClick,hasParallelPair,q2FrameAnon,testMasked,judgeableNote,d7Lambda,strangeBounds,
+  copyJudgeAt,fmt,esc,simParse,BUILD,hintGate,relevantSig,q3Variants,q3Variant,q3TargetOpts,segNameEq,sim:()=>SIM,simPlaceAt,simSegClick,hasParallelPair,q2FrameAnon,testMasked,judgeableNote,d7Lambda,strangeBounds,
   setCur:id=>{S.cur=id;render();},SANDBOX,KEY,LOGKEY,USEDKEY,testUsedCount,COPY_START};
 render();
 </script>

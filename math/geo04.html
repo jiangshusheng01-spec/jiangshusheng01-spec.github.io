@@ -45,12 +45,16 @@
   .stage-grid{ display:grid; grid-template-columns:1fr; gap:14px; align-items:start; }
   @media (orientation:landscape) and (min-width:760px){
     .stage-grid{ grid-template-columns:minmax(0,1.55fr) minmax(330px,1fr); }
-    .graphcol{ position:sticky; top:62px; max-height:calc(100vh - 74px); overflow-y:auto; overscroll-behavior:contain; } }
+    .graphcol{ position:sticky; top:62px; }
+    .graphbox svg{ max-height:calc(100vh - 190px); } }
   .graphbox{ background:var(--card); border:1px solid var(--line2); border-radius:var(--radius);
     box-shadow:var(--shadow); padding:8px; margin-bottom:12px; }
-  .graphbox svg{ display:block; width:100%; height:auto; touch-action:none; }
+  .graphbox svg{ display:block; width:100%; height:auto; max-height:min(62vh,640px); touch-action:none; }
+  a.btn{ text-decoration:none; display:inline-flex; align-items:center; }
+  .legend{ font-size:13px; color:var(--muted); margin-top:6px; line-height:1.7; }
+  .legend i{ display:inline-block; width:18px; height:4px; border-radius:2px; vertical-align:middle; margin:0 4px 2px 10px; }
+  .legend i:first-child{ margin-left:0; }
   @media (orientation:portrait){ .graphcol{ position:sticky; top:58px; z-index:20; }
-    .graphbox{ max-height:54vh; overflow-y:auto; overscroll-behavior:contain; }
     .graphbox svg{ max-height:44vh; } }
   .caption{ font-size:13.5px; color:var(--muted); margin-top:6px; line-height:1.6; }
   .card{ background:var(--card); border:1px solid var(--line2); border-radius:var(--radius);
@@ -87,8 +91,9 @@
 </head>
 <body>
 <div class="topbar">
+  <a class="btn small" id="dirLink" href="geo.html">← 返回目录</a>
   <span class="crumb" id="crumb" title="几何探究">几何探究 · <b>正方形里，三段长度有什么关系？</b></span>
-  <span class="sub" id="buildTag">构建 geo04-20261230-r4</span><span class="spacer"></span>
+  <span class="sub" id="buildTag">构建 geo04-20261231-r6</span><span class="spacer"></span>
   <button class="btn small hidden" data-act="toggle-test" id="testBtn">测试模式</button>
   <button class="btn small" data-act="toggle-notes" id="notesBtn">实验手记</button>
   <button class="btn small" data-act="export" id="exportBtn">导出记录</button>
@@ -98,7 +103,7 @@
   <div class="nav" id="nav"></div>
   <div class="stage-grid">
     <div class="graphcol">
-      <div class="graphbox"><div id="main"></div><div class="caption" id="caption"></div></div>
+      <div class="graphbox"><div id="main"></div><div class="caption" id="caption"></div><div class="legend" id="legend">图例：<i style="background:var(--orig)"></i>原图形的边<i style="background:var(--accent)"></i>从 A 出发的两条线<i style="background:var(--curve)"></i>关键线段与动点<i style="background:var(--target)"></i>你作出的副本<i style="background:var(--predict)"></i>虚线为辅助线；小方角标直角，弧线标图中已给出的角。</div></div>
       <div class="card hidden" id="notesCard"><h2>实验手记</h2><div class="notebook" id="notes"></div></div>
     </div>
     <div><div class="card" id="panel"></div></div>
@@ -183,7 +188,7 @@ function constructMove(p,sel){ /* sel={center,dir,point}; dir: cw/ccw/reflAE/ref
     const axis=sel.dir==="reflAE"?[p.A,p.E]:[p.A,p.F];
     return reflectPoint(p[nm],axis[0],axis[1]); });
   if(img.some(q=>!q)) return null;
-  const G=names.length===2?(sel.point==="DF"?img[1]:img[1]):img[0];
+  const G=img[img.length-1]; /* 段的像取第二个端点（DF→F 的像、BE→E 的像），单点取其像 */
   return {G:G,img:img,names:names};
 }
 function squareFree(s,u,x){ const p={A:[0,0],B:[s,0],C:[s,s],D:[0,s],E:[s,u],F:[x,s],s:s,u:u};
@@ -318,7 +323,8 @@ function addDaysStr(baseStr,n){ const d=new Date(baseStr+"T12:00:00");
   return d.getFullYear()+"-"+p(d.getMonth()+1)+"-"+p(d.getDate()); }
 function sincereSubmit(parts){ return parts.every(x=>x!==null&&x!==undefined&&x!==""&&
   !(typeof x==="number"&&!isFinite(x))); }
-function parseNum(v){ /* 接受 3、3.0、6/2、−3；空/格式错/分母为零是输入错误，不是数学错误 */
+function parseNum(v){ /* 接受 3、3.0、6/2、−3；空/格式错/分母为零/非有限值是输入错误，不是数学错误。
+   超长数字串可使 Number 得 Infinity、Inf/Inf 得 NaN，必须在此拦下，不能穿透只查 ok 的写入路径。 */
   if(v===null||v===undefined) return {ok:false,error:"empty"};
   const s=String(v).trim().replace(/−/g,"-").replace(/\s+/g,"");
   if(s==="") return {ok:false,error:"empty"};
@@ -326,12 +332,17 @@ function parseNum(v){ /* 接受 3、3.0、6/2、−3；空/格式错/分母为�
   if(parts.length>2) return {ok:false,error:"format"};
   const numRe=/^-?(\d+\.?\d*|\.\d+)$/;
   if(!numRe.test(parts[0])) return {ok:false,error:"format"};
+  const num=Number(parts[0]);
+  if(!isFinite(num)) return {ok:false,error:"non-finite"};
   if(parts.length===2){
     if(parts[1]===""||!numRe.test(parts[1])) return {ok:false,error:"format"};
     const den=Number(parts[1]);
     if(den===0) return {ok:false,error:"zero-denominator"};
-    return {ok:true,value:Number(parts[0])/den}; }
-  return {ok:true,value:Number(parts[0])}; }
+    if(!isFinite(den)) return {ok:false,error:"non-finite"};
+    const value=num/den;
+    if(!isFinite(value)) return {ok:false,error:"non-finite"};
+    return {ok:true,value:value}; }
+  return {ok:true,value:num}; }
 function valueJudge(v,target,tol){ const p=parseNum(v);
   return p.ok&&Math.abs(p.value-target)<=(tol==null?0.05:tol)+1e-9; }
 function judgeProofChain(seq){ /* 两前提互不依赖、无序认可，合并必须在后：
@@ -391,13 +402,24 @@ function judgeStrangerProof(sel){ /* 陌生图独立证明：半转或等价全�
     return {ok:true,code:"ok",msg:""}; }
   return {ok:false,code:"route",
     msg:"先自己选一条证明路线：绕某点半转，或证两个直角三角形全等。只存一帧样本不能算会证明。"}; }
+function judgeAngleDecomp(route,sel){ /* 关键角相等由学生自己拆，不在理由片段里直接给出：
+   r1 ∠GAE=∠GAB+∠BAE，旋转给 ∠GAB=∠DAF，互余给 ∠BAE+∠DAF=45°；
+   r2 ∠GAF=∠GAD+∠DAF，旋转给 ∠GAD=∠BAE，互余同上。选齐三步、顺序不限，多选错选不认。 */
+  const want=route==="r1"?["gab_daf","bae_daf45","gae_sum"]:
+             route==="r2"?["gad_bae","bae_daf45","gaf_sum"]:null;
+  if(!want) return {ok:false,code:"route",msg:"先在阶段二作出像点 G 并提交通过，再拆关键角。"};
+  const ps=Array.isArray(sel)?sel:[];
+  if(ps.length!==want.length||!want.every(x=>ps.indexOf(x)>=0))
+    return {ok:false,code:"sel",
+      msg:"角拆解尚未成立：回到图上看直角被 AE、AF 分成哪几部分，你的构造把哪一个角搬到了哪里，再增删。"};
+  return {ok:true,code:"ok",msg:""}; }
 function hintGate(attemptsSinceHint,level,maxLevel){
   if(level>=maxLevel) return {ok:false,reason:"提示已到本阶段上限"};
   if(attemptsSinceHint<1) return {ok:false,reason:"先留下一次自己的尝试（构造、保存一帧或提交一次判断），再看提示"};
   return {ok:true,level:level+1}; }
 /*CORE-END*/
 
-const BUILD="geo04-20261231-r5";
+const BUILD="geo04-20261231-r6";
 const SANDBOX=/[?&]archive=sandbox(&|$)/.test(location.search);
 const KEY=SANDBOX?"geo04-v1-sandbox":"geo04-v1";
 const LOGKEY=SANDBOX?"geo04-test-log-v1-sandbox":"geo04-test-log-v1";
@@ -405,10 +427,10 @@ const USEDKEY=SANDBOX?"geo04-test-used-v1-sandbox":"geo04-test-used-v1";
 const STAGES=[
  {id:"s1",name:"一 初见与数值",steps:["锁定首猜","拖 E 存两帧","BE=2 异数核算","未采位置先锁预测再看数值","提交关系判断"]},
  {id:"s2",name:"二 亲手构造",steps:["自己选中心、转向、被搬的点或段","作出像点 G 并提交检验"]},
- {id:"s3",name:"三 写下理由",steps:["拼出理由链（两个前提次序不限，合并在后）","提交"]},
+ {id:"s3",name:"三 写下理由",steps:["自己拆关键角相等","拼出理由链（两个前提次序不限，合并在后）","提交"]},
  {id:"s4",name:"四 去条件后还剩什么",steps:["锁定首猜","解除 45° 在临界两侧各存一帧","改矩形存两帧","拼出保留的关系并提交"]},
  {id:"s5",name:"五 加深 逆问",steps:["判断能否反推","自己选搬法并点三对边与对应角"]},
- {id:"s7",name:"六 临界、最值与多解",steps:["拖 E 存两帧等长与中间一帧","填最小值","自选路线定 DF","验两组等高点中点","提交"]},
+ {id:"s7",name:"六 临界、最值与多解",steps:["拖 E 存两帧等长与中间一帧","填最小值","自选路线定 DF","先锁中点判断再验两组等高点","提交"]},
  {id:"s6",name:"陌生图一",steps:["拖直线观察","存一帧失败样本","自选路线写证明","判断哪条题设可删"],optional:true},
  {id:"exitA",name:"出口 A 新图重建",steps:["在新图里自己作出像点 G","提交检验"],exit:true},
  {id:"exitB",name:"出口 B 删去条件",steps:["先锁定角度","独立判断能否反推并提交"],exit:true},
@@ -420,10 +442,10 @@ function fresh(){ return {cur:"s1",test:false,notesOpen:false,done:{},hints:{},h
   s1:{u:2.6,frames:[],df:"",ef:"",ans:{},guess:null,
       predU:3,predDF:"",predEF:"",predLocked:false,predOk:false,predHistory:[]},
   s2:{u:2.6,sel:{},copies:[],G:null,route:null,builtU:null,builtSel:null},
-  s3:{proof:[],ans:{}},
+  s3:{proof:[],ans:{},angleSel:[],angleOk:false,angleRoute:null},
   s4:{u:2,x:5,frames:[],rectFrames:[],rectOutFrames:[],w:8,h:6,ru:2,ans:{},guess:null,view:"sq",terms:[]},
   s5:{ans:{},route:null,pairs:[],anglePair:null},
-  s7:{u:2.6,frames:[],minU:"",minEF:"",ans:{},route:null,dfVal:"",mid1:"",mid2:""},
+  s7:{u:2.6,frames:[],minU:"",minEF:"",ans:{},route:null,dfVal:"",mid1:"",mid2:"",midPred:null},
   s6:{theta:35,doff:0,frames:[],ans:{},route:null,center:null,bImg:null,eImg:null,cong:[]},
   exitA:{u:3,sel:{},copies:[],G:null,route:null,builtU:null,builtSel:null},
   exitB:{angle:"",ans:{},angleLocked:false,revised:false,route:null,pairs:[],anglePair:null},
@@ -489,6 +511,8 @@ if(S.s4.rectFrames&&S.s4.rectFrames.length){
       EF:r.EF,sample:r.sample,valid:r.valid,reasons:r.reasons});
     if(r.valid) keep.push(nf); else out.push(nf); });
   S.s4.rectFrames=keep; S.s4.rectOutFrames=out; }
+S.s4.ru=Math.min(S.s4.ru,Math.max(0.5,Math.min(5,S.s4.h-0.25)));
+S.rt.u=Math.min(S.rt.u,Math.max(0.5,Math.min(5,S.rt.h-0.25)));
 if(!S.s1.predLocked&&!S.s1.predOk&&
    (S.s1.frames||[]).some(f=>Math.abs(f.u-S.s1.predU)<=0.11))
   S.s1.predU=choosePredU();
@@ -513,7 +537,8 @@ function testLog(act){ try{
   const arr=JSON.parse(localStorage.getItem(LOGKEY)||"[]");
   arr.push({t:new Date().toISOString(),act:act,stage:S.cur});
   localStorage.setItem(LOGKEY,JSON.stringify(arr.slice(-300))); }catch(e){} }
-function esc(s){ return String(s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;"); }
+function esc(s){ return String(s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;")
+  .replace(/"/g,"&quot;").replace(/'/g,"&#39;"); } /* 拼接 value="..." 属性时引号不能截断属性 */
 function todayStr(){ const d=new Date(),p=x=>String(x).padStart(2,"0");
   return d.getFullYear()+"-"+p(d.getMonth()+1)+"-"+p(d.getDate()); }
 function setFb(kind,text){ feedback={kind,text}; }
@@ -526,14 +551,14 @@ const HINTS={
   s2:["怎样让和变成一段？",
       "要保留哪条边，哪两个顶点可以重合？",
       "只演示一步：试着绕 A 把 D 转到 B，看随之落下的点在哪里，其余由你判断。"],
-  s3:["两个前提一个来自共线与点序、一个来自全等，它们互不依赖，次序由你定；合并只能放在最后。",
-      "全等需要三组对应关系：两组边与它们的夹角。"],
+  s3:["拆关键角时先看直角被 AE、AF 分成哪几部分，再看你的构造把哪一个角搬到了哪里。",
+      "两个前提一个来自共线与点序、一个来自全等，它们互不依赖，次序由你定；合并只能放在最后。"],
   s4:["正方形里让角度在 45° 两侧明显偏离各存一帧，逐帧自己算 EF 与两段之和再比较。",
       "矩形帧里把四条边长两两相乘，逐帧看哪几项的和不变。"],
   s5:["把你构造过的图反过来想：已知整段等于两段之和，先决定把哪一段搬到哪条延长线上。",
       "搬完之后逐对点三对边，再点全等给出的对应角。"],
   s7:["先在 E 的两个明显不同的位置存帧，找 EF 相等的两帧，再在两位置之间存一帧比较。",
-      "定 DF 有两条路：用已证的三段关系直接减，或列勾股方程再用 F 在 CD 内部筛选；中点问题把两组数分别算出来再比。"],
+      "定 DF 有两条路：用已证的三段关系直接减，或列勾股方程再用 F 在 CD 内部筛选；中点先锁定判断，再算两组中点比较。"],
   s6:["先拖直线方向，观察两条垂线段；再挪动 D 的位置试一试。证明路线由你选：半转或全等。",
       "哪条题设在你的观察里根本没有被用到？重合与垂直是两种不同的特殊位置，分别看。"],
   exitA:["新图只是换了方向，你自己决定中心、转向与被搬的点或段。"],
@@ -556,7 +581,8 @@ function missing(id){
     if(!S.done.s1)m.push("BE=2 异数核算填 DF、EF 并提交关系判断"); }
   if(id==="s2"){ if(!S.s2.G)m.push("作出像点 G");
     if(!S.done.s2)m.push("提交构造检验"); }
-  if(id==="s3"&&!S.done.s3)m.push("拼出理由链并提交");
+  if(id==="s3"){ if(!S.s3.angleOk)m.push("自己拆关键角相等并提交");
+    if(!S.done.s3)m.push("拼出理由链并提交"); }
   if(id==="s4"){ if(!S.s4.guess)m.push("先锁定首猜");
     if(!s4SidesOk())m.push("解除 45° 后在临界两侧各存一帧（角度明显偏离）");
     if(!s4RectOk())m.push("矩形里存两帧不同的对应边不再相等样本");
@@ -567,6 +593,7 @@ function missing(id){
       m.push("存两帧 EF 相等、位置不同，再在两位置之间存一帧");
     if(judgeValleyFrames(S.s7.frames)&&!S.s7.route)
       m.push("自选一条路线定 DF（长度和或勾股方程筛选）");
+    if(judgeValleyFrames(S.s7.frames)&&!S.s7.midPred)m.push("先锁定两组等高点中点是否相同的判断");
     if(!S.done.s7)m.push("填最小值、验两组等高点中点并提交判断"); }
   if(id==="s6"){ if(!S.s6.frames.some(f=>Math.abs(f.BE-f.CF)>0.2))
       m.push("存一帧两条垂线段不相等的样本");
@@ -601,17 +628,34 @@ function stageLocked(id){
   return null; }
 function proofFrags(){ const r=S.s2.route||"r1";
   if(r==="r2") return {correct:["f1","f2","f3"],frags:[
-    {id:"f2",text:"AG = AE，∠GAF = ∠EAF，AF 为公共边，故 △AGF ≌ △AEF，得 GF = EF"},
+    {id:"f2",text:"AG = AE，AF 为公共边，结合你刚拆出的对应角相等，故 △AGF ≌ △AEF，得 GF = EF"},
     {id:"d1",text:"GF = |DF − BE|，故 EF = |DF − BE|"},
     {id:"f3",text:"结合 GF = BE + DF，得 EF = BE + DF"},
     {id:"f1",text:"G、D、F 共线且 D 在 G、F 之间，DG = BE，故 GF = GD + DF = BE + DF"},
     {id:"d2",text:"由 EF = BE + DF 直接推出 GF = EF"}]};
   return {correct:["f1","f2","f3"],frags:[
-    {id:"f2",text:"AG = AF，∠GAE = ∠EAF，AE 为公共边，故 △AGE ≌ △AFE，得 EG = EF"},
+    {id:"f2",text:"AG = AF，AE 为公共边，结合你刚拆出的对应角相等，故 △AGE ≌ △AFE，得 EG = EF"},
     {id:"d1",text:"EG = |BE − DF|，故 EF = |BE − DF|"},
     {id:"f3",text:"结合 EG = BE + DF，得 EF = BE + DF"},
     {id:"f1",text:"G、B、E 共线且 B 在 G、E 之间，BG = DF，故 EG = EB + BG = BE + DF"},
     {id:"d2",text:"由 EF = BE + DF 直接推出 EG = EF"}]}; }
+const ANGLE_OPTS={r1:[["gab_bae","∠GAB = ∠BAE"],["bae_daf45","∠BAE + ∠DAF = 45°"],
+    ["gae_half","∠GAE 是 ∠EAF 的一半"],["gab_daf","∠GAB = ∠DAF"],
+    ["bae_daf90","∠BAE + ∠DAF = 90°"],["gae_sum","∠GAE = ∠GAB + ∠BAE"]],
+  r2:[["gad_daf","∠GAD = ∠DAF"],["bae_daf45","∠BAE + ∠DAF = 45°"],
+    ["gaf_half","∠GAF 是 ∠EAF 的一半"],["gad_bae","∠GAD = ∠BAE"],
+    ["bae_daf90","∠BAE + ∠DAF = 90°"],["gaf_sum","∠GAF = ∠GAD + ∠DAF"]]};
+function angleHtml(){
+  const route=S.s2.route;
+  if(!route) return '<div class="readout">先在阶段二作出像点 G 并提交通过，再拆关键角。</div>';
+  const target=route==="r1"?"∠GAE 为什么等于 ∠EAF":"∠GAF 为什么等于 ∠EAF";
+  let h="<h3>关键角由你拆："+target+"？点选拼出这一步用到的角关系（选齐再提交，顺序不限，再点一次可取消）</h3>"+
+    '<div class="inrow">';
+  ANGLE_OPTS[route].forEach(([v,t])=>{ h+='<button class="chip'+
+    ((S.s3.angleSel||[]).indexOf(v)>=0?" sel":"")+'" data-act="angle-sel" data-val="'+v+'">'+t+"</button>"; });
+  h+='</div><div class="inrow"><button class="btn" data-act="submit-angle">提交角拆解</button>'+
+    (S.s3.angleOk&&S.s3.angleRoute===route?'<span>✓ 角拆解已成立</span>':"")+"</div>";
+  return h; }
 function proofHtml(){
   const P=proofFrags(), seq=S.s3.proof||[];
   let h="<h3>理由拼句：点选片段自己排顺序（再点一次可取消）。两个前提互不依赖，次序由你定；合并在后。</h3>";
@@ -709,12 +753,29 @@ function vbFor(id){
   if(id==="rt"&&S.rt.view==="d7") return [-1.6,-7.6,11,9.4];
   if(id==="rt"||id==="s4") return [-1.6,-10.2,11.4,12.8]; /* 矩形边长至 9 不裁顶 */
   return [-1.6,-7,9.2,10.8]; }
-function pt(p,label,color,halo){
+function pt(p,label,color,halo,dx,dy,anchor){
+  if(dx==null)dx=0.28; if(dy==null)dy=0.22;
   return (halo?'<circle cx="'+p[0]+'" cy="'+(-p[1])+'" r="0.62" style="fill:transparent"/>':"")+
     '<circle cx="'+p[0]+'" cy="'+(-p[1])+'" r="'+(halo?0.17:0.13)+
     '" style="fill:'+color+';stroke:var(--card);stroke-width:0.05"/>'+
-    '<text x="'+(p[0]+0.28)+'" y="'+(-p[1]-0.22)+
-    '" font-size="0.52" font-weight="700" style="fill:var(--ink)">'+label+"</text>"; }
+    (label?'<text x="'+(p[0]+dx)+'" y="'+(-(p[1]+dy))+'"'+
+    (anchor?' text-anchor="'+anchor+'"':"")+
+    ' font-size="0.52" font-weight="700" style="fill:var(--ink)">'+label+"</text>":""); }
+function rightMark(O,P,Q){ /* 直角小方角：O 为顶点，OP、OQ 为两边方向（已给出的直角才标） */
+  const a=V.unit(V.sub(P,O)), b=V.unit(V.sub(Q,O)), r=0.42;
+  if(V.len(V.sub(P,O))<0.5||V.len(V.sub(Q,O))<0.5) return "";
+  const p1=V.add(O,V.mul(a,r)), p2=V.add(p1,V.mul(b,r)), p3=V.add(O,V.mul(b,r));
+  return '<polyline points="'+[p1,p2,p3].map(q=>q[0]+","+(-q[1])).join(" ")+
+    '" fill="none" style="stroke:var(--muted);stroke-width:0.045"/>'; }
+function angleMark45(p){ /* 只标题设已给出的 ∠EAF=45°，不标待发现的对应角 */
+  const r=1.05, a=V.unit(V.sub(p.E,p.A)), b=V.unit(V.sub(p.F,p.A));
+  const p1=V.add(p.A,V.mul(a,r)), p2=V.add(p.A,V.mul(b,r));
+  const cross=a[0]*b[1]-a[1]*b[0]; /* 数学坐标叉积定 SVG 弧方向（y 翻转后反号） */
+  const mid=V.unit(V.add(a,b)), lp=V.add(p.A,V.mul(mid,r+0.55));
+  return '<path d="M '+p1[0]+" "+(-p1[1])+" A "+r+" "+r+" 0 0 "+(cross>0?0:1)+" "+
+    p2[0]+" "+(-p2[1])+'" fill="none" style="stroke:var(--accent);stroke-width:0.05"/>'+
+    '<text x="'+lp[0]+'" y="'+(-lp[1])+'" text-anchor="middle" font-size="0.44"'+
+    ' style="fill:var(--accent)">45°</text>'; }
 function line(p,q,style,dash,op){ return '<line x1="'+p[0]+'" y1="'+(-p[1])+'" x2="'+q[0]+
   '" y2="'+(-q[1])+'" style="'+style+'"'+(dash?' stroke-dasharray="0.22 0.16"':"")+
   (op!=null?' opacity="'+op+'"':"")+' stroke-linecap="round"/>'; }
@@ -731,15 +792,20 @@ function squareSvg(p,opts){
   s+=line(p.A,p.E,"stroke:var(--accent);stroke-width:0.07");
   s+=line(p.A,p.F,"stroke:var(--accent);stroke-width:0.07");
   s+=line(p.E,p.F,"stroke:var(--curve);stroke-width:0.1");
+  s+=rightMark(p.A,p.B,p.D); /* 正方形在 A 处的直角是题设 */
+  if(opts.mark45) s+=angleMark45(p);
+  const cx=(p.A[0]+p.C[0])/2, cy=(p.A[1]+p.C[1])/2, sg=v=>v<0?-1:1;
   (opts.copies||[]).forEach((c,i,arr)=>{
     const last=i===arr.length-1, op=last?1:0.35;
     if(c.img&&c.img.length===2) s+=line(c.img[0],c.img[1],
       "stroke:var(--target);stroke-width:0.09",false,op);
     s+=line(p.A,c.G,"stroke:var(--target);stroke-width:0.05",true,op);
-    s+='<g opacity="'+op+'">'+pt(c.G,last?"G":"",  "var(--target)",false)+"</g>"; });
-  s+=pt(p.A,"A","var(--orig)",false)+pt(p.B,"B","var(--orig)",false)+
-     pt(p.C,"C","var(--orig)",false)+pt(p.D,"D","var(--orig)",false)+
-     pt(p.E,"E","var(--curve)",!!opts.dragE)+pt(p.F,"F","var(--curve)",!!opts.dragF);
+    s+='<g opacity="'+op+'">'+pt(c.G,last?"G":"",  "var(--target)",false,
+      sg(c.G[0]-cx)*0.45,sg(c.G[1]-cy)*0.45,"middle")+"</g>"; });
+  const corner=(q,t)=>pt(q,t,"var(--orig)",false,sg(q[0]-cx)*0.45,sg(q[1]-cy)*0.45,"middle");
+  s+=corner(p.A,"A")+corner(p.B,"B")+corner(p.C,"C")+corner(p.D,"D")+
+     pt(p.E,"E","var(--curve)",!!opts.dragE,sg(p.E[0]-cx)*0.5,0.12,"middle")+
+     pt(p.F,"F","var(--curve)",!!opts.dragF,0,sg(p.F[1]-cy)*0.5,"middle");
   return s; }
 function svgHtml(id){
   const stg=STAGES.find(s=>s.id===id), vb=vbFor(id);
@@ -748,23 +814,24 @@ function svgHtml(id){
   if(S.test&&stg&&stg.exit) return open+
     '<text x="-1" y="-3" font-size="0.62" style="fill:var(--muted)">测试模式：正式出口 / 延迟题面已遮蔽</text></svg>';
   let s=open;
-  if(id==="s1") s+=squareSvg(ptsFor("s1"),{dragE:true});
-  else if(id==="s2") s+=squareSvg(ptsFor("s2"),{dragE:true,copies:S.s2.copies});
-  else if(id==="s3") s+=squareSvg(ptsFor("s3"),{copies:S.s2.copies.slice(-1)});
+  if(id==="s1") s+=squareSvg(ptsFor("s1"),{dragE:true,mark45:true});
+  else if(id==="s2") s+=squareSvg(ptsFor("s2"),{dragE:true,copies:S.s2.copies,mark45:true});
+  else if(id==="s3") s+=squareSvg(ptsFor("s3"),{copies:S.s2.copies.slice(-1),mark45:true});
   else if(id==="s4"&&S.s4.view==="rect"){ const r=rectSample(S.s4.w,S.s4.h,S.s4.ru),p=r.pts;
     s+=gridSvg(-1,10,-3.5,7);
     s+=line(p.A,p.B,"stroke:var(--orig);stroke-width:0.09")+line(p.B,p.C,"stroke:var(--orig);stroke-width:0.09")+
        line(p.C,p.D,"stroke:var(--orig);stroke-width:0.09")+line(p.D,p.A,"stroke:var(--orig);stroke-width:0.09");
     s+=line(p.A,p.E,"stroke:var(--accent);stroke-width:0.07")+line(p.A,p.F,"stroke:var(--accent);stroke-width:0.07")+
        line(p.E,p.F,"stroke:var(--curve);stroke-width:0.1");
+    s+=rightMark(p.A,p.B,p.D)+angleMark45(p); /* 矩形保持 ∠EAF=45° 是题设 */
     s+=pt(p.A,"A","var(--orig)",false)+pt(p.B,"B","var(--orig)",false)+
        pt(p.C,"C","var(--orig)",false)+pt(p.D,"D","var(--orig)",false)+
        pt(p.E,"E","var(--curve)",true)+pt(p.F,"F","var(--curve)",false); }
   else if(id==="s4"){ const f=squareFree(6,S.s4.u,S.s4.x);
     s+=squareSvg(f.pts,{dragE:true,dragF:true}); }
-  else if(id==="s7") s+=squareSvg(ptsFor("s7"),{dragE:true});
+  else if(id==="s7") s+=squareSvg(ptsFor("s7"),{dragE:true,mark45:true});
   else if(id==="s5"||id==="exitB") s+=squareSvg(ptsFor(id),{});
-  else if(id==="exitA") s+=squareSvg(ptsFor("exitA"),{dragE:true,copies:S.exitA.copies});
+  else if(id==="exitA") s+=squareSvg(ptsFor("exitA"),{dragE:true,copies:S.exitA.copies,mark45:true});
   else if(id==="s6"){ const m=m1Compute(S.s6.theta,S.s6.doff);
     const dir=V.unit(V.sub(m.F,m.D));
     const l1=V.add(m.D,V.mul(dir,-6)), l2=V.add(m.D,V.mul(dir,6));
@@ -774,6 +841,7 @@ function svgHtml(id){
     s+=line(m.B,m.C,"stroke:var(--orig);stroke-width:0.09");
     s+=line(m.B,m.E,"stroke:var(--curve);stroke-width:0.09");
     s+=line(m.C,m.F,"stroke:var(--curve);stroke-width:0.09");
+    s+=rightMark(m.E,m.B,m.D)+rightMark(m.F,m.C,m.D); /* E、F 是垂足，直角是题设 */
     s+=pt(m.A,"A","var(--orig)",false)+pt(m.B,"B","var(--orig)",false)+
        pt(m.C,"C","var(--orig)",false)+pt(m.D,"D","var(--accent)",false)+
        pt(m.E,"E","var(--curve)",false)+pt(m.F,"F","var(--curve)",false); }
@@ -796,6 +864,7 @@ function svgHtml(id){
          line(p.C,p.D,"stroke:var(--orig);stroke-width:0.09")+line(p.D,p.A,"stroke:var(--orig);stroke-width:0.09");
       s+=line(p.A,p.E,"stroke:var(--accent);stroke-width:0.07")+line(p.A,p.F,"stroke:var(--accent);stroke-width:0.07")+
          line(p.E,p.F,"stroke:var(--curve);stroke-width:0.1");
+      s+=rightMark(p.A,p.B,p.D)+angleMark45(p); /* 矩形保持 ∠EAF=45° 是题设 */
       s+=pt(p.A,"A","var(--orig)",false)+pt(p.B,"B","var(--orig)",false)+
          pt(p.C,"C","var(--orig)",false)+pt(p.D,"D","var(--orig)",false)+
          pt(p.E,"E","var(--curve)",true)+pt(p.F,"F","var(--curve)",false);
@@ -946,7 +1015,7 @@ function panelHtml(id){
     h+='<div class="inrow"><button class="btn primary" data-act="submit-s2">提交构造检验</button></div>'; }
   if(id==="s3"){
     h+='<div class="task"><p>把你亲手作出的图所给出的理由，按顺序写完整。</p></div>';
-    h+=readoutHtml(id)+proofHtml();
+    h+=readoutHtml(id)+angleHtml()+proofHtml();
     h+='<div class="inrow"><button class="btn primary" data-act="submit-s3">提交理由链</button></div>'; }
   if(id==="s4"){
     h+='<div class="task"><p>逐条去掉条件，看原结论还剩什么。先锁定首猜。</p>'+
@@ -961,7 +1030,7 @@ function panelHtml(id){
     if(S.s4.view==="rect"){
       h+=slider("s4.w",4,9,0.5,S.s4.w,"矩形的 AB");
       h+=slider("s4.h",4,9,0.5,S.s4.h,"矩形的 AD");
-      h+=slider("s4.ru",0.5,5,0.25,S.s4.ru,"矩形里 E 的位置（BE，也可直接拖 E）");
+      h+=slider("s4.ru",0.5,Math.max(0.5,Math.min(5,S.s4.h-0.25)),0.25,S.s4.ru,"矩形里 E 的位置（BE 不超过 AD，也可直接拖 E）");
     }else{
       h+=slider("s4.u",0.2,5.8,0.05,S.s4.u,"正方形里 E 的位置（BE，也可直接拖 E）");
       h+=slider("s4.x",0.2,5.8,0.05,S.s4.x,"正方形里 F 的位置（DF，也可直接拖 F）");
@@ -1024,11 +1093,21 @@ function panelHtml(id){
         h+=qHtml("s7","s7alg","若只列勾股方程 (6 − DF)² + 4² = 5²，方程的候选有哪些？");
         h+=qHtml("s7","s7screen","再用 F 在 CD 内部筛选，保留哪个？"); }
       h+=qHtml("s7","s7shape","把 EF 看成 BE 的函数，它怎样变化？");
-      h+="<h3>验对称性：两组等高点 BE = 2 与 3、BE = 1 与 30/7（可拖 E 核对 EF），"+
-         "分别算两组位置的中点（可填分数）</h3>";
-      h+=numInput("s7mid1",S.s7.mid1,"第一组中点 =")+
-         numInput("s7mid2",S.s7.mid2,"第二组中点 =");
-      h+=qHtml("s7","s7mid","两组中点相同吗？这说明什么？");
+      if(!S.s7.midPred){
+        h+="<h3>验对称性：先不给数值。凭你存的等高帧与 EF 的变化，先锁定判断——"+
+           "不同高度的两组等高点，两个位置的中点会相同还是不同？（锁定后才显示两组数值）</h3>"+
+           '<div class="inrow">'+
+           '<button class="chip" data-act="mid-pred" data-val="same">两组中点相同</button>'+
+           '<button class="chip" data-act="mid-pred" data-val="diff">两组中点不同</button></div>';
+      }else{
+        h+='<div class="readout">中点判断已锁定：'+(S.s7.midPred==="same"?"两组中点相同":"两组中点不同")+
+           "（锁定后不能改）</div>";
+        h+="<h3>两组等高点 BE = 2 与 3、BE = 1 与 30/7（可拖 E 核对 EF），"+
+           "分别算两组位置的中点（可填分数）</h3>";
+        h+=numInput("s7mid1",S.s7.mid1,"第一组中点 =")+
+           numInput("s7mid2",S.s7.mid2,"第二组中点 =");
+        h+=qHtml("s7","s7mid","两组中点相同吗？这说明什么？");
+      }
     }else h+='<div class="readout">先存齐两帧等长与中间一帧，再开异数核算。</div>';
     h+='<div class="inrow"><button class="btn primary" data-act="submit-s7">提交判断</button></div>'; }
   if(id==="s6"){
@@ -1082,7 +1161,7 @@ function panelHtml(id){
       h+="<h3>D+1：把正方形改成非正方形矩形，∠EAF = 45° 不变。调整边长，找出对应边不再相等的样本，提交你的读数。</h3>";
       h+=slider("rt.w",4,9,0.5,S.rt.w,"矩形的 AB");
       h+=slider("rt.h",4,9,0.5,S.rt.h,"矩形的 AD");
-      h+=slider("rt.u",0.5,5,0.25,S.rt.u,"E 的位置（BE）");
+      h+=slider("rt.u",0.5,Math.max(0.5,Math.min(5,S.rt.h-0.25)),0.25,S.rt.u,"E 的位置（BE 不超过 AD）");
       h+=qHtml("rt","rtd1","你的样本里，AD 与 AB 的关系是？");
       h+=numInput("rtAD",S.rt.readAD,"读数 AD =")+numInput("rtAB",S.rt.readAB,"读数 AB =");
     }else h+='<div class="readout">D+1 未到期（'+g1.reason+"），到期后再做。</div>";
@@ -1134,6 +1213,10 @@ function renderGraphOnly(){
 function render(keepScroll){
   harvest();
   const y=window.scrollY;
+  $("#buildTag").textContent="构建 "+BUILD+(SANDBOX?"（隔离档案）":"");
+  const dl=$("#dirLink"); if(dl){ const lk=exitLocked();
+    dl.style.pointerEvents=lk?"none":""; dl.style.opacity=lk?".45":"";
+    dl.setAttribute("aria-disabled",String(lk)); dl.tabIndex=lk?-1:0; }
   $("#notesBtn").disabled=exitLocked(); $("#exportBtn").disabled=exitLocked();
   $("#resetBtn").disabled=exitLocked()||S.test;
   $("#testBtn").classList.toggle("hidden",!(parentRevealed||S.test));
@@ -1160,7 +1243,9 @@ function setPath(path,val){ const p=path.split(".");
   if((path==="rt.w"||path==="rt.h"||path==="rt.u")&&S.rt.d1Done){
     S.rt.d1Done=false; S.historyDone.rt=true; }
   if((path==="rt.xE"||path==="rt.tF")&&S.done.rt) invalidate("rt");
-  S[p[0]][p[1]]=val; }
+  S[p[0]][p[1]]=val;
+  if(path==="s4.h") S.s4.ru=Math.min(S.s4.ru,Math.max(0.5,Math.min(5,S.s4.h-0.25)));
+  if(path==="rt.h") S.rt.u=Math.min(S.rt.u,Math.max(0.5,Math.min(5,S.rt.h-0.25))); }
 function firstLearning(){ const ids=["s1","s2","s3","s4","s5","s7"];
   return ids.find(id=>!S.done[id])||"s7"; }
 function bindSliders(){
@@ -1289,7 +1374,8 @@ document.addEventListener("click",e=>{
     S[stage].ans[b.dataset.q]=nv; save(); render(true); return; }
   if(act==="sel"){ if(S[stage].sel[b.dataset.key]!==b.dataset.val){
       /* 换构造对象：撤销依赖原对应关系的证明，保留帧与首猜 */
-      invalidate(stage); if(stage==="s2") invalidate("s3");
+      invalidate(stage); if(stage==="s2"){ invalidate("s3");
+        S.s3.angleSel=[]; S.s3.angleOk=false; S.s3.angleRoute=null; }
       S[stage].route=null; }
     S[stage].sel[b.dataset.key]=b.dataset.val; save(); render(true); return; }
   if(act==="guess"){ if(!S[stage].guess){ S[stage].guess=b.dataset.val;
@@ -1351,6 +1437,23 @@ document.addEventListener("click",e=>{
     save(); render(true); return; }
   if(act==="s7-route"){ if(S.s7.route!==b.dataset.val) S.s7.route=b.dataset.val;
     invalidate("s7"); recordAttempt("s7","route"+b.dataset.val);
+    save(); render(true); return; }
+  if(act==="angle-sel"){ const sel=S.s3.angleSel||(S.s3.angleSel=[]), v=b.dataset.val;
+    const i=sel.indexOf(v); if(i>=0) sel.splice(i,1); else sel.push(v);
+    S.s3.angleOk=false; S.s3.angleRoute=null; invalidate("s3");
+    recordAttempt("s3","angle"+sel.slice().sort().join(","));
+    save(); render(true); return; }
+  if(act==="submit-angle"){
+    if(!S.done.s2||!S.s2.route){ setFb("bad","先在阶段二作出像点 G 并提交通过，再拆关键角。");
+      render(true); return; }
+    recordAttempt("s3","angle-submit"+(S.s3.angleSel||[]).slice().sort().join(","));
+    const aj=judgeAngleDecomp(S.s2.route,S.s3.angleSel);
+    if(!aj.ok){ S.s3.angleOk=false; setFb("bad",aj.msg); render(true); return; }
+    S.s3.angleOk=true; S.s3.angleRoute=S.s2.route;
+    setFb("good","角拆解成立：你拼出的几步给出对应角相等。再拼理由链。");
+    save(); render(true); return; }
+  if(act==="mid-pred"){ if(!S.s7.midPred){ S.s7.midPred=b.dataset.val;
+      recordAttempt("s7","midpred"+b.dataset.val); }
     save(); render(true); return; }
   if(act==="proof"){ const seq=S.s3.proof, v=b.dataset.val;
     const i=seq.indexOf(v); if(i>=0) seq.splice(i,1); else if(seq.length<5) seq.push(v);
@@ -1415,7 +1518,8 @@ document.addEventListener("click",e=>{
     const c=constructMove(p,st.sel);
     if(!c){ setFb("bad","这次构造没有作出像点，换一种选法再试。"); render(true); return; }
     st.copies.push({G:c.G,img:c.img,sel:Object.assign({},st.sel)});
-    st.G=c.G; invalidate(stage); if(stage==="s2") invalidate("s3");
+    st.G=c.G; invalidate(stage); if(stage==="s2"){ invalidate("s3");
+      S.s3.angleSel=[]; S.s3.angleOk=false; S.s3.angleRoute=null; }
     st.route=null;
     recordAttempt(stage,JSON.stringify([st.sel,c.G.map(x=>x.toFixed(2))]));
     setFb("info","已作出像点 G。提交后才判定；不成立可换一路，先前的副本半透明保留。");
@@ -1423,7 +1527,8 @@ document.addEventListener("click",e=>{
   if(act==="clear-copies"){ const st=S[stage];
     st.copies=[]; st.G=null; st.route=null; st.builtSel=null; st.builtU=null;
     invalidate(stage);
-    if(stage==="s2"){ invalidate("s3"); S.s3.proof=[]; }
+    if(stage==="s2"){ invalidate("s3"); S.s3.proof=[];
+      S.s3.angleSel=[]; S.s3.angleOk=false; S.s3.angleRoute=null; }
     setFb("info","副本已清除，可重新构造。"); save(); render(true); return; }
   if(act==="submit-s2"||act==="submit-exitA"){
     const id=act==="submit-s2"?"s2":"exitA", st=S[id];
@@ -1449,6 +1554,8 @@ document.addEventListener("click",e=>{
        Math.abs(S.s2.u-S.s2.builtU)>0.06){
       setFb("bad","理由必须绑你亲手作出的图：先在阶段二作出像点 G 并提交通过，再写理由。");
       render(true); return; }
+    if(!S.s3.angleOk||S.s3.angleRoute!==S.s2.route){
+      setFb("bad","还差：先自己拆关键角相等并提交角拆解，再交理由链。"); render(true); return; }
     if(!(S.s3.proof||[]).length){ setFb("bad","还差：先点选理由片段，再提交。");
       render(true); return; }
     recordAttempt("s3",JSON.stringify(S.s3.proof));
@@ -1523,6 +1630,8 @@ document.addEventListener("click",e=>{
     const miss=missing("s7").filter(x=>x.indexOf("提交")<0&&x.indexOf("自选")<0);
     if(miss.length){ setFb("bad","还差："+miss.join("；")+"。"); render(true); return; }
     if(!S.s7.route){ setFb("bad","还差：自选一条路线定 DF（长度和或勾股方程筛选）。");
+      render(true); return; }
+    if(!S.s7.midPred){ setFb("bad","还差：先锁定两组等高点中点是否相同的判断，再看数值。");
       render(true); return; }
     const routeParts=S.s7.route==="sum"?[S.s7.dfVal===""?null:S.s7.dfVal]:
       [S.s7.ans.s7alg,S.s7.ans.s7screen];
@@ -1672,7 +1781,7 @@ document.addEventListener("click",e=>{
 window.__geo04={V,rot90,reflectPoint,distToLine,angleAt,linkedFx,squarePts,lens,
   judgeMove,constructMove,squareFree,rectSample,m1Compute,foldAnswers,foldCheck,
   invariantRect,gapSq,efOfU,efMin,judgeValleyFrames,judgeTerms,dfSolutions,
-  judgeProofChain,judgeInverse,judgeStrangerProof,rectFrameText,fmtAng45,foldAnswersWH,
+  judgeProofChain,judgeInverse,judgeStrangerProof,judgeAngleDecomp,rectFrameText,fmtAng45,foldAnswersWH,
   QUESTIONS,shuffledOpts,correctPos,dateGate,addDaysStr,hintGate,parseNum,
   sincereSubmit,valueJudge,proofJudge,BUILD:BUILD,state:()=>S};
 render(false);

@@ -88,7 +88,7 @@
 <body>
 <div class="topbar">
   <span class="crumb" id="crumb" title="几何探究">几何探究 · <b>只见四个中点，能倒推出原图是什么吗？</b></span>
-  <span class="sub" id="buildTag">构建 geo08-20261230-r7</span><span class="spacer"></span>
+  <span class="sub" id="buildTag">构建 geo08-20261231-r8</span><span class="spacer"></span>
   <button class="btn small hidden" data-act="toggle-test" id="testBtn">测试模式</button>
   <button class="btn small" data-act="toggle-notes" id="notesBtn">实验手记</button>
   <button class="btn small" data-act="export" id="exportBtn">导出记录</button>
@@ -428,9 +428,23 @@ function hintGate(attemptsSinceHint,level,maxLevel){
   if(level>=maxLevel) return {ok:false,reason:"提示已到本阶段上限"};
   if(attemptsSinceHint<1) return {ok:false,reason:"先留下一次自己的尝试（画一条线、保存一帧或提交一次判断），再看提示"};
   return {ok:true,level:level+1}; }
+function fmtCrit(v,digits,crit){ /* 显示精度：四舍五入后与临界/精确值同形、实际未到时加 ≈，
+   真到临界值不加；判分精度不动，近似不冒充相等/重合/直角 */
+  const t=Number(v).toFixed(digits);
+  return (crit||[]).some(c=>Math.abs(v-c)>1e-9&&t===Number(c).toFixed(digits))?"≈"+t:t; }
+function fmtPairCrit(a,b,digits){ /* 两量四舍五入后同形、实际不等时两边都加 ≈ */
+  const ta=Number(a).toFixed(digits),tb=Number(b).toFixed(digits);
+  const m=(ta===tb&&Math.abs(a-b)>1e-9)?"≈":""; return [m+ta,m+tb]; }
+function fmtSidesCrit(arr){ /* 一组边长：与另一边四舍五入同形却实际不等者加 ≈，不显假等长 */
+  return arr.map((x,i)=>{ const tx=x.toFixed(2);
+    const dup=arr.some((y,j)=>j!==i&&y.toFixed(2)===tx&&Math.abs(y-x)>1e-9);
+    return (dup?"≈":"")+tx; }).join("、"); }
+function fmtPctCrit(frac){ /* 面积占比：四舍五入成 50% 却未真平分时加 ≈ */
+  const p=frac*100,t=p.toFixed(1);
+  return (t==="50.0"&&Math.abs(frac-0.5)>1e-9?"≈":"")+t+"%"; }
 /*CORE-END*/
 
-const BUILD="geo08-20261230-r7";
+const BUILD="geo08-20261231-r8";
 const SANDBOX=/[?&]archive=sandbox(&|$)/.test(location.search);
 const KEY=SANDBOX?"geo08-v1-sandbox":"geo08-v1";
 const LOGKEY=SANDBOX?"geo08-test-log-v1-sandbox":"geo08-test-log-v1";
@@ -894,8 +908,8 @@ function quadReadout(pts,evidence,showArea,showDiag){
   /* 内图边长显示 4 位小数：2.0000 与 2.0039 是近似等长、不是等长，
      不能让图面出现「2.00 与 2.00 不等」的数字矛盾；判分仍看平方长 */
   let h="内图四边 EF、FG、GH、HE："+fmtArr4(info.innerSides)+
-    "；∠EFG = "+info.innerAngles[1].toFixed(1)+"°"+
-    "<br>原图四边 AB、BC、CD、DA："+fmtArr(info.outerSides)+
+    "；∠EFG = "+fmtCrit(info.innerAngles[1],1,[90])+"°"+
+    "<br>原图四边 AB、BC、CD、DA："+fmtSidesCrit(info.outerSides)+
     (info.convex?"":"<br>当前原图不是凸四边形，拖回凸的位置再保存。");
   if(showArea) h+="<br>面积：原图 "+quadArea(pts).toFixed(2)+
     "，内图 "+innerArea(pts).toFixed(2);
@@ -906,8 +920,8 @@ function quadReadout(pts,evidence,showArea,showDiag){
   if(ev){ const all=Object.assign({},pts,info.mid);
     if(all[ev.from]&&all[ev.to]){ const seg=V.sub(all[ev.to],all[ev.from]);
       h+="<br>你画的 "+ev.from+ev.to+" 长 "+V.len(seg).toFixed(2)+
-        "；与 EF 的夹角 "+angleBetween(seg,V.sub(info.mid.F,info.mid.E)).toFixed(1)+
-        "°，与 FG 的夹角 "+angleBetween(seg,V.sub(info.mid.G,info.mid.F)).toFixed(1)+"°。"; } }
+        "；与 EF 的夹角 "+fmtCrit(angleBetween(seg,V.sub(info.mid.F,info.mid.E)),1,[0,90])+
+        "°，与 FG 的夹角 "+fmtCrit(angleBetween(seg,V.sub(info.mid.G,info.mid.F)),1,[0,90])+"°。"; } }
   return h; }
 function readoutHtml(id){
   let h="";
@@ -916,7 +930,7 @@ function readoutHtml(id){
     else if(id==="exitB") h=quadReadout(sim.ptsB,null,false,true);
     else if(sim.view==="d7"){ const t=trapInfo(5,9,4,sim.y);
       h="仿真梯形上底 5、下底 9、高 4；截线以下面积占总面积 "+
-        Math.round(t.areaBelowFrac*100)+"%（截线长先不显示，自己算出再填）"; }
+        fmtPctCrit(t.areaBelowFrac)+"（截线长先不显示，自己算出再填）"; }
     else h=sim.done.d1?("仿真图读数（提交通过后显示）："+
       quadReadout({A:[-3,0],B:[0,1.5],C:[3,0],D:[0,-1.5]},null,false,false)):
       "仿真 D+1：边长与角度读数先隐藏。先选对角线与对应中位线、说明直角来源与排除正方形的依据，再认图。";
@@ -928,11 +942,11 @@ function readoutHtml(id){
     const choiceName={diagMids:"你选的 AC 中点与 BD 中点",EG:"你选的 E 与 G",
       ACends:"你选的 A 与 C",BDends:"你选的 B 与 D"}[choice];
     h="四个中点已钉住（内图位置不变）。原图四边 AB、BC、CD、DA："+
-      fmtArr(info.outerSides)+
-      (ansOk("s2","pinLines")?"<br>AC = "+info.ac.toFixed(2)+"，BD = "+info.bd.toFixed(2)+
-        "，两对角线夹角 "+info.diagAngle.toFixed(1)+"°":"")+
+      fmtSidesCrit(info.outerSides)+
+      (ansOk("s2","pinLines")?"<br>AC = "+fmtPairCrit(info.ac,info.bd,2)[0]+"，BD = "+fmtPairCrit(info.ac,info.bd,2)[1]+
+        "，两对角线夹角 "+fmtCrit(info.diagAngle,1,[90])+"°":"")+
       /* 只报学生自己选的那两个点的距离，不提前指定要重合的对象 */
-      (choiceName?"<br>"+choiceName+"相距 "+pinPairDist(pp,choice).toFixed(2):"")+
+      (choiceName?"<br>"+choiceName+"相距 "+fmtCrit(pinPairDist(pp,choice),2,[0]):"")+
       (info.convex?"":"<br>当前原图不是凸四边形，拖回凸的位置再保存。"); }
   else if(id==="s2") h=quadReadout(S.s2.pts,S.s1.evidence.concat(S.s2.evidence),false);
   else if(id==="s3") h=quadReadout(S.s2.pts,S.s1.evidence.concat(S.s2.evidence),false);
@@ -943,8 +957,8 @@ function readoutHtml(id){
   else if(id==="s5"){ const top=S.s5.top==null?4:S.s5.top, bot=S.s5.bottom==null?12:S.s5.bottom;
     const t=trapInfo(top,bot,6,S.s5.y);
     h=(bot===8?"验证图上底 4、下底 8（下方输入仍是原题 4、12）":"原题上底 "+top.toFixed(1)+"、下底 "+bot.toFixed(1))+
-      "；截线高度 "+S.s5.y.toFixed(2)+
-      "；截线以下面积占总面积 "+Math.round(t.areaBelowFrac*100)+"%";
+      "；截线高度 "+fmtCrit(S.s5.y,2,[3,4.5,trapAreaY(top,bot,6)])+
+      "；截线以下面积占总面积 "+fmtPctCrit(t.areaBelowFrac);
     if(S.s5.topPred!=null&&(S.s5.overlay12||s5NewOk())){ const ev=trapEvents(top,bot);
       h+="<br>"+(bot===8?"验证图 4、8":"原题 4、12")+"叠看三条截线长（自下而上）：平分面积 "+
         ev.area.toFixed(2)+"，经腰中点 "+ev.mid.toFixed(2)+"，经对角线交点 "+
@@ -960,8 +974,8 @@ function readoutHtml(id){
   else if(id==="rt"){
     if(S.rt.view==="d7"&&dateGate(S.rtDue7,todayStr()).open){
       const t=trapInfo(6,10,5,S.rt.y);
-      h="截线以下面积占总面积 "+Math.round(t.areaBelowFrac*100)+
-        "%（截线长先不显示，自己算出再填）"; }
+      h="截线以下面积占总面积 "+fmtPctCrit(t.areaBelowFrac)+
+        "（截线长先不显示，自己算出再填）"; }
     else if(dateGate(S.rtDue1,todayStr()).open||dateGate(S.rtDue7,todayStr()).open)
       h=S.rt.d1Done?("D+1 读数（提交通过后显示）："+
         quadReadout({A:[-3,-2],B:[3,-2],C:[3,2],D:[-3,2]},null,false,false)):
@@ -1287,9 +1301,9 @@ function panelHtml(id){
        '<button class="btn" data-act="event-inter">保存：经对角线交点</button>'+
        '<button class="btn" data-act="event-area">保存：平分面积</button></div>';
     const ev=S.s5.events, evTxt=[];
-    if(ev.mid)evTxt.push("经腰中点（高 "+ev.mid.y.toFixed(2)+"）");
-    if(ev.inter)evTxt.push("经对角线交点（高 "+ev.inter.y.toFixed(2)+"）");
-    if(ev.area)evTxt.push("平分面积（高约 "+ev.area.y.toFixed(2)+"）");
+    if(ev.mid)evTxt.push("经腰中点（高 "+fmtCrit(ev.mid.y,2,[3])+"）");
+    if(ev.inter)evTxt.push("经对角线交点（高 "+fmtCrit(ev.inter.y,2,[4.5])+"）");
+    if(ev.area)evTxt.push("平分面积（高约 "+fmtCrit(ev.area.y,2,[trapAreaY(4,12,6)])+"）");
     if(evTxt.length) h+='<div class="readout">已保存事件：'+evTxt.join("；")+"</div>";
     h+="<h3>原题 4、12 的三条截线长（换底验证图 4、8 不改变这组输入）</h3>";
     h+=numInput("s5mid",S.s5.mid,"原题 4、12 · 经腰中点截线长 =");
@@ -1661,9 +1675,9 @@ document.addEventListener("click",e=>{
     if(!info.convex){ setFb("bad","当前原图不是凸四边形，拖回凸的位置再保存。"); render(true); return; }
     const sideGap=Math.max.apply(null,info.outerSides)-Math.min.apply(null,info.outerSides);
     const angGap=Math.max.apply(null,info.outerAngles.map(a=>Math.abs(a-90)));
-    const distTxt="比较距离：原图最长边与最短边相差 "+sideGap.toFixed(2)+
-      "，原图各角与 90° 最大相差 "+angGap.toFixed(1)+"°，两对角线中点相距 "+
-      info.diagMidDist.toFixed(2)+"。";
+    const distTxt="比较距离：原图最长边与最短边相差 "+fmtCrit(sideGap,2,[0])+
+      "，原图各角与 90° 最大相差 "+fmtCrit(angGap,1,[0])+"°，两对角线中点相距 "+
+      fmtCrit(info.diagMidDist,2,[0])+"。";
     if(!info.inner.square)
       setFb("info","已判定：内图还不是正方形。比较内图四边与 ∠EFG，拖动顶点再试。");
     else if(!judgeCounterFrame(info,S.s1.target))
@@ -1684,7 +1698,7 @@ document.addEventListener("click",e=>{
         target:S.s1.target,basis:S.s1.basis});
       setFb("good","已保存：内图是正方形，原图不是"+targetName+
         "——这是一帧反例，你指的依据成立。"+
-        (S.s1.basis==="bisect"?"两对角线中点相距 "+info.diagMidDist.toFixed(2)+
+        (S.s1.basis==="bisect"?"两对角线中点相距 "+fmtCrit(info.diagMidDist,2,[0])+
           "、不重合，故原图不是平行四边形，矩形、菱形、正方形一并排除。":"")); }
     save(); render(true); return; }
   if(act==="draw-evidence"){ const st=stage||"s1";
@@ -1756,7 +1770,7 @@ document.addEventListener("click",e=>{
           info.ac2.toFixed(2)+"。拖动顶点让两条对角线不等长、同时保持垂直再存。");
         render(true); return; }
       if(!info.diagPerp){ setFb("bad","这一帧还没有保留「垂直」：AC·BD = "+
-          info.diagDot.toFixed(2)+" ≠ 0，∠EFG 不是直角。先把夹角拖回直角再存。");
+          fmtCrit(info.diagDot,4,[0])+" ≠ 0，∠EFG 不是直角。先把夹角拖回直角再存。");
         render(true); return; }
       if(judgeRectFrame(info)){ invalidate("s4");
         S.s4.rectFrames.push({pts:JSON.parse(JSON.stringify(S.s4.pts))});
@@ -1970,9 +1984,9 @@ document.addEventListener("click",e=>{
     else if(dm<=1e-9)
       setFb("info","你选的两个点重合了，但外图并没有因此只剩一个。换一个对象再试。");
     else if(choice!=="diagMids")
-      setFb("info","还没重合："+choiceName+"相距 "+dm.toFixed(2)+
+      setFb("info","还没重合："+choiceName+"相距 "+fmtCrit(dm,2,[0])+
         "。拖 A 看这个距离变不变；若不变，这个对象钉不住外图，换一个对象再试。");
-    else setFb("info","还没重合："+choiceName+"相距 "+dm.toFixed(2)+"。继续拖 A 靠近。");
+    else setFb("info","还没重合："+choiceName+"相距 "+fmtCrit(dm,2,[0])+"。继续拖 A 靠近。");
     save(); render(true); return; }
   if(act==="frame-s4both"){
     if(!S.s4.guess){ setFb("bad","还差：先锁定首猜，再保存帧。"); render(true); return; }
@@ -2110,7 +2124,7 @@ document.addEventListener("click",e=>{
       if(sim.ans.condB==null){ setFb("bad","仿真 B 还差：先选充要条件，再提交。"); render(true); return; }
       if(!(info.convex&&info.inner.rectangle&&!info.outer.rhombus)){
         setFb("bad","仿真 B 画图尚未成立：内图邻边 "+info.innerSides[0].toFixed(4)+" 与 "+
-          info.innerSides[1].toFixed(4)+"，∠EFG = "+info.innerAngles[1].toFixed(1)+
+          info.innerSides[1].toFixed(4)+"，∠EFG = "+fmtCrit(info.innerAngles[1],1,[90])+
           "°。拖到内图是矩形、原图四边不全相等再交。");
         render(true); return; }
       if(sim.ans.condB!=="perp"){ setFb("bad","仿真 B 画图成立，条件判断尚未成立，再改选。");
@@ -2182,7 +2196,7 @@ window.__geo08={V,angleAt,angleBetween,midpoints,isConvex,classify,exactClassify
   effectiveCount,trapAreaY,conditionJudge,isDiagonalEvidence,
   quadArea,innerArea,evidenceCoverage,judgeMultiFrames,
   trapInfo,trapEvents,segIntersect,m2Info,QUESTIONS,shuffledOpts,correctPos,
-  dateGate,addDaysStr,hintGate,parseNum,sincereSubmit,valueJudge,proofJudge,proofJudgePartial,
+  dateGate,addDaysStr,hintGate,parseNum,sincereSubmit,valueJudge,proofJudge,proofJudgePartial,fmtCrit,fmtPairCrit,fmtSidesCrit,fmtPctCrit,
   BUILD:BUILD,state:()=>S};
 render(false);
 </script>

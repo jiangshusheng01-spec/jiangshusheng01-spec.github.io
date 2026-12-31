@@ -193,9 +193,14 @@ function fmtLen(v){ if(v==null||!isFinite(v)) return "—";
 function angleLabel(angle){ if(angle==null) return "退化为一点，不标直线夹角";
   if(angle<=1e-9) return "所在直线重合（两直线所成的较小角恰为 0°）";
   if(Math.abs(angle-90)<=1e-9) return "直角，两直线垂直（两直线所成的较小角恰为 90°）";
-  if(angle<0.05) return "两直线所成的较小角 = "+angle.toFixed(2)+"°（接近重合，但不重合）";
-  if(Math.abs(angle-90)<0.05) return "两直线所成的较小角 = "+angle.toFixed(2)+"°（接近直角，但不垂直）";
-  return "两直线所成的较小角 = "+angle.toFixed(1)+"°"; }
+  if(angle<0.05) return "两直线所成的较小角 ≈"+angle.toFixed(2)+"°（接近重合，但不重合）";
+  if(Math.abs(angle-90)<0.05) return "两直线所成的较小角 ≈"+angle.toFixed(2)+"°（接近直角，但不垂直）";
+  return "两直线所成的较小角 ≈"+angle.toFixed(1)+"°"; }
+function fmtAng(v){ /* 角读数：近0/90/180显2位并注明不恰为该值，避免89.96°显90.0°冒充直角 */
+  const sp=[0,90,180].find(t=>Math.abs(v-t)<0.1);
+  if(sp==null) return "≈"+v.toFixed(1)+"°";
+  if(Math.abs(v-sp)<=1e-9) return "恰为 "+sp+"°";
+  return "≈"+v.toFixed(2)+"°（接近 "+sp+"°，不恰为 "+sp+"°）"; }
 function judgeSameDir(cfg,segs){ /* 同向同角：正确配对 + 不经过 O + 等长 + 较小角=acute(theta) */
   const pts=pointsFromCfg(cfg), m=segMeasure(pts,segs);
   const pair=pairJudge(segs,[["A","C"],["B","D"]]);
@@ -363,8 +368,18 @@ function congFirstStepJudge(cfg,stepId){
   }
   return Object.assign({ok,addOk,subOk,revOk,aodOk,rightOk},g); }
 function routeProofJudge(route,seq,cfg){ const r=PROOF_ROUTES[route]; if(!r) return false;
-  if(route==="cong") return Array.isArray(seq)&&seq.length===4&&
-    congFirstStepJudge(cfg,seq[0]).ok&&seq[1]==="c2"&&seq[2]==="c3"&&seq[3]==="c4";
+  if(!Array.isArray(seq)) return false;
+  /* 偏序判分：因果依赖保序、并列步可交换、结论在后。
+     旋转：r1（A→B）与 r2（C→D）互不依赖可交换，r3 结论最后。
+     全等：c1 夹角相等→c2 SAS→c3 对应边；c4 方向论证不依赖 c1-c3，可居前/中/后。 */
+  if(route==="rot") return seq.length===3&&seq[2]==="r3"&&
+    ((seq[0]==="r1"&&seq[1]==="r2")||(seq[0]==="r2"&&seq[1]==="r1"));
+  if(route==="cong"){ if(seq.length!==4) return false;
+    const c1=seq.find(x=>String(x).indexOf("c1")===0);
+    if(!c1||!congFirstStepJudge(cfg,c1).ok) return false;
+    const pos={}; seq.forEach((x,i)=>pos[x]=i);
+    return ["c2","c3","c4"].every(x=>x in pos)&&new Set(seq).size===4&&
+      pos[c1]<pos.c2&&pos.c2<pos.c3; }
   return proofJudge(seq,r.correct); }
 function blindJudge(start,cfg){ /* 盲测有效变化：方向保持 + 至少一组臂长净变化可辨 */
   if(!start||!cfg) return {ok:false,code:"no-start",dr1:0,dr2:0};
@@ -449,7 +464,7 @@ const STAGES=[
  {id:"exitB",name:"出口 B 两等边三角形",steps:["自己连线","判断长度、夹角与旋转方向"],exit:true},
  {id:"rt",name:"延迟复测",steps:["D+1 作两条线逆找旋转中心","D+7 构造反例"],exit:true}
 ];
-const BUILD="geo03-20261230-r5";
+const BUILD="geo03-20261231-r6";
 const SANDBOX=/[?&]archive=sandbox(&|$)/.test(location.search);
 const KEY=SANDBOX?"geo03-v1-sandbox":"geo03-v1";
 const LOGKEY=SANDBOX?"geo03-test-log-v1-sandbox":"geo03-test-log-v1";
@@ -612,8 +627,8 @@ function missing(id){
     else { if(!st.imageSeg)m.push("指出 OA 转到 OB 时 AC 转到哪条线");
       if(st.route==="cong"){ if(!triJudge(st.tri1,st.tri2))m.push("自己依次点出两个三角形的三点并对齐对应关系");
         if(!st.corrAngle)m.push("标出一对对应角");
-        if(!(st.proof||[])[0]||String(st.proof[0]).indexOf("c1")!==0)
-          m.push("自己选公共角与拼法，写出第一步");
+        if(!(st.proof||[]).some(x=>String(x).indexOf("c1")===0))
+          m.push("自己选公共角与拼法，写出夹角一步");
         else if((st.proof||[]).length<4)m.push("拼满 4 步依据"); }
       else if((st.proof||[]).length<3)m.push("拼满 3 步依据"); }
     if(st.route&&(st.proof||[]).length>=(st.route==="cong"?4:3)&&!effectiveDone("s4"))
@@ -752,12 +767,12 @@ function readoutHtml(id){
     "，O"+lab.D+" = "+V.dist(pts.O,pts.D).toFixed(2);
   const m=segMeasure(pts,st.segs);
   if(m){ const n1=st.segs[0].map(k=>lab[k]).join(""), n2=st.segs[1].map(k=>lab[k]).join("");
-    h+="<br>你连的 "+n1+" = "+fmtLen(m.l1)+"，"+n2+" = "+fmtLen(m.l2);
+    h+="<br>你连的 "+n1+" ≈ "+fmtLen(m.l1)+"，"+n2+" ≈ "+fmtLen(m.l2);
     h+=m.degenerate?"<br>有线段端点重合，退化为一点，不标直线夹角。":
       "<br>"+angleLabel(m.angle)+"。";
     if(segThroughO(pts,st.segs))h+="<br>注意：你连的线段经过了题目要求避开的点 O。"; }
   else if(st.segs.length===1){ const seg=st.segs[0];
-    h+="<br>已连一条："+seg.map(k=>lab[k]).join("")+" = "+
+    h+="<br>已连一条："+seg.map(k=>lab[k]).join("")+" ≈ "+
       fmtLen(V.dist(pts[seg[0]],pts[seg[1]]))+"。再连一条。"; }
   return h+"</div>";
 }
@@ -803,8 +818,8 @@ function proofHtml(id){
       '" data-act="route" data-stage="'+id+'" data-val="'+r+'">'+PROOF_ROUTES[r].label+"</button>").join("")+"</div>";
   if(st.route==="cong"){
     const g=congAngles(st.cfg);
-    h+='<div class="readout">当前各角读数：∠AOC = '+g.aoc.toFixed(1)+"°，∠BOD = "+g.bod.toFixed(1)+
-      "°，∠BOC = "+g.boc.toFixed(1)+"°，∠AOD = "+g.aod.toFixed(1)+"°（∠AOB = ∠COD = 90°）。</div>";
+    h+='<div class="readout">当前各角读数：∠AOC '+fmtAng(g.aoc)+"，∠BOD "+fmtAng(g.bod)+
+      "，∠BOC "+fmtAng(g.boc)+"，∠AOD "+fmtAng(g.aod)+"（∠AOB = ∠COD = 90°）。</div>";
     if(g.triDegenerate)
       h+='<div class="feedback info show">共线退化：'+g.collinear.join("；")+
         "，所选三角形退化为一条线段，全等路线在这个位置写不下去。拖动 C 换一个位置再拼，或改走旋转路线。</div>";
@@ -824,15 +839,15 @@ function proofHtml(id){
       ["BD","AB","CD","OC"].map(v=>'<button class="chip'+(st.imageSeg===v?" sel":"")+'" data-act="image-seg" data-stage="'+id+'" data-val="'+v+'">'+v+"</button>").join("")+"</div>";
   }
   if(st.route==="cong"){
-    h+="<h3>第一步自己拼：选公共角，再选拼法（方向由当前点序决定）</h3>";
+    h+="<h3>夹角一步自己拼：选公共角，再选拼法（方向由当前点序决定）</h3>";
     h+='<div class="inrow"><span>公共角：</span>'+[["BOC","∠BOC"],["AOD","∠AOD"],["right","不用公共角：两角都是直角"]].map(([v,t])=>
       '<button class="chip'+(st.c1common===v?" sel":"")+'" data-act="c1-common" data-stage="'+id+'" data-val="'+v+'">'+t+"</button>").join("")+"</div>";
     if(st.c1common&&st.c1common!=="right")
       h+='<div class="inrow"><span>拼法：</span>'+[["add","同加：90° + 公共角"],["sub","同减：90° − 公共角"],["rev","反向相减：公共角 − 90°"]].map(([v,t])=>
         '<button class="chip'+(st.c1mode===v?" sel":"")+'" data-act="c1-mode" data-stage="'+id+'" data-val="'+v+'">'+t+"</button>").join("")+"</div>";
-    const tok=(st.proof||[])[0];
-    if(tok&&String(tok).indexOf("c1")===0)
-      h+='<div class="readout">你的第一步：'+congEquation(tok)+"</div>";
+    const tok=(st.proof||[]).find(x=>String(x).indexOf("c1")===0);
+    if(tok)
+      h+='<div class="readout">你的夹角拼法：'+congEquation(tok)+"</div>";
   }
   if(st.route){ const seq=st.proof||[];
     h+="<h3>"+(st.route==="cong"?"其余步骤点选片段，按证明顺序排列（再点一次可取消）":"点选片段，按证明顺序排列（再点一次可取消）")+"</h3>";
@@ -1263,7 +1278,7 @@ document.addEventListener("click",e=>{
       if(!bj.ok||f.throughO||f.degenerate){ st.frames.pop();
         setFb("bad",f.throughO||f.degenerate?
           "还没有揭晓：这一帧线段经过 O 或退化，不作证据。放弃本次盲测换方向，或调整臂长后再保存；预测保持锁定。":
-          "还没有揭晓：与盲测起点相比，OA 臂长变化 "+bj.dr1.toFixed(2)+"、OC 臂长变化 "+bj.dr2.toFixed(2)+
+          "还没有揭晓：与盲测起点相比，OA 臂长变化 ≈"+bj.dr1.toFixed(3)+"、OC 臂长变化 ≈"+bj.dr2.toFixed(3)+
           "，未动、复原或微小抖动都不算。至少一组臂长净改变 0.3 以上（只改 OA、只改 OC、或两者一起改都可以，方向不用改）再保存；预测保持锁定。");
         save(); render(true); return; }
       const actualEqual=Math.abs(f.diff)<=0.05;
@@ -1354,14 +1369,14 @@ document.addEventListener("click",e=>{
         diag.push("所标对应角与你选的三角形对应关系不符，只改对应角");
       if(st.imageSeg!=="BD")
         diag.push("OA 转到 OB 时 AC 的像指错了，只改这一项");
-      if(st.route==="cong"&&String(st.proof[0]).indexOf("c1")===0&&
-          !congFirstStepJudge(st.cfg,st.proof[0]).ok){ const g=congAngles(st.cfg);
+      const c1tok=(st.proof||[]).find(x=>String(x).indexOf("c1")===0);
+      if(st.route==="cong"&&c1tok&&
+          !congFirstStepJudge(st.cfg,c1tok).ok){ const g=congAngles(st.cfg);
         diag.push(g.triDegenerate?
           "共线退化："+g.collinear.join("；")+"，全等路线在这个位置写不下去，拖动 C 换位置再拼，或改走旋转路线":
-          "第一步的公共角/拼法与当前射线顺序不符：对照 ∠BOC = "+g.boc.toFixed(1)+"°、∠AOD = "+g.aod.toFixed(1)+
-          "° 逐式核算，或拖动改变点序后重拼"); }
-      else if(!proofJudge(st.proof,PROOF_ROUTES[st.route].correct)&&
-          !(st.route==="cong"&&st.proof.length===4&&st.proof[1]==="c2"&&st.proof[2]==="c3"&&st.proof[3]==="c4"))
+          "公共角/拼法与当前射线顺序不符：对照 ∠BOC "+fmtAng(g.boc)+"、∠AOD "+fmtAng(g.aod)+
+          " 逐式核算，或拖动改变点序后重拼"); }
+      else if(!routeProofJudge(st.route,st.proof,st.cfg))
         diag.push("依据的顺序或所选片段不符，保留路线只改顺序与片段");
       if(!diag.length)diag.push("理由链有一处与当前图形不符，逐项复核");
       S.diag=S.diag||{}; S.diag.s4=diag;
@@ -1457,7 +1472,7 @@ document.addEventListener("click",e=>{
   el.addEventListener("pointerdown",start);
   ["pointerup","pointerleave","pointercancel"].forEach(ev=>el.addEventListener(ev,stop));
 })();
-window.__geo03={V,pointsFromCfg,lineAngleDeg,pointOnSegment,segThroughO,fmtLen,angleLabel,triJudge,judgeSameDir,pairJudge,segMeasure,
+window.__geo03={V,pointsFromCfg,lineAngleDeg,pointOnSegment,segThroughO,fmtLen,angleLabel,fmtAng,triJudge,judgeSameDir,pairJudge,segMeasure,
   frameOf,s1Evidence,s3Evidence,d7Evidence,centerFromCorrespondence,judgeCenter,
   rayAngleDeg,congFirstStepJudge,congAngles,congEquation,blindJudge,blindStartDistinct,s1FrameDiagnosis,d7FrameDiagnosis,perpBisectorJudge,d1ConstructionJudge,
   QUESTIONS,shuffledOpts,correctPos,dateGate,addDaysStr,hintGate,sincereSubmit,

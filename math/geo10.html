@@ -88,7 +88,7 @@
 <body>
 <div class="topbar">
   <span class="crumb" id="crumb" title="几何探究">几何探究 · <b>一条弦能有多短？同一长度能画几条？</b></span>
-  <span class="sub" id="buildTag">构建 geo10-20261231-r6</span><span class="spacer"></span>
+  <span class="sub" id="buildTag">构建 geo10-20261231-r7</span><span class="spacer"></span>
   <button class="btn small hidden" data-act="toggle-test" id="testBtn">测试模式</button>
   <button class="btn small" data-act="toggle-notes" id="notesBtn">实验手记</button>
   <button class="btn small" data-act="export" id="exportBtn">导出记录</button>
@@ -317,9 +317,13 @@ function hintGate(attemptsSinceHint,level,maxLevel){
   if(level>=maxLevel) return {ok:false,reason:"提示已到本阶段上限"};
   if(attemptsSinceHint<1) return {ok:false,reason:"先留下一次自己的尝试（转一次弦、保存一帧或提交一次判断），再看提示"};
   return {ok:true,level:level+1}; }
+function fmtCrit(v,digits,crit){ /* 显示精度：四舍五入后与临界/精确值同形、实际未到时加 ≈，
+   真到临界值不加；判分精度不动，近似不冒充相等/端点 */
+  const t=Number(v).toFixed(digits);
+  return (crit||[]).some(c=>Math.abs(v-c)>1e-9&&t===Number(c).toFixed(digits))?"≈"+t:t; }
 /*CORE-END*/
 
-const BUILD="geo10-20261231-r6";
+const BUILD="geo10-20261231-r7";
 const SANDBOX=/[?&]archive=sandbox(&|$)/.test(location.search);
 const KEY=SANDBOX?"geo10-v1-sandbox":"geo10-v1";
 const LOGKEY=SANDBOX?"geo10-test-log-v1-sandbox":"geo10-test-log-v1";
@@ -754,12 +758,11 @@ function svgHtml(id){
       {drag:true,opLine:true});
     else s+='<text x="-5.8" y="-3" font-size="0.55" style="fill:var(--muted)">复测图形到期后显示</text>'; }
   return s+"</svg>"; }
-function fmtLen(L){ const t=L.toFixed(2);
-  /* 近似不等于相等：实际未到极值却四舍五入成 8.00/10.00 时加 ≈ */
-  return ((t==="10.00"&&Math.abs(L-10)>1e-9)||(t==="8.00"&&Math.abs(L-8)>1e-9))?"≈"+t:t; }
+function fmtLen(L){ /* 近似不等于相等：未真到 0/5/6/8/9/10 却四舍五入同形时加 ≈ */
+  return fmtCrit(L,2,[0,5,6,8,9,10]); }
 function chordReadout(info,extra){
   const dir=normTheta(info.alpha+info.theta);
-  const fmt=x=>x.toFixed(x%1?1:0);
+  const fmt=x=>fmtCrit(x,x%1?1:0,[0,90,180]);
   let h=info.p===0?
     "过 P 的直线相对水平正向的方向角 = "+fmt(dir)+"°（P 与 O 重合，OP 无方向）":
     "过 P 的直线相对水平正向的方向角 = "+fmt(dir)+"°；它与 OP 的夹角 θ = "+fmt(info.theta)+"°";
@@ -794,8 +797,8 @@ function readoutHtml(id){
         "C 在"+(S.s5.diam?"直径一侧":ins.sameSideAsO?"大弧上":"小弧上")+
         "，∠ACB = "+ins.angle.toFixed(1)+"°。拖动 C 或用滑杆沿圆移动。"; } }
   else if(id==="s6"){ const L=lengthForD(S.s6.d);
-    h="探索游标：d = "+S.s6.d.toFixed(S.s6.frames.some(f=>f.kind==="exact")&&
-      Math.abs(S.s6.d-Math.sqrt(19)/2)<1e-9?5:2)+"，实际 L = "+L.toFixed(3)+
+    h="探索游标：d = "+(S.s6.frames.some(f=>f.kind==="exact")&&
+      Math.abs(S.s6.d-Math.sqrt(19)/2)<1e-9?"≈"+S.s6.d.toFixed(5):S.s6.d.toFixed(2))+"，实际 L = "+L.toFixed(3)+
       "（L"+(Math.abs(L-9)<1e-9?"＝9":L>9?"＞9":"＜9")+"）。"+
       "游标只是探索，已保存的候选点/精确点才是提交作品；只拖游标不撤完成勾。"; }
   else if(id==="exitA") h=chordReadout(chordInfo(3,S.exitA.theta,90));
@@ -838,7 +841,7 @@ function simAPanelHtml(simDone){
      esc(sim.theta)+'"><button class="btn" data-act="sim-angle">转到这个角度</button>'+
      '<button class="btn small" data-act="sim-nudge" data-val="-1">−1°</button>'+
      '<button class="btn small" data-act="sim-nudge" data-val="1">+1°</button></div>';
-  h+='<div class="readout">当前过 P 的直线 θ = '+normTheta(sim.theta).toFixed(1)+
+  h+='<div class="readout">当前过 P 的直线 θ = '+fmtCrit(normTheta(sim.theta),1,[0,90,180])+
      "°，圆内弦段长 = "+(info.valid==="two"?fmtLen(info.L):"无弦段")+
      "。紫色是已保存的弦，蓝色是当前弦；拖动端点、滑杆、角度输入都可以。</div>";
   const saved=step===0?sim.frames8:step===1?sim.frames6:step===3?sim.framesC:[];
@@ -847,7 +850,7 @@ function simAPanelHtml(simDone){
      (saved.length?'<button class="btn danger" data-act="sim-clear">清空已保存弦</button>':"")+
      "<span>已保存 "+saved.length+" 条</span></div>";
   if(saved.length) h+='<div class="readout">已保存：'+saved.map(f=>
-    "θ="+f.theta.toFixed(1)+"°、长 "+fmtLen(f.L)).join("；")+"</div>";
+    "θ="+fmtCrit(f.theta,1,[0,90,180])+"°、长 "+fmtLen(f.L)).join("；")+"</div>";
   if(step===0){
     h+=numInput("simAd2",sim.d2,"过 P 的长 8 弦，弦心距的平方 d² =（可填分数）");
     h+=simAChips("cmp8","d 与 OP 谁大？",[["lt","d ＜ OP"],["eq","d ＝ OP"],["gt","d ＞ OP"]]);
@@ -1013,7 +1016,7 @@ function panelHtml(id){
       h+='<div class="readout">已保存见证（提交作品，与游标分开）：<br>';
       S.s6.frames.forEach((f,i)=>{
         h+=(f.kind==="exact"?
-          "精确交点：d = "+f.d.toFixed(5)+"，L = 9.000（吸附得到）":
+          "精确交点：d ≈ "+f.d.toFixed(5)+"，L = 9.000（吸附得到）":
           "候选点：d = "+f.d.toFixed(2)+"，实际 L = "+f.L.toFixed(3)+
           "（L"+(f.L>9?"＞9":"＜9")+"，近似位置，不是精确点）")+
           ' <button class="btn small danger" data-act="del-s6-frame" data-i="'+i+'">删除</button><br>'; });
@@ -1376,7 +1379,7 @@ document.addEventListener("click",e=>{
         setFb("bad","这条与已保存的弦是同一条（方向相同或只差旋转 180°），不算新的一条。换到 OP 另一侧再找。");
       else
         setFb("bad","这条与已保存的一条在同一解附近（方向只差 "+
-          diff.toFixed(0)+"°），不是同一条，但也不是 OP 另一侧的新解，不算新的一条。换到 OP 另一侧再找。");
+          fmtCrit(diff,0,[0,15])+"°），不是同一条，但也不是 OP 另一侧的新解，不算新的一条。换到 OP 另一侧再找。");
       render(true); return; }
     S[st].frames.push({theta:info.theta,L:info.L});
     setFb("good","已保存一条长约 9 的弦（θ="+info.theta.toFixed(0)+"°）。"+
@@ -1567,7 +1570,7 @@ document.addEventListener("click",e=>{
     if(nearB){ const diffB=thetaDiff(nearB.theta,info.theta);
       setFb("bad",thetaNearKind(diffB)==="exact"?
         "这个方向与已保存的弦是同一条（方向相同或只差旋转 180°），换一个明显不同的方向再保存。":
-        "这个方向与已保存的一条在同一解附近（只差 "+diffB.toFixed(0)+
+        "这个方向与已保存的一条在同一解附近（只差 "+fmtCrit(diffB,0,[0,15])+
         "°），不是同一条，但太接近不能算新的独立方向。换一个明显不同的方向再保存。");
       render(true); return; }
     S.exitB.frames.push({theta:info.theta,L:info.L});
@@ -1635,12 +1638,12 @@ document.addEventListener("click",e=>{
     if(nearF){ const diff=thetaDiff(nearF.theta,theta);
       setFb("bad",thetaNearKind(diff)==="exact"?
         "这条与已保存的弦重合（同一条，只交换端点或反射后与原弦重合），不算新的一条。":
-        "这条与已保存的一条在同一解附近（方向只差 "+diff.toFixed(0)+
+        "这条与已保存的一条在同一解附近（方向只差 "+fmtCrit(diff,0,[0,15])+
         "°），不是同一条，但也不是另一侧的新解，不算新的一条。");
       render(true); return; }
     list.push({theta:theta,L:info.L,p:step===3?0:4,alpha:50});
     sim.theta=theta;
-    setFb("good","已保存一条长约 "+target+" 的弦（θ="+theta.toFixed(1)+"°，长 "+
+    setFb("good","已保存一条长约 "+target+" 的弦（θ="+fmtCrit(theta,1,[0,90,180])+"°，长 "+
       fmtLen(info.L)+"）。已保存 "+list.length+" 条。");
     save(); render(true); return; }
   if(act==="submit-sim"){ const k=b.dataset.sim;
@@ -1781,7 +1784,7 @@ window.__geo10={V,angleAt,normTheta,thetaDiff,lengthForD,dForLength,countLines,T
   chordInfo,reflectTheta,arcPoint,inscribedInfo,distinctThetaFrames,nineFramesOk,
   s1FramesOk,evidenceCoverage,s4FramesOk,s5FramesOk,s6Evidence,constructJudge,thetaNearKind,
   QUESTIONS,shuffledOpts,correctPos,
-  dateGate,addDaysStr,hintGate,parseNum,sincereSubmit,valueJudge,proofJudgePartial,
+  dateGate,addDaysStr,hintGate,parseNum,sincereSubmit,valueJudge,proofJudgePartial,fmtCrit,
   BUILD:BUILD,state:()=>S};
 render(false);
 </script>

@@ -35,6 +35,7 @@
   .btn:disabled{ opacity:.45; cursor:not-allowed; }
   .btn.sel{ border-color:var(--accent); background:var(--accent-soft); font-weight:700; }
   .btn.danger{ border-color:var(--bad); color:var(--bad); }
+  .btn.locked{ opacity:.55; }
   .wrap{ max-width:1240px; margin:0 auto; padding:12px 14px 44px; }
   .nav{ display:flex; gap:6px; flex-wrap:wrap; margin-bottom:12px; }
   .nav button{ min-height:44px; padding:6px 12px; border-radius:999px; border:1.5px solid var(--line);
@@ -90,8 +91,9 @@
 </head>
 <body>
 <div class="topbar">
+  <button class="btn small" data-act="back-dir" id="backBtn">← 返回目录</button>
   <span class="crumb" id="crumb" title="几何探究">几何探究 · <b>给了三条信息，为什么可能拼出两张不同的图？</b></span>
-  <span class="sub" id="buildTag">构建 geoe01-20261230-r5</span><span class="spacer"></span>
+  <span class="sub" id="buildTag">构建 geoe01-20261231-r7</span><span class="spacer"></span>
   <button class="btn small hidden" data-act="toggle-test" id="testBtn">测试模式</button>
   <button class="btn small" data-act="toggle-notes" id="notesBtn">实验手记</button>
   <button class="btn small" data-act="export" id="exportBtn">导出记录</button>
@@ -269,7 +271,9 @@ function sincereSubmit(parts){ return parts.every(x=>x!==null&&x!==undefined&&x!
   !(typeof x==="number"&&!isFinite(x))); }
 function parseNum(v){ /* 精确值解析：小数、分数、根式及加减组合，如 5/2、√3/3、2√5−1、3−1/√3、sqrt(3)；格式错不是数学错 */
   if(v===null||v===undefined) return {ok:false,error:"empty"};
-  const s=String(v).trim().replace(/−/g,"-").replace(/\s+/g,"").replace(/×/g,"*");
+  const raw=String(v).trim().replace(/−/g,"-");
+  if(/\d\s+\d|\d\s+\.|\.\s+\d/.test(raw)) return {ok:false,error:"format"}; /* 空格不拼数：1 2 不是 12 */
+  const s=raw.replace(/\s+/g,"").replace(/×/g,"*");
   if(s==="") return {ok:false,error:"empty"};
   let i=0, bad=false, zeroDen=false;
   const peek=()=>s[i];
@@ -290,7 +294,8 @@ function parseNum(v){ /* 精确值解析：小数、分数、根式及加减组�
     if(s.startsWith("sqrt",i)){ i+=4; const x=primary(); if(x<0) bad=true; return Math.sqrt(x); }
     if(peek()==="("){ i++; const x=expr(); if(peek()!==")") bad=true; else i++; return x; }
     const m=/^(\d+\.?\d*|\.\d+)/.exec(s.slice(i));
-    if(!m){ bad=true; return NaN; } i+=m[0].length; return Number(m[0]); }
+    if(!m){ bad=true; return NaN; } i+=m[0].length;
+    const num=Number(m[0]); if(!isFinite(num)) bad=true; return num; }
   const value=expr();
   if(zeroDen) return {ok:false,error:"zero-denominator"};
   if(bad||i!==s.length||!isFinite(value)) return {ok:false,error:"format"};
@@ -308,7 +313,7 @@ function hintGate(attemptsSinceHint,level,maxLevel){
   return {ok:true,level:level+1}; }
 /*CORE-END*/
 
-const BUILD="geoe01-20261231-r6";
+const BUILD="geoe01-20261231-r7";
 const KEYBASE="geoe01-v1", LOGBASE="geoe01-test-log-v1", USEDBASE="geoe01-test-used-v1";
 const EXPORTFILE="geoe01-record.json", EXPORT_NAME="__geoe01";
 const STAGES=[
@@ -495,7 +500,12 @@ function scene(c,ang,a,showCircle,opts){
     s+=pt(P,"你安放的C"+(i+1),"var(--target)",true,i===0?-1.5:0.35,0.95,true); });
   s+=pt(A0,"A","var(--orig)",false,-0.75,0.85,true)+
      pt(B,"B","var(--orig)",false,0.1,0.9,true);
-  s+='<text x="'+(A0[0]+0.5)+'" y="'+(-A0[1]+0.75)+'" font-size="0.5" style="fill:var(--ink)">'+ang+'°</text>';
+  { const r=1.15, bis=th/2;
+    s+='<path data-angle-arc="1" d="M '+(A0[0]+r)+' '+(-A0[1])+' A '+r+' '+r+' 0 0 0 '+
+      (A0[0]+r*Math.cos(th))+' '+(-(A0[1]+r*Math.sin(th)))+
+      '" style="fill:none;stroke:var(--muted);stroke-width:0.05;pointer-events:none"/>';
+    s+='<text x="'+(A0[0]+1.5*Math.cos(bis)-0.35)+'" y="'+(-(A0[1]+1.5*Math.sin(bis))+0.18)+
+      '" font-size="0.5" style="fill:var(--ink)">'+ang+'°</text>'; }
   picks.forEach(pk=>{
     const lab=pk.act==="s2-pick"?("a = "+pk.a+" 的图：点"+pickLabel(pk.kind)):
       ("点"+(pk.kind==="C"?"候选 C":pk.kind+" 点"));
@@ -665,8 +675,8 @@ function panelHtml(id){
       h+=numInput("s2crit2",S.s2.crit2,"较大的分界猜测 a =");
       h+='<div class="inrow"><button class="btn primary" data-act="submit-s2-guess">提交分界猜测，领取对照图</button></div>';
     }else{
-      h+='<div class="task"><p>你的分界猜测已提交：较小的 '+(S.s2.guessCrit1||"—")+
-         '，较大的 '+(S.s2.guessCrit2||"—")+'（下面可改，提交分类时以现填为准）。'+
+      h+='<div class="task"><p>你的分界猜测已提交：较小的 '+esc(S.s2.guessCrit1||"—")+
+         '，较大的 '+esc(S.s2.guessCrit2||"—")+'（下面可改，提交分类时以现填为准）。'+
          '把 a = 4、8、12 三张对照图并排保留，分别点出每张图里不另记一解的候选去了哪里——图上点或图下按钮等价，点错可再点改选。只填数字不能过。</p></div>';
       h+=slider("s2.a",1,12,0.25,S.s2.a,"a = BC 的长");
       h+=circleBtn("s2");
@@ -804,8 +814,8 @@ function panelHtml(id){
     h+='<div class="inrow"><button class="btn primary" data-act="submit-exitB">提交出口 B</button></div>'; }
   if(id==="rt"){
     const g1=dateGate(S.rtDue1,todayStr()), g7=dateGate(S.rtDue7,todayStr());
-    h+='<div class="task"><p>延迟复测：D+1 到期日 '+(S.rtDue1||"未排定")+"，D+7 到期日 "+
-       (S.rtDue7||"未排定")+"。未到期的部分题面不显示，也不能提前提交。</p></div>";
+    h+='<div class="task"><p>延迟复测：D+1 到期日 '+esc(S.rtDue1||"未排定")+"，D+7 到期日 "+
+       esc(S.rtDue7||"未排定")+"。未到期的部分题面不显示，也不能提前提交。</p></div>";
     h+='<div class="inrow"><button class="btn'+(S.rt.view==="d1"?" sel":"")+
        '" data-act="rt-view" data-val="d1">D+1 图</button>'+
        '<button class="btn'+(S.rt.view==="d7"?" sel":"")+
@@ -855,8 +865,12 @@ function dragTargets(){
 function abandonStage(id){
   if(id==="exitA"){ S.exitA.ac1=""; S.exitA.ac2=""; S.exitA.showCircle=false; }
   if(id==="exitB"){ S.exitB.ans={}; S.exitB.crit1=""; S.exitB.crit2=""; }
-  if(id==="rt"){ S.rt.ans={}; S.rt.d1leg=""; S.rt.d7crit=""; } }
+  if(id==="rt"){ S.rt.ans={}; S.rt.d1leg=""; S.rt.d7crit=""; S.rt.d1Done=false; } }
 function formatOk(vals){ return vals.every(v=>parseNum(v).ok); }
+function critOrderMsg(v1,v2){ const p1=parseNum(v1), p2=parseNum(v2);
+  if(p1.ok&&p2.ok&&!(p1.value<p2.value))
+    return "较小的分界应小于较大的分界，检查两格是否填反或填成同一个数，再改。";
+  return null; }
 function fieldFormatErrors(fields){ /* fields: [value,label]；空值归缺项，不算格式错 */
   const out=[];
   fields.forEach(([v,label])=>{ if(String(v==null?"":v).trim()==="") return;
@@ -870,10 +884,8 @@ function formatFirstMsg(fields,miss){
   return (fmt.length?"格式错误（不是数学错误）："+fmt.join("；")+"。":"")+
     (miss&&miss.length?"还差："+miss.join("；")+"。":""); }
 function frameFeedback(sol,claim,ang,a){
-  if(ang===120&&Math.abs(a-8)<1e-9&&claim>0)
-    return "120°、a = 8 时两个有向位置是 −8 和 0：一个在反向延长线上，一个与 A 重合退化，都不记解。";
-  if(ang===90&&Math.abs(a-8)<1e-9&&claim>0)
-    return "90°、a = 8 时只剩 x = 0 的退化候选（C 与 A 重合），不记解。";
+  if(ang!==30)
+    return "数得不对。先看垂足落在射线的哪一侧，再逐个看候选落在射线的哪一侧、是否与 A 重合，只数射线上的不同位置，再数一次。";
   if(sol.kind==="tangent"&&sol.count===1&&claim===2)
     return "相切只计一次：两个交点合并为一个 C。";
   if(sol.lineRoots.some(x=>x<-1e-9)&&claim>sol.count)
@@ -912,6 +924,8 @@ function handleAction(act,b,stage){
       const fm=formatFirstMsg([[S.exitB.simCrit1,"较小的分界 a"],
         [S.exitB.simCrit2,"较大的分界 a"]],miss);
       if(fm){ setFb("bad",fm); render(true); return true; }
+      { const om=critOrderMsg(S.exitB.simCrit1,S.exitB.simCrit2);
+        if(om){ setFb("bad",om); render(true); return true; } }
       const nc=numCheck([[S.exitB.simCrit1,6,"较小的分界"],[S.exitB.simCrit2,12,"较大的分界"]]);
       if(nc){ setFb("bad",nc.msg); render(true); return true; }
       if(shuffledOpts("exitBclass")[S.exitB.simAns].orig!==QUESTIONS.exitBclass.correct){
@@ -954,6 +968,8 @@ function handleAction(act,b,stage){
     const fm=formatFirstMsg([[S.s2.crit1,"较小的分界猜测 a"],
       [S.s2.crit2,"较大的分界猜测 a"]],miss);
     if(fm){ setFb("bad",fm); render(true); return true; }
+    { const om=critOrderMsg(S.s2.crit1,S.s2.crit2);
+      if(om){ setFb("bad",om); render(true); return true; } }
     invalidate("s2");
     S.s2.guessSubmitted=true; S.s2.guessCrit1=S.s2.crit1; S.s2.guessCrit2=S.s2.crit2;
     recordAttempt("s2","guess"+S.s2.crit1+","+S.s2.crit2);
@@ -973,7 +989,7 @@ function handleAction(act,b,stage){
       render(true); return true; }
     const a=S.s2.a;
     if(![4,8,12].includes(a)){
-      setFb("bad","对照栏保留 a = 4、8、12 三张图。把 a 移到其中一处再保留。");
+      setFb("bad","对照栏只保留面板里指定的三张图。把 a 移到其中一张图对应的位置再保留。");
       render(true); return true; }
     recordAttempt("s2","frame"+a);
     if(!(S.s2.frames||[]).includes(a)){ S.s2.frames.push(a); invalidate("s2"); }
@@ -1013,13 +1029,14 @@ function handleAction(act,b,stage){
     setFb("good","已保留 a = "+(Math.abs(a-5*Math.sqrt(2))<1e-6?"5√2":a.toFixed(2))+
       " 的一解图。两张原因要不同：合并、退化、跑到背面任选两种。");
     save(); render(true); return true; }
-  if(act==="s6-align"){ S.s6.aligned=true; S.s6.compare=null; S.s6.showCircle=true;
+  if(act==="s6-align"){ invalidate("s6");
+    S.s6.aligned=true; S.s6.compare=null; S.s6.showCircle=true;
     setFb("info","已将半径对齐 BH：a = 5√2 ≈ 7.071，圆与射线相切。7.07 只是近似，不是精确相切。");
     save(); render(true); return true; }
   if(act==="s6-compare"){ const v=Number(b.dataset.val);
+    invalidate("s6");
     S.s6.aligned=false; S.s6.compare=v; S.s6.a=v; S.s6.showCircle=true;
-    setFb("info",v<5*Math.sqrt(2)?"a = 7 小于垂线距离 5√2：圆够不到射线，无解。":
-      "a = 7.25 大于垂线距离 5√2 且小于 10：圆与射线交于两点，两解。");
+    setFb("info","已切到 a = "+v+" 的对照图。自己看圆与射线交于几点、数一数解数，再与对齐 BH 时对照。");
     save(); render(true); return true; }
   if(act==="ang"){ S.s4.ang=Number(b.dataset.val); invalidate("s4");
     recordAttempt("s4","ang"+S.s4.ang); save(); render(true); return true; }
@@ -1071,6 +1088,8 @@ function handleAction(act,b,stage){
     const fm=formatFirstMsg([[S.s2.crit1,"较小的分界 a"],
       [S.s2.crit2,"较大的分界 a"]],miss);
     if(fm){ setFb("bad",fm+"只填数字不能过。"); render(true); return true; }
+    { const om=critOrderMsg(S.s2.crit1,S.s2.crit2);
+      if(om){ setFb("bad",om); render(true); return true; } }
     recordAttempt("s2",JSON.stringify([S.s2.crit1,S.s2.crit2,S.s2.ans,S.s2.picks,S.s2.keepSel,S.s2.a]));
     S.s2.keepChecked=true;
     const nc=numCheck([[S.s2.crit1,4,"较小的分界"],[S.s2.crit2,8,"较大的分界"]]);
@@ -1081,7 +1100,7 @@ function handleAction(act,b,stage){
       setFb("bad","a = "+wrongA+" 的图里点出的候选不对：想另一个候选是合并了、退化了，还是跑到背面去了，再点一次改选（图上点或图下按钮都可以）。");
       save(); render(true); return true; }
     if(!keepJudge(S.s2.a,S.s2.keepSel)){
-      setFb("bad","当前 a 的候选保留/剔除有一处不对（已在数轴/二次函数视图显色）。只有 x &gt; 0 的候选保留，改选后再交。");
+      setFb("bad","当前 a 的候选保留/剔除有一处不对（已在数轴/二次函数视图显色）。逐个看候选落在射线的哪一侧，再改选。");
       save(); render(true); return true; }
     if(!(qCorrect("s2","s2class")&&qCorrect("s2","s2neg"))){
       setFb("bad","分界对了，分类尚未成立。想想 a 等于分界时退化点与相切点各记几次，再改选。");
@@ -1154,10 +1173,12 @@ function handleAction(act,b,stage){
     { const ff=fieldFormatErrors([[S.s6.crit1,"较小的分界 a"],[S.s6.crit2,"较大的分界 a"]]);
       if(ff.length){ setFb("bad","格式错误（不是数学错误）："+ff.join("；")+"。");
         render(true); return true; } }
+    { const om=critOrderMsg(S.s6.crit1,S.s6.crit2);
+      if(om){ setFb("bad",om); render(true); return true; } }
     recordAttempt("s6",JSON.stringify([S.s6.crit1,S.s6.crit2,S.s6.ans]));
     S.s6.tried=true;
     const nc=numCheck([[S.s6.crit1,5*Math.sqrt(2),"较小的分界"],[S.s6.crit2,10,"较大的分界"]]);
-    if(nc){ setFb("bad",nc.msg+" 提交后可将半径对齐 BH 对照 7、5√2、7.25。");
+    if(nc){ setFb("bad",nc.msg+" 提交后可将半径对齐 BH，再与两侧对照。");
       save(); render(true); return true; }
     if(!qCorrect("s6","s6class")){
       setFb("bad","分界对了，判断尚未成立。这两个量分别是什么，再改选。"); render(true); return true; }
@@ -1188,6 +1209,8 @@ function handleAction(act,b,stage){
     { const ff=fieldFormatErrors([[S.exitB.crit1,"较小的分界 a"],[S.exitB.crit2,"较大的分界 a"]]);
       if(ff.length){ setFb("bad","格式错误（不是数学错误）："+ff.join("；")+"。");
         render(true); return true; } }
+    { const om=critOrderMsg(S.exitB.crit1,S.exitB.crit2);
+      if(om){ setFb("bad",om); render(true); return true; } }
     recordAttempt("exitB",JSON.stringify([S.exitB.crit1,S.exitB.crit2,S.exitB.ans]));
     const nc=numCheck([[S.exitB.crit1,5,"较小的分界"],[S.exitB.crit2,10,"较大的分界"]]);
     if(nc){ setFb("bad",nc.msg); render(true); return true; }
@@ -1266,7 +1289,8 @@ function testLog(act){ try{
   const arr=JSON.parse(localStorage.getItem(LOGKEY)||"[]");
   arr.push({t:new Date().toISOString(),act:act,stage:S.cur});
   localStorage.setItem(LOGKEY,JSON.stringify(arr.slice(-300))); }catch(e){} }
-function esc(s){ return String(s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;"); }
+function esc(s){ return String(s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;")
+  .replace(/"/g,"&quot;").replace(/'/g,"&#39;"); }
 function todayStr(){ const d=new Date(),p=x=>String(x).padStart(2,"0");
   return d.getFullYear()+"-"+p(d.getMonth()+1)+"-"+p(d.getDate()); }
 function setFb(kind,text){ feedback={kind,text}; }
@@ -1429,10 +1453,15 @@ function notesHtml(){
   STAGES.forEach(st=>lines.push(st.name+"："+(S.done[st.id]?"✓ 已完成":
     (S.historyDone&&S.historyDone[st.id]?"◐ 曾通过，当前待核验":"未完成"))+
     ((S.hints[st.id]||0)>0?"（提示 "+S.hints[st.id]+" 级）":"")));
-  if(S.rtDue1) lines.push("复测到期：D+1 "+S.rtDue1+"，D+7 "+S.rtDue7);
+  if(S.rtDue1) lines.push("复测到期：D+1 "+esc(S.rtDue1)+"，D+7 "+esc(S.rtDue7));
   lines.push("测试模式进入次数 testUsed："+testUsedCount());
   lines.push("构建 "+BUILD);
   return lines.join("<br>"); }
+function resetSimDone(id){
+  if(id.indexOf("simExitA")===0) S.exitA.simDone=false;
+  else if(id.indexOf("simExitB")===0) S.exitB.simDone=false;
+  else if(id.indexOf("simRtd1")===0) S.rt.simD1Done=false;
+  else if(id.indexOf("simRtd7")===0) S.rt.simD7Done=false; }
 function harvest(){ Object.keys(INPUTMAP).forEach(id=>{ const el=document.getElementById(id);
   if(el) S[INPUTMAP[id][0]][INPUTMAP[id][1]]=el.value; }); }
 function renderGraphOnly(){
@@ -1450,10 +1479,11 @@ function navHtml(){
 function render(keepScroll){
   harvest();
   const y=window.scrollY;
-  ["notesBtn","exportBtn","resetBtn"].forEach(id=>{
+  ["backBtn","notesBtn","exportBtn","resetBtn"].forEach(id=>{
     const el=document.getElementById(id);
     el.setAttribute("aria-disabled",String(!!exitLocked()));
     el.classList.toggle("locked",!!exitLocked()); });
+  $("#buildTag").textContent="构建 "+BUILD;
   $("#testBtn").classList.toggle("hidden",!(parentRevealed||S.test));
   $("#testBtn").textContent=S.test?"退出测试模式":"测试模式";
   $("#nav").innerHTML=navHtml();
@@ -1472,7 +1502,7 @@ function bindInputs(){
     if(!el) return;
     el.addEventListener("input",()=>{ harvest();
       const st=INPUTMAP[id][0];
-      if(id.indexOf("sim")===0){ save(); return; }
+      if(id.indexOf("sim")===0){ resetSimDone(id); save(); return; }
       if(st==="rt"&&id.indexOf("rtd1")===0) S.rt.d1Done=false;
       invalidate(st); clearSuccessDom(); save();
       $("#nav").innerHTML=navHtml();
@@ -1490,7 +1520,7 @@ function bindSliders(){
       setPath(path,Number(sl.value));
       if(path==="s2.a"){ S.s2.keepSel=[]; S.s2.keepChecked=false; }
       if(path==="s6.a"){ S.s6.aligned=false; S.s6.compare=null; }
-      if(stage!=="s6") invalidate(stage);
+      invalidate(stage);
       clearSuccessDom();
       save(); renderGraphOnly(); });
     sl.addEventListener("change",()=>{
@@ -1559,6 +1589,10 @@ document.addEventListener("click",e=>{
   if(act==="nav"){ const id=b.dataset.id, locked=stageLocked(id);
     if(locked){ setFb("info",locked); render(true); return; }
     S.cur=id; save(); render(false); window.scrollTo(0,0); return; }
+  if(act==="back-dir"){ if(exitLocked()){
+      setFb("info","出口/复测进行中不能返回目录；完成本页，或点面板顶部「放弃本次，返回学习」离开。");
+      render(true); return; }
+    location.href="geo.html"; return; }
   if(act==="abandon"){ abandonStage(S.cur); S.cur="s5";
     setFb("info","已放弃本次出口/复测，草稿已清除，返回学习。");
     save(); render(false); return; }
@@ -1596,10 +1630,13 @@ document.addEventListener("click",e=>{
     if(el){ const v=el.value.trim();
       el.value=v.startsWith("-")||v.startsWith("−")?v.slice(1):("-"+v);
       harvest(); const m=INPUTMAP[b.dataset.target];
-      if(m&&b.dataset.target.indexOf("sim")!==0){ invalidate(m[0]); clearSuccessDom(); save();
+      if(m&&b.dataset.target.indexOf("sim")!==0){
+        if(m[0]==="rt"&&m[1].indexOf("d1")===0) S.rt.d1Done=false;
+        invalidate(m[0]); clearSuccessDom(); save();
         $("#nav").innerHTML=navHtml();
         const pr=document.querySelector(".progress");
         if(pr) pr.outerHTML=progressHtml(S.cur); }
+      else if(b.dataset.target.indexOf("sim")===0){ resetSimDone(b.dataset.target); save(); }
       el.focus({preventScroll:true}); }
     return; }
   if(act==="sym"){ const el=document.getElementById(b.dataset.target);
@@ -1612,6 +1649,7 @@ document.addEventListener("click",e=>{
         $("#nav").innerHTML=navHtml();
         const pr=document.querySelector(".progress");
         if(pr) pr.outerHTML=progressHtml(S.cur); }
+      else if(b.dataset.target.indexOf("sim")===0){ resetSimDone(b.dataset.target); save(); }
       el.focus({preventScroll:true});
       try{ el.setSelectionRange(st+sym.length,st+sym.length); }catch(e){} }
     return; }

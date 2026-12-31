@@ -87,8 +87,9 @@
 </head>
 <body>
 <div class="topbar">
+  <button class="btn small" data-act="back-dir" id="backBtn">← 返回目录</button>
   <span class="crumb" id="crumb" title="几何探究">几何探究 · <b>面积最大，周长和对角线也同时最优吗？</b></span>
-  <span class="sub" id="buildTag">构建 geo15-20261230-r4</span><span class="spacer"></span>
+  <span class="sub" id="buildTag">构建 geo15-20261231-r6</span><span class="spacer"></span>
   <button class="btn small hidden" data-act="toggle-test" id="testBtn">测试模式</button>
   <button class="btn small" data-act="toggle-notes" id="notesBtn">实验手记</button>
   <button class="btn small" data-act="export" id="exportBtn">导出记录</button>
@@ -149,12 +150,6 @@ function extremumClaimJudge(info,exists,value,tol){
       "sup-not-attained":"max-not-exist"};
   if(value==null||Math.abs(value-info.sup)>t) return {ok:false,reason:"value"};
   return {ok:true,reason:"ok"}; }
-function restrictedInfo(a,b,lo,hi){
-  const clamp=(v)=>Math.max(lo,Math.min(hi,v));
-  const xs=clamp(a/2), pi=perimInfo(a,b), di=diagMinInfo(a,b), xd=clamp(di.x);
-  const xl=pi.kind==="decreasing"?lo:hi;
-  return {S:rectModel(a,b,xs).S,xS:xs,L:rectModel(a,b,xl).L,xL:xl,
-    D:rectModel(a,b,xd).D,xD:xd}; }
 function framesSpread(frames,key){
   if(!frames||frames.length<3) return false;
   const vs=frames.map(f=>f[key]);
@@ -230,8 +225,12 @@ function parseNum(v){
     if(parts[1]===""||!numRe.test(parts[1])) return {ok:false,error:"format"};
     const den=Number(parts[1]);
     if(den===0) return {ok:false,error:"zero-denominator"};
-    return {ok:true,value:Number(parts[0])/den}; }
-  return {ok:true,value:Number(parts[0])}; }
+    const q=Number(parts[0])/den;
+    if(!isFinite(q)) return {ok:false,error:"format"};
+    return {ok:true,value:q}; }
+  const pv=Number(parts[0]);
+  if(!isFinite(pv)) return {ok:false,error:"format"};
+  return {ok:true,value:pv}; }
 function valueJudge(v,target,tol){ const p=parseNum(v);
   return p.ok&&Math.abs(p.value-target)<=(tol==null?1e-9:tol)+1e-12; }
 function proofJudgePartial(seq,correct,precedence){
@@ -256,7 +255,7 @@ function hasMidFrame(frames,mid){ return (frames||[]).some(f=>Math.abs(f.x-mid)<
   (frames||[]).some(f=>Math.abs(f.x-mid)>0.8); }
 /*CORE-END*/
 
-const BUILD="geo15-20261231-r5", KEYBASE="geo15-v1", RETURN_STAGE="s4",
+const BUILD="geo15-20261231-r6", KEYBASE="geo15-v1", RETURN_STAGE="s4",
   EXPORT_NAME="__geo15", EXPORT_FILE="geo15-record.json";
 const STAGES=[
  {id:"s1",name:"一 先预测再采样",steps:["锁定首猜","移动 P 存三帧","提交采样"]},
@@ -346,7 +345,19 @@ function missing(id){
     if(!S.done.s1)m.push("提交独立对照"); }
   if(id==="s2"){ if(!S.s2.route)m.push("先选自变量（以宽 x 或高 y 为自变量）");
     if(!S.done.s2)m.push("填位置、最大值，拼理由并提交"); }
-  if(id==="s3"&&!S.done.s3){ if(!betterJudge(8,6,S.s3.recordX,S.s3.betterX))m.push("先定一个周长纪录，再构造周长更大的合法位置"); m.push("判断周长最大值是否存在，填上确界与对角线最短并提交"); }
+  if(id==="s3"&&!S.done.s3){
+    if(!betterJudge(8,6,S.s3.recordX,S.s3.betterX))m.push("先定一个周长纪录，再构造周长更大的合法位置");
+    if(S.s3.ans.s3general==null)m.push("回答一般构造：任意纪录怎样构造周长更大的合法位置");
+    if(S.s3.ans.s3gap==null)m.push("回答周长与上界的差怎样随 x 变化");
+    if(S.s3.ans.s3lexpr==null)m.push("选周长 L 用 x 表示的式子");
+    if(S.s3.ans.s3exists==null)m.push("判断周长最大值是否存在");
+    if(S.s3.sup==="")m.push("填周长的上确界（或最大值）");
+    if(S.s3.ans.s3diagWhy==null)m.push("选对角线最短的原因");
+    if(S.s3.dmin==="")m.push("填对角线最短");
+    if(S.s3.dx==="")m.push("填对角线最短时 x");
+    if(!S.s3.opDrawn)m.push("画 OP 并标垂足 H");
+    if((S.s3.proof||[]).length<4)m.push("拼满对角线最短的 4 步理由（已选 "+(S.s3.proof||[]).length+" / 4）");
+    if(!m.length)m.push("提交判断"); }
   if(id==="s4"){ if(!S.s4.guess)m.push("先锁定首猜");
     if(!framesSpread(S.s4.frames,"x")||!hasMidFrame(S.s4.frames,3))m.push("保存含中点附近与非中点的明显不同三帧");
     if(!S.s4.patternDone)m.push("比较三帧周长，提交变化规律");
@@ -370,6 +381,9 @@ function triSvg(a,b,x,opts){
   const m=rectModel(a,b,x), P=[x,m.y];
   let s=gridSvg(-1,Math.max(a,b)+1,-1,Math.max(a,b)+1);
   s+='<polygon points="0,0 '+a+',0 0,'+(-b)+'" style="fill:var(--accent-soft);stroke:var(--orig);stroke-width:0.08"/>';
+  s+='<polyline class="right-angle" points="0.45,0 0.45,-0.45 0,-0.45" style="fill:none;stroke:var(--orig);stroke-width:0.06"/>';
+  s+='<text x="'+(a/2-0.15)+'" y="0.62" font-size="0.5" font-weight="700" style="fill:var(--orig)">'+a+"</text>";
+  s+='<text x="-0.85" y="'+(-b/2+0.15)+'" font-size="0.5" font-weight="700" style="fill:var(--orig)">'+b+"</text>";
   s+='<rect x="0" y="'+(-m.y)+'" width="'+x+'" height="'+m.y+
      '" style="fill:var(--warn-soft);stroke:var(--curve);stroke-width:0.08"/>';
   if(opts.diag) s+=line([0,0],P,"stroke:var(--target);stroke-width:0.07",true);
@@ -490,8 +504,7 @@ function sliderLocked(path){
   return false; }
 function proofFrags15(route){
   const v=route==="y"?"y":"x", other=route==="y"?"x":"y";
-  const sq=route==="y"?"配方得 S=12−4(y−3)²/3，开口向下，顶点处取得最大值":
-    "配方得 S=12−3(x−4)²/4，开口向下，顶点处取得最大值";
+  const sq="对只含 "+v+" 的面积式配方（或看顶点），由开口方向判断顶点处取得最大值还是最小值";
   return [{id:"f3",text:sq},
     {id:"d1",text:"面积最大时周长也最大、对角线也最短"},
     {id:"f1",text:"P 在斜边上，由相似三角形得 "+other+" 用 "+v+" 表示的关系式"},
@@ -499,10 +512,10 @@ function proofFrags15(route){
     {id:"d2",text:"最大值在斜边端点取得"},
     {id:"f2",text:"把关系式代入 S = xy，得到只含 "+v+" 的式子"}]; }
 function proofFragsDiag(){
-  return [{id:"g3",text:"用三角形等面积：OP=8×6/10"},
+  return [{id:"g3",text:"用三角形等面积：两直角边乘积等于斜边与 OP 的乘积，由此求 OP"},
     {id:"d3",text:"垂足就是斜边中点，所以 OP 最短"},
     {id:"g1",text:"画 OP 并作垂线：点到直线垂线段最短，OP 垂直于斜边时最短"},
-    {id:"g4",text:"再用相似或坐标求垂足位置 x=72/25"},
+    {id:"g4",text:"再用相似或坐标求垂足位置，精确值与上面填的一致"},
     {id:"d4",text:"OP 越靠近端点越短"},
     {id:"g2",text:"垂足 H 落在斜边内部（斜边两端是锐角），所以最短能取到"}]; }
 function candHtml(st){
@@ -555,6 +568,9 @@ function panelBody(id){
       h+=numInput("s2val",S.s2.val,"最大面积 S =");
       h+=qHtml("s2","s2attain","这个最大值能取到吗？");
       h+=proofHtml("s2",proofFrags15(S.s2.route),S.s2.proof||[],4); }
+    if(S.done.s2) h+='<div class="readout">提交后揭示：'+
+      (S.s2.route==="y"?"配方得 S=12−4(y−3)²/3":"配方得 S=12−3(x−4)²/4")+
+      '，开口向下，顶点处取得最大值 12。</div>';
     h+='<div class="inrow"><button class="btn primary" data-act="submit-s2">提交判断</button></div>'; }
   if(id==="s3"){
     h+='<div class="task"><p>再看周长与对角线：周长有没有最大值？对角线最短是多少、在哪里？和面积最大的位置重合吗？</p></div>';
@@ -578,6 +594,7 @@ function panelBody(id){
     h+='<div class="inrow"><button class="btn'+(S.s3.opDrawn?" sel":"")+
        '" data-act="draw-op">'+(S.s3.opDrawn?"已画 OP 与垂足 H":"画 OP 并标垂足 H")+"</button></div>";
     h+=proofHtml("s3",proofFragsDiag(),S.s3.proof||[],4);
+    if(S.done.s3) h+='<div class="readout">提交后揭示：等面积得 OP=8×6/10=24/5，垂足位置 x=72/25。</div>';
     if(S.done.s3&&S.s1.pinD!=null)
       h+='<div class="readout">对照：第一关钉的是估计位置 x≈'+fmtNum(S.s1.pinD)+
          '，精确位置是 72/25=2.88。估计可以接近，精确填空不能用近似代替。</div>';
@@ -800,9 +817,9 @@ function handleAct(act,b){
     if(!sincereSubmit([S.s3.sup===""?null:S.s3.sup,S.s3.dmin===""?null:S.s3.dmin,
         S.s3.dx===""?null:S.s3.dx,S.s3.ans.s3lexpr,S.s3.ans.s3exists,S.s3.ans.s3diagWhy,
         S.s3.ans.s3general,S.s3.ans.s3gap])){
-      setFb("bad","还差：式子、一般构造、判断与数值都填完，再提交。"); render(true); return true; }
+      setFb("bad","还差："+missing("s3").join("；")+"。"); render(true); return true; }
     if(!S.s3.opDrawn||(S.s3.proof||[]).length<4){
-      setFb("bad","还差：画 OP 并标垂足 H，拼满对角线最短的 4 步理由，再提交。");
+      setFb("bad","还差："+missing("s3").join("；")+"。");
       render(true); return true; }
     recordAttempt("s3",JSON.stringify([S.s3.sup,S.s3.dmin,S.s3.dx,S.s3.ans]));
     /* 回归拦截：把上确界填到最大值框 */
@@ -958,7 +975,7 @@ function handleAct(act,b){
     save(); render(true); return true; }
   return false; }
 const EXPORTS={rectModel,areaMaxInfo,perimInfo,diagMinInfo,extremumClaimJudge,
-  restrictedInfo,framesSpread,QUESTIONS,shuffledOpts,correctPos,dateGate,
+  framesSpread,QUESTIONS,shuffledOpts,correctPos,dateGate,
   addDaysStr,hintGate,parseNum,sincereSubmit,valueJudge,proofJudgePartial,pinJudge,betterJudge,graphMarkJudge,hasMidFrame,vbFor};
 
 const SANDBOX=/[?&]archive=sandbox(&|$)/.test(location.search);
@@ -974,7 +991,7 @@ function testLog(act){ try{
   const arr=JSON.parse(localStorage.getItem(LOGKEY)||"[]");
   arr.push({t:new Date().toISOString(),act:act,stage:S.cur});
   localStorage.setItem(LOGKEY,JSON.stringify(arr.slice(-300))); }catch(e){} }
-function esc(s){ return String(s==null?"":s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;"); }
+function esc(s){ return String(s==null?"":s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;").replace(/'/g,"&#39;"); }
 function todayStr(){ const d=new Date(),p=x=>String(x).padStart(2,"0");
   return d.getFullYear()+"-"+p(d.getMonth()+1)+"-"+p(d.getDate()); }
 function setFb(kind,text){ feedback={kind:kind,text:text}; }
@@ -1104,6 +1121,65 @@ try{ const raw=localStorage.getItem(KEY);
     STAGES.forEach(st=>{ S[st.id]=Object.assign(fresh()[st.id],p[st.id]||{}); });
     S.done=p.done||{}; S.hints=p.hints||{};
     S.historyDone=p.historyDone||{}; } } }catch(e){}
+(function sanitize(){
+  const isObj=x=>!!x&&typeof x==="object"&&!Array.isArray(x);
+  const stageIds=STAGES.map(st=>st.id), f=fresh();
+  if(!stageIds.includes(S.cur)) S.cur="s1";
+  S.test=false; S.notesOpen=S.notesOpen===true;
+  ["done","historyDone","hints","hintAttemptBase","attempts","attemptSigs","assisted"]
+    .forEach(k=>{ if(!isObj(S[k])) S[k]={}; });
+  stageIds.forEach(id=>{
+    if(S.done[id]!==true) delete S.done[id];
+    if(S.historyDone[id]!==true) delete S.historyDone[id];
+    const cap=HINTS[id].length;
+    S.hints[id]=isFinite(S.hints[id])?Math.max(0,Math.min(cap,Math.floor(S.hints[id]))):0;
+    ["hintAttemptBase","attempts"].forEach(k=>{
+      S[k][id]=isFinite(S[k][id])&&S[k][id]>0?Math.floor(S[k][id]):0; });
+    if(typeof S.attemptSigs[id]!=="string") delete S.attemptSigs[id];
+    S.assisted[id]=S.assisted[id]===true; });
+  const dateOk=v=>{ if(typeof v!=="string"||!/^\d{4}-\d{2}-\d{2}$/.test(v)) return false;
+    return addDaysStr(v,0)===v; };
+  ["rtDue1","rtDue7","exitDoneDate"].forEach(k=>{ if(!dateOk(S[k])) S[k]=null; });
+  const numOrNull=v=>(typeof v==="number"&&isFinite(v))?v:null;
+  const cleanAns=o=>{ const out={}; if(isObj(o)) Object.keys(o).forEach(q=>{
+    if(Number.isInteger(o[q])&&o[q]>=0&&o[q]<=3) out[q]=o[q]; }); return out; };
+  const cleanGuess=o=>{ const out=cleanAns(o);
+    return Object.keys(out).length?out:null; };
+  const cleanFrames=(a,amax)=>Array.isArray(a)?a.filter(fr=>isObj(fr)&&
+    typeof fr.x==="number"&&isFinite(fr.x)&&fr.x>0&&fr.x<amax).map(fr=>({x:fr.x})):[];
+  const cleanProof=a=>{ const out=[]; (Array.isArray(a)?a:[]).forEach(v=>{
+    if(["f1","f2","f3","f4","d1","d2","g1","g2","g3","g4","d3","d4"].includes(v)&&
+      !out.includes(v)&&out.length<4) out.push(v); }); return out; };
+  const cleanMarks=o=>{ const out={S:null,L:null,D:null};
+    ["S","L","D"].forEach(k=>{ const mk=isObj(o)?o[k]:null;
+      if(isObj(mk)&&isFinite(mk.x)&&isFinite(mk.frac)) out[k]={x:mk.x,frac:mk.frac}; });
+    return out; };
+  stageIds.forEach(id=>{
+    if(!isObj(S[id])) S[id]=f[id];
+    const st=S[id], tpl=f[id];
+    Object.keys(tpl).forEach(k=>{
+      if(k==="ans"){ st.ans=cleanAns(st.ans); return; }
+      if(k==="guess"){ st.guess=cleanGuess(st.guess); return; }
+      if(k==="guessDraft"){ st.guessDraft=cleanAns(st.guessDraft); return; }
+      if(k==="frames"){ st.frames=cleanFrames(st.frames,id==="s4"?6:8); return; }
+      if(k==="proof"){ st.proof=cleanProof(st.proof); return; }
+      if(k==="marks"){ st.marks=cleanMarks(st.marks); return; }
+      if(typeof tpl[k]==="number"){ if(!(typeof st[k]==="number"&&isFinite(st[k]))) st[k]=tpl[k]; return; }
+      if(typeof tpl[k]==="string"){ if(typeof st[k]!=="string") st[k]=tpl[k]; return; }
+      if(typeof tpl[k]==="boolean"){ st[k]=st[k]===true; return; }
+      if(tpl[k]===null){ st[k]=(typeof st[k]==="string"&&
+        ["route","perimChoice","patternChoice"].includes(k))?st[k]:numOrNull(st[k]);
+        return; } });
+    /* 枚举字段收口 */
+    if(id==="s1"&&!["has","none",null].includes(st.perimChoice)) st.perimChoice=null;
+    if(id==="s2"&&!["x","y",null].includes(st.route)) st.route=null;
+    if(id==="s4"&&!["constant","changing",null].includes(st.patternChoice)) st.patternChoice=null;
+    if((id==="s5"||id==="exitA")&&!["S","L","D"].includes(st.markSel)) st.markSel="S";
+    if(id==="rt"&&!["d1","d7"].includes(st.view)) st.view="d1";
+    /* 滑杆位置夹回合法内部 */
+    if(typeof st.x==="number") st.x=Math.max(0.01,
+      Math.min((id==="s4"?6:8)-0.01,st.x)); });
+})();
 migrate();
 /* 旧档迁移：无新证据的完成勾标待核验，不继承、不清整节；延迟到期日不重置 */
 (function(){ const firstReq=STAGES.find(st=>!st.optional&&!S.done[st.id]);
@@ -1154,10 +1230,11 @@ function navHtml(){
 function render(keepScroll){
   harvest();
   const y=window.scrollY;
-  ["notesBtn","exportBtn","resetBtn"].forEach(id=>{
+  ["backBtn","notesBtn","exportBtn","resetBtn"].forEach(id=>{
     const el=document.getElementById(id);
     el.setAttribute("aria-disabled",String(!!exitLocked()));
     el.classList.toggle("locked",!!exitLocked()); });
+  $("#buildTag").textContent="构建 "+BUILD;
   $("#testBtn").classList.toggle("hidden",!(parentRevealed||S.test));
   $("#testBtn").textContent=S.test?"退出测试模式":"测试模式";
   $("#nav").innerHTML=navHtml();
@@ -1234,6 +1311,10 @@ document.addEventListener("click",e=>{
   if(act==="nav"){ const id=b.dataset.id, locked=stageLocked(id);
     if(locked){ setFb("info",locked); render(true); return; }
     S.cur=id; save(); render(false); window.scrollTo(0,0); return; }
+  if(act==="back-dir"){ if(exitLocked()){
+      setFb("info","出口/复测进行中不能返回目录；完成本页，或先放弃本次。");
+      render(true); return; }
+    location.href="geo.html"; return; }
   if(act==="abandon"){ abandonClear(S.cur);
     S.cur=RETURN_STAGE; setFb("info","已放弃本次出口/复测，草稿已清除，返回学习。");
     save(); render(false); return; }
@@ -1287,8 +1368,6 @@ document.addEventListener("click",e=>{
     recordAttempt(stage,"guess"+JSON.stringify(S[stage].guess));
     setFb("info","首猜已锁定。现在开始探索，猜错没关系，探索后判断可以改。");
     save(); render(true); return; }
-  if(act==="sel"){ S[stage].sel[b.dataset.key]=b.dataset.val;
-    invalidate(stage); save(); render(true); return; }
   if(act==="proof"){ invalidate(stage); const seq=S[stage].proof, v=b.dataset.val;
     const i=seq.indexOf(v); if(i>=0) seq.splice(i,1);
     else if(seq.length<PROOF_NEED[stage]) seq.push(v);

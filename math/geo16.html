@@ -87,8 +87,9 @@
 </head>
 <body>
 <div class="topbar">
+  <button class="btn small" data-act="back-dir" id="backBtn">← 返回目录</button>
   <span class="crumb" id="crumb" title="几何探究">几何探究 · <b>同一张图，改一个点的权限，会有几问跟着变？</b></span>
-  <span class="sub" id="buildTag">构建 geo16-20261231-r6</span><span class="spacer"></span>
+  <span class="sub" id="buildTag">构建 geo16-20261231-r7</span><span class="spacer"></span>
   <button class="btn small hidden" data-act="toggle-test" id="testBtn">测试模式</button>
   <button class="btn small" data-act="toggle-notes" id="notesBtn">实验手记</button>
   <button class="btn small" data-act="export" id="exportBtn">导出记录</button>
@@ -259,8 +260,20 @@ function sincereSubmit(parts){ return parts.every(x=>x!==null&&x!==undefined&&x!
   !(typeof x==="number"&&!isFinite(x))); }
 function parseNum(v){
   if(v===null||v===undefined) return {ok:false,error:"empty"};
-  const s=String(v).trim().replace(/−/g,"-").replace(/\s+/g,"");
-  if(s==="") return {ok:false,error:"empty"};
+  const raw=String(v).trim().replace(/−/g,"-");
+  if(raw==="") return {ok:false,error:"empty"};
+  /* 带分数按数学写法正确解析："4 4/5"=4+4/5、"-4 4/5"=-(4+4/5)；
+     绝不删空格拼成 44/5。整数与分数之间的空格是带分数的组成部分。 */
+  const mixed=raw.match(/^(-?)(\d+)\s+(\d+)\s*\/\s*(\d+)$/);
+  if(mixed){
+    const den=Number(mixed[4]);
+    if(den===0) return {ok:false,error:"zero-denominator"};
+    const mv=(Number(mixed[2])+Number(mixed[3])/den)*(mixed[1]==="-"?-1:1);
+    return isFinite(mv)?{ok:true,value:mv}:{ok:false,error:"not-finite"}; }
+  /* 只允许斜杠两侧的空格（"24 / 5"）；其余内部空格（如 "4 4"）是格式错，
+     不静默拼接成另一个数。 */
+  const s=raw.replace(/\s*\/\s*/g,"/");
+  if(/\s/.test(s)) return {ok:false,error:"format"};
   const parts=s.split("/");
   if(parts.length>2) return {ok:false,error:"format"};
   const numRe=/^-?(\d+\.?\d*|\.\d+)$/;
@@ -269,8 +282,10 @@ function parseNum(v){
     if(parts[1]===""||!numRe.test(parts[1])) return {ok:false,error:"format"};
     const den=Number(parts[1]);
     if(den===0) return {ok:false,error:"zero-denominator"};
-    return {ok:true,value:Number(parts[0])/den}; }
-  return {ok:true,value:Number(parts[0])}; }
+    const fv=Number(parts[0])/den;
+    return isFinite(fv)?{ok:true,value:fv}:{ok:false,error:"not-finite"}; }
+  const nv=Number(parts[0]);
+  return isFinite(nv)?{ok:true,value:nv}:{ok:false,error:"not-finite"}; }
 function valueJudge(v,target,tol){ const p=parseNum(v);
   return p.ok&&Math.abs(p.value-target)<=(tol==null?1e-9:tol)+1e-9; }
 /* 解数是离散个数：先验非负整数（4/2 可，1.99 不可四舍五入），再验计数 */
@@ -316,7 +331,7 @@ function hintGate(attemptsSinceHint,level,maxLevel){
   return {ok:true,level:level+1}; }
 /*CORE-END*/
 
-const BUILD="geo16-20261231-r6", KEYBASE="geo16-v1", RETURN_STAGE="s6",
+const BUILD="geo16-20261231-r7", KEYBASE="geo16-v1", RETURN_STAGE="s6",
   EXPORT_NAME="__geo16", EXPORT_FILE="geo16-record.json";
 const STAGES=[
  {id:"s1",name:"一 DE 与 AP",steps:["锁定首猜","自己连线","拼理由并提交"]},
@@ -342,7 +357,7 @@ function fresh(){ return {cur:"s1",test:false,notesOpen:false,done:{},historyDon
   s5:{ans:{},x:4,dval:"",circleD:null,flag1:"",flag2:"",flag3:"",
       mode:"rows",flagsChecked:false,wrongN:0,counts:[null,null,null,null,null,null,null],
       merged:[null,null,null,null,null]},
-  s6:{guess:null,guessDraft:{},ans:{},x:4,c6:"",c8:"",px:"",py:"",sawC:false,merged:false,mainOk:false,group:{D:null,P:null,E:null},deepUnlocked:false},
+  s6:{guess:null,guessDraft:{},ans:{},x:4,prevX:null,c6:"",c8:"",px:"",py:"",sawC:false,merged:false,mainOk:false,group:{D:null,P:null,E:null},deepUnlocked:false},
   exitA:{ans:{},ix:"",iy:"",ex:"",ey:"",reason:null},
   exitB:{ans:{},f1:"",f2:"",f3:"",c12:""},
   rt:{view:"d1",ans:{},d1count:"",d1Done:false,
@@ -404,6 +419,10 @@ function migrate(){
   /* P0-1 旧档迁移：按位置证据重算计数，重复位置只算一次；
      无位置证据不继承虚高计数（verified 缺失/为空则完成勾撤销） */
   S.s2.verified=verifiedPositions(S.s2.verified);
+  /* s3 滑杆改粗步长后，旧档未完成时停在精确临界位置的读数会泄题：
+     吸附回粗采样格；已完成档保留精确回放位置。 */
+  if(!S.done.s3&&typeof S.s3.x==="number"&&isFinite(S.s3.x))
+    S.s3.x=Math.max(0.5,Math.min(7.5,Math.round(S.s3.x*2)/2));
   if(!Array.isArray(S.s2.failed)) S.s2.failed=[];
   if(!Array.isArray(S.s2.proof)) S.s2.proof=[];
   /* 逆推旧档：已填坐标对应哪个候选，就锁定那个给定 M */
@@ -429,12 +448,18 @@ function migrate(){
   /* P0-2 刷新恢复同一判定；旧档无综合追问证据转待核验，不清节、到期日不重置 */
   if(S.s6.mainOk||s6MainPredicate()) S.s6.deepUnlocked=true;
   syncS6();
+  /* 旧档缺任一证据转待核验（dropDone 只撤完成勾、留草稿），到期日不重置 */
   if(S.done.exitA&&!(valueJudge(S.exitA.ix,144/25)&&
-    valueJudge(S.exitA.iy,42/25))) dropDone("exitA");
+    valueJudge(S.exitA.iy,42/25)&&valueJudge(S.exitA.ex,0)&&
+    valueJudge(S.exitA.ey,6)&&S.exitA.reason===0)) dropDone("exitA");
   if(S.done.exitB&&!(flagsJudge([S.exitB.f1,S.exitB.f2,S.exitB.f3],5,12).ok&&
-    ansOk("exitB","exitBcount5"))) dropDone("exitB");
-  if(S.done.rt&&!(S.rt.d1Done&&countJudge(S.rt.m5,1).ok&&
-    countJudge(S.rt.m7,0).ok)) dropDone("rt");
+    ansOk("exitB","exitBcount5")&&countJudge(S.exitB.c12,0).ok)) dropDone("exitB");
+  if(S.done.rt&&!(S.rt.d1Done&&
+    [["m1","initial",3],["m2","initial",8],["m3","initial",13],
+     ["m4","openB",3],["m5","perp",3],["m6","perp",13],
+     ["m7","perp",Math.sqrt(89)],["m8","perp",8]]
+      .every(function(t){ return countJudge(S.rt[t[0]],m4Count(t[1],t[2])).ok; })&&
+    ansOk("rt","rtd7hidden"))) dropDone("rt");
 }
 function missing(id){
   const m=[];
@@ -461,7 +486,7 @@ function missing(id){
     if(!S.done.s5)m.push("填分类表并提交"); }
   if(id==="s6"){ if(!S.s6.guess)m.push("先锁定变化预测");
     else if(!S.s6.sawC)m.push("亲手把 P 放到 C，观察退化图");
-    else if(!s6GroupedOk())m.push("自己把 D、P、E 分到与 A 重合 / 与 C 重合两组");
+    else if(!s6GroupedOk())m.push("把 P 放回 C，自己把 D、P、E 分到与 A 重合 / 与 C 重合两组");
     else if(!S.s6.merged)m.push("连剩余两点，画出余下的 DE");
     else if(!s6MainPredicate())m.push("提交退化与解数判断（改错会撤销本关完成）");
     else if(!S.done.s6)m.push("完成加深坐标（AD=2AE）与综合追问五项"); }
@@ -474,7 +499,7 @@ function vbFor(id){ /* 数学坐标 y 向上、SVG cy=-y：viewBox 纵轴须覆�
   if(id==="exitB") return [-1.8,-6.2,14.6,7.4]; /* 旋转图 x∈[0,12]、svg y∈[-5,0] */
   if(id==="rt"){ try{
       if(S.rt.view==="d7"&&dateGate(S.rtDue7,todayStr()).open)
-        return [-6.2,-6.2,12.4,12.4]; /* 直径圆 r=5 全图 */
+        return [-6.2,-6.2,15.4,12.4]; /* 直径圆 r=5 全图＋Q=(8,0) */
     }catch(e){}
     return [-1.8,-6.2,14.6,7.4]; }
   return [-1.8,-7.4,11.6,8.6]; } /* 主图 x∈[0,8]、svg y∈[-6,0]＋标签余量 */
@@ -486,6 +511,7 @@ function tri16(a,b,x,opts){
   const Q=pts16(a,b,x), m=deModel(a,b,x);
   let s=gridSvg(-1,Math.max(a,b)+1,-1,Math.max(a,b)+1);
   s+='<polygon points="0,0 '+a+',0 0,'+(-b)+'" style="fill:var(--accent-soft);stroke:var(--orig);stroke-width:0.08"/>';
+  s+='<polyline class="right-angle" points="0.45,0 0.45,-0.45 0,-0.45" style="fill:none;stroke:var(--orig);stroke-width:0.06"/>';
   if(opts.rect!==false&&x>0)
     s+='<rect x="0" y="'+(-m.y)+'" width="'+x+'" height="'+m.y+
        '" style="fill:none;stroke:var(--curve);stroke-width:0.06" stroke-dasharray="0.22 0.16"/>';
@@ -525,6 +551,7 @@ function tri16(a,b,x,opts){
 function rotSvg(){ /* A=(0,0)，B=(0,5)，C=(12,0)，P 在 BC 上 */
   let s=gridSvg(-1,13,-1,6);
   s+='<polygon points="0,0 0,-5 12,0" style="fill:var(--accent-soft);stroke:var(--orig);stroke-width:0.08"/>';
+  s+='<polyline class="right-angle" points="0,-0.45 0.45,-0.45 0.45,0" style="fill:none;stroke:var(--orig);stroke-width:0.06"/>';
   s+=pt([0,0],"A","var(--orig)",false,-0.55,0.35);
   s+=pt([0,5],"B","var(--orig)",false,-0.55,-0.15);
   s+=pt([12,0],"C","var(--orig)",false,0.15,0.35);
@@ -559,6 +586,8 @@ function svgHtml(id){
       s+=pt([5,0],"B","var(--orig)",false,0.15,0.35);
       s+=pt([0,0],"O","var(--orig)",false,0.2,0.4);
       s+=openPt([-5,0],"","var(--bad)")+openPt([5,0],"","var(--bad)");
+      s+=line([0,0],[8,0],"stroke:var(--curve);stroke-width:0.07",true);
+      s+=pt([8,0],"Q","var(--curve)",false,0.15,0.35);
     }
     else if(g1.open||g7.open) s+=rotSvg();
     else s+='<text x="-1" y="-3" font-size="0.55" style="fill:var(--muted)">复测图形到期后显示</text>'; }
@@ -587,12 +616,14 @@ function readoutHtml(id){
     else if(S.s6.x===0) h=S.s6.merged?"已由你分组并连出余下的 DE。现在解释退化情形。":
       "P 已到达 C。看图：哪些点重合了？先自己把 D、P、E 分组，再连剩余两点。";
     else { const m=deModel(8,6,S.s6.x);
-      h="P 额外可以到达 C。当前 DE ≈ "+m.DE.toFixed(4)+"，把 P 放到 C 看退化情形。"; } }
+      h=S.s6.sawC?("P 已移回 BC 内部对照（退化分组与已连的 DE 保留）。当前 DE ≈ "+
+        m.DE.toFixed(4)+"，可再把 P 放到 C。"):
+        ("P 额外可以到达 C。当前 DE ≈ "+m.DE.toFixed(4)+"，把 P 放到 C 看退化情形。"); } }
   else if(id==="exitA") h="辅助线已清空。重构 d 等于较短边时的两个候选位置，并标排除理由。";
   else if(id==="exitB") h="两边 5 和 12，图形已旋转，P 在斜边内部。关键数自己填。";
   else if(id==="rt"){
     if(S.rt.view==="d7"&&dateGate(S.rtDue7,todayStr()).open)
-      h="圆半径 5、直径 AB，A、B 两点被删去（空心）。";
+      h="圆半径 5、直径 AB，A、B 两点被删去（空心）；Q 在射线 OB 上且 OQ=8，图上橙色点即 Q。";
     else if(dateGate(S.rtDue1,todayStr()).open||dateGate(S.rtDue7,todayStr()).open)
       h="出口 B 的图：开放较长边对应的端点。";
     else h="到期部分才显示题面与读数。"; }
@@ -600,7 +631,8 @@ function readoutHtml(id){
 function captionFor(id){
   const stg=STAGES.find(s=>s.id===id);
   if(S.test&&stg&&stg.exit) return "测试模式：正式题面已遮蔽。";
-  if(id==="s1") return "只给原题对象，后续逐问出现。拖 P 沿 BC 移动。";
+  if(id==="s1") return "图例：蓝线是原三角形 ABC，A 处小方框是直角符号；橙色虚线是垂足 D、E 与 A、P 连成的四边形的边。只给原题对象，后续逐问出现。拖 P 沿 BC 移动。";
+  if(id==="exitB") return "图例：蓝线是原三角形，A 处小方框是直角符号。图按条件绘制，读数随操作更新。";
   if(id==="s5") return "距离圆由你决定画不画；分类表在你插旗后才出现。";
   return "图按条件绘制，读数随操作更新。"; }
 function dragTargets(){
@@ -690,7 +722,7 @@ function panelBody(id){
     h+='<div class="inrow"><button class="btn primary" data-act="submit-s2">提交判断</button></div>'; }
   if(id==="s3"){
     h+='<div class="task"><p>不标垂足，求 DE 的最小值。是否从 A 作高，由你决定；也可以建系配方。采样可选：纯推理也可以通关，不存帧不影响判定。</p></div>';
-    h+=slider("s3.x",0.5,7.5,0.01,S.s3.x,"P 的位置（横坐标 x，采样可选；步长 0.01，可停在 2.88）");
+    h+=slider("s3.x",0.5,7.5,0.5,S.s3.x,"P 的位置（横坐标 x，采样可选）");
     h+=readoutHtml(id);
     h+='<div class="inrow"><button class="btn" data-act="frame-s3">保存当前一帧（可选采样）</button>'+
        "<span>已存 "+S.s3.frames.length+" 帧（可选）</span></div>";
@@ -765,10 +797,12 @@ function panelBody(id){
     h+='<div class="task"><p>只允许 P 额外到达 C，DE 仍定义为垂足间距离。先锁定变化预测，再亲手把 P 放到 C 观察退化。</p>'+
        "<p>本关还包含加深与综合追问（主问题成立后开放）：原开线段上 AD=2AE 时 P 的坐标，以及「只额外允许 C，前几问哪些结论要改写」五项判断。主问题改错会立即撤销本关完成，加深草稿保留。</p></div>";
     h+=guessHtml("s6",{s6guess:"纳入 C 后哪一档解数会变？"});
-    if(S.s6.guess&&!S.s6.merged&&S.s6.x>0)
+    if(S.s6.guess&&S.s6.x>0)
       h+=slider("s6.x",0.5,7.5,0.5,Math.max(0.5,S.s6.x),"P 的位置（横坐标 x）");
     if(S.s6.guess&&S.s6.x>0)
       h+='<div class="inrow"><button class="btn" data-act="p-to-c">把 P 放到 C</button></div>';
+    if(S.s6.guess&&S.s6.x===0)
+      h+='<div class="inrow"><button class="btn" data-act="p-back-inside">把 P 移回 BC 内部对照</button></div>';
     h+=readoutHtml(id);
     if(S.s6.sawC&&S.s6.x===0){
       h+="<h3>自己分组：P 到达 C 后，D、P、E 各与谁重合？（A、D 一组与 C、P、E 一组由你判）</h3>";
@@ -950,7 +984,7 @@ function handleAct(act,b){
     save(); render(true); return true; }
   if(act==="draw-alt"){ S.s3.alt=true; invalidate("s3");
     recordAttempt("s3","alt");
-    setFb("info","已画下高 AH。DE=AP，最短时 P 与 H 重合。");
+    setFb("info","已画下高 AH。移动 P 比较 DE 的长短，观察它在哪里最短，再用关键量算出精确最小值与位置。");
     save(); render(true); return true; }
   if(act==="expr3"){ S.s3.expr=Number(b.dataset.val); invalidate("s3");
     recordAttempt("s3","expr"+b.dataset.val); save(); render(true); return true; }
@@ -958,7 +992,9 @@ function handleAct(act,b){
       S.s3.altMethod=b.dataset.val; invalidate("s3");
       recordAttempt("s3","altmethod"+b.dataset.val); }
     save(); render(true); return true; }
-  if(act==="s3-replay"){ S.s3.x=72/25;
+  if(act==="s3-replay"){ if(!S.done.s3){
+      setFb("bad","还差：先提交成立，再精确回放。"); render(true); return true; }
+    S.s3.x=72/25;
     setFb("info","精确回放：P 已停在垂足 x=72/25=2.88，DE≈4.8000（精确最小值 24/5）。回放不撤销已成立结论。");
     save(); render(true); return true; }
   if(act==="submit-s3"){
@@ -975,7 +1011,7 @@ function handleAct(act,b){
         render(true); return true; }
       const ncc=numCheck([[S.s3.center,72/25,"平方项中心"],
         [S.s3.konst,576/25,"配方常数项"]]);
-      if(ncc){ setFb("bad",ncc.msg+" 配方后 DE²=k(x−中心)²+常数，中心与常数都要精确（2.88 与 72/25 等价，近似不算）。");
+      if(ncc){ setFb("bad",ncc.msg+" 配方后 DE²=k(x−中心)²+常数，中心与常数都要精确（等价的小数与分数写法都可，近似不算）。");
         render(true); return true; } }
     if(S.s3.route==="alt"){
       const keyFields=S.s3.altMethod==="similar"?
@@ -1064,15 +1100,29 @@ function handleAct(act,b){
     if(!ok){ S.s5.wrongN=(S.s5.wrongN||0)+1;
       setFb("bad",S.s5.wrongN<2?
         "分类尚未成立。先检查每一档的交点是否属于 P 允许的范围，再改错的那一档。":
-        "分类尚未成立。逐档核对：相切只计一次；等于较短边时被删的 C 不能恢复；等于较长边时无解。改错的那一档。");
+        S.s5.wrongN<3?
+        "分类尚未成立。回到距离圆逐档看：交点落在 BC 内部、落在端点上、还是与 BC 相切——三类情形分开数，再改错的那一档。":
+        "分类尚未成立。只查两件事：哪一档把取不到的位置算进去了？哪一档把同一个交点数了两次？逐档排除后再改。");
       save(); render(true); return true; }
     S.done.s5=true;
     setFb("good","分类成立：分界 24/5、6、8 两侧解数分开数清，合并写法与逐档写法等价。下一步只开放 C，看哪一档变。");
     save(); render(true); return true; }
   if(act==="p-to-c"){ if(!S.s6.guess){
       setFb("bad","还差：先锁定变化预测，再显示新图。"); render(true); return true; }
-    S.s6.x=0; S.s6.sawC=true; invalidate("s6"); recordAttempt("s6","p-to-c");
+    if(S.s6.x>0) S.s6.prevX=S.s6.x;
+    /* 对照后回到 C：判定谓词不含 P 位置，已成立完成不因来回对照撤销 */
+    const keepDone=!!(S.done.s6&&s6AllPredicate());
+    S.s6.x=0; S.s6.sawC=true; if(!keepDone) invalidate("s6");
+    recordAttempt("s6","p-to-c");
     setFb("info","P 已到达 C。看图：哪些点重合了？先自己把 D、P、E 分组，再连剩余两点。");
+    syncS6();
+    save(); render(true); return true; }
+  if(act==="p-back-inside"){ if(!S.s6.guess){
+      setFb("bad","还差：先锁定变化预测，再显示新图。"); render(true); return true; }
+    /* 切回内部只作对照：不撤销已成立判定，分组与已连 DE 保留 */
+    S.s6.x=(typeof S.s6.prevX==="number"&&S.s6.prevX>0)?S.s6.prevX:4;
+    recordAttempt("s6","p-back-inside");
+    setFb("info","P 已移回 BC 内部对照。拖动或用滑杆改变位置；退化分组与已连的 DE 保留，可再把 P 放到 C。");
     syncS6();
     save(); render(true); return true; }
   if(act==="s6-group"){ const v=b.dataset.val;
@@ -1249,7 +1299,7 @@ function testLog(act){ try{
   const arr=JSON.parse(localStorage.getItem(LOGKEY)||"[]");
   arr.push({t:new Date().toISOString(),act:act,stage:S.cur});
   localStorage.setItem(LOGKEY,JSON.stringify(arr.slice(-300))); }catch(e){} }
-function esc(s){ return String(s==null?"":s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;"); }
+function esc(s){ return String(s==null?"":s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;").replace(/'/g,"&#39;"); }
 function todayStr(){ const d=new Date(),p=x=>String(x).padStart(2,"0");
   return d.getFullYear()+"-"+p(d.getMonth()+1)+"-"+p(d.getDate()); }
 function setFb(kind,text){ feedback={kind:kind,text:text}; }
@@ -1423,10 +1473,11 @@ function navHtml(){
 function render(keepScroll){
   harvest();
   const y=window.scrollY;
-  ["notesBtn","exportBtn","resetBtn"].forEach(id=>{
+  ["notesBtn","exportBtn","resetBtn","backBtn"].forEach(id=>{
     const el=document.getElementById(id);
     el.setAttribute("aria-disabled",String(!!exitLocked()));
     el.classList.toggle("locked",!!exitLocked()); });
+  $("#backBtn").disabled=!!exitLocked();
   $("#testBtn").classList.toggle("hidden",!(parentRevealed||S.test));
   $("#testBtn").textContent=S.test?"退出测试模式":"测试模式";
   $("#nav").innerHTML=navHtml();
@@ -1458,13 +1509,17 @@ function bindSliders(){
   document.querySelectorAll("[data-slider]").forEach(sl=>{
     sl.addEventListener("input",()=>{ /* 拖滑杆只刷图与读数，松手刷面板 */
       if(sliderLocked(sl.dataset.slider)){ render(true); return; }
-      setPath(sl.dataset.slider,Number(sl.value));
+      /* s3 只作粗采样：代码吸附粗格，不依赖浏览器 range 步长实现 */
+      setPath(sl.dataset.slider,sl.dataset.slider==="s3.x"?
+        Math.max(0.5,Math.min(7.5,Math.round(Number(sl.value)*2)/2)):
+        Number(sl.value));
       if(sl.dataset.slider==="s2.x"){ S.s2.circle=false; }
-      if(sl.dataset.slider==="s6.x"&&S.s6.x>0){ S.s6.merged=false; }
+      /* s6.x 只是对照位置、不在判定谓词里：移动不清 merged、不撤勾 */
       feedback=null;
       const fb=document.querySelector(".feedback.show"); if(fb) fb.remove();
       /* s3 滑杆是可选采样/回放，移动不撤销结论；其余改答撤销 */
-      if(sl.dataset.slider!=="s3.x") invalidate(sl.dataset.slider.split(".")[0]);
+      if(sl.dataset.slider!=="s3.x"&&sl.dataset.slider!=="s6.x")
+        invalidate(sl.dataset.slider.split(".")[0]);
       if(sl.dataset.slider.indexOf("s6.")===0) syncS6();
       save(); renderGraphOnly(); });
     sl.addEventListener("change",()=>{ save(); render(true); }); }); }
@@ -1499,7 +1554,7 @@ function bindDrag(){
     if(!dragState) return;
     const p=svgPoint(e), t=dragState;
     onDrag(t,p);
-    invalidate(t.stage||S.cur);
+    if((t.stage||S.cur)!=="s6") invalidate(t.stage||S.cur);
     save(); renderGraphOnly(); });
   const end=()=>{ if(dragState){ dragState=null; save(); render(true); } };
   svg.addEventListener("pointerup",end);
@@ -1512,6 +1567,10 @@ document.addEventListener("click",e=>{
   if(act==="nav"){ const id=b.dataset.id, locked=stageLocked(id);
     if(locked){ setFb("info",locked); render(true); return; }
     S.cur=id; save(); render(false); window.scrollTo(0,0); return; }
+  if(act==="back-dir"){ if(exitLocked()){
+      setFb("info","出口/复测进行中不能返回目录；完成本页，或先点面板顶部「放弃本次，返回学习」。");
+      render(true); return; }
+    location.href="geo.html"; return; }
   if(act==="abandon"){ abandonClear(S.cur);
     S.cur=RETURN_STAGE; setFb("info","已放弃本次出口/复测，草稿已清除，返回学习。");
     save(); render(false); return; }
@@ -1549,7 +1608,13 @@ document.addEventListener("click",e=>{
     if(el){ const v=el.value.trim();
       el.value=v.startsWith("-")||v.startsWith("−")?v.slice(1):("-"+v);
       harvest(); const m=INPUTMAP[b.dataset.target];
-      if(m){ invalidate(m[0]); if(m[0]==="s6") syncS6(); save();
+      if(m){ invalidate(m[0]); if(m[0]==="s6") syncS6();
+        if(RT_D1_INPUTS.indexOf(b.dataset.target)>=0) S.rt.d1Done=false;
+        if(b.dataset.target.indexOf("s5flag")===0){ S.s5.flagsChecked=false;
+          const ct=document.getElementById("classTable");
+          if(ct) ct.outerHTML='<div class="readout">分界旗已改，旧分类表失效；重新核对分界旗后才出现。</div>'; }
+        const fb=document.querySelector(".feedback.show"); if(fb) fb.remove();
+        save();
         $("#nav").innerHTML=navHtml();
         const pr=document.querySelector(".progress");
         if(pr) pr.outerHTML=progressHtml(S.cur); }

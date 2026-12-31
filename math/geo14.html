@@ -87,8 +87,9 @@
 </head>
 <body>
 <div class="topbar">
+  <button class="btn small" data-act="back-dir" id="backBtn">← 返回目录</button>
   <span class="crumb" id="crumb" title="几何探究">几何探究 · <b>动一个点，另一个点究竟能走到哪里？</b></span>
-  <span class="sub" id="buildTag">构建 geo14-20261230-r3</span><span class="spacer"></span>
+  <span class="sub" id="buildTag">构建 geo14-20261231-r5</span><span class="spacer"></span>
   <button class="btn small hidden" data-act="toggle-test" id="testBtn">测试模式</button>
   <button class="btn small" data-act="toggle-notes" id="notesBtn">实验手记</button>
   <button class="btn small" data-act="export" id="exportBtn">导出记录</button>
@@ -154,10 +155,10 @@ function countT(d){ if(d<0) return 0;
   return [r,-r].filter(t=>t>=-1-1e-9&&t<3-1e-9).length; }
 function circleQ(P){ return V.add(P,rot90(P)); }
 function evidenceJudge(route,evidence){
-  const set=(evidence||[]).map(e=>[e.from,e.to].sort().join("")).sort().join(",");
+  const set=[...new Set((evidence||[]).filter(e=>e&&e.from&&e.to&&e.from!==e.to)
+    .map(e=>[e.from,e.to].sort().join("")))].sort().join(",");
   if(route==="coord") return set==="OQ,PQ";
   if(route==="rot") return set==="OQ"||set==="OP,OQ";
-  if(route==="center") return set==="OQ"||set==="CQ,OQ";
   return false; }
 function proofFragsFor(route,evidence){
   if(route==="rot") return {correct:["f1","f2","f3","f4"],
@@ -235,36 +236,85 @@ function sincereSubmit(parts){ return parts.every(x=>x!==null&&x!==undefined&&x!
   !(typeof x==="number"&&!isFinite(x))); }
 function parseNum(v){
   if(v===null||v===undefined) return {ok:false,error:"empty"};
-  let s=String(v).trim().replace(/−/g,"-").replace(/\s+/g,"")
+  let str=String(v).trim().replace(/−/g,"-").replace(/\s+/g,"")
     .replace(/sqrt\(([^)]+)\)/g,"√($1)");
-  if(s==="") return {ok:false,error:"empty"};
+  if(str==="") return {ok:false,error:"empty"};
   const numRe=/^-?(\d+\.?\d*|\.\d+)$/;
-  if(s.indexOf("√")>=0){
-    const parts=s.split("√"); if(parts.length!==2) return {ok:false,error:"format"};
-    let coef=1;
-    if(parts[0]!==""){ if(!numRe.test(parts[0])) return {ok:false,error:"format"};
-      coef=Number(parts[0]); }
-    let rest=parts[1], den=1;
-    const slash=rest.lastIndexOf("/");
-    if(slash>0&&rest.indexOf(")")<slash){ const d=rest.slice(slash+1);
-      if(!numRe.test(d)) return {ok:false,error:"format"};
-      den=Number(d); rest=rest.slice(0,slash); }
+  function topSlash(t){ let depth=0;
+    for(let i=0;i<t.length;i++){ const c=t[i];
+      if(c==="(")depth++; else if(c===")")depth--;
+      else if(c==="/"&&depth===0) return i; }
+    return -1; }
+  function factor(t){
+    if(t==="") return null;
+    let sign=1;
+    if(t[0]==="-"||t[0]==="+"){ sign=t[0]==="-"?-1:1; t=t.slice(1);
+      if(t==="") return null; }
+    if(t[0]==="("&&t[t.length-1]===")"){
+      const inner=parseNum(t.slice(1,-1));
+      return inner.ok?sign*inner.value:null; }
+    const ri=t.indexOf("√");
+    if(ri>=0){
+      const coefStr=t.slice(0,ri), rest=t.slice(ri+1);
+      let coef=1;
+      if(coefStr!==""){
+        if(coefStr.startsWith("(")&&coefStr.endsWith(")")){
+          const cp=parseNum(coefStr.slice(1,-1)); if(!cp.ok) return null; coef=cp.value; }
+        else if(/^(\d+\.?\d*|\.\d+)$/.test(coefStr)) coef=Number(coefStr);
+        else return null; }
+      let inside;
+      if(rest.startsWith("(")&&rest.endsWith(")")){
+        const p=parseNum(rest.slice(1,-1)); if(!p.ok) return null; inside=p.value; }
+      else if(/^(\d+\.?\d*|\.\d+)$/.test(rest)) inside=Number(rest);
+      else return null;
+      if(inside<0||!isFinite(inside)) return null;
+      return sign*coef*Math.sqrt(inside); }
+    if(!numRe.test(t)) return null;
+    return sign*Number(t); }
+  const si=topSlash(str);
+  let value;
+  if(si>=0){
+    const num=factor(str.slice(0,si)), den=factor(str.slice(si+1));
+    if(num===null||den===null) return {ok:false,error:"format"};
     if(den===0) return {ok:false,error:"zero-denominator"};
-    let inside;
-    if(rest.startsWith("(")&&rest.endsWith(")")) inside=parseNum(rest.slice(1,-1));
-    else if(numRe.test(rest)) inside={ok:true,value:Number(rest)};
-    else return {ok:false,error:"format"};
-    if(!inside.ok||inside.value<0) return {ok:false,error:"format"};
-    return {ok:true,value:coef*Math.sqrt(inside.value)/den}; }
-  const parts=s.split("/");
-  if(parts.length>2) return {ok:false,error:"format"};
-  if(!numRe.test(parts[0])) return {ok:false,error:"format"};
-  if(parts.length===2){
-    if(parts[1]===""||!numRe.test(parts[1])) return {ok:false,error:"format"};
-    const den=Number(parts[1]);
-    if(den===0) return {ok:false,error:"zero-denominator"};
-    return {ok:true,value:Number(parts[0])/den}; }
-  return {ok:true,value:Number(parts[0])}; }
+    value=num/den;
+  }else{
+    value=factor(str);
+    if(value===null) return {ok:false,error:"format"}; }
+  if(!isFinite(value)) return {ok:false,error:"format"};
+  return {ok:true,value:value}; }
+function revExprOk(v){
+  /* 仿射式 a·x+b·y+c；在轨迹 x+y=4 上等于 t=2-x 的充要条件
+     a-b=-1 且 4b+c=2。认可 2-x、-x+2、y-2、-2+y、(y-x)/2 等。 */
+  const t=String(v||"").replace(/\s+/g,"").replace(/−/g,"-").toLowerCase();
+  if(!t||/[^0-9.xyc+\-*/()]/.test(t.replace(/[xy]/g,""))) return false;
+  let i=0;
+  const K=c=>({a:0,b:0,c:c});
+  function expr(){ let r=term();
+    while(r&&(t[i]==="+"||t[i]==="-")){ const op=t[i++], u=term(); if(!u) return null;
+      r={a:r.a+(op==="+"?u.a:-u.a),b:r.b+(op==="+"?u.b:-u.b),c:r.c+(op==="+"?u.c:-u.c)}; }
+    return r; }
+  function term(){ let r=factor();
+    while(r&&(t[i]==="*"||t[i]==="/")){ const op=t[i++], u=factor(); if(!u) return null;
+      if(op==="*"){ if(r.a||r.b){ if(u.a||u.b) return null;
+          r={a:r.a*u.c,b:r.b*u.c,c:r.c*u.c}; }
+        else r={a:u.a*r.c,b:u.b*r.c,c:u.c*r.c}; }
+      else{ if(u.a||u.b||u.c===0) return null;
+        r={a:r.a/u.c,b:r.b/u.c,c:r.c/u.c}; } }
+    return r; }
+  function factor(){
+    if(t[i]==="-"){ i++; const u=factor();
+      return u?{a:-u.a,b:-u.b,c:-u.c}:null; }
+    if(t[i]==="+"){ i++; return factor(); }
+    if(t[i]==="("){ i++; const u=expr();
+      if(!u||t[i]!==")") return null; i++; return u; }
+    if(t[i]==="x"){ i++; return {a:1,b:0,c:0}; }
+    if(t[i]==="y"){ i++; return {a:0,b:1,c:0}; }
+    const m=/^(\d+\.?\d*|\.\d+)/.exec(t.slice(i));
+    if(!m) return null; i+=m[0].length; return K(Number(m[0])); }
+  const r=expr();
+  return !!r&&i===t.length&&isFinite(r.a)&&isFinite(r.b)&&isFinite(r.c)&&
+    Math.abs((r.a-r.b)+1)<=1e-9&&Math.abs(4*r.b+r.c-2)<=1e-9; }
 function valueJudge(v,target,tol){ const p=parseNum(v);
   return p.ok&&Math.abs(p.value-target)<=(tol==null?1e-9:tol)+1e-12; }
 function countJudge(v,target){ const p=parseNum(v);
@@ -279,13 +329,23 @@ function hintGate(attemptsSinceHint,level,maxLevel){
   if(level>=maxLevel) return {ok:false,reason:"提示已到本阶段上限"};
   if(attemptsSinceHint<1) return {ok:false,reason:"先留下一次自己的尝试（拖动存帧或提交一次判断），再看提示"};
   return {ok:true,level:level+1}; }
+function vbFor(id){
+  /* SVG y 向下：vb[1] 为上边。须容纳 Q 最高 y=5、趋近标签
+     （SVG y=-5.2）与 t→2.99 的 Q 标签，各阶段逐一核裁剪。 */
+  if(id==="s3") return [-7,-9,14,13];
+  if(id==="s5"||id==="rt") return [-2.5,-5.5,9,8];
+  return [-4.5,-6.2,11,10]; }
+function exactCandFrameOk(frames){
+  return (frames||[]).some(f=>f&&f.exact!=null&&isFinite(f.t)&&
+    Math.abs(oq2(f.t)-25)<=1e-9&&
+    (()=>{ const p=parseNum(f.exact);
+      return p.ok&&Math.abs(p.value-f.t)<=1e-9; })()); }
 /*CORE-END*/
-
 const STAGES=[
  {id:"s1",name:"一 先存三帧",steps:["锁定首猜","拖 P 存三帧","写下你的结论"]},
  {id:"s2",name:"二 解释你的轨迹",steps:["自己选路线并画证据线","自己找最近点","拼理由链","写下 OQ 范围"]},
  {id:"s3",name:"三 去掉范围限制",steps:["拖 t 到范围外存两帧","提交判断"]},
- {id:"s4",name:"四 给定距离有几个",steps:["锁定首猜","两侧各存一帧","填三个 d 的个数"]},
+ {id:"s4",name:"四 给定距离有几个",steps:["锁定首猜","两侧各存一帧","填五个 d 的个数"]},
  {id:"s5",name:"五 P 在圆上走",steps:["锁定首猜","拖 P 存三帧","自己描一段弧","写下你的结论"]},
  {id:"s6",name:"陌生图二 横着走",steps:["锁定两个首猜","拖 P 存三帧","写下你的结论"],optional:true},
  {id:"exitA",name:"出口 A 空图重建",steps:["独立填两端与 OQ 范围"],exit:true},
@@ -343,38 +403,6 @@ function distinctFrames(stage){ const f=S[stage].frames||[],out=[];
   f.forEach(v=>{ const key=stage==="s5"?v.ang:v.t;
     if(!out.some(u=>Math.abs((stage==="s5"?u.ang:u.t)-key)<(stage==="s5"?5:0.05))) out.push(v); });
   return out; }
-function revExprOk(v){ const t=String(v||"").replace(/\s+/g,"").replace(/−/g,"-");
-  return t==="2-x"||t==="y-2"; }
-function migrate(){
-  if(S.s6.guess&&!(S.s6.guess.s6dir!=null&&S.s6.guess.s6range!=null)) S.s6.guess=null;
-  if(S.done.s1&&!(S.s1.guess&&tFramesOk(S.s1.frames)&&valueJudge(S.s1.vx1,3)&&
-    valueJudge(S.s1.vx2,-1)&&ansOk("s1","s1ends"))) dropDone("s1");
-  if(S.done.s2&&!(evidenceJudge(S.s2.route,S.s2.evidence)&&ansOk("s2","s2perp")&&
-    S.s2.frames.some(f=>Math.abs(f.t)<=0.1)&&
-    proofJudgePartial(S.s2.proof,proofFragsFor(S.s2.route,S.s2.evidence).correct,
-      proofFragsFor(S.s2.route,S.s2.evidence).precedence)&&revExprOk(S.s2.rev)&&
-    valueJudge(S.s2.nearT,0)&&valueJudge(S.s2.nearQx,2)&&valueJudge(S.s2.nearQy,2)&&
-    ansOk("s2","s2rev1")&&ansOk("s2","s2rev2")&&ansOk("s2","s2rev3")&&
-    valueJudge(S.s2.vmin,2*Math.sqrt(2))&&valueJudge(S.s2.vsup,Math.sqrt(26)))) dropDone("s2");
-  if(S.done.s3&&!(S.s3.frames.some(f=>f.t<-1)&&S.s3.frames.some(f=>f.t>3)&&
-    ansOk("s3","s3free")&&ansOk("s3","s3open"))) dropDone("s3");
-  if(S.done.s4&&!(S.s4.guess&&sameDistOk(S.s4.frames)&&S.s4.seenLeftOpen&&S.s4.seenNarrow&&
-    S.s4.frames.some(f=>f.t>2.9)&&countJudge(S.s4.c1,2)&&countJudge(S.s4.c2,1)&&
-    countJudge(S.s4.c3,0)&&countJudge(S.s4.c0,0)&&countJudge(S.s4.c4,1)&&
-    ansOk("s4","s4min")&&ansOk("s4","s4del")&&ansOk("s4","s4narrow")&&
-    ansOk("s4","s4rangedel"))) dropDone("s4");
-  if(S.done.s5&&!(S.s5.guess&&S.s5.frames.length>=3&&Math.max.apply(null,S.s5.frames.map(f=>f.ang))-Math.min.apply(null,S.s5.frames.map(f=>f.ang))>=90&&valueJudge(S.s5.vcx,3)&&
-    valueJudge(S.s5.vcy,3)&&valueJudge(S.s5.vr,Math.sqrt(2))&&arcMarksOk(S.s5.arcMarks)&&
-    ansOk("s5","s5arc"))) dropDone("s5");
-  if(S.done.s6&&!(S.s6.guess&&tFramesOk(S.s6.frames)&&valueJudge(S.s6.vx1,-3)&&
-    valueJudge(S.s6.vx2,1)&&ansOk("s6","s6why"))) dropDone("s6");
-  if(S.done.exitA&&!(valueJudge(S.exitA.vx1,3)&&valueJudge(S.exitA.vx2,1)&&
-    valueJudge(S.exitA.vmin,3*Math.sqrt(2)))) dropDone("exitA");
-  if(S.done.exitB&&!(valueJudge(S.exitB.vx1,1)&&valueJudge(S.exitB.vx2,5)&&
-    ansOk("exitB","exitB"))) dropDone("exitB");
-  if(S.done.rt&&!(S.rt.d1Done&&valueJudge(S.rt.d1a,2*Math.sqrt(2))&&
-    valueJudge(S.rt.d1b,Math.sqrt(26))&&ansOk("rt","rtd1")&&ansOk("rt","rtd7"))) dropDone("rt");
-}
 function missing(id){ const m=[];
   if(id==="s1"){ if(!S.s1.guess)m.push("先锁定首猜");
     if(!tFramesOk(S.s1.frames))m.push("拖 P 保存三帧（t 明显不同、两端都要试）");
@@ -392,8 +420,8 @@ function missing(id){ const m=[];
     if(!sameDistOk(S.s4.frames))m.push("用测距圆找全 OQ²=10 的合法位置并各存一帧");
     if(!S.s4.seenLeftOpen)m.push("亲手把左端改开，看哪个位置消失");
     if(!S.s4.seenNarrow)m.push("再切到 -1&lt;t&lt;1（目标距离 d=√10），看还剩几个来源");
-    if(!S.s4.frames.some(f=>f.t>2.9))m.push("输入精确候选 t，找到 d=5 的位置并存帧");
-    if(!S.done.s4)m.push("填三个 d 的个数并提交"); }
+    if(!exactCandFrameOk(S.s4.frames))m.push("输入精确候选 t（滑杆近似位置不算），找到 d=5 的位置并存帧");
+    if(!S.done.s4)m.push("填五个 d 的个数并提交"); }
   if(id==="s5"){ if(!S.s5.guess)m.push("先锁定首猜");
     if(!(S.s5.frames.length>=3&&Math.max.apply(null,S.s5.frames.map(f=>f.ang))-Math.min.apply(null,S.s5.frames.map(f=>f.ang))>=90))m.push("拖 P 沿圆保存三个明显不同的位置");
     if(!arcMarksOk(S.s5.arcMarks))m.push("自己标出半圆像的两个端点和一个内部点");
@@ -405,10 +433,6 @@ function missing(id){ const m=[];
   if(id==="exitB"&&!S.done.exitB)m.push("填两端并提交判断");
   if(id==="rt"&&!S.done.rt)m.push("完成到期复测题");
   return m; }
-function vbFor(id){
-  if(id==="s5"||id==="rt") return [-3,-6,11,10];
-  if(id==="exitB") return [-3,-6,11,10];
-  return [-4,-3,11,10]; }
 function squareSvg(t,dir,opts){
   opts=opts||{};
   const P=opts.P||[2,t], Q=opts.Q||qOf(t,dir), R=opts.R||rOf(t,dir);
@@ -423,7 +447,24 @@ function squareSvg(t,dir,opts){
   if(opts.evidence){ const all={O:[0,0],P:P,Q:Q,R:R,C:[3,0]};
     opts.evidence.forEach(e=>{ if(all[e.from]&&all[e.to])
       s+=line(all[e.from],all[e.to],"stroke:var(--target);stroke-width:0.08",true); }); }
-  if(opts.angle) s+=line([0,0],Q,"stroke:var(--target);stroke-width:0.06",true);
+  /* 正方形记号：O、P 两处直角记号 + OP、PQ 等边记号 */
+  const unit=(a,b)=>{ const d=V.dist(a,b)||1; return [(b[0]-a[0])/d,(b[1]-a[1])/d]; };
+  const along=(a,u,k)=>[a[0]+u[0]*k,a[1]+u[1]*k];
+  [[ [0,0],P,R],[P,[0,0],Q]].forEach(([v,a,b])=>{
+    const u1=unit(v,a),u2=unit(v,b),p1=along(v,u1,0.3),p2=along(p1,u2,0.3),p3=along(v,u2,0.3);
+    s+='<polyline points="'+[p1,p2,p3].map(p=>p[0]+","+(-p[1])).join(" ")+
+      '" style="fill:none;stroke:var(--muted);stroke-width:0.045"/>'; });
+  [[[0,0],P],[P,Q]].forEach(([a,b])=>{
+    const m=V.mid(a,b),u=unit(a,b),n=[-u[1],u[0]];
+    s+=line(along(m,n,-0.14),along(m,n,0.14),"stroke:var(--muted);stroke-width:0.06"); });
+  if(opts.angle){ s+=line([0,0],Q,"stroke:var(--target);stroke-width:0.06",true);
+    const a1=Math.atan2(P[1],P[0]),a2=Math.atan2(Q[1],Q[0]),rr=0.85;
+    const st=[rr*Math.cos(a1),rr*Math.sin(a1)],en=[rr*Math.cos(a2),rr*Math.sin(a2)];
+    s+='<path d="M '+st[0]+" "+(-st[1])+" A "+rr+" "+rr+" 0 0 0 "+en[0]+" "+(-en[1])+
+      '" style="fill:none;stroke:var(--target);stroke-width:0.06"/>';
+    const am=(a1+a2)/2;
+    s+='<text x="'+(1.25*Math.cos(am)-0.45)+'" y="'+(-1.25*Math.sin(am))+
+      '" font-size="0.42" font-weight="700" style="fill:var(--target)">∠POQ</text>'; }
   s+=pt([0,0],"O","var(--orig)",false)+pt(P,"P","var(--orig)",!!opts.dragP)+
      pt(Q,"Q","var(--curve)",false)+pt(R,"R","var(--curve)",false);
   return s; }
@@ -501,7 +542,7 @@ function readoutHtml(id){ let h="";
       Q[1].toFixed(2)+")，OQ ≈ "+Math.sqrt(oq2(S.s3.t)).toFixed(2)+"。"; }
   else if(id==="s4"&&!S.s4.guess) h="已知原区间 -1≤t&lt;3。先锁定首猜，再开始探索。";
   else if(id==="s4"){ const exact=S.s4.candExact&&
-      Math.abs(S.s4.t-(parseNum(S.s4.candExact).value||NaN))<1e-9;
+      (()=>{ const p=parseNum(S.s4.candExact); return p.ok&&Math.abs(S.s4.t-p.value)<1e-9; })();
     const excl=(S.s4.leftOpen&&S.s4.t<=-1)?"当前 t=-1 是原区间历史点，左端改开的对照下已排除。":
       (S.s4.narrow&&(S.s4.t<=-1||S.s4.t>=1))?"当前点在原区间内，但切窄对照 -1&lt;t&lt;1 下已排除。":"";
     h=(exact?("t = "+esc(S.s4.candExact)+" ≈ "+S.s4.t.toFixed(2)+"（近似显示）")
@@ -685,7 +726,7 @@ function panelHtml(id){ let h="";
       h+=qHtml("rt","rtd1","两端取得到吗？");
     }else h+='<div class="readout">D+1 未到期（'+g1.reason+"），到期后再做。</div>";
     if(g7.open){
-      h+="<h3>D+7：P 只走圆心 (3,0)、半径 1 的上半圆（含端点），逆时针作方形。作两端像和一个内部像：P=(3,1) 时 Q 的横坐标与纵坐标之和是多少？</h3>";
+      h+="<h3>D+7：P 只走圆心 (3,0)、半径 1 的上半圆（含端点），逆时针作方形。作两端像和一个内部像：P=(3,1) 时 Q 的横坐标、纵坐标分别是多少？</h3>";
       h+=numInput("rtp1",S.rt.p1,"内部像 Q 的横坐标 =");
       h+=numInput("rtp2",S.rt.p2,"内部像 Q 的纵坐标 =");
       h+=qHtml("rt","rtd7","Q 走的是什么？");
@@ -725,7 +766,7 @@ function pageAction(act,b){
       setFb("bad","还差：先锁定首猜，再保存帧。"); render(true); return; }
     const f=stage==="s5"?{ang:S.s5.ang}:{t:S[stage].t};
     if(stage==="s4"&&S.s4.candExact&&
-      Math.abs(S.s4.t-(parseNum(S.s4.candExact).value||NaN))<1e-9) f.exact=S.s4.cand;
+      (()=>{ const p=parseNum(S.s4.candExact); return p.ok&&Math.abs(S.s4.t-p.value)<1e-9; })()) f.exact=S.s4.cand;
     const dup=S[stage].frames.some(u=>Math.abs((stage==="s5"?u.ang:u.t)-
       (stage==="s5"?f.ang:f.t))<(stage==="s5"?5:0.05));
     if(dup){ setFb("bad",stage==="s4"&&S.s4.leftOpen&&S.s4.t<=-1?
@@ -775,7 +816,7 @@ function pageAction(act,b){
     setFb("good","成立：去掉范围后 Q 走整条直线、OQ 无最大值；只改下端开闭时轨迹两端都开，但 OQ 范围不变——消失的是端点，保留的是范围。");
     save(); render(true); return; }
   if(act==="submit-s4"){
-    const miss=missing("s4").filter(x=>x.indexOf("填三个")<0);
+    const miss=missing("s4").filter(x=>x.indexOf("填五个")<0);
     if(miss.length){ setFb("bad","还差："+miss.join("；")+"。"); render(true); return; }
     if(!checkSubmit("s4",[[S.s4.c0,0,"d 小于最小值的个数","int"],
         [S.s4.c1,2,"d=√10 的个数","int"],[S.s4.c2,1,"d=5 的个数","int"],
@@ -793,9 +834,9 @@ function pageAction(act,b){
       const endsOk=(near(am.a,[2,2])&&near(am.b,[4,4]))||(near(am.a,[4,4])&&near(am.b,[2,2]));
       let msg;
       if(!am.a||!am.b||!am.m) msg="还差描点：端点甲、端点乙、内部点三个都要标，内部点决定走哪一侧。";
-      else if(!endsOk) msg="端点像还不对：分别作 P=(2,0) 与 P=(4,0) 的像，两个端点都要落在轨迹圆上。";
+      else if(!endsOk) msg="端点像还不对：分别作上半圆两个端点的像，两个端点都要落在轨迹圆上。";
       else if(Math.abs(Math.hypot(am.m[0]-3,am.m[1]-3)-Math.sqrt(2))>0.35)
-        msg="内部点不在轨迹圆上：先验它到圆心 (3,3) 的距离应等于半径，再落点。";
+        msg="内部点不在轨迹圆上：先验它到你求出的轨迹圆心的距离应等于半径，再落点。";
       else msg="圆对了，但弧走错了侧：P 在上半圆时，先判断 Q 纵坐标的符号，再把内部点落到那一侧。";
       setFb("bad",msg); render(true); return; }
     if(!checkSubmit("s5",[[S.s5.vcx,3,"圆心横坐标"],[S.s5.vcy,3,"圆心纵坐标"],
@@ -851,11 +892,49 @@ function pageAction(act,b){
     else setFb("good","D+1 已通过；D+7 到 "+S.rtDue7+" 再做，未到期不能提前提交。");
     save(); render(true); return; }
 }
+function migrate(){
+  if(S.s6.guess&&!(S.s6.guess.s6dir!=null&&S.s6.guess.s6range!=null)) S.s6.guess=null;
+  if(S.done.s1&&!(S.s1.guess&&tFramesOk(S.s1.frames)&&valueJudge(S.s1.vx1,3)&&
+    valueJudge(S.s1.vy1,1)&&valueJudge(S.s1.vx2,-1)&&valueJudge(S.s1.vy2,5)&&
+    ansOk("s1","s1ends"))) dropDone("s1");
+  if(S.done.s2&&!(evidenceJudge(S.s2.route,S.s2.evidence)&&ansOk("s2","s2perp")&&
+    S.s2.frames.some(f=>Math.abs(f.t)<=0.1)&&S.s2.frames.some(f=>f.t>2.5)&&
+    ansOk("s2","s2why")&&ansOk("s2","s2range")&&
+    proofJudgePartial(S.s2.proof,proofFragsFor(S.s2.route,S.s2.evidence).correct,
+      proofFragsFor(S.s2.route,S.s2.evidence).precedence)&&revExprOk(S.s2.rev)&&
+    valueJudge(S.s2.nearT,0)&&valueJudge(S.s2.nearQx,2)&&valueJudge(S.s2.nearQy,2)&&
+    ansOk("s2","s2rev1")&&ansOk("s2","s2rev2")&&ansOk("s2","s2rev3")&&
+    valueJudge(S.s2.vmin,2*Math.sqrt(2))&&valueJudge(S.s2.vsup,Math.sqrt(26)))) dropDone("s2");
+  if(S.done.s3&&!(S.s3.frames.some(f=>f.t<-1)&&S.s3.frames.some(f=>f.t>3)&&
+    ansOk("s3","s3free")&&ansOk("s3","s3open"))) dropDone("s3");
+  if(S.done.s4&&!(S.s4.guess&&sameDistOk(S.s4.frames)&&S.s4.seenLeftOpen&&S.s4.seenNarrow&&
+    exactCandFrameOk(S.s4.frames)&&countJudge(S.s4.c1,2)&&countJudge(S.s4.c2,1)&&
+    countJudge(S.s4.c3,0)&&countJudge(S.s4.c0,0)&&countJudge(S.s4.c4,1)&&
+    ansOk("s4","s4min")&&ansOk("s4","s4del")&&ansOk("s4","s4narrow")&&
+    ansOk("s4","s4rangedel"))) dropDone("s4");
+  if(S.done.s5&&!(S.s5.guess&&S.s5.frames.length>=3&&Math.max.apply(null,S.s5.frames.map(f=>f.ang))-Math.min.apply(null,S.s5.frames.map(f=>f.ang))>=90&&valueJudge(S.s5.vcx,3)&&
+    valueJudge(S.s5.vcy,3)&&valueJudge(S.s5.vr,Math.sqrt(2))&&arcMarksOk(S.s5.arcMarks)&&
+    ansOk("s5","s5arc"))) dropDone("s5");
+  if(S.done.s6&&!(S.s6.guess&&tFramesOk(S.s6.frames)&&valueJudge(S.s6.vx1,-3)&&
+    valueJudge(S.s6.vy1,1)&&valueJudge(S.s6.vx2,1)&&valueJudge(S.s6.vy2,5)&&
+    ansOk("s6","s6why")&&ansOk("s6","s6judge"))) dropDone("s6");
+  if(S.done.exitA&&!(valueJudge(S.exitA.vx1,3)&&valueJudge(S.exitA.vy1,3)&&
+    valueJudge(S.exitA.vx2,1)&&valueJudge(S.exitA.vy2,5)&&
+    valueJudge(S.exitA.vmin,3*Math.sqrt(2))&&valueJudge(S.exitA.vsup,Math.sqrt(26))&&
+    ansOk("exitA","exitAends"))) dropDone("exitA");
+  if(S.done.exitB&&!(valueJudge(S.exitB.vx1,1)&&valueJudge(S.exitB.vy1,-3)&&
+    valueJudge(S.exitB.vx2,5)&&valueJudge(S.exitB.vy2,1)&&
+    ansOk("exitB","exitB"))) dropDone("exitB");
+  if(S.done.rt&&!(S.rt.d1Done&&valueJudge(S.rt.d1a,2*Math.sqrt(2))&&
+    valueJudge(S.rt.d1b,Math.sqrt(26))&&valueJudge(S.rt.p1,2)&&valueJudge(S.rt.p2,4)&&
+    ansOk("rt","rtd1")&&ansOk("rt","rtd7"))) dropDone("rt");
+}
+
 const CORE_API={V,rot90,qOf,rOf,oq2,countT,circleQ,evidenceJudge,proofFragsFor,
   QUESTIONS,shuffledOpts,correctPos,dateGate,addDaysStr,hintGate,parseNum,
-  sincereSubmit,valueJudge,countJudge,proofJudgePartial,vbFor};
+  sincereSubmit,valueJudge,countJudge,proofJudgePartial,vbFor,revExprOk,exactCandFrameOk};
 
-const BUILD="geo14-20261231-r4";
+const BUILD="geo14-20261231-r5";
 const SANDBOX=/[?&]archive=sandbox(&|$)/.test(location.search);
 const KEY=SANDBOX?"geo14-v1-sandbox":"geo14-v1";
 const LOGKEY=SANDBOX?"geo14-v1-test-log-sandbox":"geo14-v1-test-log";
@@ -873,6 +952,29 @@ function ansOk(stage,qid){ const ans=(S[stage].ans||{})[qid];
   return ans!=null&&shuffledOpts(qid)[ans]&&
     shuffledOpts(qid)[ans].orig===QUESTIONS[qid].correct; }
 function qCorrect(stage,qid){ return ansOk(stage,qid); }
+function sanitizeState(){
+  const obj=x=>(x&&typeof x==="object"&&!Array.isArray(x))?x:{};
+  S.done=obj(S.done); S.historyDone=obj(S.historyDone); S.hints=obj(S.hints);
+  S.hintAttemptBase=obj(S.hintAttemptBase); S.attempts=obj(S.attempts);
+  S.attemptSigs=obj(S.attemptSigs); S.assisted=obj(S.assisted);
+  STAGES.forEach(st=>{ const dflt=fresh()[st.id];
+    const a=S[st.id]=Object.assign(dflt,obj(S[st.id]));
+    if("t" in a&&!isFinite(a.t)) a.t=fresh()[st.id].t;
+    if("ang" in a&&!isFinite(a.ang)) a.ang=fresh()[st.id].ang;
+    a.ans=obj(a.ans); if("guessDraft" in a) a.guessDraft=obj(a.guessDraft);
+    if(a.guess!=null&&typeof a.guess!=="object") a.guess=null;
+    a.frames=Array.isArray(a.frames)?a.frames.filter(f=>f&&typeof f==="object"&&
+      (isFinite(f.t)||isFinite(f.ang))):[];
+    if("evidence" in a) a.evidence=Array.isArray(a.evidence)?
+      a.evidence.filter(e=>e&&typeof e.from==="string"&&typeof e.to==="string"&&e.from!==e.to):[];
+    if("proof" in a) a.proof=Array.isArray(a.proof)?
+      a.proof.filter(x=>typeof x==="string"):[];
+    if("sel" in a) a.sel=obj(a.sel);
+    if("arcMarks" in a){ a.arcMarks=obj(a.arcMarks);
+      Object.keys(a.arcMarks).forEach(k=>{ const v=a.arcMarks[k];
+        if(!Array.isArray(v)||!isFinite(v[0])||!isFinite(v[1])) delete a.arcMarks[k]; }); } });
+  if(!STAGES.some(st=>st.id===S.cur)) S.cur="s1"; }
+sanitizeState();
 migrate();
 (function(){ const firstReq=STAGES.find(st=>!st.optional&&!S.done[st.id]);
   const curIdx=STAGES.findIndex(st=>st.id===S.cur);
@@ -883,7 +985,8 @@ function testLog(act){ try{
   const arr=JSON.parse(localStorage.getItem(LOGKEY)||"[]");
   arr.push({t:new Date().toISOString(),act:act,stage:S.cur});
   localStorage.setItem(LOGKEY,JSON.stringify(arr.slice(-300))); }catch(e){} }
-function esc(s){ return String(s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;"); }
+function esc(s){ return String(s).replace(/&/g,"&amp;").replace(/</g,"&lt;")
+  .replace(/>/g,"&gt;").replace(/"/g,"&quot;").replace(/'/g,"&#39;"); }
 function todayStr(){ const d=new Date(),p=x=>String(x).padStart(2,"0");
   return d.getFullYear()+"-"+p(d.getMonth()+1)+"-"+p(d.getDate()); }
 function setFb(kind,text){ feedback={kind,text}; }
@@ -899,7 +1002,7 @@ function exitLocked(){
   return true; }
 function stageLocked(id){
   if(exitLocked()&&id!==S.cur) return "导航已锁定："+(S.cur==="rt"?"延迟复测":"出口")+
-    "进行中不能切换实验，手记与导出也锁定。完成本页，或点面板顶部「放弃本次，返回学习」离开。";
+    "进行中不能切换实验，返回目录、手记与导出也锁定。完成本页，或点面板顶部「放弃本次，返回学习」离开。";
   if(S.test) return null;
   const idx=STAGES.findIndex(s=>s.id===id);
   for(let i=0;i<idx;i++){ if(STAGES[i].optional) continue;
@@ -1010,7 +1113,7 @@ function svgWrap(id,inner){
   return open+inner+"</svg>"; }
 function panelShell(id,body){
   let h=exitLocked()?('<div class="task"><p><b>导航已锁定：</b>'+(id==="rt"?"延迟复测":"出口")+
-    '进行中不能切换实验，手记、导出与重置也锁定。完成本页，或点下面「放弃本次，返回学习」即可离开。</p></div>'+
+    '进行中不能切换实验，返回目录、手记、导出与重置也锁定。完成本页，或点下面「放弃本次，返回学习」即可离开。</p></div>'+
     '<div class="inrow"><button class="btn small danger" data-act="abandon">放弃本次，返回学习</button></div>'):"";
   h+=progressHtml(id);
   const stg=STAGES.find(s=>s.id===id);
@@ -1049,10 +1152,11 @@ function navHtml(){
 function render(keepScroll){
   harvest();
   const y=window.scrollY;
-  ["notesBtn","exportBtn","resetBtn"].forEach(id=>{
+  ["notesBtn","exportBtn","resetBtn","backBtn"].forEach(id=>{
     const el=document.getElementById(id);
     el.setAttribute("aria-disabled",String(!!exitLocked()));
     el.classList.toggle("locked",!!exitLocked()); });
+  document.getElementById("backBtn").disabled=!!exitLocked();
   $("#testBtn").classList.toggle("hidden",!(parentRevealed||S.test));
   $("#testBtn").textContent=S.test?"退出测试模式":"测试模式";
   $("#nav").innerHTML=navHtml();
@@ -1161,6 +1265,10 @@ document.addEventListener("click",e=>{
   if(act==="nav"){ const id=b.dataset.id, locked=stageLocked(id);
     if(locked){ setFb("info",locked); render(true); return; }
     S.cur=id; save(); render(false); window.scrollTo(0,0); return; }
+  if(act==="back-dir"){ if(exitLocked()){
+      setFb("info","出口/复测进行中不能返回目录；完成本页，或先放弃本次。");
+      render(true); return; }
+    location.href="geo.html"; return; }
   if(act==="abandon"){ const id=S.cur;
     if(S[id]){ S[id].ans={}; }
     if(id==="rt"){ S.rt.d1a=""; S.rt.d1b=""; S.rt.p1=""; S.rt.p2=""; S.rt.frames=[]; }
@@ -1224,6 +1332,12 @@ document.addEventListener("click",e=>{
   if(act==="draw-evidence"){
     const f=S[stage].sel.from, t=S[stage].sel.to;
     if(!f||!t||f===t){ setFb("bad","还差：先选两个不同的端点，再画证据线。"); render(true); return; }
+    if((S[stage].evidence||[]).some(e=>
+        [e.from,e.to].sort().join("")===[f,t].sort().join(""))){
+      setFb("info","这条证据线已经画过了，不重复计数。"+
+        (evidenceJudge(S[stage].route,S[stage].evidence)?
+          "证据齐了，现在拼理由链。":"还围不出可用的图形，继续画或清除重画。"));
+      render(true); return; }
     invalidate(stage); S[stage].proof=[];
     S[stage].evidence.push({from:f,to:t});
     recordAttempt(stage,"evidence"+f+t);
@@ -1246,7 +1360,7 @@ document.addEventListener("click",e=>{
       el.focus({preventScroll:true}); }
     return; }
   if(act==="set-cand"){ const p=parseNum(S.s4.cand);
-    if(!p.ok||p.value<-1||p.value>=3){ setFb("bad","候选 t 要在原区间 -1≤t&lt;3 内，可填根式如 √(17/2)。");
+    if(!p.ok||p.value<-1||p.value>=3){ setFb("bad","候选 t 要在原区间 -1≤t&lt;3 内；先由 OQ² 与 t 的关系求出候选，再用根式填入。");
       render(true); return; }
     S.s4.t=p.value; S.s4.candExact=S.s4.cand; invalidate("s4");
     recordAttempt("s4","cand"+S.s4.cand);

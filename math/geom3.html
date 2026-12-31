@@ -87,8 +87,9 @@
 </head>
 <body>
 <div class="topbar">
+  <button class="btn small" data-act="back-dir" id="backBtn">← 返回目录</button>
   <span class="crumb" id="crumb" title="几何探究">几何探究 · <b>删掉一条边也能算吗？</b></span>
-  <span class="sub" id="buildTag">构建 geom3-20261230-r5</span><span class="spacer"></span>
+  <span class="sub" id="buildTag">构建 geom3-20261231-r7</span><span class="spacer"></span>
   <button class="btn small hidden" data-act="toggle-test" id="testBtn">测试模式</button>
   <button class="btn small" data-act="toggle-notes" id="notesBtn">实验手记</button>
   <button class="btn small" data-act="export" id="exportBtn">导出记录</button>
@@ -199,28 +200,44 @@ function addDaysStr(baseStr,n){ const d=new Date(baseStr+"T12:00:00");
 function sincereSubmit(parts){ return parts.every(x=>x!==null&&x!==undefined&&x!==""&&
   !(typeof x==="number"&&!isFinite(x))); }
 function parseNum(v){
+  /* 接受 2、2.5、5/2、4 4/5（带分数）、2√3、√2500、sqrt(169)、2*3；
+     -2^2=-(2^2)=-4，(-2)^2=4；数字间空格不拼数（"2 3"格式错，不算23），
+     * 是乘法不删除（"2*3"=6，不拼23）；溢出/非有限值是格式错，不是数学错。 */
   if(v===null||v===undefined) return {ok:false,error:"empty"};
-  let s=String(v).trim().replace(/−/g,"-").replace(/\s+/g,"");
-  if(s==="") return {ok:false,error:"empty"};
-  s=s.replace(/sqrt\((\d+\.?\d*|\.\d+)\)/g,"√$1")
-     .replace(/sqrt(?=\d)/g,"√").replace(/\*/g,"");
-  const parts=s.split("/");
-  if(parts.length>2) return {ok:false,error:"format"};
-  const atom=t=>{
-    const pm=/^\((.+)\)(\^2)?$/.exec(t); if(pm) t=pm[1]+(pm[2]||"");
-    const m=/^(-?)(?:(\d+\.?\d*|\.\d+))?(?:√(\d+\.?\d*|\.\d+))?(\^2)?$/.exec(t);
-    if(!m||(m[2]==null&&m[3]==null)) return null;
-    let val=(m[2]==null?1:Number(m[2]))*(m[3]==null?1:Math.sqrt(Number(m[3])));
-    if(m[1]==="-") val=-val;
-    return m[4]?val*val:val; };
-  const num=atom(parts[0]);
-  if(num===null) return {ok:false,error:"format"};
-  if(parts.length===2){
-    const den=atom(parts[1]);
-    if(den===null) return {ok:false,error:"format"};
+  const raw=String(v).trim().replace(/−/g,"-").replace(/×/g,"*");
+  if(raw==="") return {ok:false,error:"empty"};
+  const mixed=/^(-?)(\d+)\s+(\d+)\s*\/\s*(\d+)$/.exec(raw);
+  if(mixed){ const den=Number(mixed[4]);
     if(den===0) return {ok:false,error:"zero-denominator"};
-    return {ok:true,value:num/den}; }
-  return {ok:true,value:num}; }
+    const mv=(mixed[1]==="-"?-1:1)*(Number(mixed[2])+Number(mixed[3])/den);
+    return isFinite(mv)?{ok:true,value:mv}:{ok:false,error:"format"}; }
+  let t=raw.replace(/sqrt\s*\(\s*(\d+\.?\d*|\.\d+)\s*\)/g,"√$1")
+     .replace(/sqrt(?=\s*\d)/g,"√")
+     .replace(/\s*([/*()^√])\s*/g,"$1");
+  if(/\s/.test(t)) return {ok:false,error:"format"};
+  const atom=x=>{
+    const pm=/^(-?)\((.+)\)(\^2)?$/.exec(x);
+    if(pm){ const inner=atom(pm[2]); if(inner===null) return null;
+      let val=pm[3]?inner*inner:inner; if(pm[1]==="-") val=-val;
+      return isFinite(val)?val:null; }
+    const m=/^(-?)(?:(\d+\.?\d*|\.\d+))?(?:√(\d+\.?\d*|\.\d+))?(\^2)?$/.exec(x);
+    if(!m||(m[2]==null&&m[3]==null)) return null;
+    let base=(m[2]==null?1:Number(m[2]))*(m[3]==null?1:Math.sqrt(Number(m[3])));
+    if(m[4]) base=base*base;
+    const val=m[1]==="-"?-base:base;
+    return isFinite(val)?val:null; };
+  const tokens=t.split(/([*/])/);
+  if(tokens.some(x=>x==="")) return {ok:false,error:"format"};
+  let val=atom(tokens[0]);
+  if(val===null) return {ok:false,error:"format"};
+  for(let i=1;i<tokens.length;i+=2){
+    const rhs=atom(tokens[i+1]);
+    if(rhs===null) return {ok:false,error:"format"};
+    if(tokens[i]==="/"){ if(rhs===0) return {ok:false,error:"zero-denominator"};
+      val=val/rhs; }
+    else val=val*rhs;
+    if(!isFinite(val)) return {ok:false,error:"format"}; }
+  return isFinite(val)?{ok:true,value:val}:{ok:false,error:"format"}; }
 function valueJudge(v,target,tol){ const p=parseNum(v);
   return p.ok&&Math.abs(p.value-target)<=(tol==null?1e-9:tol)+1e-12; }
 function proofJudgePartial(seq,correct,precedence){
@@ -254,7 +271,7 @@ function fresh(){ return {cur:"s1",test:false,notesOpen:false,done:{},historyDon
   s2:{ans:{},sel:{},evidence:[],proof:[]},
   s3:{guess:null,guessDraft:{},ans:{},angle:75,cAngle:0,phase:0,frames:[]},
   s4:{guess:null,guessDraft:{},ans:{},op:3,angle:30,frames:[],predOp:4,predSum:"",predLocked:false,predAngle:null,predVerified:false,formulaRevealed:false},
-  s5:{ans:{},angle:30,frames:[],maxProd:"",sq:"",route:null,marked:-1,boundLocked:false,candSubmitted:false,marked2:-1,assertedNone:false},
+  s5:{ans:{},angle:30,frames:[],maxProd:"",sq:"",route:null,marked:-1,boundLocked:false,candSubmitted:false,marked2:-1,assertedNone:false,triedSubmit:false},
   exitA:{ans:{},ac:"",val:""}, exitB:{ans:{},val:""},
   rt:{view:"d1",ans:{},d1val:"",d7val:"",d1Done:false}}; }
 const A1=[-4,-3],B1=[4,-3],C1=[4,3],D1=[-4,3],O0=[0,0],AA=[-5,0],CC=[5,0];
@@ -280,11 +297,13 @@ function s3Check(){
   if(!orig) return "先在原位隐去矩形的位置保存一帧，并算对它的平方和";
   const broken=fr.filter(f=>f.kind==="broken"&&
     angleDiff360(f.cAngle||0,0)>=30&&angleDiff360(f.cAngle||0,180)>=30);
+  const normAng=a=>{ const x=((Number(a)||0)%360+360)%360;
+    return Math.round(x*1e6)/1e6; };
   const byC={};
-  broken.forEach(f=>{ const k=String(f.cAngle); (byC[k]=byC[k]||[]).push(f); });
+  broken.forEach(f=>{ const k=String(normAng(f.cAngle)); (byC[k]=byC[k]||[]).push(f); });
   const grp=Object.values(byC).find(g0=>{
     const g=g0.filter(f=>frameSumOk("s3",f));
-    const angs=[...new Set(g.map(f=>f.angle))];
+    const angs=[...new Set(g.map(f=>normAng(f.angle)))];
     if(angs.length<2) return false;
     const sums=g.map(f=>{const q=frameGeom("s3",f);return sumSq(q.P,q.A,q.C);});
     /* 两帧平方和之差超出测量容差两倍即反例成立，不必凑第三帧 */
@@ -333,18 +352,28 @@ function s4Check(){
 function s5SecondDecided(){
   return (S.s5.marked2!=null&&S.s5.marked2>=0&&S.s5.marked2!==S.s5.marked)||
     !!S.s5.assertedNone; }
+function distinctAngleCount(frames,minDiff){
+  const seen=[];
+  (frames||[]).forEach(f=>{ if(seen.every(a=>angleDiff360(a,f.angle)>=(minDiff||30)))
+    seen.push(f.angle); });
+  return seen.length; }
 function s5CandidateCheck(){
   const fr=S.s5.frames||[];
-  const distinct=[...new Set(fr.map(f=>f.angle))];
-  if(distinct.length<3)
-    return "任意保存三帧（三个不同位置，位置由你选），自己算出每帧的 PA·PC";
+  /* 候选提交前须三个明显不同的位置（彼此至少相差30°，近同位置/0°与360°不重复计数）；
+     已提交候选的旧档不因口径收紧回溯拦截，最终核验仍查两个候选位置。 */
+  const distinctOk=S.s5.candSubmitted?
+    new Set(fr.map(f=>f.angle)).size>=3:distinctAngleCount(fr,30)>=3;
+  if(!distinctOk)
+    return "任意保存三帧（三个明显不同的位置，彼此至少相差 30°，位置由你选），自己算出每帧的 PA·PC";
   const marked=fr[S.s5.marked];
   if(!marked) return "在已存帧中标出你认为乘积可能最大的一个候选位置";
   const prodOk=fr.filter(f=>valueJudge(f.prod,f.pa*f.pc,0.6));
   if(!valueJudge(marked.prod,marked.pa*marked.pc,0.6))
     return "自己算出所标候选帧的 PA·PC，填在该帧一行（仪器不替你算乘积）";
-  if(prodOk.length<3)
-    return "把至少三帧的 PA·PC 都自己算好填在各帧一行，再提交候选判断";
+  const prodDistinctOk=S.s5.candSubmitted?prodOk.length>=3:
+    distinctAngleCount(prodOk,30)>=3;
+  if(!prodDistinctOk)
+    return "把至少三个明显不同位置的 PA·PC 都自己算好填在各帧一行，再提交候选判断";
   return null; }
 function s5LegacyOk(){
   /* 旧档已锁上界且证据齐全：不因新流程缺候选记录而撤勾 */
@@ -366,9 +395,20 @@ function s5MissingList(){
   if(!S.s5.candSubmitted) m.push("提交你的候选判断（提交后系统才追问、才开放核验）");
   else if(!s5SecondDecided())
     m.push("回答追问：还有没有另一个乘积同样大的位置？有就采样标出第二个候选，没有就明确选「没有」");
+  const fr=S.s5.frames||[], marked2=fr[S.s5.marked2];
+  if(marked2&&!valueJudge(marked2.prod,marked2.pa*marked2.pc,0.6))
+    m.push("自己算出第二个候选帧的 PA·PC，填在该帧一行");
   if(s5SecondDecided()||S.s5.boundLocked){
     if(!S.s5.boundLocked) m.push("填上界与取等时 PA²、选取等条件，并锁定你的判断");
-    if(!S.s5.route) m.push("选一条证明路线：几何面积法或代数法"); }
+    if(!S.s5.route) m.push("选一条证明路线：几何面积法或代数法");
+    /* 上界/取等/证明的对错提交后才核验：首次提交前不进还差清单（防逐个试错套答案），
+       提交被退回后与 s5Check 同口径点名，避免清单漏检。 */
+    if(S.s5.boundLocked&&S.s5.triedSubmit){
+      if(!valueJudge(S.s5.maxProd,50)||!valueJudge(S.s5.sq,50))
+        m.push("你锁定的上界或取等时 PA² 还不对，解锁后改");
+      if(!ansOk("s5","s5equal")) m.push("取等条件还不对，解锁后改选");
+      if(S.s5.route&&!ansOk("s5",S.s5.route==="area"?"s5proofArea":"s5proofAlg"))
+        m.push("所选路线的证明理由尚未成立，再改选"); } }
   return m; }
 function s5Check(){
   if(s5LegacyOk()) return null;
@@ -418,14 +458,14 @@ const HINTS={
   s1:["把两帧的 PA、PC 分别平方再相加，比较两个结果。",
       "一帧靠近一条边、一帧靠近另一条边，再比较。",
       "想想哪两个点始终不动，P 绕着什么在动。"],
-  s2:["下一笔由你决定：哪条线能把 A、C 和圆的关系说清？",
-      "也可以从圆心出发，把三条半径都画出来再想。"],
+  s2:["回看第一阶段：PA、PC 都在变，什么没有变？你画的线要能解释这个不变。",
+      "画一条线后问自己：它造出了哪个直角、哪组等长，或哪个中点？造不出来，就换一条再试。"],
   s3:["先原位隐去矩形算一帧；再拖 C 离开与 A 对径的位置，固定 A、C 换 P。",
       "两个位置平方和相同先别下结论，主动找平方和不同的位置；两帧不同反例即成立，第三帧可选。最后把 C 拖回去看什么恢复。"],
   s4:["清单三项可任选顺序：同 OP=3 三个方向、换 OP 先预测再测、圆心帧；先换半径再回头补样也可以，记录不丢。",
       "三项比较都完成后再写公式：想想平方和只随哪个量变。"],
   s5:["比较你几帧的乘积：乘积大的位置，PA 与 PC 有什么关系？圆的对称性能不能给出另一个同样大的位置？",
-      "证明可走面积法（以 AC 为底看高），也可走代数法（看 (PA−PC)² 的符号）。"],
+      "证明路线两条都认可：一条把乘积看成某个图形的量，另一条把乘积与你已知的平方和联系起来。先选一条，再在理由里找与你的想法一致的说法。"],
   exitA:["先算新矩形的对角线，再想平方和等于什么。"],
   exitB:["P 在圆内，用第四阶段保留下来的关系。"],
   rt:["D+1 先算对角线；D+7 用圆内保留的关系。"]
@@ -673,7 +713,7 @@ function panelHtml(id){
   if(id==="s5"){
     h+='<div class="task"><p>陌生图二（选做，乘积任务）：P 仍在圆上，A、C 是直径两端。PA·PC 能有多大？在哪里取到？</p>';
     if(!S.s5.candSubmitted&&!S.s5.boundLocked)
-      h+="<p>先任意采样三帧（三个不同位置，位置由你选），自己算出每帧的 PA·PC，标出你认为乘积可能最大的一个候选位置，提交你的候选判断。系统不预先指定位置。</p></div>";
+      h+="<p>先任意采样三帧（三个明显不同的位置，彼此至少相差 30°，位置由你选），自己算出每帧的 PA·PC，标出你认为乘积可能最大的一个候选位置，提交你的候选判断。系统不预先指定位置。</p></div>";
     else if(!s5SecondDecided()&&!S.s5.boundLocked)
       h+="<p>候选已记录。追问：圆上还有没有另一个位置，乘积也能达到同样大？有就自己采样并标出第二个候选；认为没有，就明确选「没有」。回答后才开放上界锁定与系统核验。</p></div>";
     else
@@ -768,7 +808,9 @@ function abandonReset(){
   const id=S.cur;
   if(id==="exitA"){ S.exitA.ans={}; S.exitA.ac=""; S.exitA.val=""; }
   if(id==="exitB"){ S.exitB.ans={}; S.exitB.val=""; }
-  if(id==="rt"){ S.rt.ans={}; S.rt.d1val=""; S.rt.d7val=""; }
+  if(id==="rt"){ const keepD1=S.rt.d1Done;
+    S.rt.ans=keepD1&&S.rt.ans.rtd1!=null?{rtd1:S.rt.ans.rtd1}:{};
+    if(!keepD1) S.rt.d1val=""; S.rt.d7val=""; }
   S.cur="s4"; }
 
 function pushFrame(stage,f){
@@ -1005,8 +1047,9 @@ function pageAction(act,b,stage){
     save(); render(true); return true; }
   if(act==="submit-s5"){
     recordAttempt("s5","submit"+S.s5.frames.length);
+    S.s5.triedSubmit=true;
     const c=s5Check();
-    if(c){ setFb("bad","还差："+c+"。"); render(true); return true; }
+    if(c){ save(); setFb("bad","还差："+c+"。"); render(true); return true; }
     S.done.s5=true;
     setFb("good","系统核验：PA·PC 最大 50，与你锁定的上界一致；PA = PC = 5√2 时取等，上下两个位置都可以。令 x = PA²，(PA·PC)² = x(100−x)，是二次函数在 x = 50 处最大。");
     save(); render(true); return true; }
@@ -1094,7 +1137,7 @@ function pageAction(act,b,stage){
   return false; }
 
 
-const BUILD="geom3-20261231-r6";
+const BUILD="geom3-20261231-r7";
 const SANDBOX=/[?&]archive=sandbox(&|$)/.test(location.search);
 const KEY=SANDBOX?"geom3-v1-sandbox":"geom3-v1";
 const LOGKEY=SANDBOX?"geom3-test-log-v1-sandbox":"geom3-test-log-v1";
@@ -1127,7 +1170,8 @@ function testLog(act){ try{
   const arr=JSON.parse(localStorage.getItem(LOGKEY)||"[]");
   arr.push({t:new Date().toISOString(),act:act,stage:S.cur});
   localStorage.setItem(LOGKEY,JSON.stringify(arr.slice(-300))); }catch(e){} }
-function esc(s){ return String(s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;"); }
+function esc(s){ return String(s==null?"":s).replace(/&/g,"&amp;").replace(/</g,"&lt;")
+  .replace(/>/g,"&gt;").replace(/"/g,"&quot;").replace(/'/g,"&#39;"); }
 function todayStr(){ const d=new Date(),p=x=>String(x).padStart(2,"0");
   return d.getFullYear()+"-"+p(d.getMonth()+1)+"-"+p(d.getDate()); }
 function setFb(kind,text){ feedback={kind,text}; }
@@ -1161,13 +1205,14 @@ function qHtml(stage,qid,label){
   return h; }
 function qCorrect(stage,qid){ return ansOk(stage,qid); }
 function guessHtml(stage,labels){
-  const st=S[stage];
+  const st=S[stage]; labels=labels||{};
+  const qs=GUESS_QS[stage]||[];
   if(st.guess){ let h='<div class="readout">首猜已锁定（不能改）：';
-    h+=GUESS_QS[stage].map(q=>labels[q]+"「"+
-      shuffledOpts(q)[st.guess[q]].text+"」").join("；");
+    h+=qs.map(q=>{ const o=shuffledOpts(q)[st.guess[q]];
+      return (labels[q]||q)+"「"+(o?o.text:"旧记录无法显示")+"」"; }).join("；");
     return h+"</div>"; }
   let h="<h3>先锁定首猜（锁定后不能改，猜错不扣分）</h3>";
-  GUESS_QS[stage].forEach(q=>{ h+="<h3>"+labels[q]+"</h3>";
+  qs.forEach(q=>{ h+="<h3>"+(labels[q]||q)+"</h3>";
     shuffledOpts(q).forEach((o,i)=>{
       h+='<button class="opt'+((st.guessDraft||{})[q]===i?" sel":"")+
         '" data-act="guess-opt" data-stage="'+stage+'" data-q="'+q+'" data-i="'+i+'">'+
@@ -1188,7 +1233,7 @@ function progressHtml(id){
     (miss.length?("还差："+miss.join("；")):"本阶段证据已齐。")+
     (S.assisted[id]?"<br>本阶段用过提示，已标记求助。":"")+"</div>"; }
 function hintHtml(id){
-  const lv=S.hints[id]||0, max=HINTS[id].length;
+  const max=HINTS[id].length, lv=Math.min(S.hints[id]||0,max);
   let h='<div class="inrow"><button class="btn" data-act="hint" data-stage="'+id+
     '">提示（已看 '+lv+" / "+max+")</button></div>";
   for(let i=0;i<lv;i++) h+='<div class="feedback info show">提示 '+(i+1)+"："+HINTS[id][i]+"</div>";
@@ -1316,10 +1361,12 @@ function panelShell(id,body){
 function render(keepScroll){
   harvest();
   const y=window.scrollY;
-  ["notesBtn","exportBtn","resetBtn"].forEach(id=>{
+  ["notesBtn","exportBtn","resetBtn","backBtn"].forEach(id=>{
     const el=document.getElementById(id);
     el.setAttribute("aria-disabled",String(!!exitLocked()));
     el.classList.toggle("locked",!!exitLocked()); });
+  document.getElementById("backBtn").disabled=!!exitLocked();
+  $("#buildTag").textContent="构建 "+BUILD;
   $("#testBtn").classList.toggle("hidden",!(parentRevealed||S.test));
   $("#testBtn").textContent=S.test?"退出测试模式":"测试模式";
   $("#nav").innerHTML=navHtml();
@@ -1331,8 +1378,8 @@ function render(keepScroll){
   bindDrag(); bindSliders(); bindInputs();
   if(keepScroll) window.scrollTo(0,y); }
 function bindInputs(){
-  const onChange=st=>{ harvest();
-    if(st==="rt") S.rt.d1Done=false;
+  const onChange=(st,field)=>{ harvest();
+    if(st==="rt"&&field&&field.indexOf("d1")===0) S.rt.d1Done=false;
     invalidate(st); save(); clearFeedbackDom();
     $("#nav").innerHTML=navHtml();
     const pr=document.querySelector(".progress");
@@ -1342,7 +1389,7 @@ function bindInputs(){
       S.s4.formulaRevealed=true; save(); render(true); } };
   Object.keys(INPUTMAP).forEach(id=>{ const el=document.getElementById(id);
     if(!el) return;
-    el.addEventListener("input",()=>onChange(INPUTMAP[id][0])); });
+    el.addEventListener("input",()=>onChange(INPUTMAP[id][0],INPUTMAP[id][1])); });
   document.querySelectorAll("[data-frame-input]").forEach(el=>{
     el.addEventListener("input",()=>onChange(el.dataset.frameInput.split(":")[0])); }); }
 function setPath(path,val){ const p=path.split("."); S[p[0]][p[1]]=val; }
@@ -1413,6 +1460,10 @@ document.addEventListener("click",e=>{
   if(act==="nav"){ const id=b.dataset.id, locked=stageLocked(id);
     if(locked){ setFb("info",locked); render(true); return; }
     S.cur=id; save(); render(false); window.scrollTo(0,0); return; }
+  if(act==="back-dir"){ if(exitLocked()){
+      setFb("info","出口/复测进行中不能返回目录；完成本页，或点面板顶部「放弃本次，返回学习」离开。");
+      render(true); return; }
+    location.href="geo.html"; return; }
   if(act==="abandon"){ abandonReset();
     setFb("info","已放弃本次出口/复测，草稿已清除，返回学习。");
     save(); render(false); return; }
@@ -1443,8 +1494,15 @@ document.addEventListener("click",e=>{
       try{localStorage.setItem(USEDKEY,String(testUsedCount()+1));}catch(err){}
       S=fresh(); S.test=true; S.cur=keep; SIM=freshSim(); testLog("enter-test");
       setFb("info","测试模式：独立命名空间，可直达出口A、出口B与延迟复测（异数仿真/正式题面遮蔽，不预看不练正式题）；测试作答只记测试日志、不计正式；退出后恢复正式记录与正式锁/门控。"); }
-    else{ testLog("exit-test"); S=JSON.parse(snapshot); snapshot=null; SIM=freshSim();
-      setFb("info","已退出测试模式，正式记录已恢复，正式延迟门控不变。"); }
+    else{ testLog("exit-test"); let restored=null;
+      try{ restored=JSON.parse(snapshot); }catch(err){}
+      if(!restored||!restored.s1){
+        try{ restored=JSON.parse(localStorage.getItem(KEY)||"null"); }catch(err){} }
+      snapshot=null; SIM=freshSim();
+      if(restored&&restored.s1){ S=restored; S.test=false;
+        setFb("info","已退出测试模式，正式记录已恢复，正式延迟门控不变。"); }
+      else{ S=fresh();
+        setFb("info","已退出测试模式，但正式记录快照无法恢复，已回到初始状态。"); } }
     render(true); return; }
   if(act==="sign"){ const el=document.getElementById(b.dataset.target);
     if(el){ const v=el.value.trim();
@@ -1489,7 +1547,7 @@ document.addEventListener("click",e=>{
   ["pointerup","pointerleave","pointercancel"].forEach(ev=>el.addEventListener(ev,stop));
 })();
 
-window.__geom3={V,polar,sumSq,sumOnCircle,sumInside,productMax,angleDiff360,framesAngleDiff,nearVertex,exactCoincide,evidenceRoute,proofFragsFor,QUESTIONS,shuffledOpts,correctPos,dateGate,addDaysStr,hintGate,parseNum,sincereSubmit,valueJudge,proofJudgePartial,vbFor,BUILD:BUILD,state:()=>S};
+window.__geom3={V,polar,sumSq,sumOnCircle,sumInside,productMax,angleDiff360,framesAngleDiff,nearVertex,exactCoincide,evidenceRoute,proofFragsFor,QUESTIONS,shuffledOpts,correctPos,dateGate,addDaysStr,hintGate,parseNum,sincereSubmit,valueJudge,proofJudgePartial,vbFor,esc,HINTS,s3Check,s5CandidateCheck,s5MissingList,distinctAngleCount,BUILD:BUILD,state:()=>S};
 render(false);
 </script>
 </body>

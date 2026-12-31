@@ -87,8 +87,9 @@
 </head>
 <body>
 <div class="topbar">
+  <button class="btn small" data-act="back-dir" id="backBtn">← 返回目录</button>
   <span class="crumb" id="crumb" title="几何探究">几何探究 · <b>陌生图二</b></span>
-  <span class="sub" id="buildTag">构建 geom2-20261230-r7</span><span class="spacer"></span>
+  <span class="sub" id="buildTag">构建 geom2-20261231-r8</span><span class="spacer"></span>
   <button class="btn small hidden" data-act="toggle-test" id="testBtn">测试模式</button>
   <button class="btn small" data-act="toggle-notes" id="notesBtn">实验手记</button>
   <button class="btn small" data-act="export" id="exportBtn">导出记录</button>
@@ -152,7 +153,8 @@ function apPdOfT(t){ return 3*t/(2*(1-t)); }
 function bpPeOfT(t){ return 2/t; }
 function routeJudge2(tool,ev){
   if(!ev) return false;
-  if(tool==="connect"){ const set=(ev.lines||[]).map(l=>[l.from,l.to].sort().join("")).sort().join(",");
+  if(tool==="connect"){ const set=[...new Set((ev.lines||[])
+      .map(l=>[l.from,l.to].sort().join("")))].sort().join(",");
     return set==="CP"; }
   if(tool==="parallel")
     return (ev.through==="D"&&ev.par==="BE")||(ev.through==="C"&&ev.par==="AD")||
@@ -258,7 +260,9 @@ function parseNum(v){
   /* 精确写法解析：小数、分数、根式 sqrt(9)/4、√9/4 及四则括号等价式都接受；
      本页精确目标均为有理数，根式只是等价写法通道。 */
   if(v===null||v===undefined) return {ok:false,error:"empty"};
-  const str=String(v).trim().replace(/−/g,"-").replace(/√/g,"sqrt").replace(/\s+/g,"");
+  const raw=String(v).trim().replace(/−/g,"-").replace(/√/g,"sqrt");
+  if(/[0-9.]\s+[0-9.]/.test(raw)) return {ok:false,error:"format"}; /* "2 3" 不拼成 23 */
+  const str=raw.replace(/\s+/g,"");
   if(str==="") return {ok:false,error:"empty"};
   if(!/^[0-9.+\-*/()^a-z]+$/.test(str)) return {ok:false,error:"format"};
   let i=0, bad=false;
@@ -274,12 +278,13 @@ function parseNum(v){
       else if(c==="("||c==="s"||(c>="0"&&c<="9")) x=x*factor(); /* 隐乘 2sqrt(3)、2(3) */
       else break; }
     return x; }
-  function factor(){ let x=atom();
+  function factor(){ /* 一元负号在幂外：-2^2=-(2^2)=-4，(-2)^2 才为 4 */
+    if(peek()==="+"||peek()==="-"){ const op=str[i++]; const x=factor();
+      return op==="-"?-x:x; }
+    let x=atom();
     if(!bad&&peek()==="^"){ i++; const y=factor(); x=Math.pow(x,y); }
     return x; }
   function atom(){
-    if(peek()==="+"||peek()==="-"){ const op=str[i++]; const x=atom();
-      return op==="-"?-x:x; }
     if(str.startsWith("sqrt",i)){ i+=4; let x;
       if(peek()==="("){ i++; x=expr();
         if(peek()!==")"){ bad=true; return 0; } i++; }
@@ -348,7 +353,7 @@ function hintGate(attemptsSinceHint,level,maxLevel){
 
 /*CORE-END*/
 
-const BUILD="geom2-20261230-r7";
+const BUILD="geom2-20261231-r8";
 const SANDBOX=/[?&]archive=sandbox(&|$)/.test(location.search);
 const KEY=SANDBOX?"geom2-v1-sandbox":"geom2-v1";
 const LOGKEY=SANDBOX?"geom2-test-log-v1-sandbox":"geom2-test-log-v1";
@@ -368,7 +373,7 @@ const STAGES=[
  {id:"exitB",name:"出口 B 换分比",steps:["独立填两个比","独立判断"],exit:true},
  {id:"rt",name:"延迟复测",steps:["D+1 换分比","D+7 造两帧"],exit:true}
 ];
-function fresh(){ return {cur:"s1",test:false,notesOpen:false,done:{},historyDone:{},
+function fresh(){ return {cur:"s1",returnTo:null,test:false,notesOpen:false,done:{},historyDone:{},
   hints:{},hintAttemptBase:{},attempts:{},attemptSigs:{},assisted:{},
   rtDue1:null,rtDue7:null,exitDoneDate:null,
   s1:{guess:null,guessDraft:{},ans:{},ax:-3,frames:[],apA:"",apB:"",bpA:"",bpB:"",ratioAttempt:false},
@@ -555,9 +560,9 @@ function figSvg(ax,bdRatio,t,opts){
         "stroke:var(--target);stroke-width:0.08",true); } }
   if(opts.handleA) s+=pt(P.A,"","var(--target)",true);
   if(opts.handleE) s+=pt(P.E,"","var(--target)",true);
-  s+=pt(P.A,"A","var(--orig)",false)+pt(P.B,"B","var(--orig)",false)+
-     pt(P.C,"C","var(--orig)",false)+pt(P.D,"D","var(--curve)",false)+
-     pt(P.E,"E","var(--target)",false)+pt(P.P,"P","var(--curve)",false);
+  s+=pt(P.A,"A","var(--orig)",false)+pt(P.B,"B","var(--orig)",false,-0.78,-0.18)+
+     pt(P.C,"C","var(--orig)",false,0.3,-0.18)+pt(P.D,"D","var(--curve)",false,-0.18,-0.62)+
+     pt(P.E,"E","var(--target)",false,0.32,0.38)+pt(P.P,"P","var(--curve)",false,-0.88,-0.38);
   return s; }
 function svgHtml(id){
   const stg=STAGES.find(s=>s.id===id), vb=vbFor(id);
@@ -776,7 +781,7 @@ function panelHtml(id){
           h+='<div class="readout">建系后记 u = BP / BE。先自己求 u（用 t 表示），再由 u 求 BP / PE。</div>';
           h+=exprInput("s4u",S.s4.uExpr,"中间量 BP / BE =");
         }else{
-          h+='<div class="readout">过 E 作 AD 的平行线交 BC 于 F。由 △CEF ∽ △CAD 得 CF / CD = 1 − t。先用它推出 BF / BC（用 t 表示），再自己求 BP / PE。</div>';
+          h+='<div class="readout">过 E 作 AD 的平行线交 BC 于 F。先自己求 CF / CD（用 t 表示，想 △CEF 与 △CAD 的对应边），再推出 BF / BC，最后自己求 BP / PE。</div>';
           h+=exprInput("s4bf",S.s4.bfExpr,"中间量 BF / BC =");
         }
         h+=exprInput("s4bpExpr",S.s4.bpExpr,"自己求 BP / PE =");
@@ -926,6 +931,13 @@ function handleAct(act,b,stage){
       invalidate("s2"); recordAttempt("s2","tool"+b.dataset.val); }
     save(); render(true); return true; }
   if(act==="draw-evidence"){
+    if(S.s2.tool==="connect"&&S.s2.sel.from&&S.s2.sel.to&&S.s2.sel.from!==S.s2.sel.to&&
+       S.s2.evidence&&(S.s2.evidence.lines||[]).some(l=>
+         [l.from,l.to].sort().join("")===[S.s2.sel.from,S.s2.sel.to].sort().join(""))){
+      /* 重复连同一条线是无操作：不去重误判、也不撤销已拼理由/完成勾 */
+      setFb("info","这条线已经连过了，重复连不增加证据。"+(routeJudge2("connect",S.s2.evidence)?
+        "现有连线已能拼理由链。":"可再连一条不同的线、清除重连，或换一种工具。"));
+      render(true); return true; }
     invalidate("s2"); S.s2.proof=[]; S.s2.simSel=[]; S.s2.selfPending=false;
     if(S.s2.tool==="connect"){
       const f=S.s2.sel.from, t=S.s2.sel.to;
@@ -1073,8 +1085,8 @@ function handleAct(act,b,stage){
       const P0=geom2Pts(S.s4.ax==null?-3:S.s4.ax,2/3,S.s4.t);
       recordAttempt("s4","construct-fail"+S.s4.t);
       setFb("bad","这一帧还不能存：t = "+S.s4.t.toFixed(2)+" 时 AP ≈ "+P0.AP.toFixed(2)+
-        "，PD ≈ "+P0.PD.toFixed(2)+"，"+(P0.AP<P0.PD?"AP 比 PD 短，把 E 往 C 的方向移（t 变大）":
-        "AP 比 PD 长，把 E 往 A 的方向移（t 变小）")+"，构造 AP = PD 再保存。这次尝试已记录，提示可以打开了。");
+        "，PD ≈ "+P0.PD.toFixed(2)+"，"+(P0.AP<P0.PD?"AP 比 PD 短":"AP 比 PD 长")+
+        "。结合阶段三两帧，t 变大时 AP / PD 怎样变，自己决定 E 往哪边移，构造 AP = PD 再保存。这次尝试已记录，提示可以打开了。");
       save(); render(true); return true; }
     invalidate("s4");
     const P=geom2Pts(S.s4.ax==null?-3:S.s4.ax,2/3,S.s4.t);
@@ -1143,7 +1155,7 @@ function handleAct(act,b,stage){
       const items=["精确值 ✓",
         midOk?"中间量 ✓":(S.s4.route==="coords"?
           "中间量 BP / BE ✗（回到建系方程，u 随 t 怎样变）":
-          "中间量 BF / BC ✗（用 CF / CD = 1 − t 与 CD 占 BC 的份额推出 BF 占多少）"),
+          "中间量 BF / BC ✗（先由 △CEF 与 △CAD 的对应边求 CF / CD，再结合 CD 占 BC 的份额推出 BF 占多少）"),
         bpOk?"BP / PE 公式 ✓（自己推的）":"BP / PE 公式 ✗（由中间量与 △BDP ∽ △BFE 或 u/(1−u) 再推一步）",
         apOk?"AP / PD 公式 ✓（自己推的）":"AP / PD 公式 ✗（把构造位置与原题 t = 1/3 代入检验你的式子）"];
       if(!s4FirstOk()) items.push(corrOk?"修正与独立预测新目标 ✓":
@@ -1325,7 +1337,8 @@ function testLog(act){ try{
   const arr=JSON.parse(localStorage.getItem(LOGKEY)||"[]");
   arr.push({t:new Date().toISOString(),act:act,stage:S.cur});
   localStorage.setItem(LOGKEY,JSON.stringify(arr.slice(-300))); }catch(e){} }
-function esc(s){ return String(s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;"); }
+function esc(s){ return String(s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;")
+  .replace(/"/g,"&quot;").replace(/'/g,"&#39;"); }
 function todayStr(){ const d=new Date(),p=x=>String(x).padStart(2,"0");
   return d.getFullYear()+"-"+p(d.getMonth()+1)+"-"+p(d.getDate()); }
 function setFb(kind,text){ feedback={kind,text}; }
@@ -1396,12 +1409,12 @@ function progressHtml(id){
 function hintText(id,lv){
   if(id==="s4"){ if(!S.s4.frames.length)
       return lv===0?"构造子步：AP = PD 就是 AP / PD = 1。看读数里 AP 与 PD 谁长，t 往哪边移能让它们相等，先移再存。":
-        "构造子步：结合阶段三两帧，AP / PD 随 t 增大而增大；t = 1/3 时它小于 1，所以要把 t 往大移。";
+        "构造子步：结合阶段三两帧，AP / PD 随 t 增大而增大；t = 1/3 时它小于 1。由此判断 t 应比 1/3 大还是小，再移动构造。";
     if(!S.s4.predLocked)
       return "预测子步：BP、PE 读数隐藏正是要你先承诺。记 t = AE / AC，用你构造的 t 想 BP / PE，不要等读数。";
     if(!S.s4.verified)
       return "验证子步：t 不动、只拖 A 换形状。BP 与 PE 各自会变，看它们的比变不变。";
-    return "推导子步：先求中间量（平行线路线由 CF / CD = 1 − t 推 BF / BC；建系路线先求 BP / BE），再自己写两个公式，代入构造位置与原题 t = 1/3 检验。"; }
+    return "推导子步：先求中间量（平行线路线先由相似求 CF / CD、再推 BF / BC；建系路线先求 BP / BE），再自己写两个公式，代入构造位置与原题 t = 1/3 检验。"; }
   if(id==="s2"&&S.s2.tool&&routeJudge2(S.s2.tool,S.s2.evidence)&&s2ExtraMissing())
     return "当前子步还没齐："+s2ExtraMissing()+"。";
   return HINTS[id][Math.min(lv,HINTS[id].length-1)]; }
@@ -1436,11 +1449,11 @@ function proofHtml(stage){
   h+='<div class="inrow"><button class="btn" data-act="proof-clear" data-stage="'+stage+
      '">清空顺序</button><span>已选 '+seq.length+" / 4 步</span></div>";
   return h; }
-function pt(p,label,color,halo){
+function pt(p,label,color,halo,dx,dy){
   return (halo?'<circle cx="'+p[0]+'" cy="'+(-p[1])+'" r="0.62" style="fill:transparent"/>':"")+
     '<circle cx="'+p[0]+'" cy="'+(-p[1])+'" r="'+(halo?0.17:0.13)+
     '" style="fill:'+color+';stroke:var(--card);stroke-width:0.05"/>'+
-    (label?'<text x="'+(p[0]+0.26)+'" y="'+(-p[1]-0.2)+
+    (label?'<text x="'+(p[0]+(dx==null?0.26:dx))+'" y="'+(-p[1]-(dy==null?0.2:dy))+
     '" font-size="0.5" font-weight="700" style="fill:var(--ink)">'+label+"</text>":""); }
 function line(p,q,style,dash,op){ return '<line x1="'+p[0]+'" y1="'+(-p[1])+'" x2="'+q[0]+
   '" y2="'+(-q[1])+'" style="'+style+'"'+(dash?' stroke-dasharray="0.22 0.16"':"")+
@@ -1455,10 +1468,10 @@ function notesHtml(){
     (S.historyDone&&S.historyDone[st.id]?"◐ 曾通过，当前待核验":"未完成"))+
     ((S.hints[st.id]||0)>0?"（提示 "+S.hints[st.id]+" 级）":"")));
   if(S.rtDue1) lines.push("复测到期：D+1 "+S.rtDue1+"，D+7 "+S.rtDue7);
-  if(S.done.s4) lines.push("阶段四完成方式："+s4Kind()+"（首猜 "+S.s4.firstPred+" 留痕）");
+  if(S.done.s4) lines.push("阶段四完成方式："+s4Kind()+"（首猜 "+esc(S.s4.firstPred)+" 留痕）");
   if(S.test) lines.push("仿真异数：出口A "+(S.simExitA.done?"✓":"未过")+"、出口B "+
     (S.simExitB.done?"✓":"未过")+"、复测 "+(S.simRt.done?"✓":"未过")+"（不计正式）");
-  if(S.exitB.selfWrite) lines.push("出口 B 自写一句："+S.exitB.selfWrite);
+  if(S.exitB.selfWrite) lines.push("出口 B 自写一句："+esc(S.exitB.selfWrite));
   lines.push("测试模式进入次数 testUsed："+testUsedCount());
   lines.push("构建 "+BUILD);
   return lines.join("<br>"); }
@@ -1491,10 +1504,12 @@ function render(keepScroll){
   let selStart=null,selEnd=null;
   if(focusId){ try{ selStart=ae.selectionStart; selEnd=ae.selectionEnd; }catch(err){} }
   const y=window.scrollY;
-  ["notesBtn","exportBtn","resetBtn"].forEach(id=>{
+  $("#buildTag").textContent="构建 "+BUILD;
+  ["backBtn","notesBtn","exportBtn","resetBtn"].forEach(id=>{
     const el=document.getElementById(id);
     el.setAttribute("aria-disabled",String(!!exitLocked()));
     el.classList.toggle("locked",!!exitLocked()); });
+  document.getElementById("backBtn").disabled=!!exitLocked();
   $("#testBtn").classList.toggle("hidden",!(parentRevealed||S.test));
   $("#testBtn").textContent=S.test?"退出测试模式":"测试模式";
   $("#nav").innerHTML=navHtml();
@@ -1589,9 +1604,17 @@ document.addEventListener("click",e=>{
   if(S.test&&act!=="toggle-test") testLog(act);
   if(act==="nav"){ const id=b.dataset.id, locked=stageLocked(id);
     if(locked){ setFb("info",locked); render(true); return; }
+    const from=STAGES.find(s=>s.id===S.cur), to=STAGES.find(s=>s.id===id);
+    if(to&&to.exit&&from&&!from.exit) S.returnTo=S.cur;
     S.cur=id; save(); render(false); window.scrollTo(0,0); return; }
+  if(act==="back-dir"){ if(exitLocked()){
+      setFb("info","出口/复测进行中不能返回目录；完成本页，或先放弃本次。");
+      render(true); return; }
+    location.href="geo.html"; return; }
   if(act==="abandon"){ abandonClear(S.cur);
-    S.cur="s4"; setFb("info","已放弃本次出口/复测，草稿已清除，返回学习。");
+    const back=STAGES.find(s=>s.id===S.returnTo&&!s.exit);
+    S.cur=back?back.id:"s4";
+    setFb("info","已放弃本次出口/复测，草稿已清除，返回学习。");
     save(); render(false); return; }
   if(act==="toggle-notes"){ if(exitLocked()){
       setFb("info","手记已锁定：出口/复测进行中不能查看手记。完成本页，或点面板顶部「放弃本次，返回学习」离开。");

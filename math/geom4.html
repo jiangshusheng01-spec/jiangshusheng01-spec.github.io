@@ -89,7 +89,8 @@
 <body>
 <div class="topbar">
   <span class="crumb" id="crumb" title="几何探究">几何探究 · <b>一条弦与两个缺点</b></span>
-  <span class="sub" id="buildTag">构建 geom4-20261230-r5</span><span class="spacer"></span>
+  <span class="sub" id="buildTag">构建 geom4-20261231-r7</span><span class="spacer"></span>
+  <button class="btn small" data-act="back-dir" id="backBtn">← 返回目录</button>
   <button class="btn small hidden" data-act="toggle-test" id="testBtn">测试模式</button>
   <button class="btn small" data-act="toggle-notes" id="notesBtn">实验手记</button>
   <button class="btn small" data-act="export" id="exportBtn">导出记录</button>
@@ -230,27 +231,56 @@ function sincereSubmit(parts){ return parts.every(x=>x!==null&&x!==undefined&&x!
   !(typeof x==="number"&&!isFinite(x))); }
 function parseNum(v){
   if(v===null||v===undefined) return {ok:false,error:"empty"};
-  let s=String(v).trim().replace(/−/g,"-").replace(/\s+/g,"");
-  if(s==="") return {ok:false,error:"empty"};
-  s=s.replace(/sqrt\((\d+\.?\d*|\.\d+)\)/g,"√$1")
-     .replace(/sqrt(?=\d)/g,"√").replace(/\*/g,"");
-  const parts=s.split("/");
+  const raw=String(v).trim().replace(/−/g,"-");
+  if(raw==="") return {ok:false,error:"empty"};
+  /* 带分数按数学写法解析："1 9/16"=1+9/16；其余数字间空格（如 "2 3"）
+     是格式错，绝不删空格拼成 23。空格只许出现在运算符/根号两侧。 */
+  const mixed=/^(-?)(\d+)\s+(\d+)\s*\/\s*(\d+)$/.exec(raw);
+  if(mixed){
+    const den=Number(mixed[4]);
+    if(den===0) return {ok:false,error:"zero-denominator"};
+    const mv=(Number(mixed[2])+Number(mixed[3])/den)*(mixed[1]==="-"?-1:1);
+    return isFinite(mv)?{ok:true,value:mv}:{ok:false,error:"overflow"}; }
+  if(/\d\s+\d/.test(raw)) return {ok:false,error:"format"};
+  let str=raw.replace(/\s+/g,"")
+    .replace(/sqrt\((\d+\.?\d*|\.\d+)\)/g,"√$1")
+    .replace(/sqrt(?=\d)/g,"√");
+  const parts=str.split("/");
   if(parts.length>2) return {ok:false,error:"format"};
-  const atom=t=>{
-    const pm=/^\((.+)\)(\^2)?$/.exec(t); if(pm) t=pm[1]+(pm[2]||"");
+  /* 因子：-2^2=-(2^2)=-4，(-2)^2=4，(√89)^2=89，2*√3 与 2√3 同值；
+     "*" 按乘法算（2*3=6），绝不删掉拼成 23。溢出/非有限一律格式外拒绝。 */
+  const factor=t=>{
+    const pm=/^(-?)\((.+)\)(\^2)?$/.exec(t);
+    if(pm){ const inner=atom(pm[2]);
+      if(inner===null||isNaN(inner)) return inner;
+      const val=(pm[1]==="-"?-1:1)*(pm[3]?inner*inner:inner);
+      return isFinite(val)?val:NaN; }
     const m=/^(-?)(?:(\d+\.?\d*|\.\d+))?(?:√(\d+\.?\d*|\.\d+))?(\^2)?$/.exec(t);
     if(!m||(m[2]==null&&m[3]==null)) return null;
-    let val=(m[2]==null?1:Number(m[2]))*(m[3]==null?1:Math.sqrt(Number(m[3])));
-    if(m[1]==="-") val=-val;
-    return m[4]?val*val:val; };
+    const base=(m[2]==null?1:Number(m[2]))*(m[3]==null?1:Math.sqrt(Number(m[3])));
+    if(!isFinite(base)) return NaN;
+    const val=(m[1]==="-"?-1:1)*(m[4]?base*base:base);
+    return isFinite(val)?val:NaN; };
+  const atom=t=>{
+    if(t==="") return null;
+    let val=1;
+    for(const f of t.split("*")){
+      const fv=factor(f);
+      if(fv===null||isNaN(fv)) return fv;
+      val*=fv;
+      if(!isFinite(val)) return NaN; }
+    return val; };
   const num=atom(parts[0]);
   if(num===null) return {ok:false,error:"format"};
+  if(isNaN(num)) return {ok:false,error:"overflow"};
   if(parts.length===2){
     const den=atom(parts[1]);
     if(den===null) return {ok:false,error:"format"};
+    if(isNaN(den)) return {ok:false,error:"overflow"};
     if(den===0) return {ok:false,error:"zero-denominator"};
-    return {ok:true,value:num/den}; }
-  return {ok:true,value:num}; }
+    const q=num/den;
+    return isFinite(q)?{ok:true,value:q}:{ok:false,error:"overflow"}; }
+  return isFinite(num)?{ok:true,value:num}:{ok:false,error:"overflow"}; }
 function valueJudge(v,target,tol){ const p=parseNum(v);
   return p.ok&&Math.abs(p.value-target)<=(tol==null?1e-9:tol)+1e-12; }
 function proofJudgePartial(seq,correct,precedence){
@@ -381,7 +411,7 @@ const HINTS={
       "找一个能推翻「中间都两点」的 d：点原图中的空心点 A 或 B，量它到 Q 的距离。",
       "算一算 Q 到 A、到 B 的距离平方；也可以主动求助，用精确对齐工具。"],
   s5:["两端看 OQ 与半径，中间的特殊值看 Q 到 A 的距离。",
-      "特殊 d 的平方是 25 加上 OQ 的平方。"],
+      "特殊位置交点落在 A、B 上：连 OA、OQ 看直角三角形，用勾股定理算 QA 的平方。"],
   exitA:["两端是 OQ 与半径的差与和，端点候选合法吗？"],
   exitB:["除了两端，中间还有一个 d 要单独查。"],
   rt:["D+1 看两端候选是否被排除；D+7 还要查中间的特殊 d。"]
@@ -413,6 +443,7 @@ function vbFor(id){
     return zoomMode==="A"?[-7.6,-2.6,5.2,5.2]:[2.4,-2.6,5.2,5.2];
   /* s4/s5：Q、O、A、B 与两极端切点 (0,±5) 同屏，宽幅降低图高 */
   if(id==="s4"||id==="s5") return [-10,-9.8,20,16];
+  if(id==="exitA") return [-11,-6.5,22,13]; /* Q=(10,0) 与标签同屏，不裁右界 */
   if(id==="exitB") return [-10,-11,20,16.5];
   if(id==="rt") return [-10,-9.5,20,16];
   return [-9.5,-6.5,19,13]; }
@@ -1171,7 +1202,7 @@ function pageAction(act,b,stage){
   return false; }
 
 
-const BUILD="geom4-20261231-r6";
+const BUILD="geom4-20261231-r7";
 const SANDBOX=/[?&]archive=sandbox(&|$)/.test(location.search);
 const KEY=SANDBOX?"geom4-v1-sandbox":"geom4-v1";
 const LOGKEY=SANDBOX?"geom4-test-log-v1-sandbox":"geom4-test-log-v1";
@@ -1214,6 +1245,9 @@ if(valueJudge(S.s5.special2,61)&&(S.done.s5||S.historyDone.s5)) S.s5.specialVeri
    加深旧完成勾若无倾斜证据转待核验，答案保留、到期日不重置。 */
 if(S.s4.phase1Done&&(S.done.s4||S.historyDone.s4||S.s4.specialVerified||
     S.s4.aligned||hasSpecialFrame("s4"))){ S.s4.huntTried=true; S.s4.huntHelp=true; }
+/* 旧档/损坏档首猜下标越界：清掉该首猜待重新锁定，不清帧与输入、不重置到期日。 */
+["s1","s3","s4"].forEach(k=>{ const g=S[k].guess;
+  if(g&&!GUESS_QS[k].every(q=>shuffledOpts(q)[g[q]])) S[k].guess=null; });
 if(S.s4.deepDone&&!deepEvidenceOk().complete){ S.s4.deepDone=false; S.s4.deepPending=true; }
 if(S.s4.deepDone) S.s4.deepPending=false;
 STAGES.forEach(st=>{ if(S.done[st.id]&&!validateDone(st.id)) dropDone(st.id); });
@@ -1226,7 +1260,7 @@ function testLog(act){ try{
   const arr=JSON.parse(localStorage.getItem(LOGKEY)||"[]");
   arr.push({t:new Date().toISOString(),act:act,stage:S.cur});
   localStorage.setItem(LOGKEY,JSON.stringify(arr.slice(-300))); }catch(e){} }
-function esc(s){ return String(s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;"); }
+function esc(s){ return String(s==null?"":s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;").replace(/'/g,"&#39;"); }
 function todayStr(){ const d=new Date(),p=x=>String(x).padStart(2,"0");
   return d.getFullYear()+"-"+p(d.getMonth()+1)+"-"+p(d.getDate()); }
 function setFb(kind,text){ feedback={kind,text}; }
@@ -1244,7 +1278,7 @@ function exitLocked(){
   return true; }
 function stageLocked(id){
   if(exitLocked()&&id!==S.cur) return "导航已锁定："+(S.cur==="rt"?"延迟复测":"出口")+
-    "进行中不能切换实验，手记与导出也锁定。完成本页，或点面板顶部「放弃本次，返回学习」离开。";
+    "进行中不能切换实验，返回目录、手记与导出也锁定。完成本页，或点面板顶部「放弃本次，返回学习」离开。";
   if(S.test) return null;
   const idx=STAGES.findIndex(s=>s.id===id);
   for(let i=0;i<idx;i++){ if(STAGES[i].optional) continue;
@@ -1263,7 +1297,8 @@ function qHtml(stage,qid,label){
 function qCorrect(stage,qid){ return ansOk(stage,qid); }
 function guessHtml(stage,labels){
   const st=S[stage];
-  if(st.guess){ let h='<div class="readout">首猜已锁定（不能改）：';
+  if(st.guess&&GUESS_QS[stage].every(q=>shuffledOpts(q)[st.guess[q]])){
+    let h='<div class="readout">首猜已锁定（不能改）：';
     h+=GUESS_QS[stage].map(q=>labels[q]+"「"+
       shuffledOpts(q)[st.guess[q]].text+"」").join("；");
     return h+"</div>"; }
@@ -1357,7 +1392,7 @@ function navHtml(){
         (S.historyDone&&S.historyDone[st.id]?' <span style="color:var(--warn)">◐</span>':""))+"</button>"; }).join(""); }
 function panelShell(id,body){
   let h=exitLocked()?('<div class="task"><p><b>导航已锁定：</b>'+(id==="rt"?"延迟复测":"出口")+
-    '进行中不能切换实验，手记、导出与重置也锁定。完成本页，或点下面「放弃本次，返回学习」即可离开。</p></div>'+
+    '进行中不能切换实验，返回目录、手记、导出与重置也锁定。完成本页，或点下面「放弃本次，返回学习」即可离开。</p></div>'+
     '<div class="inrow"><button class="btn small danger" data-act="abandon">放弃本次，返回学习</button></div>'):"";
   h+=progressHtml(id);
   const stg=STAGES.find(s=>s.id===id);
@@ -1373,6 +1408,10 @@ function panelShell(id,body){
 function render(keepScroll){
   harvest();
   const y=window.scrollY;
+  $("#buildTag").textContent="构建 "+BUILD;
+  const backBtn=document.getElementById("backBtn");
+  if(backBtn){ backBtn.disabled=!!exitLocked();
+    backBtn.setAttribute("aria-disabled",String(!!exitLocked())); }
   ["notesBtn","exportBtn","resetBtn"].forEach(id=>{
     const el=document.getElementById(id);
     el.setAttribute("aria-disabled",String(!!exitLocked()));
@@ -1506,6 +1545,10 @@ document.addEventListener("click",e=>{
   if(act==="nav"){ const id=b.dataset.id, locked=stageLocked(id);
     if(locked){ setFb("info",locked); render(true); return; }
     S.cur=id; zoomMode=null; save(); render(false); window.scrollTo(0,0); return; }
+  if(act==="back-dir"){ if(exitLocked()){
+      setFb("info","出口/复测进行中不能返回目录；完成本页，或先放弃本次。");
+      render(true); return; }
+    location.href="geo.html"; return; }
   if(act==="abandon"){ abandonReset();
     setFb("info","已放弃本次出口/复测，草稿已清除，返回学习。");
     save(); render(false); return; }
@@ -1536,8 +1579,14 @@ document.addEventListener("click",e=>{
       try{localStorage.setItem(USEDKEY,String(testUsedCount()+1));}catch(err){}
       S=fresh(); S.test=true; S.cur=keep; testLog("enter-test");
       setFb("info","测试模式：独立命名空间，可直达出口A、出口B与延迟复测（异数仿真/正式题面遮蔽，不预看不练正式题）；测试作答只记测试日志、不计正式；退出后恢复正式记录与正式锁/门控。"); }
-    else{ testLog("exit-test"); S=JSON.parse(snapshot); snapshot=null;
-      setFb("info","已退出测试模式，正式记录已恢复，正式延迟门控不变。"); }
+    else{ testLog("exit-test");
+      try{ const parsed=JSON.parse(snapshot);
+        if(!parsed||!parsed.s1) throw new Error("bad snapshot");
+        S=parsed;
+        setFb("info","已退出测试模式，正式记录已恢复，正式延迟门控不变。"); }
+      catch(err){ S=fresh();
+        setFb("info","已退出测试模式；正式记录快照异常未能恢复，已回到初始状态。"); }
+      snapshot=null; }
     render(true); return; }
   if(act==="sign"){ const el=document.getElementById(b.dataset.target);
     if(el){ const v=el.value.trim();
@@ -1551,7 +1600,8 @@ document.addEventListener("click",e=>{
     return; }
   if(act==="opt"){ if(S[stage].ans[b.dataset.q]!==Number(b.dataset.i)){
       S[stage].ans[b.dataset.q]=Number(b.dataset.i);
-      if(b.dataset.q.indexOf("deep")!==0) invalidate(stage);
+      if(b.dataset.q.indexOf("deep")===0){ S.s4.deepDone=false; }
+      else invalidate(stage);
       if(stage==="rt"&&b.dataset.q==="rtd1") S.rt.d1Done=false; }
     save(); render(true); return; }
   if(act==="guess-opt"){ S[stage].guessDraft=S[stage].guessDraft||{};
@@ -1563,7 +1613,6 @@ document.addEventListener("click",e=>{
     recordAttempt(stage,"guess"+JSON.stringify(S[stage].guess));
     setFb("info","首猜已锁定。现在开始探索，猜错没关系，探索后判断可以改。");
     save(); render(true); return; }
-  if(act==="sel"){ S[stage].sel[b.dataset.key]=b.dataset.val; save(); render(true); return; }
   if(act==="proof"){ invalidate(stage); const seq=S[stage].proof, v=b.dataset.val;
     const i=seq.indexOf(v); if(i>=0) seq.splice(i,1); else if(seq.length<4) seq.push(v);
     save(); render(true); return; }

@@ -89,7 +89,7 @@
 <body>
 <div class="topbar">
   <span class="crumb" id="crumb" title="几何探究">几何探究 · <b>怎样让一条看似擦边的直线经得起证明？</b></span>
-  <span class="sub" id="buildTag">构建 geo11-20261230-r4</span><span class="spacer"></span>
+  <span class="sub" id="buildTag">构建 geo11-20261231-r5</span><span class="spacer"></span>
   <button class="btn small hidden" data-act="toggle-test" id="testBtn">测试模式</button>
   <button class="btn small" data-act="toggle-notes" id="notesBtn">实验手记</button>
   <button class="btn small" data-act="export" id="exportBtn">导出记录</button>
@@ -143,7 +143,10 @@ const V={
   mid:(p,q)=>[(p[0]+q[0])/2,(p[1]+q[1])/2],
   unit:p=>{const l=Math.hypot(p[0],p[1]);return l<1e-12?[0,0]:[p[0]/l,p[1]/l];}
 };
-function angleAt(P,O,Q){ const a=V.unit(V.sub(P,O)), b=V.unit(V.sub(Q,O));
+function isCoincident(P,Q){ return V.dist(P,Q)<=1e-9; }
+function angleAt(P,O,Q){ const u=V.sub(P,O), v=V.sub(Q,O);
+  if(V.len(u)<=1e-12||V.len(v)<=1e-12) return NaN; /* 射线不存在，角无定义 */
+  const a=V.unit(u), b=V.unit(v);
   return Math.acos(Math.max(-1,Math.min(1,V.dot(a,b))))*180/Math.PI; }
 function circlePoint(r,deg){ const t=deg*Math.PI/180;
   return [r*Math.cos(t),r*Math.sin(t)]; }
@@ -154,7 +157,7 @@ function distPointLine(O,P,Q){ const u=V.sub(Q,P), l=V.len(u);
 function modelInfo(r,p,thetaDeg){
   const A=[-r,0],B=[r,0],O=[0,0],P=[p,0],C=circlePoint(r,thetaDeg);
   const dLine=distPointLine(O,P,C);
-  return {r:r,p:p,theta:thetaDeg,A:A,B:B,O:O,P:P,C:C,
+  return {r:r,p:p,theta:thetaDeg,A:A,B:B,O:O,P:P,C:C,cEqualsB:isCoincident(C,B),
     angPCB:angleAt(P,C,B), angCAB:angleAt(C,A,B),
     angACB:angleAt(A,C,B), angOCP:angleAt(O,C,P),
     angOCB:angleAt(O,C,B), angABC:angleAt(A,B,C),
@@ -171,6 +174,18 @@ function judgeCounterFrame(r,p,thetaDeg){ const m=modelInfo(r,p,thetaDeg);
   return p<r&&Math.abs(m.angPCB-m.angCAB)<=1e-6&&m.lineKind==="secant"; }
 function nearCounter(r,p,thetaDeg){ const m=modelInfo(r,p,thetaDeg);
   return p<r&&Math.abs(m.angPCB-m.angCAB)<=3; }
+function counterSnap(r,p,thetaDeg,keep){
+  /* 真反例等角条件 p=r·cosθ（P 在圆内）。保留锁定量，只动另一个量。 */
+  if(keep==="theta"){ if(thetaDeg>90) return null;
+    const np=r*Math.cos(thetaDeg*Math.PI/180);
+    return np<r?{p:np,theta:thetaDeg}:null; }
+  if(!(p>=0&&p<r)) return null;
+  return {p:p,theta:Math.acos(p/r)*180/Math.PI}; }
+function hlJudge(hl){ hl=hl||{};
+  return {right:hl.right==="ocp",hyp:hl.hyp==="op",radii:hl.radii==="ococ",
+    pair:(hl.pair==="cpo"||hl.pair==="cop"),
+    ok:hl.right==="ocp"&&hl.hyp==="op"&&hl.radii==="ococ"&&
+      (hl.pair==="cpo"||hl.pair==="cop")}; }
 function judgeDeviateFrame(r,p,thetaDeg){ const m=modelInfo(r,p,thetaDeg);
   return p>r&&Math.abs(m.angPCB-m.angCAB)>3&&Math.abs(m.distLine-r)>0.08; }
 function tangentCount(d,r){ if(d<r-1e-9) return 0;
@@ -273,7 +288,7 @@ function hintGate(attemptsSinceHint,level,maxLevel){
   return {ok:true,level:level+1}; }
 /*CORE-END*/
 
-const BUILD="geo11-20261230-r4";
+const BUILD="geo11-20261231-r5";
 const SANDBOX=/[?&]archive=sandbox(&|$)/.test(location.search);
 const KEY=SANDBOX?"geo11-v1-sandbox":"geo11-v1";
 const LOGKEY=SANDBOX?"geo11-test-log-v1-sandbox":"geo11-test-log-v1";
@@ -288,14 +303,14 @@ const STAGES=[
  {id:"exitB",name:"出口 B 独立构造",steps:["存两个切点","填切线长","提交"],exit:true},
  {id:"rt",name:"延迟复测",steps:["D+1 圆上恰一条","D+7 内/上/外条数"],exit:true}
 ];
-function fresh(){ return {cur:"s1",test:false,notesOpen:false,done:{},historyDone:{},
+function fresh(){ return {cur:"s1",test:false,notesOpen:false,done:{},historyDone:{},seq:0,
   hints:{},hintAttemptBase:{},attempts:{},attemptSigs:{},assisted:{},
   rtDue1:null,rtDue7:null,exitDoneDate:null,
   s1:{theta:35,guess:null,guessDraft:{},equalFrames:[],devFrames:[],ans:{}},
   s2:{side:1,sel:{},lines:[],marks:[],ans:{}},
-  s3:{proof:[],ans:{}},
-  s4:{theta:35,p:5,guess:null,guessDraft:{},devFrames:[],posFrames:[],counterFrames:[],aDone:false,bDone:false,ans:{}},
-  s5:{theta:35,frames:[],len:"",ans:{}},
+  s3:{proof:[],basedOn:null,ans:{}},
+  s4:{theta:35,p:5,guess:null,guessDraft:{},tangentFrames:[],devFrames:[],posFrames:[],counterFrames:[],aDone:false,bDone:false,ans:{}},
+  s5:{theta:35,frames:[],hl:{},len:"",ans:{}},
   exitA:{sel:{},lines:[],ang:"",ans:{}},
   exitB:{theta:90,frames:[],len:"",ans:{}},
   rt:{view:"d1",theta:90,d:3,frames:[],posFrames:[],ans:{},d1Done:false}}; }
@@ -318,6 +333,13 @@ function evidenceOf(stage){ const st=S[stage];
     markP:(st.marks||[]).indexOf("CPB")>=0}; }
 function posCats(frames){ const c={};
   (frames||[]).forEach(f=>{ if(f&&f.cat)c[f.cat]=true; }); return c; }
+function nextSeq(){ S.seq=(S.seq||0)+1; return S.seq; }
+function s4ValidDev(){ const t=(S.s4.tangentFrames||[])[0];
+  if(!t) return null;
+  return (S.s4.devFrames||[]).find(f=>f.seq&&t.seq&&f.seq>t.seq&&
+    Math.abs(f.p-t.p)<=1e-9&&judgeDeviateFrame(3,f.p,f.theta))||null; }
+function s5Sides(){ return {up:S.s5.frames.some(f=>f.side>0),
+  down:S.s5.frames.some(f=>f.side<0)}; }
 /* 新证据要求：旧档完成勾无新证据标待核验，不继承、不清整节；延迟到期日不重置 */
 if(S.done.s1&&!(S.s1.guess&&S.s1.equalFrames.length&&S.s1.devFrames.length&&
   ansOk("s1","s1guess"))) dropDone("s1");
@@ -331,7 +353,8 @@ if(S.done.s4){ const c=posCats(S.s4.posFrames);
   else { S.s4.aDone=true; S.s4.bDone=true; } }
 if(S.done.s5&&!(S.s5.frames.some(f=>f.side>0&&judgeEqualFrame(3,5,f.theta))&&
   S.s5.frames.some(f=>f.side<0&&judgeEqualFrame(3,5,f.theta))&&
-  valueJudge(S.s5.len,4,0)&&ansOk("s5","s5equal")&&ansOk("s5","s5link"))) dropDone("s5");
+  valueJudge(S.s5.len,4,0)&&ansOk("s5","s5equal")&&ansOk("s5","s5link")&&
+  hlJudge(S.s5.hl).ok)) dropDone("s5");
 if(S.done.exitA&&!(evidenceOf("exitA").hasOC&&valueJudge(S.exitA.ang,90,0)&&
   ansOk("exitA","exitAbasis"))) dropDone("exitA");
 if(S.done.exitB&&!(judgeTwoTangentFrames(S.exitB.frames,5,[13,0])&&
@@ -384,7 +407,9 @@ function missing(id){
     if(!S.done.s2)m.push("提交构造"); }
   if(id==="s3"&&!S.done.s3)m.push("拼出 5 步理由并提交");
   if(id==="s4"){ if(!S.s4.guess)m.push("先锁定首猜");
-    if(!S.s4.aDone){ if(!S.s4.devFrames.length)m.push("任务甲：P 在圆外去掉角等式存一帧偏离图");
+    if(!S.s4.aDone){ if(!(S.s4.tangentFrames||[]).length)
+        m.push("任务甲：先在圆外存相切构型帧（出发点）");
+      else if(!s4ValidDev())m.push("任务甲：固定出发帧的 P，只拖 C 偏离存偏离帧");
       m.push("任务甲单独提交"); }
     if(!S.s4.bDone){ const c=posCats(S.s4.posFrames);
       if(!c.in)m.push("任务乙：把 P 放到圆内存一帧");
@@ -392,8 +417,13 @@ function missing(id){
       if(!c.out)m.push("任务乙：把 P 放到圆外存一帧");
       if(!(S.s4.counterFrames||[]).length)m.push("任务乙：存真反例帧（角等式成立但不相切）");
       m.push("任务乙单独提交"); } }
-  if(id==="s5"){ if(!S.s5.frames.some(f=>f.side>0))m.push("自主构造并保存上侧切点");
-    if(!S.s5.frames.some(f=>f.side<0))m.push("自主构造并保存下侧切点（系统不预画第二条）");
+  if(id==="s5"){ const sd=s5Sides();
+    if(!sd.up)m.push("自主构造并保存上侧切点");
+    if(!sd.down)m.push("自主构造并保存下侧切点（系统不预画第二条）");
+    if(sd.up&&sd.down&&!hlJudge(S.s5.hl).ok)
+      m.push(["right","hyp","radii","pair"].some(k=>(S.s5.hl||{})[k]==null)?
+        "在双切线叠图上亲手标出两处直角、公共斜边、相等半径与一对相等角":
+        "亲手核验有一项标错，改选后再提交");
     if(!S.done.s5)m.push("填切线长并提交判断"); }
   if(id==="exitA"){ if(!evidenceOf("exitA").hasOC)m.push("自己找中心并添构造");
     if(!S.done.exitA)m.push("填角并提交"); }
@@ -439,6 +469,10 @@ function proofFrags(){ return [
 function proofHtml(){
   const seq=S.s3.proof||[];
   let h="<h3>理由拼句：点选 5 个片段，按证明顺序排列（再点一次可取消；依据的先后可换）</h3>";
+  const ev=evidenceOf("s2"), sig=(ev.hasOC?"OC":"")+"|"+(ev.markP?"P":"");
+  if(seq.length&&!S.done.s3&&S.s3.basedOn!==sig)
+    h+='<div class="feedback info show">上次路线，尚未按新构造核验（旧草稿）：下面已选 '+
+      seq.length+' / 5 步只是旧选择。按当前构造改动任意一步或清空重拼，提交时也会按新构造判定。</div>';
   proofFrags().forEach(f=>{ const i=seq.indexOf(f.id);
     h+='<button class="opt'+(i>=0?" sel":"")+'" data-act="proof" data-val="'+f.id+'">'+
       (i>=0?("第 "+(i+1)+" 步："):"")+f.text+"</button>"; });
@@ -528,6 +562,10 @@ function line(p,q,style,dash,op){ return '<line x1="'+p[0]+'" y1="'+(-p[1])+'" x
   (op!=null?' opacity="'+op+'"':"")+' stroke-linecap="round"/>'; }
 function circleSvg(r){ return '<circle cx="0" cy="0" r="'+r+
   '" style="fill:none;stroke:var(--orig);stroke-width:0.07"/>'; }
+function rightMark(C,P){ const u=V.unit(V.sub([0,0],C)), v=V.unit(V.sub(P,C)), d=0.34;
+  const a=V.add(C,V.mul(u,d)), b=V.add(a,V.mul(v,d)), c=V.add(C,V.mul(v,d));
+  return '<polyline points="'+a[0]+","+(-a[1])+" "+b[0]+","+(-b[1])+" "+c[0]+","+(-c[1])+
+    '" style="fill:none;stroke:var(--target);stroke-width:0.05"/>'; }
 function modelSvg(r,p,thetaDeg,opts){
   opts=opts||{}; const m=modelInfo(r,p,thetaDeg);
   const pts={A:m.A,B:m.B,C:m.C,P:m.P,M1:[0,0],
@@ -535,18 +573,35 @@ function modelSvg(r,p,thetaDeg,opts){
   let s=circleSvg(r);
   s+=line(m.A,m.B,"stroke:var(--orig);stroke-width:0.06");
   s+=line(m.A,m.C,"stroke:var(--accent);stroke-width:0.06");
-  s+=line(m.B,m.C,"stroke:var(--accent);stroke-width:0.06");
+  if(!m.cEqualsB) s+=line(m.B,m.C,"stroke:var(--accent);stroke-width:0.06");
   s+=line(m.P,m.C,"stroke:var(--curve);stroke-width:0.1");
   (opts.lines||[]).forEach(e=>{ if(pts[e.from]&&pts[e.to])
     s+=line(pts[e.from],pts[e.to],"stroke:var(--target);stroke-width:0.09",true); });
+  const saved=(opts.savedFrames||[]).map(f=>({side:f.side,pt:circlePoint(r,f.theta)}));
+  if(opts.overlayHL&&saved.length>=2){
+    s+=line([0,0],m.P,"stroke:var(--target);stroke-width:0.06",true,0.85);
+    saved.forEach(f=>{ s+=line([0,0],f.pt,"stroke:var(--target);stroke-width:0.06",true,0.85); }); }
+  saved.forEach(f=>{ s+=line(m.P,f.pt,"stroke:var(--good);stroke-width:0.07",true,0.75); });
+  if(opts.hlMarks) saved.forEach(f=>{ s+=rightMark(f.pt,m.P); });
   if(opts.showOther){ const C2=tangentPoint(r,p,-Math.sign(m.C[1]||1));
     if(C2){ s+=line(m.P,C2,"stroke:var(--curve);stroke-width:0.07",true,0.65);
       s+=pt(C2,"C′","var(--curve)",false); } }
   if(opts.candidates) ["M1","M2","M3"].forEach(k=>{
     s+='<circle cx="'+pts[k][0]+'" cy="'+(-pts[k][1])+
       '" r="0.14" style="fill:var(--card);stroke:var(--target);stroke-width:0.05"/>'; });
-  s+=pt(m.A,"A","var(--orig)",false,-0.55,0.2)+pt(m.B,"B","var(--orig)",false)+
-     pt(m.C,"C","var(--curve)",!!opts.dragC)+pt(m.P,"P","var(--ink)",false);
+  s+=pt(m.A,"A","var(--orig)",false,-0.55,0.2);
+  if(m.cEqualsB){
+    s+=pt(m.B,"C=B","var(--curve)",true,0.3,0.35);
+  }else{
+    s+=pt(m.B,"B","var(--orig)",false);
+    saved.forEach(f=>{ s+=pt(f.pt,f.side>0?"C":"C′","var(--good)",false,
+      0.26,f.side>0?0.2:-0.45); });
+    const nearSaved=saved.some(f=>V.dist(f.pt,m.C)<0.25);
+    if(!saved.length) s+=pt(m.C,"C","var(--curve)",!!opts.dragC);
+    else if(nearSaved) s+=pt(m.C,"","var(--curve)",!!opts.dragC);
+    else s+=pt(m.C,"观察","var(--curve)",!!opts.dragC,0.3,0.2);
+  }
+  s+=pt(m.P,"P","var(--ink)",false);
   return s; }
 function tangentSvg(r,P,T,opts){
   opts=opts||{}; let s=circleSvg(r);
@@ -575,7 +630,9 @@ function svgHtml(id){
     const th=Math.atan2(C[1],C[0])*180/Math.PI;
     s+=modelSvg(3,5,th,{lines:S.s2.lines}); }
   else if(id==="s4") s+=modelSvg(3,S.s4.p,S.s4.theta,{dragC:!!S.s4.guess});
-  else if(id==="s5") s+=modelSvg(3,5,S.s5.theta,{dragC:true});
+  else if(id==="s5"){ const sd=s5Sides();
+    s+=modelSvg(3,5,S.s5.theta,{dragC:true,savedFrames:S.s5.frames,
+      overlayHL:sd.up&&sd.down,hlMarks:hlJudge(S.s5.hl).ok}); }
   else if(id==="exitA"){ const C=tangentPoint(4,5,1);
     const th=Math.atan2(C[1],C[0])*180/Math.PI;
     s+=modelSvg(4,5,th,{lines:S.exitA.lines,candidates:true}); }
@@ -606,15 +663,23 @@ function readoutHtml(id){
   else if(id==="s4"){ const m=modelInfo(3,S.s4.p,S.s4.theta);
     h="OP = "+S.s4.p.toFixed(2)+"，半径 r = 3；∠PCB = "+m.angPCB.toFixed(2)+
       "°，∠CAB = "+m.angCAB.toFixed(2)+"°（一次只动一个量）。"+
-      (judgeCounterFrame(3,S.s4.p,S.s4.theta)?"真反例已精确定位：角等式成立但 PC 不相切，可存真反例帧。":
-        nearCounter(3,S.s4.p,S.s4.theta)?"已接近真反例位置，点「精确定位真反例」后再存帧。":""); }
-  else if(id==="s5"){ const m=modelInfo(3,5,S.s5.theta);
-    const d=Math.abs(m.angPCB-m.angCAB);
-    h="半径 r = 3，OP = 5。C 在"+(S.s5.theta>=0?"上":"下")+"侧，两角差 "+d.toFixed(2)+"°。"+
-      (judgeEqualFrame(3,5,S.s5.theta)?"已精确定位到切点，可保存这一侧。":
-        nearEqual(3,5,S.s5.theta)?"已接近切点——接近不算相等，点「精确定位」后再保存。":
-        "拖 C 自己找切点；第二条切线系统不预画。")+
-      "切线长先不显示，自己算出再填。"; }
+      (judgeCounterFrame(3,S.s4.p,S.s4.theta)?"已精确定位：角等式精确成立，可存真反例帧；PC 是否相切，自己看图判断。":
+        nearCounter(3,S.s4.p,S.s4.theta)?"已接近等角位置，选保留哪个量精确定位后再存帧。":""); }
+  else if(id==="s5"){ const m=modelInfo(3,5,S.s5.theta), sd=s5Sides();
+    const found=(sd.up?1:0)+(sd.down?1:0);
+    if(m.cEqualsB) h="C 与 B 重合（C=B）：射线 CB 不存在，∠PCB 无定义，两角差无定义。"+
+      "把 C 移离 B 再继续；精确定位与保存此时不可用。已找到 "+found+" / 2 个不同切点。";
+    else { const d=Math.abs(m.angPCB-m.angCAB);
+      h="半径 r = 3，OP = 5。观察点 C 在"+(S.s5.theta>0?"上":S.s5.theta<0?"下":"")+
+        "侧，两角差 "+d.toFixed(2)+"°。已找到 "+found+" / 2 个不同切点（上侧 "+
+        (sd.up?"✓":"—")+"，下侧 "+(sd.down?"✓":"—")+"）"+
+        (found?"，已存切线以淡色留在图上":"")+"。"+
+        (judgeEqualFrame(3,5,S.s5.theta)?"已精确定位到切点，可保存这一侧。":
+          nearEqual(3,5,S.s5.theta)?"已接近切点——接近不算相等，点「精确定位」后再保存。":
+          "拖 C 自己找切点；第二条切线系统不预画。")+
+        (sd.up&&sd.down?"两侧已存切线已叠在同一图上（C 与 C′），在下面亲手标出 HL 的各部分。":"")+
+        (S.done.s5?"已存两条切线，结论已成立；当前拖动只是观察，不改变已存切点与结论。":"")+
+        "切线长先不显示，自己算出再填。"; } }
   else if(id==="exitA") h="图中不标圆心。已画线段 "+
     (S.exitA.lines.map(e=>e.from+"–"+e.to).join("、")||"（无）")+"。";
   else if(id==="exitB"){ const T=circlePoint(5,S.exitB.theta);
@@ -627,6 +692,23 @@ function readoutHtml(id){
       h="P 在圆上。拖 T 沿圆移动，把切点位置存一帧。";
     else h="到期部分才显示题面与读数。"; }
   return '<div class="readout" id="readout">'+h+"</div>"; }
+function hlHtml(){
+  const sd=s5Sides();
+  if(!(sd.up&&sd.down))
+    return "<h3>双切线亲手核验</h3><p class=\"sub\">两侧切点都存好后，两条已存切线会叠在同一图上，再在这里亲手标出全等的各部分。</p>";
+  const groups=[
+    ["right","1. 两处直角在哪里？",[["cop","∠COP 与 ∠C′OP"],["ocp","∠OCP 与 ∠OC′P"],["cpo","∠CPO 与 ∠C′PO"]]],
+    ["hyp","2. 两个直角三角形的公共斜边是哪条？",[["pc","PC"],["op","OP"],["oc","OC"],["cc","CC′"]]],
+    ["radii","3. 哪两条半径相等？",[["pcpc","PC 与 PC′"],["ococ","OC 与 OC′"],["opoc","OP 与 OC"]]],
+    ["pair","4. 标一对能说明 OP 平分夹角的相等角（关于 OP 对称的等价标法也认；C 与 C′ 交换不影响）",
+      [["cpo","∠CPO 与 ∠C′PO"],["cop","∠COP 与 ∠C′OP"],["pcb","∠PCB 与 ∠CAB"]]]];
+  let h="<h3>双切线亲手核验（叠图：上侧 C、下侧 C′）</h3>";
+  groups.forEach(([key,label,opts])=>{ h+="<h3>"+label+'</h3><div class="inrow">';
+    opts.forEach(([v,t])=>{ h+='<button class="chip'+((S.s5.hl||{})[key]===v?" sel":"")+
+      '" data-act="hl-sel" data-key="'+key+'" data-val="'+v+'">'+t+"</button>"; });
+    h+="</div>"; });
+  if(hlJudge(S.s5.hl).ok) h+='<div class="readout">已亲手标齐：两处直角、公共斜边、相等半径与一对相等角（图上已标直角记号）。</div>';
+  return h; }
 function panelHtml(id){
   let h=exitLocked()?('<div class="task"><p><b>导航已锁定：</b>'+(id==="rt"?"延迟复测":"出口")+
     '进行中不能切换实验，手记、导出与重置也锁定。完成本页，或点下面「放弃本次，返回学习」即可离开。</p></div>'+
@@ -663,8 +745,9 @@ function panelHtml(id){
     h+=readoutHtml(id)+proofHtml();
     h+='<div class="inrow"><button class="btn primary" data-act="submit-s3">提交证明</button></div>'; }
   if(id==="s4"){
-    h+='<div class="task"><p>两任务分别记账、分别提交。任务甲（圆外破坏等角）：保持 P 在圆外、把 C 拖偏去掉角等式存一帧。'+
-       "任务乙（改 P 位置）：把 P 分别放到圆内、圆上、圆外各存一帧，再找一个真反例——角等式成立但 PC 不相切。一次只动一个量。</p></div>";
+    h+='<div class="task"><p>两任务分别记账、分别提交。任务甲（圆外破坏等角）：先在圆外找到并保存相切构型作为出发点，'+
+       "固定这个 P，只拖 C 偏离去掉角等式存一帧——默认图不能代替这一步操作。"+
+       "任务乙（改 P 位置）：把 P 分别放到圆内、圆上、圆外各存一帧，再找一个真反例——角等式成立但 PC 不相切。一次只动一个量；精确定位时由你选保留哪个量。</p></div>";
     h+=guessHtml("s4",{s4del:"去掉 ∠PCB = ∠CAB 后，PC 必然相切吗？",
       s4crit:"P 移到与 B 重合时，旧角条件还成立吗？",
       s4inv:"去掉角等式后，什么规律仍保留？"});
@@ -673,30 +756,37 @@ function panelHtml(id){
     h+=readoutHtml(id);
     const c=posCats(S.s4.posFrames);
     h+="<h3>任务甲：圆外破坏等角"+(S.s4.aDone?" ✓ 已单独提交":"")+"</h3>";
-    h+='<div class="inrow"><button class="btn" data-act="frame-s4dev">存偏离帧</button>'+
-       "<span>偏离帧 "+S.s4.devFrames.length+"</span></div>";
+    h+='<div class="inrow"><button class="btn" data-act="snap-s4tangent">精确定位相切位置（保留 OP，只动 C）</button>'+
+       '<button class="btn" data-act="frame-s4tangent">存相切构型帧（出发点）</button>'+
+       '<button class="btn" data-act="frame-s4dev">存偏离帧</button>'+
+       "<span>出发帧 "+(S.s4.tangentFrames||[]).length+"，偏离帧 "+S.s4.devFrames.length+"</span></div>";
     h+=qHtml("s4","s4del","任务甲判断：去掉 ∠PCB = ∠CAB 后，PC 必然相切吗？");
     h+='<div class="inrow"><button class="btn primary" data-act="submit-s4a">提交任务甲</button></div>';
     h+="<h3>任务乙：改 P 位置与真反例"+(S.s4.bDone?" ✓ 已单独提交":"")+"</h3>";
     h+='<div class="inrow"><button class="btn" data-act="frame-s4pos">存 P 位置帧</button>'+
-       '<button class="btn" data-act="snap-counter">精确定位真反例</button>'+
+       '<button class="btn" data-act="snap-counter" data-keep="p">精确定位（保留 OP，只动 C）</button>'+
+       '<button class="btn" data-act="snap-counter" data-keep="theta">精确定位（保留 C 方向，只动 P）</button>'+
        '<button class="btn" data-act="frame-s4counter">存真反例帧</button>'+
+       ((S.s4.counterFrames||[]).length?'<button class="btn" data-act="counter-new">换一个反例（自己再找）</button>':"")+
        "<span>P 位置：圆内 "+(c.in?"✓":"—")+" 圆上 "+(c.on?"✓":"—")+" 圆外 "+(c.out?"✓":"—")+
        "；真反例帧 "+(S.s4.counterFrames||[]).length+"</span></div>";
     h+=qHtml("s4","s4crit","任务乙判断：P 移到与 B 重合时，旧角条件还成立吗？");
     h+=qHtml("s4","s4inv","任务乙判断：去掉角等式后，什么规律仍保留？（注意 P 在圆内时符号）");
-    h+=qHtml("s4","s4counter","任务乙判断：真反例中角等式成立却不相切，说明什么？");
+    if((S.s4.counterFrames||[]).length)
+      h+=qHtml("s4","s4counter","任务乙判断：真反例中角等式成立却不相切，说明什么？");
+    else h+='<p class="sub">存真反例帧后，这里出现反例的判断问。</p>';
     h+='<div class="inrow"><button class="btn primary" data-act="submit-s4b">提交任务乙</button></div>'; }
   if(id==="s5"){
     h+='<div class="task"><p>加深：半径 r = 3，OP = 5。两条切线都由你自主构造：拖 C 找一侧切点、精确定位后保存，'+
-       "再自己到另一侧构造第二条（系统不预画）。然后求切线长，并说明两条切线长为什么相等、贯通哪个旧专题。</p></div>";
+       "再自己到另一侧构造第二条（系统不预画）。两侧存好后叠在同一图上亲手标出全等的各部分，然后求切线长，并说明两条切线长为什么相等、贯通哪个旧专题。保存后拖动只是观察，不撤已存切点。</p></div>";
     h+=slider("s5.theta",-170,170,0.1,S.s5.theta,"C 在圆上的位置（也可直接拖 C）");
-    h+='<div class="inrow"><button class="btn" data-act="snap-s5">精确定位到切点</button>'+
-       '<button class="btn" data-act="frame-s5">保存当前侧切点</button>'+
-       "<span>已存 "+S.s5.frames.length+" 帧（上侧 "+
-       S.s5.frames.filter(f=>f.side>0).length+"，下侧 "+
-       S.s5.frames.filter(f=>f.side<0).length+"）</span></div>";
+    const sd=s5Sides(), coinc=modelInfo(3,5,S.s5.theta).cEqualsB;
+    h+='<div class="inrow"><button class="btn" data-act="snap-s5"'+(coinc?" disabled":"")+'>精确定位到切点</button>'+
+       '<button class="btn" data-act="frame-s5"'+(coinc?" disabled":"")+'>保存当前侧切点</button>'+
+       "<span>已找到 "+((sd.up?1:0)+(sd.down?1:0))+" / 2 个不同切点（上侧 "+
+       (sd.up?"✓":"—")+"，下侧 "+(sd.down?"✓":"—")+"）</span></div>";
     h+=readoutHtml(id);
+    h+=hlHtml();
     h+=numInput("s5len",S.s5.len,"切线长 PC =");
     h+=qHtml("s5","s5equal","两条切线长为什么相等？");
     h+=qHtml("s5","s5link","这个模型贯通之前学过的哪个专题？");
@@ -773,6 +863,9 @@ function renderGraphOnly(){
   $("#main").innerHTML=svgHtml(S.cur);
   $("#caption").textContent=captionFor(S.cur);
   const r=$("#readout"); if(r) r.outerHTML=readoutHtml(S.cur);
+  const coinc=S.cur==="s5"&&modelInfo(3,5,S.s5.theta).cEqualsB;
+  document.querySelectorAll('[data-act="snap-s5"],[data-act="frame-s5"]')
+    .forEach(el=>{ el.disabled=coinc; });
   bindDrag(); }
 function navHtml(){
   return STAGES.map(st=>{
@@ -814,7 +907,7 @@ function bindSliders(){
       if((path==="s1.theta"&&!S.s1.guess)||(path.indexOf("s4.")===0&&!S.s4.guess)){
         sl.value=String(S[path.split(".")[0]][path.split(".")[1]]); return; }
       setPath(path,Number(sl.value)); clearFb();
-      invalidate(path.split(".")[0]);
+      /* 拖动只是观察：已存帧与结论不变，不撤勾 */
       save(); renderGraphOnly(); });
     sl.addEventListener("change",()=>{ save(); render(true); }); }); }
 function svgPoint(evt){
@@ -856,7 +949,6 @@ function bindDrag(){
     let deg=Math.atan2(p[1],p[0])*180/Math.PI;
     deg=Math.max(t.min,Math.min(t.max,Math.round(deg)));
     setPath(t.path,deg); clearFb();
-    invalidate(t.path.split(".")[0]);
     save(); renderGraphOnly(); });
   const end=()=>{ if(dragState){ dragState=null; save(); render(true); } };
   svg.addEventListener("pointerup",end);
@@ -932,6 +1024,10 @@ document.addEventListener("click",e=>{
       if(stage==="s4"){ if(b.dataset.q==="s4del")S.s4.aDone=false; else S.s4.bDone=false; }
       if(stage==="rt"&&b.dataset.q.indexOf("rtd1")===0) S.rt.d1Done=false; }
     save(); render(true); return; }
+  if(act==="hl-sel"){ S.s5.hl=S.s5.hl||{};
+    if(S.s5.hl[b.dataset.key]!==b.dataset.val){ S.s5.hl[b.dataset.key]=b.dataset.val;
+      invalidate("s5"); recordAttempt("s5","hl"+JSON.stringify(S.s5.hl)); }
+    save(); render(true); return; }
   if(act==="guess-opt"){ S[stage].guessDraft=S[stage].guessDraft||{};
     S[stage].guessDraft[b.dataset.q]=Number(b.dataset.i); save(); render(true); return; }
   if(act==="lock-guess"){ const qs=GUESS_QS[stage]||[];
@@ -943,9 +1039,12 @@ document.addEventListener("click",e=>{
     save(); render(true); return; }
   if(act==="sel"){ S[stage].sel[b.dataset.key]=b.dataset.val; save(); render(true); return; }
   if(act==="proof"){ invalidate("s3"); const seq=S.s3.proof, v=b.dataset.val;
+    const ev0=evidenceOf("s2"); S.s3.basedOn=(ev0.hasOC?"OC":"")+"|"+(ev0.markP?"P":"");
     const i=seq.indexOf(v); if(i>=0) seq.splice(i,1); else if(seq.length<5) seq.push(v);
     save(); render(true); return; }
-  if(act==="proof-clear"){ invalidate("s3"); S.s3.proof=[]; save(); render(true); return; }
+  if(act==="proof-clear"){ invalidate("s3"); S.s3.proof=[];
+    const ev0=evidenceOf("s2"); S.s3.basedOn=(ev0.hasOC?"OC":"")+"|"+(ev0.markP?"P":"");
+    save(); render(true); return; }
   if(act==="rt-view"){ S.rt.view=b.dataset.val; save(); render(true); return; }
   if(act==="hint"){ const id=stage, lv=S.hints[id]||0;
     const since=(S.attempts[id]||0)-(S.hintAttemptBase[id]||0);
@@ -953,27 +1052,60 @@ document.addEventListener("click",e=>{
     if(!gate.ok){ setFb("info",gate.reason+"。"); render(true); return; }
     S.hints[id]=gate.level; S.hintAttemptBase[id]=S.attempts[id]||0;
     S.assisted[id]=true; save(); render(true); return; }
-  if(act==="flip-s2"){ S.s2.side=-S.s2.side; invalidate("s2"); invalidate("s3");
+  if(act==="flip-s2"){ S.s2.side=-S.s2.side;
     recordAttempt("s2","flip"+S.s2.side);
     setFb("info","C 已翻到另一侧，构造保留。"); save(); render(true); return; }
   if(act==="snap-s1"||act==="snap-s5"){
     const st=act==="snap-s1"?"s1":"s5";
     if(st==="s1"&&!S.s1.guess){ setFb("bad","还差：先锁定首猜，再精确定位。"); render(true); return; }
     const th=S[st].theta;
+    if(st==="s5"&&modelInfo(3,5,th).cEqualsB){
+      setFb("bad","C 与 B 重合（C=B），∠PCB 无定义，精确定位不可用。把 C 移离 B 再继续。");
+      render(true); return; }
     if(!nearEqual(3,5,th)){ setFb("info","还没接近等角位置（两角差超过 2°）。先拖 C 让两角读数靠拢，接近后再精确定位。");
       render(true); return; }
-    S[st].theta=tangentAngle(3,5,th>=0?1:-1); invalidate(st);
+    S[st].theta=tangentAngle(3,5,th>=0?1:-1);
     recordAttempt(st,"snap"+S[st].theta);
-    setFb("good","已精确定位吸附到解析切点，两角精确相等。现在存帧。");
+    setFb("good",st==="s1"?"已精确定位到两角精确相等的位置。现在存等角帧。":
+      "已精确定位吸附到解析切点，两角精确相等。现在保存这一侧。");
+    save(); render(true); return; }
+  if(act==="snap-s4tangent"){
+    if(!S.s4.guess){ setFb("bad","还差：先锁定首猜，再精确定位。"); render(true); return; }
+    if(S.s4.p<=3){ setFb("bad","任务甲的出发点须 P 在圆外。先把 P 拖到圆外，再找相切位置。");
+      render(true); return; }
+    if(!nearEqual(3,S.s4.p,S.s4.theta)){
+      setFb("info","还没接近相切位置（两角差超过 2°）。固定 P，拖 C 让两角读数靠拢再精确定位。");
+      render(true); return; }
+    S.s4.theta=tangentAngle(3,S.s4.p,1);
+    recordAttempt("s4","snap-tangent"+S.s4.p);
+    setFb("good","已精确定位相切位置（保留 OP = "+S.s4.p.toFixed(2)+"，只动了 C）。现在存相切构型帧作出发点。");
     save(); render(true); return; }
   if(act==="snap-counter"){
     if(!S.s4.guess){ setFb("bad","还差：先锁定首猜，再精确定位。"); render(true); return; }
-    if(!nearCounter(3,S.s4.p,S.s4.theta)){
+    const keep=b.dataset.keep||"p", m0=modelInfo(3,S.s4.p,S.s4.theta);
+    if(Math.abs(m0.angPCB-m0.angCAB)>3){
       setFb("info","还没接近真反例：把 P 拖进圆内、拖 C 让两角读数靠拢，接近后再精确定位。");
       render(true); return; }
-    S.s4.p=0; S.s4.theta=90; invalidate("s4"); S.s4.bDone=false;
-    recordAttempt("s4","snap-counter");
-    setFb("good","已精确定位真反例：P 与圆心重合、C 在正上方，两角精确相等但 PC 不相切。现在存真反例帧。");
+    const res=counterSnap(3,S.s4.p,S.s4.theta,keep);
+    if(!res){ setFb("bad",keep==="theta"?
+      "保留当前 C 方向无法定位：方向超过 90° 时等角位置要求 P 到圆心另一侧。改选「保留 OP，只动 C」，或先把 C 拖到 90° 以内。":
+      "保留 OP 无法定位：OP 须在圆内（小于半径 3）。先把 P 拖进圆内。");
+      render(true); return; }
+    const oldP=S.s4.p, oldTh=S.s4.theta;
+    S.s4.p=res.p; S.s4.theta=res.theta;
+    recordAttempt("s4","snap-counter-"+keep);
+    setFb("good",keep==="p"?
+      "已精确定位（保留 OP = "+oldP.toFixed(2)+" 不变，只把 C 从 "+oldTh.toFixed(1)+"° 移到 "+
+        res.theta.toFixed(2)+"°）：两角精确相等。现在存真反例帧。":
+      "已精确定位（保留 C 方向 "+oldTh.toFixed(1)+"° 不变，只把 P 移到 OP = "+res.p.toFixed(4)+
+        "，精确值已保存、显示为四舍五入）：两角精确相等。现在存真反例帧。");
+    save(); render(true); return; }
+  if(act==="counter-new"){
+    const last=(S.s4.counterFrames||[]).slice(-1)[0];
+    if(last&&last.p<0.75){ S.s4.p=1.5; S.s4.theta=58; }
+    else { S.s4.p=0; S.s4.theta=87; }
+    recordAttempt("s4","counter-new");
+    setFb("info","已换到另一个待定位位置（尚未定位、未存帧）。保留哪个量由你选，精确定位后存帧，再与上一个反例比较。");
     save(); render(true); return; }
   if(act==="draw-line"){ const st=stage, f=S[st].sel.from, t=S[st].sel.to;
     if(!f||!t||f===t){ setFb("bad","还差：先选两个不同的端点，再画线段。"); render(true); return; }
@@ -998,17 +1130,21 @@ document.addEventListener("click",e=>{
     recordAttempt("s1",act+S.s1.theta);
     const m=modelInfo(3,5,S.s1.theta);
     if(act==="frame-s1equal"){
-      if(judgeEqualFrame(3,5,S.s1.theta)){ invalidate("s1");
-        S.s1.equalFrames.push({theta:S.s1.theta});
-        setFb("good","已保存等角帧：∠PCB 与 ∠CAB 相等（保存后显示标签）。"); }
+      if(judgeEqualFrame(3,5,S.s1.theta)){
+        S.s1.equalFrames=S.s1.equalFrames.filter(f=>Math.abs(f.theta-S.s1.theta)>1e-9);
+        S.s1.equalFrames.push({theta:S.s1.theta,seq:nextSeq()});
+        setFb("good","已保存等角帧：∠PCB 与 ∠CAB 相等。现在固定 P，把 C 拖偏再存偏离帧。"); }
       else setFb("info",nearEqual(3,5,S.s1.theta)?
-        "已接近但还不相等（差 "+Math.abs(m.angPCB-m.angCAB).toFixed(2)+"°）：接近不算相等，先点「精确定位」吸附到解析切点再存。":
+        "已接近但还不相等（差 "+Math.abs(m.angPCB-m.angCAB).toFixed(2)+"°）：接近不算相等，先点「精确定位」吸附到等角位置再存。":
         "已判定：两角还不相等（差 "+Math.abs(m.angPCB-m.angCAB).toFixed(2)+"°）。拖 C 让两角读数靠拢再存。");
     }else{
-      if(judgeDeviateFrame(3,5,S.s1.theta)){ invalidate("s1");
-        S.s1.devFrames.push({theta:S.s1.theta,kind:m.lineKind});
-        setFb("good","已保存偏离帧：两角不相等，PC 是"+"割线（再交圆于第二点）"+
-          "，不再相切（保存后显示标签）。"); }
+      if(!S.s1.equalFrames.length){
+        setFb("bad","还差：先存等角帧，再把 C 拖偏存偏离帧——先有等角构型，才谈破坏它，默认图不能代替。");
+        render(true); return; }
+      if(judgeDeviateFrame(3,5,S.s1.theta)){
+        S.s1.devFrames=S.s1.devFrames.filter(f=>Math.abs(f.theta-S.s1.theta)>1e-9);
+        S.s1.devFrames.push({theta:S.s1.theta,kind:m.lineKind,seq:nextSeq()});
+        setFb("good","已保存偏离帧：两角不相等。PC 与圆交于几点、还相切吗，先自己判断，再提交下面的问。"); }
       else setFb("info","已判定：这一帧还不能说明偏离——两角差太小或 PC 仍近乎相切。把 C 再拖开一点。");
     }
     save(); render(true); return; }
@@ -1047,6 +1183,7 @@ document.addEventListener("click",e=>{
         "理由链尚未成立。检查每一步的依据是否真实、是否与你画的构造对应，再改。";
       setFb("bad",msg); render(true); return; }
     S.done.s3=true;
+    const ev1=evidenceOf("s2"); S.s3.basedOn=(ev1.hasOC?"OC":"")+"|"+(ev1.markP?"P":"");
     setFb("good",res.route==="similar"?
       "证明完整（相似路线）：△PCB∽△PAC 给出 PC²=PA·PB，PC 不可能再交圆于第二点，故相切。":
       "证明完整（追角路线）：半径与 PC 的夹角合成 90°，由切线判定定理 PC 相切。");
@@ -1054,36 +1191,57 @@ document.addEventListener("click",e=>{
   if(act==="frame-s4counter"){
     if(!S.s4.guess){ setFb("bad","还差：先锁定首猜，再保存帧。"); render(true); return; }
     recordAttempt("s4","counter"+S.s4.theta+"_"+S.s4.p);
-    if(judgeCounterFrame(3,S.s4.p,S.s4.theta)){ invalidate("s4"); S.s4.bDone=false;
-      S.s4.counterFrames=S.s4.counterFrames||[];
-      S.s4.counterFrames.push({theta:S.s4.theta,p:S.s4.p});
-      setFb("good","已保存真反例帧：角等式成立，但 P 在圆内、PC 是割线不相切。"); }
+    if(judgeCounterFrame(3,S.s4.p,S.s4.theta)){
+      S.s4.counterFrames=(S.s4.counterFrames||[]).filter(f=>
+        !(Math.abs(f.theta-S.s4.theta)<=1e-9&&Math.abs(f.p-S.s4.p)<=1e-9));
+      S.s4.counterFrames.push({theta:S.s4.theta,p:S.s4.p,seq:nextSeq()});
+      setFb("good","已保存真反例帧（共 "+S.s4.counterFrames.length+" 个）：角等式精确成立。"+
+        "PC 是否相切、这说明什么，看图判断后选下面出现的问。"); }
     else setFb("info",nearCounter(3,S.s4.p,S.s4.theta)?
-      "已接近真反例但还不精确：先点「精确定位真反例」再存。":
+      "已接近真反例但还不精确：选保留哪个量精确定位后再存。":
       "这还不是真反例：须角等式精确成立且 PC 不相切。把 P 拖进圆内再找。");
+    save(); render(true); return; }
+  if(act==="frame-s4tangent"){
+    if(!S.s4.guess){ setFb("bad","还差：先锁定首猜，再保存帧。"); render(true); return; }
+    recordAttempt("s4","tangent"+S.s4.theta+"_"+S.s4.p);
+    if(S.s4.p>3&&judgeEqualFrame(3,S.s4.p,S.s4.theta)){
+      S.s4.tangentFrames=[{theta:S.s4.theta,p:S.s4.p,seq:nextSeq()}];
+      setFb("good","已保存相切构型帧（任务甲出发点）：P 在圆外、OP = "+S.s4.p.toFixed(2)+
+        "、两角精确相等。现在固定这个 P，只拖 C 偏离存偏离帧。"); }
+    else setFb("info",S.s4.p<=3?"出发点须 P 在圆外。先把 P 拖到圆外。":
+      nearEqual(3,S.s4.p,S.s4.theta)?"已接近相切位置但还不精确：点「精确定位相切位置」后再存出发帧。":
+      "还不是相切构型：固定 P，拖 C 让两角读数靠拢、精确定位后再存出发帧。默认图不能直接存。");
     save(); render(true); return; }
   if(act==="frame-s4dev"||act==="frame-s4pos"){
     if(!S.s4.guess){ setFb("bad","还差：先锁定首猜，再保存帧。"); render(true); return; }
     recordAttempt("s4",act+S.s4.theta+"_"+S.s4.p);
     if(act==="frame-s4dev"){
-      if(S.s4.p<=3.26){ setFb("bad","这一帧丢了「P 在圆外」这个条件。先把 P 拖回圆外，只拖 C 偏离再存。");
+      const t=(S.s4.tangentFrames||[])[0];
+      if(!t){ setFb("bad","还差：先存相切构型帧作出发点，再拖 C 偏离——默认图不能直接完成任务甲。");
+        render(true); return; }
+      if(S.s4.p<=3.26){ setFb("bad","这一帧丢了「P 在圆外」这个条件。先把 P 拖回出发位置 OP = "+
+        t.p.toFixed(2)+"，只拖 C 偏离再存。"); render(true); return; }
+      if(Math.abs(S.s4.p-t.p)>1e-9){ setFb("bad","任务甲要固定外点：出发帧 OP = "+t.p.toFixed(2)+
+        "，现在 OP = "+S.s4.p.toFixed(2)+"。把 P 拖回出发位置，只改变 C——只改 P 不能代替拖 C。");
         render(true); return; }
       const m=modelInfo(3,S.s4.p,S.s4.theta);
-      if(judgeDeviateFrame(3,S.s4.p,S.s4.theta)){ invalidate("s4"); S.s4.aDone=false;
-        S.s4.devFrames.push({theta:S.s4.theta,p:S.s4.p,kind:m.lineKind});
-        setFb("good","已保存偏离帧：去掉角等式后 PC 是"+"割线（再交圆于第二点）"+
-          "（保存后显示标签）。"); }
+      if(judgeDeviateFrame(3,S.s4.p,S.s4.theta)){
+        S.s4.devFrames=S.s4.devFrames.filter(f=>Math.abs(f.p-S.s4.p)>1e-9);
+        S.s4.devFrames.push({theta:S.s4.theta,p:S.s4.p,kind:m.lineKind,seq:nextSeq()});
+        setFb("good","已保存偏离帧：固定 P、只拖 C 后两角不相等。PC 还相切吗，先自己判断再提交任务甲。"); }
       else setFb("info","已判定：两角差还太小。把 C 再拖开一点。");
-    }else{ invalidate("s4"); S.s4.bDone=false;
+    }else{
       const cat=pCategory(S.s4.p,3);
-      S.s4.posFrames.push({p:S.s4.p,cat:cat});
+      S.s4.posFrames=S.s4.posFrames.filter(f=>f.cat!==cat);
+      S.s4.posFrames.push({p:S.s4.p,cat:cat,seq:nextSeq()});
       setFb("good","已保存 P 位置帧：P 在圆"+(cat==="in"?"内":cat==="on"?"上":"外")+
         "（保存后显示标签）。"); }
     save(); render(true); return; }
   if(act==="submit-s4a"||act==="submit-s4b"){
     if(!S.s4.guess){ setFb("bad","还差：先锁定首猜。"); render(true); return; }
     if(act==="submit-s4a"){
-      if(!S.s4.devFrames.length){ setFb("bad","还差：任务甲先存偏离帧。"); render(true); return; }
+      if(!S.s4.aDone&&!s4ValidDev()){ setFb("bad","还差：任务甲先存相切构型帧，固定 P 只拖 C 偏离存偏离帧，再提交。");
+        render(true); return; }
       submitQuestions("s4",["s4del"],()=>{ S.s4.aDone=true;
         if(S.s4.bDone) S.done.s4=true;
         setFb("good","任务甲成立：P 在圆外去掉角等式，PC 不再必然相切。"+
@@ -1102,29 +1260,45 @@ document.addEventListener("click",e=>{
       save(); render(true); }); return; }
   if(act==="frame-s5"){
     recordAttempt("s5","frame"+S.s5.theta);
-    if(judgeEqualFrame(3,5,S.s5.theta)){ invalidate("s5");
-      S.s5.frames.push({side:S.s5.theta>=0?1:-1,theta:S.s5.theta});
-      setFb("good","已保存"+(S.s5.theta>=0?"上":"下")+"侧切点。"+
-        (S.s5.frames.some(f=>f.side>0)&&S.s5.frames.some(f=>f.side<0)?
-          "两侧切点都由你构造完成。":"再自己到另一侧构造第二条，系统不预画。")); }
+    if(modelInfo(3,5,S.s5.theta).cEqualsB){
+      setFb("bad","C 与 B 重合（C=B），∠PCB 无定义，不能保存。把 C 移离 B 再继续。");
+      render(true); return; }
+    if(judgeEqualFrame(3,5,S.s5.theta)){
+      const side=S.s5.theta>=0?1:-1, existed=S.s5.frames.some(f=>f.side===side);
+      S.s5.frames=S.s5.frames.filter(f=>f.side!==side);
+      S.s5.frames.push({side:side,theta:S.s5.theta,seq:nextSeq()});
+      const sd=s5Sides();
+      setFb("good",(existed?"已更新":"已保存")+(side>0?"上":"下")+"侧切点。已找到 "+
+        ((sd.up?1:0)+(sd.down?1:0))+" / 2 个不同切点。"+
+        (sd.up&&sd.down?"两侧已存切线已叠在同一图上，在下面亲手标出 HL 的各部分。":
+          "再自己到另一侧构造第二条，系统不预画。")); }
     else setFb("info",nearEqual(3,5,S.s5.theta)?
       "已接近切点但还不精确：先点「精确定位」吸附到解析切点再保存。":
       "C 还不在切点位置：拖 C 让两角读数靠拢再保存。");
     save(); render(true); return; }
   if(act==="submit-s5"){
-    const miss=missing("s5").filter(x=>x.indexOf("提交")<0);
-    if(miss.length){ setFb("bad","还差："+miss.join("；")+"。"); render(true); return; }
+    const sd=s5Sides();
+    if(!(sd.up&&sd.down)){ setFb("bad","还差：两侧切点都保存（已找到 "+
+      ((sd.up?1:0)+(sd.down?1:0))+" / 2 个不同切点）。"); render(true); return; }
+    if(["right","hyp","radii","pair"].some(k=>(S.s5.hl||{})[k]==null)){
+      setFb("bad","还差：在双切线叠图上亲手标齐两处直角、公共斜边、相等半径与一对相等角，再提交。");
+      render(true); return; }
+    if(!hlJudge(S.s5.hl).ok){
+      setFb("bad",S.s5.hl.hyp==="pc"?
+        "PC 不是两个直角三角形的公共斜边——它只属于其中一个三角形。对照叠图再标一次。":
+        "亲手核验尚未成立：逐项对照叠图——哪两个角是直角、哪条边是两三角形共用的斜边、哪两条是半径。再改选。");
+      render(true); return; }
     if(!sincereSubmit([S.s5.len===""?null:S.s5.len,S.s5.ans.s5equal,S.s5.ans.s5link])){
       setFb("bad","还差：切线长填完、两个判断选完，再提交。"); render(true); return; }
-    recordAttempt("s5",JSON.stringify([S.s5.len,S.s5.ans]));
+    recordAttempt("s5",JSON.stringify([S.s5.len,S.s5.ans,S.s5.hl]));
     const nc=numCheck([[S.s5.len,4,"切线长 PC"]]);
     if(nc){ setFb("bad",nc.msg); render(true); return; }
     if(!(qCorrect("s5","s5equal")&&qCorrect("s5","s5link"))){
       setFb("bad","切线长对了，判断尚未成立。比较两侧直角三角形共用的边，再改选。");
       render(true); return; }
     S.done.s5=true;
-    setFb("good","成立：切线长 4，两侧 Rt△OCP≌Rt△OC′P（HL）故等长，OP 平分两切线的夹角；"+
-      "P 在圆外时 PC²=PA·PB=OP²−r²，贯通相似与勾股。");
+    setFb("good","已存两条切线，结论成立：切线长 4，你亲手标出的 Rt△OCP 与 Rt△OC′P 全等（HL）故等长，"+
+      "OP 平分两切线的夹角；P 在圆外时 PC²=PA·PB=OP²−r²，贯通相似与勾股。之后拖动只是观察，不撤勾。");
     save(); render(true); return; }
   if(act==="submit-exitA"){
     if(S.test){ setFb("info","测试模式：正式出口题面已遮蔽，不计正式。"); render(true); return; }
@@ -1144,9 +1318,10 @@ document.addEventListener("click",e=>{
     save(); render(true); return; }
   if(act==="frame-exitB"){ const T=circlePoint(5,S.exitB.theta);
     recordAttempt("exitB","frame"+S.exitB.theta);
-    if(judgeTangentFrame(T,5,[13,0])){ invalidate("exitB");
+    if(judgeTangentFrame(T,5,[13,0])){
+      S.exitB.frames=S.exitB.frames.filter(f=>!f.T||Math.sign(f.T[1])!==Math.sign(T[1]));
       S.exitB.frames.push({theta:S.exitB.theta,T:T});
-      setFb("good","已保存一个切点（保存后显示标签）。"+(judgeTwoTangentFrames(S.exitB.frames,5,[13,0])?
+      setFb("good","已保存一个切点（同侧重复保存只更新该侧）。"+(judgeTwoTangentFrames(S.exitB.frames,5,[13,0])?
         "两个不同侧的切点已齐。":"再找另一个不同侧的切点。")); }
     else setFb("info","已判定：T 还不是切点。拖 T 沿圆移动，看 PT 与圆交于几点再存。");
     save(); render(true); return; }
@@ -1170,13 +1345,14 @@ document.addEventListener("click",e=>{
     save(); render(true); return; }
   if(act==="frame-rt"){ const T=circlePoint(5,S.rt.theta), P=circlePoint(5,40);
     recordAttempt("rt","frame"+S.rt.theta);
-    if(V.dist(T,P)<=0.6){ invalidate("rt");
-      S.rt.frames.push({theta:S.rt.theta,T:T});
+    if(V.dist(T,P)<=0.6){
+      S.rt.frames=[{theta:S.rt.theta,T:T}];
       setFb("good","已保存切点（保存后显示标签）。"); }
     else setFb("info","已判定：T 还不是过 P 的切点。拖 T 沿圆移动再试。");
     save(); render(true); return; }
-  if(act==="frame-rtpos"){ invalidate("rt");
+  if(act==="frame-rtpos"){
     const cat=pCategory(S.rt.d,5);
+    S.rt.posFrames=S.rt.posFrames.filter(f=>f.cat!==cat);
     S.rt.posFrames.push({d:S.rt.d,cat:cat});
     recordAttempt("rt","pos"+S.rt.d);
     setFb("good","已保存 P 位置：圆"+(cat==="in"?"内":cat==="on"?"上":"外")+"（保存后显示标签）。");
@@ -1219,7 +1395,7 @@ document.addEventListener("click",e=>{
   ["pointerup","pointerleave","pointercancel"].forEach(ev=>el.addEventListener(ev,stop));
 })();
 window.__geo11={V,angleAt,circlePoint,tangentPoint,distPointLine,modelInfo,
-  judgeEqualFrame,judgeDeviateFrame,tangentAngle,nearEqual,judgeCounterFrame,nearCounter,tangentCount,pCategory,
+  judgeEqualFrame,judgeDeviateFrame,tangentAngle,nearEqual,judgeCounterFrame,nearCounter,counterSnap,hlJudge,isCoincident,tangentCount,pCategory,
   judgeTangentFrame,judgeTwoTangentFrames,PROOF_ROUTES,proofJudgeRoute,
   QUESTIONS,shuffledOpts,correctPos,dateGate,addDaysStr,hintGate,
   parseNum,sincereSubmit,valueJudge,BUILD:BUILD,state:()=>S};

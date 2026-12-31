@@ -89,8 +89,9 @@
 </head>
 <body>
 <div class="topbar">
+  <button class="btn small" data-act="back-dir" id="backBtn">← 返回目录</button>
   <span class="crumb" id="crumb" title="几何探究">几何探究 · <b>同一个直角，换一条基线还能算吗？</b></span>
-  <span class="sub" id="buildTag">构建 geo06-20261231-r8</span><span class="spacer"></span>
+  <span class="sub" id="buildTag">构建 geo06-20261231-r9</span><span class="spacer"></span>
   <button class="btn small hidden" data-act="toggle-test" id="testBtn">测试模式</button>
   <button class="btn small" data-act="toggle-notes" id="notesBtn">实验手记</button>
   <button class="btn small" data-act="export" id="exportBtn">导出记录</button>
@@ -378,7 +379,7 @@ function addDaysStr(baseStr,n){ const d=new Date(baseStr+"T12:00:00");
   return d.getFullYear()+"-"+p(d.getMonth()+1)+"-"+p(d.getDate()); }
 function sincereSubmit(parts){ return parts.every(x=>x!==null&&x!==undefined&&x!==""&&
   !(typeof x==="number"&&!isFinite(x))); }
-function parseNum(v){ /* 接受 3、12.5、25/2、−3、√194、sqrt(194)、2√3；空/格式错/分母为零是输入错误，不是数学错误 */
+function parseNum(v){ /* 接受 3、12.5、25/2、−3、√194、sqrt(194)、2√3；空/格式错/分母为零/超长数字溢出（非有限值）是输入错误，不是数学错误 */
   if(v===null||v===undefined) return {ok:false,error:"empty"};
   const s=String(v).trim().replace(/−/g,"-").replace(/\s+/g,"");
   if(s==="") return {ok:false,error:"empty"};
@@ -386,7 +387,8 @@ function parseNum(v){ /* 接受 3、12.5、25/2、−3、√194、sqrt(194)、2�
     if(!m||(m[2]===undefined&&m[3]===undefined&&m[4]===undefined)) return null;
     const sign=m[1]==="-"?-1:1, coef=m[2]===undefined?1:Number(m[2]);
     const rad=m[3]!==undefined?m[3]:m[4];
-    return sign*coef*(rad===undefined?1:Math.sqrt(Number(rad))); };
+    const val=sign*coef*(rad===undefined?1:Math.sqrt(Number(rad)));
+    return isFinite(coef)&&isFinite(val)?val:null; };
   const parts=s.split("/");
   if(parts.length>2) return {ok:false,error:"format"};
   const a=term(parts[0]);
@@ -396,7 +398,10 @@ function parseNum(v){ /* 接受 3、12.5、25/2、−3、√194、sqrt(194)、2�
     const den=term(parts[1]);
     if(den===null) return {ok:false,error:"format"};
     if(den===0) return {ok:false,error:"zero-denominator"};
-    return {ok:true,value:a/den}; }
+    const q=a/den;
+    if(!isFinite(q)) return {ok:false,error:"format"};
+    return {ok:true,value:q}; }
+  if(!isFinite(a)) return {ok:false,error:"format"};
   return {ok:true,value:a}; }
 function valueJudge(v,target,tol){ const p=parseNum(v); /* 精确填空默认 1e-9，与作图容差分离 */
   return p.ok&&Math.abs(p.value-target)<=(tol==null?0:tol)+1e-9; }
@@ -413,7 +418,7 @@ function fmtPairCrit(a,b,digits){ /* 两量四舍五入后同形、实际不等�
   const m=(ta===tb&&Math.abs(a-b)>1e-9)?"≈":""; return [m+ta,m+tb]; }
 /*CORE-END*/
 
-const BUILD="geo06-20261231-r8";
+const BUILD="geo06-20261231-r9";
 const SANDBOX=/[?&]archive=sandbox(&|$)/.test(location.search);
 const KEY=SANDBOX?"geo06-v1-sandbox":"geo06-v1";
 const LOGKEY=SANDBOX?"geo06-test-log-v1-sandbox":"geo06-test-log-v1";
@@ -445,8 +450,92 @@ try{ const raw=localStorage.getItem(KEY);
     ["s1","s2","s3","s4","exitA","exitB","rt"].forEach(k=>{
       S[k]=Object.assign(fresh()[k],p[k]||{}); });
     S.done=p.done||{}; S.hints=p.hints||{}; } } }catch(e){}
-/* 旧档迁移：历史完成若缺新证据，降为待重新验证，不发明证据、到期日不重置 */
+/* 旧档迁移：子字段先清洗（类型不对回退默认/丢弃坏帧，避免首屏崩溃），
+   历史完成若缺新证据，降为待重新验证，不发明证据、不清整章、到期日不重置；
+   空数值字段是旧版未记录、不误伤，已填错值/近似值才降级 */
 (function sanitize(){ /* 旧档重复帧只计一次有效证据，重复次数单独记 */
+  const isObj=x=>!!x&&typeof x==="object"&&!Array.isArray(x);
+  const stageIds=STAGES.map(s=>s.id);
+  if(!stageIds.includes(S.cur)) S.cur="s1";
+  ["test","simStudent","notesOpen"].forEach(k=>{ S[k]=S[k]===true; });
+  ["done","hints","hintAttemptBase","attempts","attemptSigs","assisted"]
+    .forEach(k=>{ if(!isObj(S[k])) S[k]={}; });
+  stageIds.forEach(id=>{ if(S.done[id]!==true) delete S.done[id];
+    const cap=(id==="exitA"||id==="exitB"||id==="rt")?1:3;
+    S.hints[id]=isFinite(S.hints[id])?Math.max(0,Math.min(cap,Math.floor(S.hints[id]))):0;
+    ["hintAttemptBase","attempts"].forEach(k=>{
+      S[k][id]=isFinite(S[k][id])&&S[k][id]>0?Math.floor(S[k][id]):0; }); });
+  if(!Array.isArray(S.history)) S.history=[];
+  S.history=S.history.filter(x=>typeof x==="string");
+  const dateOk=s=>{ if(typeof s!=="string"||!/^\d{4}-\d{2}-\d{2}$/.test(s)) return false;
+    const d=new Date(s+"T12:00:00"); return isFinite(d)&&addDaysStr(s,0)===s; };
+  ["rtDue1","rtDue7","exitDoneDate"].forEach(k=>{ if(!dateOk(S[k])) S[k]=null; });
+  const arrF={s1:["selPts","strokes","angles"],s2:["angles","tri1","tri2"],
+    s3:["frames","triPair"],s4:["frames","extFrames","dropFrames"],
+    exitA:["selPts","strokes","angles","tri1","tri2"],exitB:["selPts","strokes"],rt:[]};
+  const strF={s1:["equalEdge","ad","ae","de"],
+    s2:["routeType","scale","slopeAB","slopeAC","area1","area2","ad","ae","de"],
+    s3:["guessK","de23","invProduct","sameMin","migK","migAd","migAe","migSame","migOpp"],
+    s4:["extMin","extMax"],exitA:["routeType","scale","ad","ae","de"],
+    exitB:["ad","ae","de"],rt:["view","deJia","deYi","k1","ad1","ae1","k2","ad2","ae2"]};
+  stageIds.forEach(k=>{
+    if(!isObj(S[k])) S[k]=fresh()[k];
+    (arrF[k]||[]).forEach(f=>{ if(!Array.isArray(S[k][f])) S[k][f]=[]; });
+    (strF[k]||[]).forEach(f=>{ S[k][f]=typeof S[k][f]==="string"?S[k][f]:
+      isFinite(S[k][f])?String(S[k][f]):""; });
+    if(!isObj(S[k].ans)) S[k].ans={};
+    Object.keys(S[k].ans).forEach(q=>{ const v=S[k].ans[q];
+      if(!(Number.isInteger(v)&&v>=0&&v<=3)) delete S[k].ans[q]; }); });
+  ["s2","exitA"].forEach(k=>{ if(!isObj(S[k].rot)) S[k].rot={};
+    ["center","dir","map"].forEach(f=>{ if(typeof S[k].rot[f]!=="string") delete S[k].rot[f]; }); });
+  if(!["sim","rot","slope","area"].includes(S.s2.routeType)) S.s2.routeType="sim";
+  if(!["sim","rot"].includes(S.exitA.routeType)) S.exitA.routeType="sim";
+  if(!["d1","d7"].includes(S.rt.view)) S.rt.view="d1";
+  const pts=["A","B","C","D","E"], angleNames=["BAD","ACE","ABD","CAE","BDA","AEC"];
+  const cleanSel=(arr,allowed,max)=>{ const out=[];
+    (arr||[]).forEach(v=>{ if(allowed.includes(v)&&!out.includes(v)&&out.length<max) out.push(v); });
+    return out; };
+  ["s1","exitA","exitB"].forEach(k=>{
+    S[k].selPts=cleanSel(S[k].selPts,pts,2);
+    S[k].strokes=S[k].strokes.filter(st=>Array.isArray(st)&&st.length===2&&
+      pts.includes(st[0])&&pts.includes(st[1])&&st[0]!==st[1]); });
+  ["s1","s2","exitA"].forEach(k=>{ S[k].angles=cleanSel(S[k].angles,angleNames,2); });
+  ["s2","exitA"].forEach(k=>{ S[k].tri1=(S[k].tri1||[]).filter(v=>pts.includes(v)).slice(0,3);
+    S[k].tri2=(S[k].tri2||[]).filter(v=>pts.includes(v)).slice(0,3); });
+  S.s3.triPair=cleanSel(S.s3.triPair,["ABD","ACE","ABC","ADE"],2);
+  S.s3.k=isFinite(S.s3.k)?Math.max(0.3,Math.min(1.5,S.s3.k)):1;
+  S.s4.theta=isFinite(S.s4.theta)?Math.max(-80,Math.min(80,S.s4.theta)):0;
+  ["guessDone"].forEach(f=>{ S.s3[f]=S.s3[f]===true; });
+  ["predMode","predDone","extGuessDone","dropMode"].forEach(f=>{ S.s4[f]=S.s4[f]===true; });
+  if(S.s4.predMode) S.s4.dropMode=false;
+  ["locked","mainDone","transferLocked","transferDone"].forEach(f=>{ S.exitB[f]=S.exitB[f]===true; });
+  ["d1Done","d7Done"].forEach(f=>{ S.rt[f]=S.rt[f]===true; });
+  [["s3","dupFrames"],["s4","dupFrames"],["s4","dupExtFrames"],["s4","dupDropFrames"]]
+    .forEach(([k,f])=>{ S[k][f]=isFinite(S[k][f])&&S[k][f]>0?Math.floor(S[k][f]):0; });
+  /* 帧清洗：有角度/比值的按当前几何重算读数（旧帧只记 k/theta 也能恢复），
+     无角度的旧帧只保留字段齐全者；坏帧丢弃，不冒充证据 */
+  S.s3.frames=S.s3.frames.filter(f=>isObj(f)&&isFinite(f.k)&&f.k>=0.3&&f.k<=1.5)
+    .map(f=>{ const c=config(f.k,-1,false), kr=kRational(f.k);
+      return {k:f.k,p:kr.p,q:kr.q,DE:c.DE,order:c.order}; });
+  S.s4.frames=S.s4.frames.filter(f=>isObj(f)&&(isFinite(f.theta)||
+      (((f.same===true)!==(f.opp===true))&&isFinite(f.BD)&&isFinite(f.CE)&&isFinite(f.DE))))
+    .map(f=>{ if(!isFinite(f.theta)) return {same:f.same===true,opp:f.opp===true,
+        BD:f.BD,CE:f.CE,DE:f.DE};
+      const th=Math.max(-80,Math.min(80,f.theta)), r=freeRotate(th);
+      return {theta:th,same:r.sameSide,opp:r.oppSide,BD:r.BD,CE:r.CE,DE:r.DE}; });
+  S.s4.extFrames=S.s4.extFrames.filter(f=>isObj(f)&&(f.kind==="min"||f.kind==="max"))
+    .map(f=>({kind:f.kind,theta:isFinite(f.theta)?f.theta:null,
+      DE:isFinite(f.DE)?f.DE:(f.kind==="min"?0:Math.sqrt(194))}));
+  S.s4.dropFrames=S.s4.dropFrames.filter(f=>isObj(f)&&(isFinite(f.theta)||
+      (typeof f.order==="string"&&isFinite(f.BD)&&isFinite(f.CE)&&
+       isFinite(f.AD)&&isFinite(f.AE)&&isFinite(f.DE))))
+    .map(f=>{ if(!isFinite(f.theta)) return Object.assign({},f,
+        {same:f.same===true,opp:f.opp===true,challenge:f.challenge===true});
+      const th=Math.max(-80,Math.min(80,f.theta)), r=dropRotate(th);
+      const rel=dropFrameRel({order:r.order,same:r.sameSide,opp:r.oppSide});
+      return {theta:th,same:r.sameSide,opp:r.oppSide,
+        challenge:f.challenge===true,bcSide:rel.bcSide,deRelA:rel.deRelA,
+        relation:rel.relation,BD:r.BD,CE:r.CE,AD:r.AD,AE:r.AE,DE:r.DE,order:r.order}; });
   const d3=dedupeFrames(S.s3.frames,0.005,f=>f.k,f=>classifyK(f.k));
   S.s3.frames=d3.frames; S.s3.dupFrames=(S.s3.dupFrames||0)+d3.duplicates;
   const d4=dedupeFrames(S.s4.frames,0.5,f=>f.theta,f=>f.same?"same":"opp");
@@ -468,25 +557,65 @@ try{ const raw=localStorage.getItem(KEY);
     S.done.exitA=false;
   if(S.done.exitB&&!(exactOrEmpty(S.exitB.ad,9)&&exactOrEmpty(S.exitB.ae,4)&&exactOrEmpty(S.exitB.de,5)))
     S.done.exitB=false;
-  const useful=(S.s1.strokes||[]).filter(x=>judgeStroke(x[0],x[1]).useful);
-  if(S.done.s1&&!(useful.length>=2&&S.s1.equalEdge==="CE"&&judgeEqualAngles(S.s1.angles||[]).ok))
+  if(S.done.s1&&!(strokeEvidence(S.s1.strokes).ok&&S.s1.equalEdge==="CE"&&judgeEqualAngles(S.s1.angles||[]).ok))
     S.done.s1=false;
+  /* 路线证据已填却对不上：完成勾转待核验；整组为空是旧版未记录，不误伤 */
+  const routeBad=(st,k,mirror)=>{ const rt=st.routeType;
+    if(rt==="rot"){ if(!(st.rot.center||st.rot.dir||st.rot.map||st.scale)) return false;
+      const p=parseNum(st.scale);
+      return !(p.ok&&judgeRotScale(k,mirror,st.rot.center,st.rot.dir,p.value,st.rot.map).ok); }
+    if(rt==="slope"&&st===S.s2){ if(!(st.slopeAB||st.slopeAC)) return false;
+      const p1=parseNum(st.slopeAB),p2=parseNum(st.slopeAC);
+      return !(p1.ok&&p2.ok&&judgeSlope(k,p1.value,p2.value).ok); }
+    if(rt==="area"&&st===S.s2){ if(!(st.area1||st.area2)) return false;
+      const p1=parseNum(st.area1),p2=parseNum(st.area2);
+      return !(p1.ok&&p2.ok&&judgeArea(k,p1.value,p2.value).ok); }
+    if(!(st.angles.length||st.tri1.length||st.tri2.length)) return false;
+    return !(judgeEqualAngles(st.angles).ok&&judgeCorrespondence(st.tri1,st.tri2).ok); };
+  if(S.done.s2&&routeBad(S.s2,2/3,false)) S.done.s2=false;
+  if(S.done.exitA&&routeBad(S.exitA,1/2,true)) S.done.exitA=false;
   if(S.done.s3&&!(S.s3.guessDone&&frameEvidence(S.s3.frames).ok&&S.s3.migK&&
       judgeTriPair(S.s3.triPair||[]).ok&&qCorrect("s3","s3formula")&&
-      qCorrect("s3","s3order")&&qCorrect("s3","s3invariant")&&qCorrect("s3","s3link")))
+      qCorrect("s3","s3order")&&qCorrect("s3","s3invariant")&&qCorrect("s3","s3link")&&
+      exactOrEmpty(S.s3.guessK,2/3)&&exactOrEmpty(S.s3.de23,0)&&
+      exactOrEmpty(S.s3.invProduct,36)&&exactOrEmpty(S.s3.sameMin,12)&&
+      exactOrEmpty(S.s3.migK,1/2)&&exactOrEmpty(S.s3.migAd,4)&&
+      exactOrEmpty(S.s3.migAe,4)&&exactOrEmpty(S.s3.migSame,8)&&
+      exactOrEmpty(S.s3.migOpp,0)))
     S.done.s3=false;
+  if(!isObj(S.s4.dropChallenge)) S.s4.dropChallenge={};
   S.s4.dropChallenge=Object.assign({judge:"",locked:false,done:false,failN:0,
-    hintLv:0,helped:false,doneHelp:null},S.s4.dropChallenge||{});
+    hintLv:0,helped:false,doneHelp:null},S.s4.dropChallenge);
+  if(!["","always","not-always"].includes(S.s4.dropChallenge.judge))
+    S.s4.dropChallenge.judge="";
+  ["locked","done","helped"].forEach(f=>{
+    S.s4.dropChallenge[f]=S.s4.dropChallenge[f]===true; });
+  ["failN","hintLv"].forEach(f=>{ const v=S.s4.dropChallenge[f];
+    S.s4.dropChallenge[f]=isFinite(v)&&v>0?Math.floor(v):0; });
+  if(!["hint","none",null].includes(S.s4.dropChallenge.doneHelp))
+    S.s4.dropChallenge.doneHelp=null;
+  if(!isObj(S.s4.mig)) S.s4.mig={};
   S.s4.mig=Object.assign({aChoice:"",bChoice:"",aLines:[],bLines:[],
-    transChoice:"",done:false},S.s4.mig||{});
-  if(!Array.isArray(S.s4.mig.aLines)) S.s4.mig.aLines=[];
-  if(!Array.isArray(S.s4.mig.bLines)) S.s4.mig.bLines=[];
+    transChoice:"",done:false},S.s4.mig);
+  S.s4.mig.aLines=cleanSel(S.s4.mig.aLines,["B","C"],2);
+  S.s4.mig.bLines=cleanSel(S.s4.mig.bLines,["B","C"],2);
+  ["aChoice","bChoice"].forEach(f=>{
+    if(!["","sum","diff"].includes(S.s4.mig[f])) S.s4.mig[f]=""; });
+  if(!["","e-at-a","d-at-a","d-e-coincide","bc-switch"].includes(S.s4.mig.transChoice))
+    S.s4.mig.transChoice="";
+  S.s4.mig.done=S.s4.mig.done===true;
+  if(S.s4.mig.done&&!(S.s4.mig.aChoice==="diff"&&S.s4.mig.bChoice==="sum"&&
+      S.s4.mig.transChoice==="e-at-a"&&S.s4.mig.aLines.length===2&&
+      S.s4.mig.bLines.length===2)) S.s4.mig.done=false;
   if(S.done.s4&&!(S.s4.predDone&&S.s4.extGuessDone&&(S.s4.extFrames||[]).length>=2&&
+      S.s4.frames.some(f=>f.same)&&S.s4.frames.some(f=>f.opp)&&
+      exactOrEmpty(S.s4.extMin,0)&&exactOrEmpty(S.s4.extMax,Math.sqrt(194))&&
       dropEvidence(S.s4.dropFrames,S.s4.dropChallenge.done).ok&&
       qCorrect("s4","s4same")&&qCorrect("s4","s4opp")&&qCorrect("s4","s4drop")&&
       qCorrect("s4","s4extcond"))) S.done.s4=false;
   if(!S.test) S.simStudent=false;
-  if(S.done.exitB&&!(qCorrect("exitB","exitBorder")&&qCorrect("exitB","exitBwhy")))
+  if(S.done.exitB&&!(qCorrect("exitB","exitBorder")&&qCorrect("exitB","exitBformula")&&
+      qCorrect("exitB","exitBwhy")))
     S.done.exitB=false;
   /* 旧档缺第二图与锁定证据：完成勾转待核验，不清节、到期日不重置 */
   if(S.done.exitB&&!(S.exitB.locked&&S.exitB.mainDone&&
@@ -499,9 +628,22 @@ try{ const raw=localStorage.getItem(KEY);
   if(S.done.exitA&&!strokeEvidence(S.exitA.strokes).ok) S.done.exitA=false;
   if(S.done.exitB&&!strokeEvidence(S.exitB.strokes).ok) S.done.exitB=false;
   /* 旧版挑战帧方向已纠正：异侧做减法的支持例不再算反例证据 */
-  if(S.s4.dropChallenge.done&&!dropEvidence(S.s4.dropFrames,true).challenge)
+  if(S.s4.dropChallenge.done&&(!dropEvidence(S.s4.dropFrames,true).challenge||
+      (S.s4.dropChallenge.judge&&S.s4.dropChallenge.judge!=="not-always")))
     S.s4.dropChallenge.done=false;
-  if(!Array.isArray(S.history)) S.history=[];
+  /* 延迟复测完成勾须有两部分证据；已填错值清对应部分、到期日不动 */
+  if(S.rt.d1Done&&((S.rt.deJia&&!valueJudge(S.rt.deJia,13))||
+      (S.rt.deYi&&!valueJudge(S.rt.deYi,5))||
+      (S.rt.ans.rtd1wrong!=null&&!qCorrect("rt","rtd1wrong")))){
+    S.rt.d1Done=false; S.done.rt=false; }
+  if(S.rt.d7Done&&[S.rt.k1,S.rt.ad1,S.rt.ae1,S.rt.k2,S.rt.ad2,S.rt.ae2].some(v=>v)){
+    const vals=[S.rt.k1,S.rt.ad1,S.rt.ae1,S.rt.k2,S.rt.ad2,S.rt.ae2].map(v=>parseNum(v));
+    if(vals.some(x=>!x.ok)||!d7Judge([
+        {k:vals[0].value,ad:vals[1].value,ae:vals[2].value},
+        {k:vals[3].value,ad:vals[4].value,ae:vals[5].value}]).ok){
+      S.rt.d7Done=false; S.done.rt=false; } }
+  if(S.done.rt&&!(S.rt.d1Done&&S.rt.d7Done)) S.done.rt=false;
+  stageIds.forEach(id=>{ if(S.done[id]!==true) delete S.done[id]; });
 })();
 function invalidate(id){ if(S.done[id]){ S.done[id]=false; } }
 function invalidateWithHistory(id){
@@ -529,10 +671,11 @@ function refreshStatusDom(){
     if(panel&&prog) prog.insertAdjacentHTML("beforebegin",
       '<div class="task" id="lockBanner"><p><b>导航已锁定：</b>'+
       (S.cur==="rt"?"延迟复测":"出口")+
-      '进行中不能切换实验，手记与导出也锁定。完成本页，或点下面「放弃本次，返回学习」即可离开。</p></div>'+
+      '进行中不能切换实验，返回目录、手记与导出也锁定。完成本页，或点下面「放弃本次，返回学习」即可离开。</p></div>'+
       '<div class="inrow"><button class="btn small danger" data-act="abandon">放弃本次，返回学习</button></div>'); }
   const nav=$("#nav"); if(nav) nav.innerHTML=navHtml();
   $("#notesBtn").disabled=exitLocked(); $("#exportBtn").disabled=exitLocked();
+  const bb=$("#backBtn"); if(bb) bb.disabled=exitLocked();
   const notes=$("#notes"); if(notes) notes.innerHTML=notesHtml();
   const nc=$("#notesCard");
   if(nc) nc.classList.toggle("hidden",!S.notesOpen||exitLocked()); }
@@ -543,7 +686,8 @@ function testLog(act){ try{
   arr.push({t:new Date().toISOString(),act:act,stage:S.cur});
   localStorage.setItem(LOGKEY,JSON.stringify(arr.slice(-300))); }catch(e){} }
 function fmt2(v){ return v==null||!isFinite(v)?"—":Number(v).toFixed(2); }
-function esc(s){ return String(s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;"); }
+function esc(s){ return String(s==null?"":s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;")
+  .replace(/"/g,"&quot;").replace(/'/g,"&#39;"); }
 function todayStr(){ const d=new Date(),p=x=>String(x).padStart(2,"0");
   return d.getFullYear()+"-"+p(d.getMonth()+1)+"-"+p(d.getDate()); }
 function setFb(kind,text){ feedback={kind,text}; }
@@ -552,14 +696,14 @@ function recordAttempt(stage,sig){
     S.attempts[stage]=(S.attempts[stage]||0)+1; } }
 const HINTS={
   s1:["先分清：题目要的是 DE，还是 AD、AE 中的一段？三段都要填，别把一段当整段。",
-      "先定哪两锐角相等，再看它们所在位置的边长关系。",
-      "图上已高亮一对直角。结合你选的锐角，逐个顶点核对哪条边对应哪条边。"],
+      "先定哪两锐角相等——需要的线段画出后，角才在图上形成；再看它们所在位置的边长关系。",
+      "结合你选的锐角，逐个顶点核对哪条边对应哪条边。"],
   s2:["先分清：题目要的是 DE，还是 AD、AE 中的一段？比值改变后两段都会变。",
       "先定哪两锐角相等，再给对应顺序；走别的路线也要留下关键量。",
       "图上已高亮一对直角。对应顺序逐个顶点核对角的大小，不要凭字母顺序猜。"],
-  s3:["先分清：现在 D、E 在 A 的哪一侧？DE 还是 AD 与 AE 之和吗？",
+  s3:["先分清：现在 D、E 分别在 A 的哪一侧，还是在 A 的同一侧？DE 还是 AD 与 AE 之和吗？",
       "先定哪两锐角相等，边长关系与同侧时相比变没变？变的是点序还是边长？",
-      "图上已高亮一对直角。点序互换的那一刻，AD 与 AE 有什么关系？"],
+      "图上 BD、CE 已画出，D、E 两处垂足已圈出。点序互换的那一刻，AD 与 AE 有什么关系？"],
   s4:["先分清：图上两高度是当前值，随基线转动改变；你要判断的是 DE 与当前两高度的关系。",
       "先看 B、C 在基线同侧还是异侧，再比较 DE 与两高度的和、差。",
       "对照你存的两帧：同侧一帧与异侧一帧，DE 分别等于两高度的什么？"],
@@ -628,7 +772,7 @@ function exitLocked(){
   return true; }
 function stageLocked(id){
   if(exitLocked()&&id!==S.cur) return "导航已锁定："+(S.cur==="rt"?"延迟复测":"出口")+
-    "进行中不能切换实验，手记与导出也锁定。完成本页，或点面板顶部「放弃本次，返回学习」离开。";
+    "进行中不能切换实验，返回目录、手记与导出也锁定。完成本页，或点面板顶部「放弃本次，返回学习」离开。";
   if(S.test) return null;
   const idx=STAGES.findIndex(s=>s.id===id);
   for(let i=0;i<idx;i++){ if(!S.done[STAGES[i].id])
@@ -645,7 +789,8 @@ function qHtml(stage,qid,label){
       '" data-q="'+qid+'" data-i="'+i+'">'+"ABCD"[i]+". "+o.text+"</button>"; });
   return h; }
 function qCorrect(stage,qid){ const ans=(S[stage].ans||{})[qid];
-  return ans!=null&&shuffledOpts(qid)[ans].orig===QUESTIONS[qid].correct; }
+  return Number.isInteger(ans)&&ans>=0&&ans<QUESTIONS[qid].opts.length&&
+    shuffledOpts(qid)[ans].orig===QUESTIONS[qid].correct; }
 function progressHtml(id){
   const st=STAGES.find(s=>s.id===id), doneN=STAGES.filter(s=>S.done[s.id]).length;
   const miss=missing(id);
@@ -660,11 +805,40 @@ function progressHtml(id){
     "本阶段步骤："+st.steps.join(" → ")+"<br>"+
     (miss.length?("还差："+miss.join("；")):(S.done[id]?"本阶段证据已齐。":"证据已齐，提交后判定。"))+
     (S.assisted[id]?"<br>本阶段用过提示，已标记求助。":"")+"</div>"; }
+function hintText(id,i){ /* 提示须与当前图形/路线/状态对得上，不预设未画的线、未存的帧 */
+  if(id==="s1"&&i===2) return strokeEvidence(S.s1.strokes).ok?
+    "图上 D、E 两处垂足已圈出。结合你选的锐角，逐个顶点核对哪条边对应哪条边。":
+    "D、E 是垂足，但需要的线段还没画全，图上还没有那对直角。先决定下一笔画在哪里，画全后再逐个顶点核对对应边。";
+  if(id==="s2"&&i===1&&S.s2.routeType!=="sim")
+    return "你选的不是等角路线：留下这条路线的关键量，再填 AD、AE、DE；不要套对应顺序。";
+  if(id==="s2"&&i===2){
+    if(S.s2.routeType==="rot")
+      return "图上 BD、CE 已画出。核对中心、转向、把哪个点送到哪个点与倍数，四项都要与图上位置一致。";
+    if(S.s2.routeType==="slope")
+      return "图上 BD、CE 已画出。核对 AB、AC 两条直线的升降与陡缓，斜率的符号先与图对上。";
+    if(S.s2.routeType==="area")
+      return "图上 BD、CE 已画出。核对两个三角形的底与高分别是谁，再填面积。";
+    return "图上 BD、CE 已画出，D、E 两处垂足已圈出。对应顺序逐个顶点核对角的大小，不要凭字母顺序猜。"; }
+  if(id==="s3"&&i===2&&classifyK(S.s3.k)==="coincide")
+    return "图上 D、E 已重合，垂足圈在同一处。点序互换的那一刻，AD 与 AE 有什么关系？";
+  if(id==="s4"&&S.s4.predMode)
+    return i===0?"陌生方向里垂足 D、E 与 DE 已隐藏，图上看不到两高度。先分清你要预测的是点序与和差，不是读数。":
+      i===1?"图上只看得到基线与 B、C：先判断 B、C 在基线同侧还是异侧，再定 D、E 与 A 的先后。":
+      "对照你存的同侧、异侧帧（读数在帧列表里）：这一方向与哪一帧的侧别相同，算法就跟哪一帧走。";
+  if(id==="s4"&&S.s4.dropMode)
+    return i===0?"已去掉直角与等长：图上 BD、CE 是当前高度，原来的关系还剩多少要靠存帧验证。":
+      i===1?"对照每帧的 AD 与 CE、DE 与 AD 和 AE：哪组关系还对得上，哪组已经对不上？":
+      "先存 B、C 同侧、异侧各一帧，再对照两帧读数，判断什么保留、什么消失。";
+  if(id==="s4"&&i===2&&!(S.s4.frames.some(f=>f.same)&&S.s4.frames.some(f=>f.opp)))
+    return "先存同侧、异侧各一帧，再对照两帧：DE 分别等于当前两高度的什么？";
+  if(id==="rt"&&S.rt.view==="d7")
+    return "D+7 只知道 DE：每组要填的是 k、AD、AE，AD 与 AE 要与同一个 k 对应；两组都要构造出来。";
+  return HINTS[id][i]; }
 function hintHtml(id){
   const lv=S.hints[id]||0, max=HINTS[id].length;
   let h='<div class="inrow"><button class="btn" data-act="hint" data-stage="'+id+
     '">提示（已看 '+lv+" / "+max+"）</button></div>";
-  for(let i=0;i<lv;i++) h+='<div class="feedback info show">提示 '+(i+1)+"："+HINTS[id][i]+"</div>";
+  for(let i=0;i<lv;i++) h+='<div class="feedback info show">提示 '+(i+1)+"："+hintText(id,i)+"</div>";
   return h; }
 function numInput(id,val,label){
   return '<div class="inrow"><span>'+label+'</span><input class="slot-num" id="'+id+
@@ -798,7 +972,7 @@ function svgHtml(id){
     return vs+'<text x="-10.5" y="6.2" font-size="0.55" style="fill:var(--muted)">同构异图仿真（正式题面已遮蔽）</text></svg>'; }
   let s=open;
   if(id==="s1") s+=configSvg(cfgFor("s1"),{strokes:S.s1.strokes,clickPts:true,
-    selPts:S.s1.selPts,highlightRight:(S.hints.s1||0)>=3});
+    selPts:S.s1.selPts,highlightRight:(S.hints.s1||0)>=3&&strokeEvidence(S.s1.strokes).ok});
   else if(id==="s2") s+=configSvg(cfgFor("s2"),{showHeights:true,
     highlightRight:(S.hints.s2||0)>=3});
   else if(id==="s3") s+=configSvg(cfgFor("s3"),{showHeights:true,showDE:true,dragD:true,
@@ -984,7 +1158,7 @@ function migHtml(){ /* 选做迁移：不设完成门，证据充分即认可 */
   return h; }
 function panelHtml(id){
   let h=exitLocked()?('<div class="task" id="lockBanner"><p><b>导航已锁定：</b>'+(id==="rt"?"延迟复测":"出口")+
-    '进行中不能切换实验，手记与导出也锁定。完成本页，或点下面「放弃本次，返回学习」即可离开。</p></div>'+
+    '进行中不能切换实验，返回目录、手记与导出也锁定。完成本页，或点下面「放弃本次，返回学习」即可离开。</p></div>'+
     '<div class="inrow"><button class="btn small danger" data-act="abandon">放弃本次，返回学习</button></div>'):"";
   h+=progressHtml(id);
   const stg=STAGES.find(s=>s.id===id);
@@ -992,9 +1166,9 @@ function panelHtml(id){
     h+='<div class="task"><p><b>家长同构异图仿真。</b>正式出口与延迟题面已遮蔽、不可预看；'+
        '下面是同构异图（高度与比值都不同），可走通判分路径，不计正式成绩，作答只记测试日志。</p></div>';
     if(S.simStudent&&!S.done[id])
-      h+='<div class="readout"><b>按学生规则仿真中：</b>导航、实验手记与导出已锁定，与正式答题期相同；完成本页，或点面板顶部「放弃本次，返回学习」离开，退出测试模式恢复正式记录。</div>';
+      h+='<div class="readout"><b>按学生规则仿真中：</b>导航、返回目录、实验手记与导出已锁定，与正式答题期相同；完成本页，或点面板顶部「放弃本次，返回学习」离开，退出测试模式恢复正式记录。</div>';
     else h+='<div class="inrow"><button class="btn" data-act="sim-student">'+
-      (S.simStudent?"关闭学生规则仿真（恢复自由导航）":"按学生规则仿真（锁定导航、手记、导出）")+"</button></div>";
+      (S.simStudent?"关闭学生规则仿真（恢复自由导航）":"按学生规则仿真（锁定导航、返回目录、手记、导出）")+"</button></div>";
     if(id==="exitA"){
       h+='<div class="task"><p>仿真出口 A：镜像图。∠BAC = 90°，AB : AC = 1 : 4，B、C 同侧，垂足 D、E，BD = 2，CE = 8。求 DE。</p>'+
          "<p>先无选项独立起笔：第一笔画在哪里由你决定，重新添出需要的线段；添完再留下理由并填长度。</p></div>";
@@ -1141,7 +1315,7 @@ function panelHtml(id){
     const ch=S.s4.dropChallenge||{judge:"",locked:false,done:false};
     if(ch.done){
       const cf=(S.s4.dropFrames||[]).filter(f=>f.challenge).pop();
-      const crd=cf?("挑战帧读数：基线 "+cf.theta.toFixed(2)+"°，AD = "+fmt2(cf.AD)+
+      const crd=cf?("挑战帧读数："+(isFinite(cf.theta)?"基线 "+cf.theta.toFixed(2)+"°，":"")+"AD = "+fmt2(cf.AD)+
         "，AE = "+fmt2(cf.AE)+"，DE = "+fmtCrit(cf.DE,2,[0])+"。"):"";
       if(S.done.s4)
         h+='<div class="readout">去条件挑战已完成 ✓：'+crd+
@@ -1253,6 +1427,8 @@ function renderGraphOnly(){
 function render(keepScroll){
   harvest();
   const y=window.scrollY;
+  $("#buildTag").textContent="构建 "+BUILD;
+  $("#backBtn").disabled=exitLocked();
   $("#notesBtn").disabled=exitLocked(); $("#exportBtn").disabled=exitLocked();
   $("#testBtn").classList.toggle("hidden",!(parentRevealed||S.test));
   $("#testBtn").textContent=S.test?"退出测试模式":"测试模式";
@@ -1334,7 +1510,8 @@ function numCheck(fields){ /* fields: [[value,target,label],...] 格式错与数
         " 的数值还不对。回到图上重新估计或计算，再改这一格。")}; }
   return null; }
 function ansOrig(stage,qid){ const ans=(S[stage].ans||{})[qid];
-  return ans==null?null:shuffledOpts(qid)[ans].orig; }
+  return Number.isInteger(ans)&&ans>=0&&ans<QUESTIONS[qid].opts.length?
+    shuffledOpts(qid)[ans].orig:null; }
 function exitBgot(prefix){ const orderOpts=["D-E-A","E-D-A","D-A-E","E-A-D"];
   const formulaOpts=["sum","diff","other","other"];
   const oo=ansOrig("exitB",prefix+"order"), fo=ansOrig("exitB",prefix+"formula"),
@@ -1358,6 +1535,10 @@ document.addEventListener("click",e=>{
   if(act==="nav"){ const id=b.dataset.id, locked=stageLocked(id);
     if(locked){ setFb("info",locked); render(true); return; }
     S.cur=id; save(); render(false); window.scrollTo(0,0); return; }
+  if(act==="back-dir"){ if(exitLocked()){
+      setFb("info","出口/复测进行中不能返回目录；完成本页，或先放弃本次。");
+      render(true); return; }
+    location.href="geo.html"; return; }
   if(act==="abandon"){ const id=S.cur;
     if(id==="exitA"){ S.exitA.selPts=[]; S.exitA.strokes=[];
       S.exitA.angles=[]; S.exitA.tri1=[]; S.exitA.tri2=[];
@@ -1378,7 +1559,7 @@ document.addEventListener("click",e=>{
     S.notesOpen=!S.notesOpen; save(); render(true); return; }
   if(act==="sim-student"){ if(!S.test){ render(true); return; }
     S.simStudent=!S.simStudent;
-    setFb("info",S.simStudent?"已按学生规则仿真：导航、实验手记与导出锁定，可放弃离开。":
+    setFb("info",S.simStudent?"已按学生规则仿真：导航、返回目录、实验手记与导出锁定，可放弃离开。":
       "已关闭学生规则仿真，恢复家长自由导航。");
     render(true); return; }
   if(act==="export"){ if(exitLocked()){
@@ -1996,7 +2177,7 @@ window.__geo06={V,projOnLine,angleAt,pointOrder,config,judgeStroke,strokeEvidenc
   judgeEqualAngles,judgeCorrespondence,judgeRotScale,judgeSlope,judgeArea,isDupFrame,dedupeFrames,
   freeRotate,dropRotate,dropFrameRel,judgeDropChallenge,dropEvidence,judgeOpRelation,
   judgeOrderFormulaReason,fmtCrit,fmtPairCrit,EXITB_REASONS,judgeTriPair,d7Judge,QUESTIONS,shuffledOpts,correctPos,dateGate,addDaysStr,
-  hintGate,parseNum,sincereSubmit,valueJudge,BUILD:BUILD,state:()=>S};
+  hintGate,parseNum,sincereSubmit,valueJudge,esc,hintText,BUILD:BUILD,state:()=>S};
 render(false);
 </script>
 </body>

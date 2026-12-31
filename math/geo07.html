@@ -90,8 +90,9 @@
 </head>
 <body>
 <div class="topbar">
+  <button class="btn small" data-act="back-dir" id="backBtn">← 返回目录</button>
   <span class="crumb" id="crumb" title="几何探究">几何探究 · <b>三块面积够不够决定第四块？</b></span>
-  <span class="sub" id="buildTag">构建 geo07-20261231-r8</span><span class="spacer"></span>
+  <span class="sub" id="buildTag">构建 geo07-20261231-r9</span><span class="spacer"></span>
   <button class="btn small hidden" data-act="toggle-test" id="testBtn">测试模式</button>
   <button class="btn small" data-act="toggle-notes" id="notesBtn">实验手记</button>
   <button class="btn small" data-act="export" id="exportBtn">导出记录</button>
@@ -124,8 +125,9 @@ const $=s=>document.querySelector(s);
    同底、面积相等、相似对应都不是这里的依据，混用拒绝。
    任意两组不同的合法比较即可消去未知量定出第四块。
    加深：D 在 BC 上、P 在 AD 内时 S(ABP)/S(ACP)=BD/DC，与 P 在
-   AD 上的位置无关；学生自己添的线须同时含 PB 与 PC（多添无害，
-   只添一条或添错拒绝）。P 离开 AD 后等式一般失效，有样本。
+   AD 上的位置无关；学生自己添的线须同时含 PB 与 PC（多添一条无害、至多 3 条；
+   只添一条、添错或添 4 条以上拒绝——全选看不出哪几条在起作用，
+   不能补足证据）。P 离开 AD 后等式一般失效，有样本。
    只给相邻两块 6、9 时第四块不唯一：COD=15 得 DOA=10，
    COD=6 得 DOA=4，两种构造都合法。
    去条件（s5）：O 在四边形内部移动。O 只在一条对角线（如 AC）
@@ -475,12 +477,16 @@ function parseNum(v){
   if(parts.length>2) return {ok:false,error:"format"};
   const numRe=/^-?(\d+\.?\d*|\.\d+)$/;
   if(!numRe.test(parts[0])) return {ok:false,error:"format"};
+  const num=Number(parts[0]);
+  if(!isFinite(num)) return {ok:false,error:"format"}; /* 超长数字溢出按格式错拦，不当数学错 */
   if(parts.length===2){
     if(parts[1]===""||!numRe.test(parts[1])) return {ok:false,error:"format"};
     const den=Number(parts[1]);
-    if(den===0) return {ok:false,error:"zero-denominator"};
-    return {ok:true,value:Number(parts[0])/den}; }
-  return {ok:true,value:Number(parts[0])}; }
+    if(!isFinite(den)) return {ok:false,error:"format"};
+    if(den===0) return {ok:false,error:/[1-9]/.test(parts[1])?"format":"zero-denominator"};
+    const value=num/den;
+    return isFinite(value)?{ok:true,value:value}:{ok:false,error:"format"}; }
+  return {ok:true,value:num}; }
 function valueJudge(v,target){ const p=parseNum(v); /* 精确填空统一 1e-9，与作图容差分离 */
   return p.ok&&Math.abs(p.value-target)<=1e-9; }
 function proofJudge(seq,correct){ return Array.isArray(seq)&&seq.length===correct.length&&
@@ -498,7 +504,7 @@ function fmtPairCrit(a,b,digits){ /* 两量四舍五入后同形、实际不等�
   const m=(ta===tb&&Math.abs(a-b)>1e-9)?"≈":""; return [m+ta,m+tb]; }
 /*CORE-END*/
 
-const BUILD="geo07-20261231-r8";
+const BUILD="geo07-20261231-r9";
 const SANDBOX=/[?&]archive=sandbox(&|$)/.test(location.search);
 const KEY=SANDBOX?"geo07-v1-sandbox":"geo07-v1";
 const LOGKEY=SANDBOX?"geo07-test-log-v1-sandbox":"geo07-test-log-v1";
@@ -588,7 +594,8 @@ function testLog(act){ try{
   const arr=JSON.parse(localStorage.getItem(LOGKEY)||"[]");
   arr.push({t:new Date().toISOString(),act:act,stage:S.cur});
   localStorage.setItem(LOGKEY,JSON.stringify(arr.slice(-300))); }catch(e){} }
-function esc(s){ return String(s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;"); }
+function esc(s){ return String(s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;")
+  .replace(/"/g,"&quot;").replace(/'/g,"&#39;"); }
 function todayStr(){ const d=new Date(),p=x=>String(x).padStart(2,"0");
   return d.getFullYear()+"-"+p(d.getMonth()+1)+"-"+p(d.getDate()); }
 function setFb(kind,text){ feedback={kind,text}; }
@@ -1306,6 +1313,8 @@ function navHtml(){ return STAGES.map(st=>{
 function render(keepScroll){
   harvest();
   const y=window.scrollY;
+  $("#buildTag").textContent="构建 "+BUILD;
+  $("#backBtn").disabled=exitLocked();
   $("#notesBtn").disabled=exitLocked(); $("#exportBtn").disabled=exitLocked();
   $("#resetBtn").disabled=exitLocked()||S.test;
   $("#testBtn").classList.toggle("hidden",!(parentRevealed||S.test));
@@ -1449,6 +1458,22 @@ function numCheck(fields){
         label+" 只是接近，近似值不能当精确结论。写出精确值再交。":
         label+" 的数值还不对。回到你的比较重新算，再改这一格。"}; }
   return null; }
+function heightFeedback(){ /* 公共高: 未选/缺一项/选错配对分别点名, 不把选错报成未指出 */
+  const pair=S.exitB.heightPair, vertex=S.exitB.heightVertex;
+  const pairText=pair?pair.split("|").map(x=>"△"+x).join(" 与 "):"";
+  if(!pair&&!vertex) return "公共高尚未指出：选哪两个三角形共用一条高，并选这条高从哪个顶点作。";
+  if(!pair) return "公共高还差一步：已选作高顶点 "+vertex+"，还须选哪两个三角形共用这条高。";
+  if(!vertex) return "公共高还差一步：已选 "+pairText+"，还须选这条高从哪个顶点作。";
+  if(!judgeCommonHeight(vertex,pair,S.exitB.segs).ok)
+    return "你指出的公共高对不上："+pairText+" 共用的高不是从 "+vertex+
+      " 作的，或与你添的线对不上。再改选三角形对或作高顶点。";
+  return null; }
+function exitAMissing(){ const m=[];
+  if(S.exitA.ans.exitAcan==null)m.push("选四个数能否同时出现的判断");
+  if(S.exitA.val==="")m.push("填第四块实际应为多少"); return m; }
+function exitBMissing(){ const m=[];
+  if(!S.exitB.segs.length)m.push("添线（选两个点连一条线段）");
+  if(S.exitB.val==="")m.push("填 S(△ACP)"); return m; }
 document.addEventListener("click",e=>{
   const b=e.target.closest("[data-act]"); if(!b) return;
   const act=b.dataset.act, stage=b.dataset.stage;
@@ -1457,6 +1482,10 @@ document.addEventListener("click",e=>{
   if(act==="nav"){ const id=b.dataset.id, locked=stageLocked(id);
     if(locked){ setFb("info",locked); render(true); return; }
     S.cur=id; save(); render(false); window.scrollTo(0,0); return; }
+  if(act==="back-dir"){ if(exitLocked()){
+      setFb("info","出口/复测进行中不能返回目录；完成本页，或先放弃本次。");
+      render(true); return; }
+    location.href="geo.html"; return; }
   if(act==="abandon"){ const id=S.cur;
     if(S.simDone) delete S.simDone[id];
     if(id==="exitA"){ S.exitA.ans={}; S.exitA.val=""; }
@@ -1573,7 +1602,8 @@ document.addEventListener("click",e=>{
     if(!pj.ok){
       S.s6.predDone=false;
       setFb("bad","预测还不能记为反画："+
-        (pj.reason==="few"?"左右各补一个未采样点，再点出预测的峰位。":
+        (pj.reason==="frames"?"先存同高两帧与中间一帧，再预测。":
+         pj.reason==="few"?"左右各补一个未采样点，再点出预测的峰位。":
          pj.reason==="same-a"?"同一横坐标出现了明显不同的高度，曲线在同一个 a 只能有一个第四块，删去多余点再交。":
          pj.reason==="peak"?"峰位预测还对不上：峰顶应在等高锚点之间、比锚点更高，再改峰点。":
          pj.reason==="novel-left"?"左侧还没有未采样点：照描旧点只记采样，在左侧没采过的位置补一点。":
@@ -1639,8 +1669,10 @@ document.addEventListener("click",e=>{
     if(!s1FramesOk()){
       setFb("bad","还差：先拖动改变四边形，存两帧明显不同的图，再锁定预测揭示。");
       render(true); return; }
-    if(!sincereSubmit([S.s1.pred===""?null:S.s1.pred,S.s1.ans.s1rel])){
-      setFb("bad","还差：写下预测并选判断，再锁定。"); render(true); return; }
+    { const miss1=[]; if(S.s1.pred==="")miss1.push("写下预测");
+      if(S.s1.ans.s1rel==null)miss1.push("选判断");
+      if(miss1.length){ setFb("bad","还差："+miss1.join("、")+"，再锁定。");
+        render(true); return; } }
     const pc=parseNum(S.s1.pred);
     if(!pc.ok){ setFb("bad","预测的输入格式不对（可填小数或分数），这不是数学错误，改格式再锁。");
       render(true); return; }
@@ -1662,14 +1694,17 @@ document.addEventListener("click",e=>{
     setFb("good","首猜已保留（预测目标图第四块为 "+S.s1.firstGuess.pred+"）。下一步自己选两块、指定依据，把目标图前三块为 6、9、15 时的第四块算出来验证预测。");
     save(); render(true); return; }
   if(act==="record-comp"){
-    if(S.s2.pick.length!==2||!S.s2.basis||
-        (S.s2.basis==="height"&&!S.s2.vertex)){
-      setFb("bad","还差：点选两块、指定依据"+(S.s2.basis==="height"?"与作高的顶点":"")+"，再记录。");
-      render(true); return; }
+    { const miss2=[]; if(S.s2.pick.length!==2)miss2.push("点选两块");
+      if(!S.s2.basis)miss2.push("指定依据");
+      else if(S.s2.basis==="height"&&!S.s2.vertex)miss2.push("指定作高的顶点");
+      if(miss2.length){ setFb("bad","还差："+miss2.join("、")+"，再记录。");
+        render(true); return; } }
     recordAttempt("s2",JSON.stringify([S.s2.pick,S.s2.basis,S.s2.vertex]));
     const j=judgeComparison(S.s2.pick,S.s2.basis,S.s2.vertex);
     if(!j.ok){
-      setFb("bad",j.reason==="basis"?"这次比较的依据不成立：同底、面积相等、相似对应都不能直接给出这两块的面积比。换一种依据再试。"
+      setFb("bad",j.reason==="basis"?"这次比较的依据不成立：同底、面积相等、相似对应都不能直接给出这两块的面积比。换一种依据再试。"+
+        (!LEGAL_PAIRS[pairKey(S.s2.pick[0],S.s2.pick[1])]?
+         "另外你选的是对边两块，没有可直接共用的高，换依据也建立不起来，须换两块。":"")
         :j.reason==="opposite"?"这两块没有可直接共用的高，这次比较建立不起来。换两块再试。"
         :"这两块共用的高不是从你选的顶点作的。换一个顶点再试。");
       save(); render(true); return; }
@@ -1709,8 +1744,12 @@ document.addEventListener("click",e=>{
     if(!comparisonsSufficient(S.s2.comps)){
       setFb("bad","还差：先在阶段二记录两次不同的比较，理由链须绑你实际记录的比较。");
       render(true); return; }
-    if((S.s3.proof||[]).length<3||S.s3.ans.s3basis==null||!S.s3.mid||!S.s3.relation){
-      setFb("bad","还差：判断两式右边关系、点出中间比、理由拼句选满 3 步并选依据，再提交。"); render(true); return; }
+    { const miss3=[]; if(!S.s3.relation)miss3.push("判断两式右边关系");
+      if(!S.s3.mid)miss3.push("点出中间比");
+      if((S.s3.proof||[]).length<3)miss3.push("理由拼句选满 3 步（已选 "+(S.s3.proof||[]).length+" 步）");
+      if(S.s3.ans.s3basis==null)miss3.push("选依据");
+      if(miss3.length){ setFb("bad","还差："+miss3.join("、")+"，再提交。");
+        render(true); return; } }
     recordAttempt("s3",JSON.stringify([S.s3.proof,S.s3.ans.s3basis,S.s3.mid,
       S.s3.relation,S.s3.flips]));
     const rj=judgeS3Route(S.s2.comps,S.s3.flips,S.s3.relation,S.s3.mid);
@@ -1742,8 +1781,12 @@ document.addEventListener("click",e=>{
     if(!judgeS4Frames(S.s4.frames)){
       setFb("bad","还差：拖 P 到两个明显不同的位置各存一帧，看两块面积怎样一起变，再提交。");
       render(true); return; }
-    if(!sincereSubmit([S.s4.ans.s4inv,S.s4.ans.s4scale,S.s4.val===""?null:S.s4.val])){
-      setFb("bad","还差：添线、选两项判断并填数，再提交。"); render(true); return; }
+    { const miss4=[];
+      if(S.s4.ans.s4inv==null)miss4.push("选「什么不变」的判断");
+      if(S.s4.ans.s4scale==null)miss4.push("选「为什么同时乘同一个数」的判断");
+      if(S.s4.val==="")miss4.push("填 S(△ABP)");
+      if(miss4.length){ setFb("bad","还差："+miss4.join("、")+"，再提交。");
+        render(true); return; } }
     recordAttempt("s4",JSON.stringify([S.s4.segs,S.s4.ans.s4inv,S.s4.ans.s4scale,S.s4.val]));
     if(!judgeSegments(S.s4.segs).ok){
       setFb("bad",judgeSegments(S.s4.segs).tooMany?
@@ -1827,7 +1870,9 @@ document.addEventListener("click",e=>{
       render(true); return; }
     const cj=judgeS6Curve(S.s6.curve||[],S.s6.frames);
     if(!cj.ok){
-      setFb("bad","还差反画曲线："+(cj.reason==="few"?"在坐标格上点出至少 5 个点，画出走势。":
+      setFb("bad","还差反画曲线："+(cj.reason==="frames"?"先存同高两帧与中间一帧，再反画。":
+        cj.reason==="few"?"在坐标格上点出至少 5 个点，画出走势。":
+        cj.reason==="dup-a"?"有点横坐标太接近（a 相差不到 0.4），删去挤在一起的点、拉开间距再交。":
         cj.reason==="frames-miss"?"草图须经过同高两帧附近，再补点。":
         cj.reason==="peak"?"草图峰顶须在同高两帧之间，再改点。":
         cj.reason==="ends"?"草图两端须比峰顶更低，再改点。":
@@ -1836,21 +1881,35 @@ document.addEventListener("click",e=>{
     if(!S.s6.predDone||!judgeS6Prediction(S.s6.predCurve||[],S.s6.frames).ok){
       setFb("bad","还差反画预测：描点只记采样。收起已有帧，只留等高锚点，在未采过的左右各补一点并预测峰位，提交叠图后再核对。");
       render(true); return; }
-    if(!sincereSubmit([S.s6.maxA===""?null:S.s6.maxA,
-        S.s6.maxD===""?null:S.s6.maxD,S.s6.roots===""?null:S.s6.roots])){
-      setFb("bad","还差：填最大值位置与值、两个 a 值，再提交核对。");
-      render(true); return; }
+    { const miss6a=[];
+      if(S.s6.maxA==="")miss6a.push("填第四块最大时的 a");
+      if(S.s6.maxD==="")miss6a.push("填第四块最大值");
+      if(S.s6.roots==="")miss6a.push("填第四块为 10 时 a 的两个值");
+      if(miss6a.length){ setFb("bad","还差："+miss6a.join("、")+"，再提交核对。");
+        render(true); return; } }
     recordAttempt("s6",JSON.stringify([S.s6.maxA,S.s6.maxD,S.s6.roots]));
     const pA=parseNum(S.s6.maxA), pD=parseNum(S.s6.maxD), rj=rootsJudge(S.s6.roots);
-    if(!pA.ok||!pD.ok||(!rj.ok&&rj.error!=="count"&&rj.values===undefined&&
-        parseNumList(S.s6.roots).ok===false)){
-      setFb("bad","输入格式不对（可填小数或分数，两个 a 值用逗号分隔），这不是数学错误，改格式再交。");
+    if(!pA.ok){ setFb("bad","「第四块最大时 a =」这一格输入格式不对（可填小数或分数），这不是数学错误，改这一格再交。");
       render(true); return; }
-    if(!valueJudge(S.s6.maxA,10.5)||!valueJudge(S.s6.maxD,12.25)){
-      setFb("bad","最大值位置或值还不对。看你存的同高两帧：最大值应在它们中间的什么位置？再改这两格。");
+    if(!pD.ok){ setFb("bad","「第四块最大值 =」这一格输入格式不对（可填小数或分数），这不是数学错误，改这一格再交。");
+      render(true); return; }
+    if(!rj.ok&&!parseNumList(S.s6.roots).ok){
+      setFb("bad","「a 的两个值」这一格输入格式不对（两个值用逗号分隔，可填小数或分数），这不是数学错误，改这一格再交。");
+      render(true); return; }
+    if(!valueJudge(S.s6.maxA,10.5)){
+      setFb("bad",Math.abs(pA.value-10.5)<=0.05?
+        "「第四块最大时 a =」这一格只是接近，近似值不能当精确结论。写出精确值再交。":
+        "最大值位置还不对：「第四块最大时 a =」这一格再想。看你存的同高两帧，最大值应在它们中间的什么位置？");
+      render(true); return; }
+    if(!valueJudge(S.s6.maxD,12.25)){
+      setFb("bad",Math.abs(pD.value-12.25)<=0.05?
+        "「第四块最大值 =」这一格只是接近，近似值不能当精确结论。写出精确值再交。":
+        "最大值还不对：「第四块最大值 =」这一格再想。把最大时的 a 代回第四块算一算。");
       render(true); return; }
     if(!rj.ok){
-      setFb("bad","两个 a 值还不对。回看你存的同高两帧的 a 值，再改这一格。");
+      setFb("bad",rj.error==="count"?
+        "「a 的两个值」这一格须填两个值（逗号分隔）。回看你存的同高两帧的 a 值，再改这一格。":
+        "两个 a 值还不对。回看你存的同高两帧的 a 值，再改这一格。");
       render(true); return; }
     S.s6.phase=1;
     setFb("good","第一步核对通过（描点采样、未采样点预测与精确填数都对得上）。再选表达式与定解条件。");
@@ -1859,8 +1918,12 @@ document.addEventListener("click",e=>{
     if((S.s6.phase||0)<1||!s6Phase1Ok()){
       setFb("bad","还差：先完成探索帧并提交核对最大值与两个 a 值。");
       render(true); return; }
-    if(!sincereSubmit([S.s6.ans.s6expr,S.s6.ans.s6cond,S.s6.ans.s6none])){
-      setFb("bad","还差：选表达式、定解条件，并判断第四块能否为 13，再提交。"); render(true); return; }
+    { const miss6=[];
+      if(S.s6.ans.s6expr==null)miss6.push("选表达式");
+      if(S.s6.ans.s6cond==null)miss6.push("选定解条件");
+      if(S.s6.ans.s6none==null)miss6.push("判断第四块能否为 13");
+      if(miss6.length){ setFb("bad","还差："+miss6.join("、")+"，再提交。");
+        render(true); return; } }
     recordAttempt("s6",JSON.stringify([S.s6.ans.s6expr,S.s6.ans.s6cond,S.s6.ans.s6none]));
     if(!qCorrect("s6","s6expr")){
       setFb("bad","表达式尚未成立。把 a 取你存帧中的值代入各式，对照第四块读数再改选。");
@@ -1876,8 +1939,9 @@ document.addEventListener("click",e=>{
     save(); render(true); return; }
   if(act==="submit-exitA"){
     if(S.test){ /* 同构仿真 3、5、10、7，实际应为 6 */
-      if(!sincereSubmit([S.exitA.ans.exitAcan,S.exitA.val===""?null:S.exitA.val])){
-        setFb("bad","还差：选判断并填第四块实际应为多少，再提交仿真。"); render(true); return; }
+      { const mA=exitAMissing();
+        if(mA.length){ setFb("bad","还差："+mA.join("、")+"，再提交仿真。");
+          render(true); return; } }
       recordAttempt("exitA","sim"+S.exitA.val);
       const nc=numCheck([[S.exitA.val,6,"第四块"]]);
       if(nc){ setFb("bad",nc.msg); render(true); return; }
@@ -1887,8 +1951,9 @@ document.addEventListener("click",e=>{
       S.simDone=S.simDone||{}; S.simDone.exitA=true;
       setFb("good","仿真出口 A 通过（不计正式）：3、5、10、7 不能同时出现，第四块实际应为 6。");
       save(); render(true); return; }
-    if(!sincereSubmit([S.exitA.ans.exitAcan,S.exitA.val===""?null:S.exitA.val])){
-      setFb("bad","还差：选判断并填第四块实际应为多少，再提交。"); render(true); return; }
+    { const mA=exitAMissing();
+      if(mA.length){ setFb("bad","还差："+mA.join("、")+"，再提交。");
+        render(true); return; } }
     recordAttempt("exitA",JSON.stringify([S.exitA.ans.exitAcan,S.exitA.val]));
     const nc=numCheck([[S.exitA.val,6,"第四块"]]);
     if(nc){ setFb("bad",nc.msg); render(true); return; }
@@ -1900,33 +1965,33 @@ document.addEventListener("click",e=>{
     save(); render(true); return; }
   if(act==="submit-exitB"){
     if(S.test){ /* 同构仿真 BD:DC=3:1、ABP=9，ACP=3 */
-      if(!sincereSubmit([S.exitB.val===""?null:S.exitB.val])){
-        setFb("bad","还差：添线并填数，再提交仿真。"); render(true); return; }
+      { const mB=exitBMissing();
+        if(mB.length){ setFb("bad","还差："+mB.join("、")+"，再提交仿真。");
+          render(true); return; } }
       recordAttempt("exitB","sim"+JSON.stringify(S.exitB.segs)+S.exitB.val);
       if(!judgeSegments(S.exitB.segs).ok){
         setFb("bad",judgeSegments(S.exitB.segs).tooMany?
           "添的线太多了（至多 3 条）：全选看不出哪几条在起作用，删到至多 3 条再交。":
           "你添的线还不足以把两个面积与 BD、DC 联系起来。换一组线段再试。");
         render(true); return; }
-      if(!judgeCommonHeight(S.exitB.heightVertex,S.exitB.heightPair,S.exitB.segs).ok){
-        setFb("bad","公共高尚未指出：选哪两个三角形共用一条高、这条高从哪个顶点作，须与你添的线对得上。");
-        render(true); return; }
+      { const hf=heightFeedback();
+        if(hf){ setFb("bad",hf); render(true); return; } }
       const nc=numCheck([[S.exitB.val,3,"S(△ACP)"]]);
       if(nc){ setFb("bad",nc.msg); render(true); return; }
       S.simDone=S.simDone||{}; S.simDone.exitB=true;
       setFb("good","仿真出口 B 通过（不计正式）：S(△ACP) = 3。");
       save(); render(true); return; }
-    if(!sincereSubmit([S.exitB.val===""?null:S.exitB.val])){
-      setFb("bad","还差：添线并填数，再提交。"); render(true); return; }
+    { const mB=exitBMissing();
+      if(mB.length){ setFb("bad","还差："+mB.join("、")+"，再提交。");
+        render(true); return; } }
     recordAttempt("exitB",JSON.stringify([S.exitB.segs,S.exitB.val]));
     if(!judgeSegments(S.exitB.segs).ok){
       setFb("bad",judgeSegments(S.exitB.segs).tooMany?
         "添的线太多了（至多 3 条）：全选看不出哪几条在起作用，删到至多 3 条再交。":
         "你添的线还不足以把两个面积与 BD、DC 联系起来。换一组线段再试。");
       render(true); return; }
-    if(!judgeCommonHeight(S.exitB.heightVertex,S.exitB.heightPair,S.exitB.segs).ok){
-      setFb("bad","公共高尚未指出：选哪两个三角形共用一条高、这条高从哪个顶点作，须与你添的线对得上。");
-      render(true); return; }
+    { const hf=heightFeedback();
+      if(hf){ setFb("bad",hf); render(true); return; } }
     const nc=numCheck([[S.exitB.val,12,"S(△ACP)"]]);
     if(nc){ setFb("bad",nc.msg); render(true); return; }
     S.done.exitB=true;
@@ -1949,8 +2014,10 @@ document.addEventListener("click",e=>{
     save(); render(true); return; }
   if(act==="submit-rt"){
     if(S.test){ /* 同构仿真：D+1 比 1:2、D+7 相邻两块 4、6 */
-      if(!sincereSubmit([S.rt.ans.rtD1,S.rt.ans.rtD7])){
-        setFb("bad","还差：把仿真两部分的判断选完，再提交。"); render(true); return; }
+      { const mR=[]; if(S.rt.ans.rtD1==null)mR.push("选仿真 D+1 的判断");
+        if(S.rt.ans.rtD7==null)mR.push("选仿真 D+7 的判断");
+        if(mR.length){ setFb("bad","还差："+mR.join("、")+"，再提交。");
+          render(true); return; } }
       recordAttempt("rt","sim"+S.rt.frames.length+","+S.rt.d7frames.length);
       if(!S.rt.frames.some(f=>judgeD1Frame(f,1,2))){
         setFb("bad","还没有合格的失效样本：P 须留在 △ABC 内部、明显拖离 AD，再存帧提交。");
@@ -1971,11 +2038,11 @@ document.addEventListener("click",e=>{
       setFb("info",S.done.rt?"延迟复测已完成。":
         "延迟复测未到期，不能提前提交：D+1 "+(S.rtDue1||"未排定")+"，D+7 "+(S.rtDue7||"未排定")+"。");
       render(true); return; }
-    const parts=[];
-    if(canD1) parts.push(S.rt.ans.rtD1);
-    if(canD7) parts.push(S.rt.ans.rtD7);
-    if(!sincereSubmit(parts)){
-      setFb("bad","还差：把到期部分的判断选完，再提交。"); render(true); return; }
+    { const mR=[];
+      if(canD1&&S.rt.ans.rtD1==null)mR.push("选 D+1 的判断");
+      if(canD7&&S.rt.ans.rtD7==null)mR.push("选 D+7 的判断");
+      if(mR.length){ setFb("bad","还差："+mR.join("、")+"，再提交。");
+        render(true); return; } }
     recordAttempt("rt",JSON.stringify([S.rt.ans,canD1,canD7,
       S.rt.frames.length,S.rt.d7frames.length]));
     if(canD1){
@@ -2011,7 +2078,7 @@ window.__geo07={V,areaTri,distToLine,quadPts,quadAreas,fourthArea,canCoexist,
   ratioAnswer,d7Frame,judgeD7,pointInTri,pointInQuad,oAreas,judgeOFrame,
   PAIR_KEYS,judgePairSet,dOfA,judgeS6Frames,parseNumList,rootsJudge,judgeD1Frame,
   QUESTIONS,shuffledOpts,correctPos,dateGate,addDaysStr,
-  hintGate,parseNum,sincereSubmit,valueJudge,proofJudge,fmtCrit,fmtPairCrit,BUILD:BUILD,state:()=>S};
+  hintGate,parseNum,sincereSubmit,valueJudge,proofJudge,fmtCrit,fmtPairCrit,esc:esc,BUILD:BUILD,state:()=>S};
 render(false);
 </script>
 </body>

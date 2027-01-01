@@ -89,7 +89,7 @@
 <div class="topbar">
   <button class="btn small" data-act="back-dir" id="backBtn">← 返回目录</button>
   <span class="crumb" id="crumb" title="几何探究">几何探究 · <b>最短路线为什么可能只走到边界？</b></span>
-  <span class="sub" id="buildTag">构建 geo13-20270101-r6</span><span class="spacer"></span>
+  <span class="sub" id="buildTag">构建 geo13-20270101-r7</span><span class="spacer"></span>
   <button class="btn small hidden" data-act="toggle-test" id="testBtn">测试模式</button>
   <button class="btn small" data-act="toggle-notes" id="notesBtn">实验手记</button>
   <button class="btn small" data-act="export" id="exportBtn">导出记录</button>
@@ -241,17 +241,52 @@ function addDaysStr(baseStr,n){ const d=new Date(baseStr+"T12:00:00");
 function sincereSubmit(parts){ return parts.every(x=>x!==null&&x!==undefined&&x!==""&&
   !(typeof x==="number"&&!isFinite(x))); }
 function parseNum(v){
+  /* 纯手写解析（无动态执行，与其他节同法）：小数/分数/四则括号/根式
+     √n、√(式)、sqrt(n)，隐乘 2√3、2(3)、(2)√3 与原写法兼容；
+     除零、负数开根、溢出报 nonfinite，语法错报 format，空报 empty。 */
   if(v===null||v===undefined) return {ok:false,error:"empty"};
-  let t=String(v).trim().replace(/−/g,"-").replace(/\s+/g,"")
+  const t=String(v).trim().replace(/−/g,"-").replace(/\s+/g,"")
     .replace(/sqrt\((\d+(?:\.\d+)?)\)/g,"√$1");
   if(t==="") return {ok:false,error:"empty"};
   if(!/^[0-9.+\-*/()√]+$/.test(t)) return {ok:false,error:"format"};
-  if(/√(?![0-9(])/.test(t)||/\.\./.test(t)) return {ok:false,error:"format"};
-  t=t.replace(/(\d|\))√/g,"$1*√").replace(/(\d|\))\(/g,"$1*(")
-     .replace(/√(\d+(?:\.\d+)?)/g,"Math.sqrt($1)").replace(/√/g,"Math.sqrt");
-  try{ const val=Function('"use strict";return ('+t+")")();
-    if(typeof val!=="number"||!isFinite(val)) return {ok:false,error:"nonfinite"};
-    return {ok:true,value:val}; }catch(e){ return {ok:false,error:"format"}; } }
+  let i=0, bad=false, nonfinite=false;
+  function peek(){ return t[i]; }
+  function expr(){ let x=term();
+    while(!bad&&(peek()==="+"||peek()==="-")){ const op=t[i++], y=term();
+      x=op==="+"?x+y:x-y; }
+    return x; }
+  function term(){ let x=factor();
+    while(!bad){ const c=peek();
+      if(c==="*"||c==="/"){ i++; const y=factor();
+        if(c==="/"){ if(y===0){ nonfinite=true; x=0; } else x=x/y; }
+        else x=x*y; }
+      else if(c==="("||c==="√") x=x*factor(); /* 隐乘 2√3、2(3)、(2)√3 */
+      else break; }
+    return x; }
+  function factor(){
+    if(peek()==="+"||peek()==="-"){ const op=t[i++]; const x=factor();
+      return op==="-"?-x:x; }
+    return atom(); }
+  function atom(){
+    if(peek()==="√"){ i++; let x;
+      if(peek()==="("){ i++; x=expr();
+        if(peek()!==")"){ bad=true; return 0; } i++; }
+      else{ const m=/^\d+(?:\.\d+)?/.exec(t.slice(i));
+        if(!m){ bad=true; return 0; }
+        i+=m[0].length; x=Number(m[0]); }
+      if(bad) return 0;
+      if(x<0){ nonfinite=true; return 0; }
+      return Math.sqrt(x); }
+    if(peek()==="("){ i++; const x=expr();
+      if(peek()!==")"){ bad=true; return 0; }
+      i++; return x; }
+    const m=/^(\d+\.?\d*|\.\d+)/.exec(t.slice(i));
+    if(!m){ bad=true; return 0; }
+    i+=m[0].length; return Number(m[0]); }
+  const val=expr();
+  if(bad||i!==t.length) return {ok:false,error:"format"};
+  if(nonfinite||!Number.isFinite(val)) return {ok:false,error:"nonfinite"};
+  return {ok:true,value:val}; }
 function valueJudge(v,target,tol){ const p=parseNum(v);
   return p.ok&&Math.abs(p.value-target)<=(tol==null?1e-9:tol)+1e-12; }
 function proofJudgePartial(seq,correct,precedence){
@@ -858,7 +893,7 @@ const CORE_API={V,distSum,reflectX,crossX,optX,segOpt,bridgeOpt,bridgeTotal,doub
   evidenceJudge,proofFragsFor,QUESTIONS,shuffledOpts,correctPos,dateGate,addDaysStr,
   hintGate,parseNum,sincereSubmit,valueJudge,proofJudgePartial,vbFor,fmtCoord,fmtGap,fmtOpenEndX,fmtApprox};
 
-const BUILD="geo13-20270101-r6";
+const BUILD="geo13-20270101-r7";
 const SANDBOX=/[?&]archive=sandbox(&|$)/.test(location.search);
 const KEY=SANDBOX?"geo13-v1-sandbox":"geo13-v1";
 const LOGKEY=SANDBOX?"geo13-v1-test-log-sandbox":"geo13-v1-test-log";

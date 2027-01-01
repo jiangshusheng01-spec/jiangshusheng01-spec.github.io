@@ -89,7 +89,7 @@
 <div class="topbar">
   <button class="btn small" data-act="back-dir" id="backBtn">← 返回目录</button>
   <span class="crumb" id="crumb" title="几何探究">几何探究 · <b>两段路程价格不同，怎样找到最便宜的路径？</b></span>
-  <span class="sub" id="buildTag">构建 geoe03-20261231-r6</span><span class="spacer"></span>
+  <span class="sub" id="buildTag">构建 geoe03-20270101-r7</span><span class="spacer"></span>
   <button class="btn small hidden" data-act="toggle-test" id="testBtn">测试模式</button>
   <button class="btn small" data-act="toggle-notes" id="notesBtn">实验手记</button>
   <button class="btn small" data-act="export" id="exportBtn">导出记录</button>
@@ -112,12 +112,15 @@ const $=s=>document.querySelector(s);
 
 /* 数学验算（B=(0,0)，A=(3,4)，P=(x,0)，x≥0，费用 f_k(x)=PA+k·PB，
    PB=x，PA=√((x−3)²+16)）：
-   k=1/2：过 B 作与正横轴成 −30°（下方）的直线 ℓ，P 到 ℓ 的垂距
-   =x·sin30°=x/2=PB/2。A 向 ℓ 作垂线，垂足 H，AH 交 x 轴于 P*，
-   顺序 A−P*−H，故 PA+PB/2=PA+P*H≥AH，取等在 P*。
-   x*=3−4/√3≈0.691，最小 3/2+2√3≈4.964（AH=3·sin30+4·cos30）。
-   辅助线在上方（+30°）时垂距仍为 x/2，但 A、H、交点顺序不对，
-   PA+PH>AH 严格，不能宣称取等；角度不是 30° 时垂距≠PB/2。
+   k=1/2：过 B 作向右下倾斜 30° 的直线 ℓ。分别从 P、A 向 ℓ 作垂线，
+   垂足为 Q、H（Q 随 P 动，H 只由 A 定，一般 Q≠H）。对任意 x≥0，
+   PQ=x·sin30°=x/2=PB/2，故 PA+PB/2=PA+PQ≥AQ≥AH。
+   取等要求 Q=H 且 P 在线段 AH 上；AH 交 x 轴于 x*=3−4/√3>0，
+   顺序 A−P*−H，故最低费用 AH=3/2+2√3。x=0 时 Q=B、PQ=0 而 PH≠0，
+   x=3 时 PQ=3/2 而 PH=5/2，均可见 PH 不能冒充垂距。
+   辅助线在上方（+30°）时 PQ 仍为 x/2，但 AH 交 x 轴时顺序 A−H−P，
+   P 不在线段 AH 上，PA+PQ>AH 严格，不能取等；
+   角度不是 30° 时垂距≠PB/2。
    一般 k：sinθ=k（θ 为 ℓ 与横轴夹角，ℓ 在下方），
    0≤k<3/5 时 x*=3−4k/√(1−k²)，最小 3k+4√(1−k²)；
    k≥3/5 时 P=B，费用 5（PA≥5−3x/5 ⇒ f≥5+x(k−3/5)≥5）。
@@ -141,12 +144,40 @@ function optK(k){
 function costMig(x,k){ return Math.hypot(x-4,3)+k*Math.abs(x); } /* 迁移 A=(4,3) */
 function optMig(k){ if(k>=4/5) return {x:0,cost:5,boundary:true};
   const s=Math.sqrt(1-k*k); return {x:4-3*k/s,cost:4*k+3*s,boundary:false}; }
+function migEvidenceJudge(pred,frames){ /* 区分已有反例与证据不足：
+   费用低于 B 处 5 的帧证明该单价下 B 非最优（临界大于该 k）；
+   已停在 B 的近最优帧证明临界不大于该 k。端点帧只给出宽夹逼，
+   同时兼容多个预测时不能据此否定其中任何一个。 */
+  const p=parseNum(pred), list=frames||[];
+  if(!p.ok) return {status:"insufficient",lower:null,upper:null,counter:null};
+  let lower=null,upper=null,counter=null;
+  list.forEach(fr=>{ const cost=costMig(fr.x,fr.k);
+    if(fr.x>0.03&&cost<5-1e-9){ if(lower===null||fr.k>lower) lower=fr.k;
+      if(fr.k>=p.value-1e-12&&!counter)
+        counter={kind:"belowB",k:fr.k,x:fr.x,cost:cost}; }
+    if(fr.x<=0.05&&optMig(fr.k).boundary){ if(upper===null||fr.k<upper) upper=fr.k;
+      if(fr.k<p.value-1e-12&&!counter)
+        counter={kind:"atB",k:fr.k,x:fr.x,cost:cost}; } });
+  return {status:counter?"counterexample":"insufficient",
+    lower:lower,upper:upper,counter:counter}; }
 function tangentSlope(k){ return k-3/5; } /* 费用曲线在 x=0 处斜率 */
 function nearestGrid(x,step){ return Math.round(x/step)*step; }
-function equalityGap(x){ return paLen(x)+x/2-(1.5+2*Math.sqrt(3)); } /* PA+PH−AH，x≥0 */
+function equalityGap(x){ return paLen(x)+x/2-(1.5+2*Math.sqrt(3)); } /* PA+PQ−AH，x≥0 */
 function auxFoot(deg){ const th=deg*Math.PI/180,u=[Math.cos(th),Math.sin(th)];
   const t=V.dot(APT,u); return {u:u,H:V.mul(u,t),t:t}; }
 function auxDist(x,deg){ return Math.abs(x*Math.sin(deg*Math.PI/180)); }
+function auxFootP(x,deg){ const th=deg*Math.PI/180,u=[Math.cos(th),Math.sin(th)];
+  const P=[x,0],t=V.dot(P,u); return {u:u,P:P,Q:V.mul(u,t),t:t}; }
+function auxChain(x,deg){ /* 一般位置链：PQ=PB/2，PA+PQ≥AQ≥AH；仅 Q=H 且 P∈线段AH 取等 */
+  const d=deg==null?-30:deg, f=auxFoot(d), fp=auxFootP(x,d);
+  const P=fp.P,Q=fp.Q,H=f.H, pq=V.dist(P,Q), aq=V.dist(APT,Q), ah=V.dist(APT,H);
+  const cross=(P[0]-APT[0])*(H[1]-APT[1])-(P[1]-APT[1])*(H[0]-APT[0]);
+  const dot=(P[0]-APT[0])*(P[0]-H[0])+(P[1]-APT[1])*(P[1]-H[1]);
+  const pOnAH=Math.abs(cross)<=1e-9&&dot<=1e-9;
+  const qEqH=V.dist(Q,H)<=1e-9;
+  return {x:x,deg:d,P:P,Q:Q,H:H,pq:pq,pbHalf:Math.abs(x)/2,ph:V.dist(P,H),
+    pa:paLen(x),aq:aq,ah:ah,total:paLen(x)+pq,qEqH:qEqH,pOnAH:pOnAH,
+    equality:qEqH&&pOnAH&&Math.abs(paLen(x)+pq-ah)<=1e-9}; }
 function auxCrossX(deg){ const f=auxFoot(deg),H=f.H;
   if(Math.abs(APT[1]-H[1])<1e-12) return null;
   const s=APT[1]/(APT[1]-H[1]);
@@ -162,9 +193,9 @@ function auxJudge(deg){
   return {ok:false,reason:"ratio"}; }
 function orderJudge(deg,x){
   const c=auxCrossX(deg); if(!c) return {ok:false,reason:"parallel"};
-  const H=c.H, P=[x,0];
   const between=c.s>0&&c.s<1;
-  const gap=paLen(x)+V.dist(P,H)-V.dist(APT,H);
+  const chain=auxChain(x,deg);
+  const gap=chain.total-chain.ah; /* 用 PQ，不用 PH：一般位置 Q≠H */
   return {ok:between&&Math.abs(x-c.x)<=1e-9&&Math.abs(gap)<=1e-9, /* x 是学生填入的最优点，精确判分 */
     between:between,crossX:c.x,gap:gap}; }
 function framesSpread(frames,key,minSpread){
@@ -173,7 +204,7 @@ function framesSpread(frames,key,minSpread){
   return Math.max.apply(null,vs)-Math.min.apply(null,vs)>=minSpread&&
     new Set(vs.map(v=>Math.round(v*20))).size>=3; }
 function evidenceRequired(route){
-  if(route==="dist") return ["AH","HP"];
+  if(route==="dist") return ["AH","PQ"];
   if(route==="coord") return ["AB","AP"];
   return []; }
 function evidenceSet(evidence){
@@ -194,19 +225,19 @@ function proofFragsFor(route){
     {id:"f2",text:"猜想下界 m=3/2+2√3，要证 √((x−3)²+16) ≥ m−x/2；右边可正可负，不能无条件平方当等价"}]};
   return {correct:["f1","f2","f3","f4"],
     precedence:[["f1","f2"],["f2","f3"],["f3","f4"]],frags:[
-    {id:"f3",text:"故 PA+PB/2 = PA+P 到 ℓ 的垂距 ≥ AH（点到直线的距离不超过经 P 的折线）"},
+    {id:"f3",text:"故对任意 x≥0，PA+PB/2 = PA+PQ ≥ AQ ≥ AH，下界是 AH"},
     {id:"d1",text:"辅助线在横轴上方也一样，顺序不用检查"},
-    {id:"f1",text:"过 B 作与正横轴成 30° 且位于下方的直线 ℓ，P 到 ℓ 的垂距 PH = PB·sin30° = PB/2"},
-    {id:"f4",text:"AH 与 x 轴交于 P*，顺序 A−P*−H，P* 处取等且 x*≥0 可行，故最低费用为 AH"},
-    {id:"d2",text:"垂距等于 PB/2 对任何方向的 30° 线都成立，不用管在哪一侧"},
-    {id:"f2",text:"A 向 ℓ 作垂线，垂足为 H，AH 是 A 到 ℓ 的距离；对任意 P，PA 加 P 到 ℓ 的垂距不小于 AH"}]}; }
+    {id:"f1",text:"过 B 作向右下倾斜 30° 的直线 ℓ；对任意 P，从 P 向 ℓ 作垂线、垂足为 Q，则 PQ = PB·sin30° = PB/2（Q 随 P 动）"},
+    {id:"f4",text:"取等要求 Q=H 且 P 在线段 AH 上；AH 与横轴交于 P*（x*=3−4/√3>0），顺序 A−P*−H，故最低费用为 AH=3/2+2√3"},
+    {id:"d2",text:"对任意 P 都有 PH = PB/2，因为 H 是垂足，不必再分 Q 与 H"},
+    {id:"f2",text:"从 A 向 ℓ 作垂线、垂足为 H；对任意 P，PA+PQ ≥ AQ，且 AQ ≥ AH（垂线段最短）"}]}; }
 const QUESTIONS={
   s1guess:{pos:2,opts:["就在 B 处（x=0）","在 A 正下方（x=3）",
     "在 B 与 A 正下方之间","在 x=3 右边很远处"],correct:2},
   s1judge:{pos:0,opts:["中间某处费用比两端都低，最优点在内部",
     "两端费用相同，所以处处相同","x=3 处最低","x 越大费用越低"],correct:0},
   s2judge:{pos:3,opts:["任何 30° 方向都可以取等","角度越大垂距越接近 PB/2",
-    "辅助线在上方时顺序更好","只有下方那条线，垂距等于 PB/2 且顺序 A−P−H 才能取等"],correct:3},
+    "辅助线在上方时顺序更好","只有下方那条线，PQ=PB/2 且取等时 Q=H、P 在线段 AH 上"],correct:3},
   s4guess:{pos:1,opts:["最优点向右移","最优点向左移，最后停在 B 不再动",
     "最优点永远在内部，公式对所有 k 都能用","最低费用不随 k 变"],correct:1},
   s4crit:{pos:2,opts:["k=1/2","k=1","k=3/5","k=4/5"],correct:2},
@@ -214,23 +245,23 @@ const QUESTIONS={
     "k 越大公式给的 x 越大","k=1 时最优点在 A 正下方","k≥3/5 时费用小于 5"],correct:0},
   s5guess:{pos:3,opts:["最优点移到负半轴，费用低于 5","最优点移到 A 正下方",
     "没有最低费用","最优点仍是 B，费用仍是 5"],correct:3},
-  s5judge:{pos:1,opts:["公式给的负点费用是 4.8","PB=|x| 不是带符号的 x，去掉限制后最优点仍是 B",
+  s5judge:{pos:1,opts:["公式给的负点费用是 4.8","真实 PB=|x|，负点来自把 PB 形式延拓为带符号的 x，去掉限制后最优点仍是 B",
     "负半轴上费用更低","去掉限制后没有最低费用"],correct:1},
   s6slope:{pos:2,opts:["恒为正","恒为负","k<3/5 时为负、k=3/5 时为零、k>3/5 时为正",
     "在 k=1/2 时为零"],correct:2},
   s6judge:{pos:0,opts:["临界由边界处斜率变号决定，与公式分母无关",
     "临界是公式分母为零处","费用函数是线性的","斜率变号与最优点位置无关"],correct:0},
   s2plus:{pos:1,opts:["垂距相同，所以也能取等，只是位置不同",
-    "垂距仍是 PB/2，但垂足 H 在 A 与交点之间，P 不在 A−H 之间，折线严格大于 AH",
+    "PQ 仍是 PB/2，但上方 AH 交横轴时顺序 A−H−P，P 不在线段 AH 上，PA+PQ>AH，不能取等",
     "上方线的垂距其实不等于 PB/2","把 P 移到交点处费用就是 AH"],correct:1},
   migBasis:{pos:3,opts:["临界是公式分母为零处 k=1","A 的纵坐标是 3，所以临界是 3/5",
     "AB=5，所以临界是 1/5","x=0 处 PA 的斜率是 −4/5，费用斜率 k−4/5 在 k=4/5 变号"],correct:3},
   simB:{pos:2,opts:["选公式给的负半轴点","选 A 正下方","选 P=B，费用 5","没有最低费用"],correct:2},
   exitAaux:{pos:1,opts:["与正横轴成 30°、位于上方","与正横轴成 30°、位于下方",
     "与正横轴成 60°、位于下方","竖直向下"],correct:1},
-  exitAorder:{pos:3,opts:["H−A−P","P−A−H","A−H−P","A−P−H"],correct:3},
-  exitB:{pos:0,opts:["选 P=B，费用 5；公式给的点在负半轴不可行",
-    "选公式给的点，费用 4.8","选 A 正下方，费用 5.6","选 x=3，费用 6.4"],correct:0},
+  exitAorder:{pos:3,opts:["H−A−P","P−A−H","A−H−P","A−P−H，且取等时 Q=H"],correct:3},
+  exitB:{pos:0,opts:["选 P=B，费用 5；负点来自把 PB 形式延拓为带符号的 x，不是真实距离 |x| 的点",
+    "选形式延拓 PA+(4/5)x 的负点，费用 4.8","选 A 正下方，费用 5.6","选 x=3，费用 6.4"],correct:0},
   rtd1:{pos:2,opts:["P=B，费用 5","P 在中间，费用约 4.96","P=(3,0)，费用 4","没有最低费用"],correct:2},
   rtd7:{pos:1,opts:["仍选原来的最优点","选 x=2，费用 √17+1",
     "选 x=3，费用 5.5","选 B，费用 5"],correct:1}
@@ -301,7 +332,7 @@ function hintGate(attemptsSinceHint,level,maxLevel){
 
 /*CORE-END*/
 
-const BUILD="geoe03-20261231-r6";
+const BUILD="geoe03-20270101-r7";
 const SANDBOX=/[?&]archive=sandbox(&|$)/.test(location.search);
 const KEY=SANDBOX?"geoe03-v1-sandbox":"geoe03-v1";
 const LOGKEY=SANDBOX?"geoe03-v1-test-log-sandbox":"geoe03-v1-test-log";
@@ -406,7 +437,7 @@ function missing(id){ const m=[];
     if(!S.s5.forkTouched)m.push("指出带符号费用与真实费用的分叉起点");
     if(!S.done.s5)m.push("填最优点与最低费用并提交判断"); }
   if(id==="mig"){ if(!S.mig.predLocked)m.push("先独立预测临界单价并锁定");
-    if(!migFramesOk())m.push("选价移动 P，在预测值两侧各保存一帧接近最优的位置");
+    if(!migFramesOk())m.push("自己选价移动 P 保存帧验证预测（端点样本兼容多个预测时证据不足，须再选价找反例或定精确分界）");
     if(!S.done.mig)m.push("给出依据并提交"); }
   if(id==="s6"){ if(!s6TanOk())m.push("在两种单价下各画一条边界切线并保存");
     if(!S.done.s6)m.push("切线画完后再填边界斜率并提交"); }
@@ -426,7 +457,8 @@ function auxSvg(deg,x,showAH){
   const th=deg*Math.PI/180,u=[Math.cos(th),Math.sin(th)];
   const f=auxFoot(deg),H=f.H,P=[x,0],foot=V.mul(u,V.dot(P,u));
   let s=line(V.mul(u,-4.5),V.mul(u,7),"stroke:var(--predict);stroke-width:0.06",true)+
-    line(P,foot,"stroke:var(--good);stroke-width:0.08");
+    line(P,foot,"stroke:var(--good);stroke-width:0.08")+
+    pt(foot,"Q","var(--good)",false,-0.62,0.72); /* Q 是 P 的垂足，与 A 的垂足 H 分开标 */
   if(showAH){ const c=auxCrossX(deg);
     s+=line(APT,H,"stroke:var(--target);stroke-width:0.08",true)+pt(H,"H","var(--target)",false);
     if(c&&Math.abs(c.x)<=7) s+=pt([c.x,0],"交点","var(--target)",false,0.1,0.62); }
@@ -462,9 +494,10 @@ function svgHtml(id){
   if(id==="s1") s+=pSvg(S.s1.x,!!S.s1.guess);
   else if(id==="s2"){ const deg=S.s2.plusView?30:S.s2.deg;
     s+=auxSvg(deg,S.s2.x,S.s2.plusView||S.s2.constructed)+pSvg(S.s2.x,true); }
-  else if(id==="s3"){ const px=3-4/Math.sqrt(3);
+  else if(id==="s3"){ const px=3; /* 一般位置作图：Q≠H，取等处才重合 */
     const pts={A:APT,B:[0,0],P:[px,0]};
-    if(S.s3.route==="dist"){ pts.H=auxFoot(-30).H; s+=auxSvg(-30,px,true); }
+    if(S.s3.route==="dist"){ pts.H=auxFoot(-30).H; pts.Q=auxFootP(px,-30).Q;
+      s+=auxSvg(-30,px,true); }
     (S.s3.evidence||[]).forEach(e=>{ if(pts[e.from]&&pts[e.to])
       s+=line(pts[e.from],pts[e.to],"stroke:var(--target);stroke-width:0.1",true); });
     s+=pSvg(px,false); }
@@ -490,17 +523,17 @@ function readoutHtml(id){ let h="";
   if(id==="s1"){ const x=S.s1.x;
     h="P=("+x.toFixed(2)+",0)，PA≈"+paLen(x).toFixed(3)+"，PB/2="+(Math.abs(x)/2).toFixed(3)+
       "，费用 PA+PB/2≈"+costK(x,0.5).toFixed(3)+"（近似读数，显同不等于相等）。系统只报读数，最低处由你找。"; }
-  else if(id==="s2"){ const x=S.s2.x,deg=S.s2.plusView?30:S.s2.deg,f=auxFoot(deg);
+  else if(id==="s2"){ const x=S.s2.x,deg=S.s2.plusView?30:S.s2.deg,ch=auxChain(x,deg);
     h=(S.s2.plusView?"对照图（+30°，主图锁定不变）：":"")+
-      "辅助线方向 "+deg+"°，P=("+x.toFixed(2)+",0)：P 到辅助线的垂距≈"+
-      auxDist(x,deg).toFixed(3)+"，PB/2="+(Math.abs(x)/2).toFixed(3)+
-      "，PA+垂距="+(paLen(x)+auxDist(x,deg)).toFixed(6)+
-      "，A 到辅助线的距离 AH="+V.dist(APT,f.H).toFixed(6)+
-      "，两者差 "+(paLen(x)+auxDist(x,deg)-V.dist(APT,f.H)).toFixed(6)+
-      "（差不为零就是没取等，费用接近不算共线）。"+
+      "辅助线方向 "+deg+"°，P=("+x.toFixed(2)+",0)：Q 是 P 的垂足，PQ≈"+
+      ch.pq.toFixed(3)+"，PB/2="+(Math.abs(x)/2).toFixed(3)+
+      "；H 是 A 的垂足，PA+PQ="+ch.total.toFixed(6)+
+      "，AQ="+ch.aq.toFixed(6)+"，AH="+ch.ah.toFixed(6)+
+      "，PA+PQ 与 AH 差 "+(ch.total-ch.ah).toFixed(6)+
+      "（一般 Q≠H，差不为零就是没取等，费用接近不算共线）。"+
       (S.s2.lockMode?(" 已锁定取等位置："+(S.s2.lockMode==="construct"?
         "自己作垂线求得的交点":"交点附近最近可达档")+"。"):""); }
-  else if(id==="s3") h="紫色虚线是你画的证据线。只核必需关系，多画真实线段（如费用段 BP）不破坏证据；换路线时旧证据与理由一并撤销。";
+  else if(id==="s3") h="紫色虚线是你画的证据线。"+(S.s3.route==="dist"?"图中 P 在一般位置，Q 是 P 的垂足、H 是 A 的垂足，一般 Q≠H，仅取等时重合。":"")+"只核必需关系，多画真实线段（如费用段 BP）不破坏证据；换路线时旧证据与理由一并撤销。";
   else if(id==="s4"){ const k=S.s4.k,x=S.s4.x;
     h="单价 k="+k.toFixed(2)+"，P=("+x.toFixed(2)+",0)，费用 PA+k·PB≈"+costK(x,k).toFixed(3)+
       (S.s4.claim?"。已记录最优点主张（k="+S.s4.claim.k.toFixed(2)+"，x="+S.s4.claim.x.toFixed(2)+"）；改 k 后旧主张自动撤销。":"。"); }
@@ -509,7 +542,7 @@ function readoutHtml(id){ let h="";
       "。下方同图叠了带符号费用与真实费用，紫线是你指的分叉起点 x="+S.s5.forkX.toFixed(2)+"。"; }
   else if(id==="mig"){ h=S.mig.predLocked?
       "A=(4,3)，k="+S.mig.k.toFixed(2)+"，P=("+S.mig.x.toFixed(2)+",0)，费用 PA+k·PB≈"+
-      costMig(S.mig.x,S.mig.k).toFixed(3)+"。你锁定的临界预测是 "+S.mig.pred+"，用帧验证它。":
+      costMig(S.mig.x,S.mig.k).toFixed(3)+"（B 处费用为 5）。你锁定的临界预测是 "+S.mig.pred+"，自己选价用帧验证它。":
       "A=(4,3)，B=(0,0)，P=(x,0)，x≥0。先独立预测临界单价，锁定后才开放选价探索。"; }
   else if(id==="s6") h="k="+S.s6.k.toFixed(2)+"，你画的切线斜率 m="+S.s6.tanM.toFixed(2)+
     "。先把切线画贴合曲线在 x=0 附近的走向，代数解释随后开放。";
@@ -580,12 +613,14 @@ function panelHtml(id){
     h+='<div class="readout">数值与构造分开判：填的精确值对，不等于图上位置已取等。'+
        '滑杆步长 0.01，最终须锁定最近可达档，或自己作垂线求交。</div>';
     if(S.s2.plusSeen) h+=qHtml("s2","s2plus","对照判断：+30° 时垂距相同，为什么仍不能取等？");
-    h+=numInput("s2vx",S.s2.vx,"最优点 x ≈");
-    h+=numInput("s2vc",S.s2.vc,"最低费用 ≈");
+    h+='<div class="readout">下面填精确值：用分数或根式，小数仅作参考，近似小数不通过。</div>';
+    h+=numInput("s2vx",S.s2.vx,"最优点 x =");
+    h+=numInput("s2vc",S.s2.vc,"最低费用 =");
     h+=qHtml("s2","s2judge","探索后判断：哪条辅助线能取等？");
     h+='<div class="inrow"><button class="btn primary" data-act="submit-s2">提交判断</button></div>'; }
   if(id==="s3"){
-    h+='<div class="task"><p>把理由写完整。路线由你选：垂距路线，或坐标路线。先按路线画下证据线，再拼理由链。</p></div>';
+    h+='<div class="task"><p>把理由写完整。路线由你选：垂距路线，或坐标路线。先按路线画下证据线，再拼理由链。'+
+       (S.s3.route==="coord"?"":"垂距路线中 Q 是 P 的垂足、H 是 A 的垂足，一般位置 Q≠H。")+'</p></div>';
     h+='<div class="inrow">'+
       '<button class="btn'+(S.s3.route==="dist"?" sel":"")+'" data-act="route" data-val="dist">垂距路线</button>'+
       '<button class="btn'+(S.s3.route==="coord"?" sel":"")+'" data-act="route" data-val="coord">坐标路线</button></div>';
@@ -593,7 +628,7 @@ function panelHtml(id){
     if(S.s3.route){
       ["from","to"].forEach(key=>{
         h+="<h3>证据线"+(key==="from"?"起点":"终点")+"（自己选）</h3><div class=\"inrow\">"+
-          (S.s3.route==="dist"?["A","B","P","H"]:["A","B","P"]).map(x=>'<button class="chip'+(S.s3.sel[key]===x?" sel":"")+
+          (S.s3.route==="dist"?["A","B","P","Q","H"]:["A","B","P"]).map(x=>'<button class="chip'+(S.s3.sel[key]===x?" sel":"")+
             '" data-act="sel" data-stage="s3" data-key="'+key+'" data-val="'+x+'">'+x+"</button>").join("")+"</div>"; });
       h+='<div class="inrow"><button class="btn primary" data-act="draw-evidence">画下这条证据线</button>'+
          '<button class="btn" data-act="clear-evidence">清除证据线</button><span>已画 '+
@@ -646,13 +681,13 @@ function panelHtml(id){
     h+=readoutHtml(id);
     h+='<div class="inrow"><button class="btn" data-act="frame-s5">保存当前一帧</button><span>已存 '+
        S.s5.frames.length+" 帧</span></div>";
-    h+=numInput("s5vx",S.s5.vx,"去掉限制后最优点 x ≈");
-    h+=numInput("s5vc",S.s5.vc,"最低费用 ≈");
+    h+=numInput("s5vx",S.s5.vx,"去掉限制后最优点 x =");
+    h+=numInput("s5vc",S.s5.vc,"最低费用 =");
     h+=qHtml("s5","s5judge","探索后判断：限制 x≥0 起了什么作用？");
     h+='<div class="inrow"><button class="btn primary" data-act="submit-s5">提交判断</button></div>'; }
   if(id==="mig"){
     h+='<div class="task"><p>迁移：把 A 换成 (4,3)，B=(0,0)，P=(x,0)，x≥0，费用 PA+k·PB。</p>'+
-       "<p>先独立预测临界单价（最优点第一次停在 B 的 k），锁定后再选价移动 P 验证，并给出依据。</p></div>";
+       "<p>先独立预测临界单价（最优点第一次停在 B 的 k），锁定后自己选价移动 P 验证，并给出依据。端点样本可能同时兼容多个预测：证据不足时系统不会据此否定预测，须再选价找反例，最后用依据定精确分界。</p></div>";
     if(!S.mig.predLocked){
       h+=numInput("migPred",S.mig.pred,"我预测的临界单价 k =");
       h+='<div class="inrow"><button class="btn primary" data-act="lockpred-mig">锁定预测，再开始验证</button></div>'; }
@@ -692,12 +727,14 @@ function panelHtml(id){
     h+='<div class="task"><p>出口 A：k=1/2，x≥0。自己造辅助角，说明等量与取等可行，独立求最优点与最低费用。</p></div>';
     h+=readoutHtml(id);
     h+=qHtml("exitA","exitAaux","辅助线选哪条？");
-    h+=qHtml("exitA","exitAorder","取等时 A、P、H 的顺序是？");
-    h+=numInput("exitAvx",S.exitA.vx,"最优点 x ≈");
-    h+=numInput("exitAvc",S.exitA.vc,"最低费用 ≈");
+    h+=qHtml("exitA","exitAorder","取等时 A、P、H 的顺序与 Q、H 关系是？");
+    h+='<div class="readout">下面填精确值：用分数或根式，小数仅作参考，近似小数不通过。</div>';
+    h+=numInput("exitAvx",S.exitA.vx,"最优点 x =");
+    h+=numInput("exitAvc",S.exitA.vc,"最低费用 =");
     h+='<div class="inrow"><button class="btn primary" data-act="submit-exitA">提交出口 A</button></div>'; }
   if(id==="exitB"){
-    h+='<div class="task"><p>出口 B：k=4/5，x≥0。直线延长后的最优点落在负半轴，应选哪里？独立判断。</p></div>';
+    h+='<div class="task"><p>出口 B：k=4/5，x≥0，费用 PA+(4/5)·PB，其中 PB 是真实距离 |x|（x≥0 时等于 x）。' +
+       '把 PB 形式延拓为带符号的 x 得到 PA+(4/5)x，它的低点落在负半轴；不要把形式延拓与真实距离 |x| 混同。应选哪里？独立判断。</p></div>';
     h+=readoutHtml(id);
     h+=qHtml("exitB","exitB","应选哪里？");
     h+='<div class="inrow"><button class="btn primary" data-act="submit-exitB">提交出口 B</button></div>'; }
@@ -733,10 +770,10 @@ function captionFor(id){
     "先锁定首猜，再拖 P 改变位置。";
   if(id==="s1"||id==="s4") return "拖 P 改变位置，读数随操作更新。";
   if(id==="s2") return S.s2.plusView?
-    "对照图：虚线是上方辅助线，H 是 A 的垂足，交点在横轴上。":
-    (S.s2.constructed?"虚线是你选的辅助线，H 是 A 的垂足，交点已标出。":
-      "虚线是你选的辅助线，绿色段是 P 到虚线的垂线段。");
-  if(id==="s3") return "紫色虚线是你画的证据线。";
+    "对照图：虚线是上方辅助线，绿色段 PQ 是 P 到虚线的垂线段，H 是 A 的垂足。":
+    (S.s2.constructed?"虚线是你选的辅助线，绿色段 PQ，H 是 A 的垂足，交点已标出。":
+      "虚线是你选的辅助线，绿色段 PQ 是 P 到虚线的垂线段，Q 是 P 的垂足。");
+  if(id==="s3") return "紫色虚线是你画的证据线；一般位置 Q≠H，仅取等时 Q=H。";
   if(id==="s6") return "横轴是 x，蓝曲线是费用，橙线是你画的边界切线。";
   if(id==="mig") return "迁移图：A=(4,3)，预测锁定后可拖 P。";
   return "图按条件绘制，读数随操作更新。"; }
@@ -784,8 +821,10 @@ function handleAct(act,b){
     S.s3.evidence.push({from:f,to:t});
     recordAttempt("s3","evidence"+f+t);
     if(!evidenceJudge(S.s3.route,S.s3.evidence)) invalidate("s3");
-    setFb("info","已画下 "+f+t+"。"+(evidenceJudge(S.s3.route,S.s3.evidence)?
+    const phMixed=S.s3.route==="dist"&&key==="HP"&&!evidenceJudge(S.s3.route,S.s3.evidence);
+    setFb(phMixed?"bad":"info","已画下 "+f+t+"。"+(evidenceJudge(S.s3.route,S.s3.evidence)?
       (wasOk?"必需关系仍齐，冗余真线段不破坏证据，理由链保留。":"必需关系齐了，现在拼理由链。"):
+      phMixed?"PH 混用了两个垂足：H 是 A 的垂足，一般位置 P 到 ℓ 的垂线段不是 PH（仅取等时 Q=H 才重合），不能把 PH 当 PB/2。还缺必需关系 "+evidenceMissing(S.s3.route,S.s3.evidence).length+" 条，想想 P 自己的垂足是哪一点。":
       "还缺必需关系 "+evidenceMissing(S.s3.route,S.s3.evidence).length+" 条，继续画。"));
     save(); render(true); return true; }
   if(act==="clear-evidence"){ invalidate("s3"); S.s3.evidence=[];
@@ -817,17 +856,17 @@ function handleAct(act,b){
     const near=Math.round(nearestGrid(3-4/Math.sqrt(3),0.01)*100)/100;
     if(Math.abs(S.s2.x-near)<1e-9){ S.s2.lockMode="grid"; S.s2.lockX=near; invalidate("s2");
       recordAttempt("s2","lockgrid");
-      setFb("good","已锁定交点附近最近可达档。PA+垂距与 AH 之差约 "+
+      setFb("good","已锁定交点附近最近可达档。PA+PQ 与 AH 之差约 "+
         equalityGap(near).toFixed(6)+"，这是步长 0.01 下最接近取等的一档。"); }
     else{ const dang=Math.round(Math.abs(near-S.s2.x)/0.01);
       setFb("bad","当前 x="+S.s2.x.toFixed(2)+" 距最近可达档还差 "+dang+
-        " 档，PA+垂距与 AH 之差 "+equalityGap(S.s2.x).toFixed(6)+
+        " 档，PA+PQ 与 AH 之差 "+equalityGap(S.s2.x).toFixed(6)+
         "，不为零就不是三点共线，费用接近不能当取等。移近交点再锁定，或自己作垂线求交。"); }
     save(); render(true); return true; }
   if(act==="plus-s2"){ S.s2.plusView=!S.s2.plusView;
     if(S.s2.plusView){ S.s2.plusSeen=true; recordAttempt("s2","plus30"); }
     setFb("info",S.s2.plusView?
-      "对照图：+30° 时垂距仍是 PB/2，但垂足 H 与交点的顺序变了。看图回答下面的对照判断，主图锁定不变。":
+      "对照图：+30° 时 PQ 仍是 PB/2，但 AH 交横轴时顺序 A−H−P，P 不在线段 AH 上。看图回答下面的对照判断，主图锁定不变。":
       "已返回主图。");
     save(); render(true); return true; }
   if(act==="setk-s4"||act==="setk-mig"){
@@ -863,20 +902,37 @@ function handleAct(act,b){
       setFb("bad","还差：先锁定临界预测，再保存帧。"); render(true); return true; }
     invalidate("mig"); S.mig.frames.push({k:S.mig.k,x:S.mig.x});
     recordAttempt("mig","frame"+S.mig.k.toFixed(2)+","+S.mig.x.toFixed(2));
+    const migCost=costMig(S.mig.x,S.mig.k);
     setFb("good","已保存 k="+S.mig.k.toFixed(2)+"、x="+S.mig.x.toFixed(2)+
-      " 一帧，费用≈"+costMig(S.mig.x,S.mig.k).toFixed(3)+"。");
+      " 一帧，费用≈"+migCost.toFixed(3)+(migCost<5-1e-9?
+      "，低于 B 处费用 5：该单价下 B 不是最优点。":"（B 处费用为 5）。"));
     save(); render(true); return true; }
   if(act==="submit-mig"){
     if(!S.mig.predLocked){ setFb("bad","还差：先锁定临界预测。"); render(true); return true; }
+    recordAttempt("mig","pred"+S.mig.pred);
+    const ev=migEvidenceJudge(S.mig.pred,S.mig.frames);
+    if(!valueJudge(S.mig.pred,0.8)){
+      if(ev.status==="counterexample"){ const c=ev.counter;
+        S.mig.predLocked=false; invalidate("mig"); /* 已选依据保留，改预测重锁后可续交 */
+        setFb("bad",c.kind==="belowB"?
+          "已有反例：你存的 k="+c.k.toFixed(2)+"、x="+c.x.toFixed(2)+" 一帧费用≈"+c.cost.toFixed(3)+
+          "，低于 B 处费用 5，该单价下 B 不是最优点，临界大于 "+c.k.toFixed(2)+
+          "，预测 "+S.mig.pred+" 被推翻。改预测（历史与帧保留），再用依据定精确分界。":
+          "已有反例：你存的 k="+c.k.toFixed(2)+" 一帧最优点已停在 B，临界不大于 "+c.k.toFixed(2)+
+          "，预测 "+S.mig.pred+" 被推翻。改预测（历史与帧保留），再用依据定精确分界。");
+        save(); render(true); return true; }
+      const bracket=(ev.lower===null?"":("费用低于 5 的帧只证明临界大于 "+ev.lower.toFixed(2)))+
+        (ev.lower!==null&&ev.upper!==null?"，":"")+
+        (ev.upper===null?"":("停在 B 的帧只证明临界不大于 "+ev.upper.toFixed(2)));
+      setFb("bad","证据不足：现有帧"+(bracket?("（"+bracket+"）"):"")+
+        "同时兼容你的预测 "+S.mig.pred+" 与其他临界值，不能据此否定预测，也不能确认它。"+
+        "预测保持锁定，自己再选一个价移动 P，试找费用低于 B 处 5 的位置作反例；"+
+        "找不到反例时，再用 x=0 处斜率依据定精确分界。");
+      save(); render(true); return true; }
     if(!migFramesOk()){
-      setFb("bad","还差：在预测值两侧各保存一帧接近最优的位置（看 x 的位置），再提交。");
+      setFb("bad","证据不足：还差在临界两侧各保存一帧接近最优的位置（看 x 的位置），再提交。");
       render(true); return true; }
     if(S.mig.ans.migBasis==null){ setFb("bad","还差：选出临界单价的依据，再提交。"); render(true); return true; }
-    recordAttempt("mig","pred"+S.mig.pred);
-    if(!valueJudge(S.mig.pred,0.8)){
-      S.mig.predLocked=false; invalidate("mig"); /* 已选依据保留，改对预测重锁后可续交 */
-      setFb("bad","预测与你存的帧对不上：最优点停到 B 的位置不在你预测处。重新选价探索、改预测（历史样本保留）。");
-      save(); render(true); return true; }
     if(!qCorrect("mig","migBasis")){
       setFb("bad","临界值对了，依据尚未成立。想想 x=0 处两段费用各自怎样变，再改选。");
       render(true); return true; }
@@ -928,11 +984,11 @@ function handleAct(act,b){
   if(act==="check-aux"){ recordAttempt("s2","aux"+S.s2.deg);
     const j=auxJudge(S.s2.deg);
     if(j.ok){ S.s2.auxOk=true; invalidate("s2");
-      setFb("good","这条线可以：垂距恒等于 PB/2，且 AH 交横轴处顺序 A−P−H，能取等。现在移动 P 到交点附近。"); }
+      setFb("good","这条线可以：对任意 P 都有 PQ=PB/2，且 AH 交横轴处顺序 A−P−H、取等时 Q=H。现在移动 P 到交点附近。"); }
     else if(j.reason==="order"){ S.s2.auxOk=false; S.s2.plusSeen=true; invalidate("s2");
-      setFb("bad","角度对了、顺序错了：辅助线在上方时 A、H、交点顺序不对，PA+PH 严格大于 AH，不能宣称取等。换到另一侧再试。"); }
+      setFb("bad","角度对了、顺序错了：上方 PQ 仍等于 PB/2，但 AH 交横轴时顺序 A−H−P，P 不在线段 AH 上，PA+PQ 严格大于 AH，不能宣称取等。换到另一侧再试。"); }
     else { S.s2.auxOk=false; invalidate("s2");
-      setFb("bad","这个方向垂距不等于 PB/2。想想直角三角形里谁等于斜边一半，再换方向。"); }
+      setFb("bad","这个方向垂距不等于 PB/2（PQ≠PB/2）。想想直角三角形里谁等于斜边一半，再换方向。"); }
     save(); render(true); return true; }
   if(act==="frame-s2"){ invalidate("s2");
     S.s2.frames.push({deg:S.s2.deg,x:S.s2.x});
@@ -954,19 +1010,22 @@ function handleAct(act,b){
       setFb("bad","还差 +30° 对照：看对照图并回答垂距相同为何仍不能取等，再提交。");
       render(true); return true; }
     if(!qCorrect("s2","s2plus")){
-      setFb("bad","对照判断尚未成立：垂距相同，差在垂足与交点的顺序。再看对照图改选。");
+      setFb("bad","对照判断尚未成立：PQ 相同，差在 P 是否在线段 AH 上。再看对照图改选。");
       render(true); return true; }
     const px=parseNum(S.s2.vx);
     if(!orderJudge(-30,px.value).ok){
-      setFb("bad","你填的位置不在 AH 与横轴的交点处，顺序/取等不成立。移动 P 让 PA+垂距与 AH 相等，再填。");
+      setFb("bad","你填的位置不在 AH 与横轴的交点处，Q=H 且 P 在线段 AH 上的取等条件不成立。移动 P 让 PA+PQ 与 AH 相等，再填。");
       render(true); return true; }
     if(!qCorrect("s2","s2judge")){ setFb("bad","数值对了，判断尚未成立。分清哪一侧、什么顺序，再改选。"); render(true); return true; }
     S.done.s2=true;
-    setFb("good","成立：下方 30° 线使垂距等于 PB/2，顺序 A−P−H 取等，最优点 x=3−4/√3≈0.69，最低费用 3/2+2√3≈4.96。");
+    setFb("good","成立：下方 30° 线使 PQ=PB/2，PA+PQ≥AQ≥AH，取等时 Q=H 且顺序 A−P−H，最优点 x=3−4/√3（≈0.691），最低费用 3/2+2√3（≈4.964）。");
     save(); render(true); return true; }
   if(act==="submit-s3"){
     if(!S.s3.route||!evidenceJudge(S.s3.route,S.s3.evidence)){
-      setFb("bad","还差必需关系 "+
+      const phMixed=S.s3.route==="dist"&&evidenceSet(S.s3.evidence).has("HP");
+      setFb("bad",(phMixed?
+        "PH 混用了两个垂足：H 是 A 的垂足，一般位置不能把 PH 当 PB/2（仅取等时 Q=H）。":"")+
+        "还差必需关系 "+
         (S.s3.route?evidenceMissing(S.s3.route,S.s3.evidence).length+" 条":"（先选路线）")+
         "。多画真实线段不破坏证据，漏必需关系才拦。");
       render(true); return true; }
@@ -978,7 +1037,7 @@ function handleAct(act,b){
       render(true); return true; }
     S.done.s3=true;
     setFb("good",S.s3.route==="dist"?
-      "理由链完整：垂距等于 PB/2，折线不短于 AH，顺序 A−P−H 取等且可行。":
+      "理由链完整：任意 P 有 PQ=PB/2，PA+PQ≥AQ≥AH，仅 Q=H 且 P 在线段 AH 上取等且可行。":
       "理由链完整：平方差为平方项，根式非负推出不小于 |m−x/2|，下界在可行点取等。");
     save(); render(true); return true; }
   if(act==="frame-s4"){ if(!S.s4.guess){ setFb("bad","还差：先锁定首猜，再保存帧。"); render(true); return true; }
@@ -1027,9 +1086,9 @@ function handleAct(act,b){
     recordAttempt("s5",JSON.stringify([S.s5.vx,S.s5.vc]));
     const nc=numCheck([[S.s5.vx,0,"最优点 x"],[S.s5.vc,5,"最低费用"]]);
     if(nc){ setFb("bad",nc.msg); render(true); return true; }
-    if(!qCorrect("s5","s5judge")){ setFb("bad","数值对了，判断尚未成立。PB 是长度还是带符号的 x，再改选。"); render(true); return true; }
+    if(!qCorrect("s5","s5judge")){ setFb("bad","数值对了，判断尚未成立。真实 PB 是 |x|，还是形式延拓的带符号 x，再改选。"); render(true); return true; }
     S.done.s5=true;
-    setFb("good","成立：PB=|x| 不是带符号的 x，公式给的负点费用约 8.53；去掉 x≥0 后最优点仍是 B，费用 5。");
+    setFb("good","成立：真实 PB=|x|，负点来自把 PB 形式延拓为带符号的 x，该点真实费用约 8.53；去掉 x≥0 后最优点仍是 B，费用 5。");
     save(); render(true); return true; }
   if(act==="frame-s6"){ invalidate("s6");
     if(Math.abs(S.s6.tanM-tangentSlope(S.s6.k))>0.03){
@@ -1071,12 +1130,12 @@ function handleAct(act,b){
     if(!(qCorrect("exitA","exitAaux")&&qCorrect("exitA","exitAorder"))){
       setFb("bad","数值对了，辅助线或顺序尚未成立。顺序错误不能取等，再改选。"); render(true); return true; }
     S.done.exitA=true;
-    setFb("good","出口 A 通过：下方 30° 线，顺序 A−P−H，x≈0.69，最低费用≈4.96。");
+    setFb("good","出口 A 通过：下方 30° 线，取等时 Q=H 且顺序 A−P−H，x=3−4/√3（≈0.691），最低费用 3/2+2√3（≈4.964）。");
     save(); render(true); return true; }
   if(act==="submit-exitB"){
     if(S.test){ setFb("info","测试模式：正式出口题面已遮蔽，不计正式。"); render(true); return true; }
     submitQuestions("exitB",["exitB"],()=>{
-      finishExitB("出口 B 通过：k=4/5 时公式给的点在负半轴不可行，选 P=B，费用 5。"); });
+      finishExitB("出口 B 通过：k=4/5 时负点来自把 PB 形式延拓为带符号的 x，真实 PB=|x|，选 P=B，费用 5。"); });
     return true; }
   if(act==="submit-rt"){
     if(S.test){ setFb("info","测试模式：正式延迟题面已遮蔽，不计正式，也不能同日交正式延迟。");
@@ -1145,19 +1204,19 @@ const HINTS={
   s1:["比较 x=0 与 x=3 两处费用，再在中间试一个位置。",
       "费用先降后升的话，最低处不在两端。"],
   s2:["半段长度能否表示成一个距离？",
-      "想想直角三角形里谁等于斜边一半；再检查 A、P、垂足的顺序。",
+      "想想直角三角形里谁等于斜边一半；再分清 P 的垂足与 A 的垂足、检查取等顺序。",
       "辅助线从 B 出发；哪一侧能让垂足与交点的顺序成立，对照两侧验证，取等位置由你找。"],
-  s3:["先想你选的路线里，哪两个量必须被连起来比较，再决定画哪两条线。",
+  s3:["先想你选的路线里，哪两个量必须被连起来比较，再决定画哪两条线；垂足属于哪个点要分清。",
       "先画下你选的证据线，再拼理由；换路线要先撤销旧证据。"],
   s4:["选一个较大的 k，再试 x=0 与 x>0 哪边便宜，看最优点 x 的位置。",
       "把 k 逐步调小，盯住最优点第一次离开 B 的位置。"],
   s5:["公式给的点在哪里？在那里 PB 等于多少？",
-      "在负半轴试一个位置，比较费用与 5；再核对 PB 的定义是长度还是带符号坐标。"],
+      "在负半轴试一个位置，比较费用与 5；再核对真实 PB=|x| 与形式延拓为 x 的区别。"],
   s6:["先画切线：让橙线贴合曲线在 x=0 附近的走向。",
       "斜率由两段费用各自的变化率相加；先分别想 PB 段与 PA 段在 x=0 处怎样变。"],
   mig:["先想 x=0 处两段费用各自怎样变，再预测。"],
   exitA:["先分清辅助线在哪一侧、顺序对不对，再填数值。"],
-  exitB:["先看公式给的点可不可行，再选。"],
+  exitB:["先分清真实距离 |x| 与形式延拓的带符号 x，再选。"],
   rt:["D+1 只剩一段；D+7 先看原最优点还可不可行。"]
 };
 
@@ -1462,7 +1521,7 @@ document.addEventListener("click",e=>{
 })();
 
 window.__geoe03={V,paLen,costK,optK,costMig,optMig,tangentSlope,nearestGrid,equalityGap,
-  auxFoot,auxDist,auxCrossX,auxJudge,orderJudge,
+  auxFoot,auxFootP,auxChain,auxDist,auxCrossX,auxJudge,orderJudge,migEvidenceJudge,
   framesSpread,evidenceJudge,evidenceMissing,proofFragsFor,QUESTIONS,shuffledOpts,correctPos,
   dateGate,addDaysStr,hintGate,parseNum,sincereSubmit,valueJudge,proofJudgePartial,
   vbFor,BUILD:BUILD,state:()=>S};

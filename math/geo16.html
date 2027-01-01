@@ -89,7 +89,7 @@
 <div class="topbar">
   <button class="btn small" data-act="back-dir" id="backBtn">← 返回目录</button>
   <span class="crumb" id="crumb" title="几何探究">几何探究 · <b>同一张图，改一个点的权限，会有几问跟着变？</b></span>
-  <span class="sub" id="buildTag">构建 geo16-20261231-r7</span><span class="spacer"></span>
+  <span class="sub" id="buildTag">构建 geo16-20270101-r8</span><span class="spacer"></span>
   <button class="btn small hidden" data-act="toggle-test" id="testBtn">测试模式</button>
   <button class="btn small" data-act="toggle-notes" id="notesBtn">实验手记</button>
   <button class="btn small" data-act="export" id="exportBtn">导出记录</button>
@@ -331,7 +331,7 @@ function hintGate(attemptsSinceHint,level,maxLevel){
   return {ok:true,level:level+1}; }
 /*CORE-END*/
 
-const BUILD="geo16-20261231-r7", KEYBASE="geo16-v1", RETURN_STAGE="s6",
+const BUILD="geo16-20270101-r8", KEYBASE="geo16-v1", RETURN_STAGE="s6",
   EXPORT_NAME="__geo16", EXPORT_FILE="geo16-record.json";
 const STAGES=[
  {id:"s1",name:"一 DE 与 AP",steps:["锁定首猜","自己连线","拼理由并提交"]},
@@ -357,7 +357,7 @@ function fresh(){ return {cur:"s1",test:false,notesOpen:false,done:{},historyDon
   s5:{ans:{},x:4,dval:"",circleD:null,flag1:"",flag2:"",flag3:"",
       mode:"rows",flagsChecked:false,wrongN:0,counts:[null,null,null,null,null,null,null],
       merged:[null,null,null,null,null]},
-  s6:{guess:null,guessDraft:{},ans:{},x:4,prevX:null,c6:"",c8:"",px:"",py:"",sawC:false,merged:false,mainOk:false,group:{D:null,P:null,E:null},deepUnlocked:false},
+  s6:{guess:null,guessDraft:{},ans:{},x:4,prevX:null,c6:"",c8:"",px:"",py:"",sawC:false,merged:false,mainOk:false,group:{D:null,P:null,E:null},deepUnlocked:false,legacyGroup:false},
   exitA:{ans:{},ix:"",iy:"",ex:"",ey:"",reason:null},
   exitB:{ans:{},f1:"",f2:"",f3:"",c12:""},
   rt:{view:"d1",ans:{},d1count:"",d1Done:false,
@@ -401,6 +401,8 @@ function s3EvidenceOk(){
   return false; }
 function s6GroupedOk(){ const g=S.s6.group||{};
   return g.D==="A"&&g.P==="C"&&g.E==="C"; }
+/* 旧档已连线但缺三项重合关系证据：是补选新增证据，不是主问题改错 */
+function s6LegacyGroupPending(){ return !!(S.s6.legacyGroup&&!s6GroupedOk()); }
 function s6MainPredicate(){ return !!(S.s6.guess&&S.s6.sawC&&s6GroupedOk()&&
   S.s6.merged&&ansOk("s6","s6degen")&&countJudge(S.s6.c6,2).ok&&
   countJudge(S.s6.c8,0).ok); }
@@ -414,7 +416,8 @@ function s6AllPredicate(){ return s6MainPredicate()&&s6DeepPredicate()&&
    主问题一改错立即撤销完成，加深与综合草稿保留 */
 function syncS6(){ S.s6.mainOk=s6MainPredicate();
   if(S.s6.mainOk) S.s6.deepUnlocked=true;
-  if(S.done.s6&&!s6AllPredicate()) dropDone("s6"); }
+  if(S.done.s6&&!s6AllPredicate()) dropDone("s6");
+  if(S.done.s6&&s6AllPredicate()) S.s6.legacyGroup=false; }
 function migrate(){
   /* P0-1 旧档迁移：按位置证据重算计数，重复位置只算一次；
      无位置证据不继承虚高计数（verified 缺失/为空则完成勾撤销） */
@@ -447,6 +450,11 @@ function migrate(){
       classJudge(S.s5.counts,8,6,false)))) dropDone("s5");
   /* P0-2 刷新恢复同一判定；旧档无综合追问证据转待核验，不清节、到期日不重置 */
   if(S.s6.mainOk||s6MainPredicate()) S.s6.deepUnlocked=true;
+  /* P2 旧档识别：已连 DE（merged）但 D/P/E 重合关系有缺项。
+     三项选满却选错是改错，不走旧档补选口径。存档键与到期日不动。 */
+  if(S.s6.merged&&!s6GroupedOk()&&
+     ["D","P","E"].some(k=>!(S.s6.group||{})[k])){
+    S.s6.legacyGroup=true; S.s6.sawC=true; /* 已连线即旧版已到过 C，补选入口须可达 */ }
   syncS6();
   /* 旧档缺任一证据转待核验（dropDone 只撤完成勾、留草稿），到期日不重置 */
   if(S.done.exitA&&!(valueJudge(S.exitA.ix,144/25)&&
@@ -485,10 +493,15 @@ function missing(id){
       m.push("先自己插三面分界旗并核对");
     if(!S.done.s5)m.push("填分类表并提交"); }
   if(id==="s6"){ if(!S.s6.guess)m.push("先锁定变化预测");
+    else if(s6LegacyGroupPending())m.push("旧版已连线，请补选三项重合关系"+
+      (S.s6.x===0?"（逐项选 D、P、E 各与谁重合）":
+        "（先把 P 放到 C，再逐项选 D、P、E 各与谁重合）"));
     else if(!S.s6.sawC)m.push("亲手把 P 放到 C，观察退化图");
-    else if(!s6GroupedOk())m.push("把 P 放回 C，自己把 D、P、E 分到与 A 重合 / 与 C 重合两组");
+    else if(!s6GroupedOk())m.push("把 P 放回 C，逐项判断 D、P、E 各与谁重合");
     else if(!S.s6.merged)m.push("连剩余两点，画出余下的 DE");
-    else if(!s6MainPredicate())m.push("提交退化与解数判断（改错会撤销本关完成）");
+    else if(!s6MainPredicate())m.push(S.s6.legacyGroup&&!S.done.s6?
+      "提交退化与解数判断（已填草稿保留）":
+      "提交退化与解数判断（改错会撤销本关完成）");
     else if(!S.done.s6)m.push("完成加深坐标（AD=2AE）与综合追问五项"); }
   if(id==="exitA"&&!S.done.exitA)m.push("重构两个候选位置并提交");
   if(id==="exitB"&&!S.done.exitB)m.push("填关键数与解数并提交");
@@ -612,11 +625,18 @@ function readoutHtml(id){
     h="给定长度 d，有几个 P 能使 DE=d？当前 DE ≈ "+m.DE.toFixed(4)+
       "。可以画以 A 为心的距离圆，也可以自己建系；分界旗由你先插。"; }
   else if(id==="s6"){
-    if(!S.s6.guess) h="先锁定变化预测，再显示 P 到达 C 的新图。";
-    else if(S.s6.x===0) h=S.s6.merged?"已由你分组并连出余下的 DE。现在解释退化情形。":
-      "P 已到达 C。看图：哪些点重合了？先自己把 D、P、E 分组，再连剩余两点。";
+    if(s6LegacyGroupPending()&&S.s6.guess)
+      h="旧版已连线，请补选三项重合关系："+(S.s6.x===0?
+        "逐项选 D、P、E 各与谁重合。":"先把 P 放到 C，再逐项选 D、P、E 各与谁重合。");
+    else if(!S.s6.guess) h="先锁定变化预测，再显示 P 到达 C 的新图。";
+    else if(S.s6.x===0) h=(S.s6.merged&&s6GroupedOk())?
+      "已由你判断各点落点并连出余下的 DE。现在解释退化情形。":
+      (S.s6.merged?"DE 已连出，但当前各点落点尚未判对，逐项核对 D、P、E 各与谁重合。":
+      "P 已到达 C。看图：D、P、E 各自落在哪里？逐项判断后再连剩余两点。");
     else { const m=deModel(8,6,S.s6.x);
-      h=S.s6.sawC?("P 已移回 BC 内部对照（退化分组与已连的 DE 保留）。当前 DE ≈ "+
+      h=S.s6.sawC?("P 已移回 BC 内部对照（"+(s6GroupedOk()?
+        "退化落点判断与已连的 DE 保留":"已连的 DE 保留，退化落点尚未判对")+
+        "）。当前 DE ≈ "+
         m.DE.toFixed(4)+"，可再把 P 放到 C。"):
         ("P 额外可以到达 C。当前 DE ≈ "+m.DE.toFixed(4)+"，把 P 放到 C 看退化情形。"); } }
   else if(id==="exitA") h="辅助线已清空。重构 d 等于较短边时的两个候选位置，并标排除理由。";
@@ -795,7 +815,15 @@ function panelBody(id){
     h+='<div class="inrow"><button class="btn primary" data-act="submit-s5">提交分类</button></div>'; }
   if(id==="s6"){
     h+='<div class="task"><p>只允许 P 额外到达 C，DE 仍定义为垂足间距离。先锁定变化预测，再亲手把 P 放到 C 观察退化。</p>'+
-       "<p>本关还包含加深与综合追问（主问题成立后开放）：原开线段上 AD=2AE 时 P 的坐标，以及「只额外允许 C，前几问哪些结论要改写」五项判断。主问题改错会立即撤销本关完成，加深草稿保留。</p></div>";
+       "<p>本关还包含加深与综合追问（主问题成立后开放）：原开线段上 AD=2AE 时 P 的坐标，以及「只额外允许 C，前几问哪些结论要改写」五项判断。"+
+       (S.s6.legacyGroup&&!S.done.s6?
+         "旧版已连线，请补选三项重合关系；补选成立后提交，已填草稿保留。":
+         "主问题改错会立即撤销本关完成，加深草稿保留。")+"</p></div>";
+    if(s6LegacyGroupPending())
+      h+='<div class="readout"><b>旧版已连线，请补选三项重合关系。</b>'+
+        (!S.s6.guess?"先锁定变化预测，再把 P 放到 C，逐项选 D、P、E 各与谁重合。":
+         S.s6.x===0?"逐项选 D、P、E 各与谁重合，选满三项后再提交。":
+         "先把 P 放到 C，再逐项选 D、P、E 各与谁重合。")+"</div>";
     h+=guessHtml("s6",{s6guess:"纳入 C 后哪一档解数会变？"});
     if(S.s6.guess&&S.s6.x>0)
       h+=slider("s6.x",0.5,7.5,0.5,Math.max(0.5,S.s6.x),"P 的位置（横坐标 x）");
@@ -805,19 +833,28 @@ function panelBody(id){
       h+='<div class="inrow"><button class="btn" data-act="p-back-inside">把 P 移回 BC 内部对照</button></div>';
     h+=readoutHtml(id);
     if(S.s6.sawC&&S.s6.x===0){
-      h+="<h3>自己分组：P 到达 C 后，D、P、E 各与谁重合？（A、D 一组与 C、P、E 一组由你判）</h3>";
+      /* P1 分组后置：题干只问各点落在哪里，不预告哪几点一组；
+         分组结果只在连线提交成立后（merged 且判对）才展示 */
+      h+="<h3>自己判断：P 到达 C 后，D、P、E 各自落在哪里？逐项选出与它重合的点。</h3>";
       ["D","P","E"].forEach(k=>{
         h+='<div class="inrow"><span style="min-width:44px"><b>'+k+"</b></span>"+
           ["A","C"].map(g=>'<button class="chip'+((S.s6.group||{})[k]===g?" sel":"")+
             '" data-act="s6-group" data-val="'+k+g+'">与 '+g+" 重合</button>").join("")+"</div>"; });
       h+='<div class="inrow"><button class="btn" data-act="s6-connect">'+
-         (S.s6.merged?"已连剩余两点 DE":"连剩余两点，画出 DE")+"</button></div>"; }
-    if(S.s6.merged){
+         (s6LegacyGroupPending()?"补选后确认各点落点":
+          S.s6.merged?"已连剩余两点 DE":"连剩余两点，画出 DE")+"</button></div>"; }
+    if(S.s6.merged&&s6GroupedOk())
+      h+='<div class="readout">分组结果：A、D 一组，C、P、E 一组。剩余两点之间的 DE 已连出。</div>';
+    if(S.s6.merged&&s6GroupedOk()){
       h+=qHtml("s6","s6degen","P 到达 C 时退化情形是怎样的？");
       h+=numInput("s6c6",S.s6.c6,"纳入 C 后 d=6 有几个 P？");
       h+=numInput("s6c8",S.s6.c8,"纳入 C 后 d=8 有几个 P？"); }
-    else h+='<div class="readout">先亲手把 P 放到 C、自己分组并连剩余两点，再开放解释与解数。</div>';
-    if(S.s6.deepUnlocked||S.s6.mainOk){
+    else if(S.s6.merged)
+      h+='<div class="readout">'+(s6LegacyGroupPending()?
+        "旧版已连线，请补选三项重合关系，补选成立后再开放解释与解数（已填草稿保留）。":
+        "各点落点尚未判对，逐项核对后再开放解释与解数（已填草稿保留）。")+"</div>";
+    else h+='<div class="readout">先亲手把 P 放到 C、自己判断各点落点并连剩余两点，再开放解释与解数。</div>';
+    if((S.s6.deepUnlocked||S.s6.mainOk)&&s6GroupedOk()){
       h+="<h3>加深挑战（独立）：原开线段上 AD=2AE 时 P 的坐标（以 AB 为横轴）</h3>";
       h+=numInput("s6px",S.s6.px,"P 横坐标 =");
       h+=numInput("s6py",S.s6.py,"P 纵坐标 =");
@@ -1114,7 +1151,9 @@ function handleAct(act,b){
     const keepDone=!!(S.done.s6&&s6AllPredicate());
     S.s6.x=0; S.s6.sawC=true; if(!keepDone) invalidate("s6");
     recordAttempt("s6","p-to-c");
-    setFb("info","P 已到达 C。看图：哪些点重合了？先自己把 D、P、E 分组，再连剩余两点。");
+    setFb("info",s6LegacyGroupPending()?
+      "P 已到达 C。旧版已连线，请补选三项重合关系：逐项选 D、P、E 各与谁重合。":
+      "P 已到达 C。看图：D、P、E 各自落在哪里？逐项判断后再连剩余两点。");
     syncS6();
     save(); render(true); return true; }
   if(act==="p-back-inside"){ if(!S.s6.guess){
@@ -1122,21 +1161,29 @@ function handleAct(act,b){
     /* 切回内部只作对照：不撤销已成立判定，分组与已连 DE 保留 */
     S.s6.x=(typeof S.s6.prevX==="number"&&S.s6.prevX>0)?S.s6.prevX:4;
     recordAttempt("s6","p-back-inside");
-    setFb("info","P 已移回 BC 内部对照。拖动或用滑杆改变位置；退化分组与已连的 DE 保留，可再把 P 放到 C。");
+    setFb("info",s6LegacyGroupPending()?
+      "P 已移回 BC 内部对照。旧版已连线，请补选三项重合关系：把 P 放回 C 再逐项选。":
+      "P 已移回 BC 内部对照。拖动或用滑杆改变位置；退化落点判断与已连的 DE 保留，可再把 P 放到 C。");
     syncS6();
     save(); render(true); return true; }
   if(act==="s6-group"){ const v=b.dataset.val;
     S.s6.group=S.s6.group||{}; S.s6.group[v[0]]=v[1];
     invalidate("s6"); syncS6(); recordAttempt("s6","group"+JSON.stringify(S.s6.group));
+    if(S.s6.legacyGroup&&s6GroupedOk()&&!S.done.s6)
+      setFb("info","三项重合关系已补选成立。现在提交判断恢复本关，已填草稿保留。");
     save(); render(true); return true; }
   if(act==="s6-connect"||act==="s6-merge"){
     if(!S.s6.sawC||S.s6.x!==0){
-      setFb("bad","还差：先把 P 放到 C，再分组连线。"); render(true); return true; }
+      setFb("bad",s6LegacyGroupPending()?
+        "旧版已连线，请补选三项重合关系：先把 P 放到 C，再逐项选。":
+        "还差：先把 P 放到 C，再判断各点落点并连线。"); render(true); return true; }
     if(!S.s6.group||!S.s6.group.D||!S.s6.group.P||!S.s6.group.E){
-      setFb("bad","还差：先自己把 D、P、E 各分到与 A 重合 / 与 C 重合一组，再连剩余两点。");
+      setFb("bad",s6LegacyGroupPending()?
+        "旧版已连线，请补选三项重合关系：D、P、E 三项都选满再确认。":
+        "还差：逐项判断 D、P、E 各与谁重合，三项都选满再连剩余两点。");
       render(true); return true; }
     if(!s6GroupedOk()){
-      setFb("bad","分组尚未成立。D、E 是垂足：P 到达 C 时，垂足分别落到哪里？逐个核对再改组。");
+      setFb("bad","各点落点尚未判对。D、E 是垂足：P 到达 C 时，垂足分别落到哪里？逐个核对再改选。");
       render(true); return true; }
     S.s6.merged=true; invalidate("s6"); syncS6();
     recordAttempt("s6","connect");
@@ -1357,8 +1404,12 @@ function progressHtml(id){
   return '<div class="progress"><b>'+st.name+(st.optional?"（选做，不阻塞出口）":"")+
     "</b>　全节进度 "+doneN+" / "+req.length+
     (S.done[id]?'　<span style="color:var(--good);font-weight:700">✓ 本阶段已完成</span>':
+      (id==="s6"&&S.s6.legacyGroup?
+        '　<span style="color:var(--warn);font-weight:700">◐ 当前待核验（'+
+          (s6LegacyGroupPending()?"旧版已连线，请补选三项重合关系":
+            "旧版补选已完成，待提交核验")+"）</span>":
       ((S.historyDone&&S.historyDone[id])||(id==="s6"&&S.s6.deepUnlocked&&!s6MainPredicate())?
-        '　<span style="color:var(--warn);font-weight:700">◐ 当前待核验（主问题改错已撤销完成）</span>':""))+
+        '　<span style="color:var(--warn);font-weight:700">◐ 当前待核验（主问题改错已撤销完成）</span>':"")))+
     '<div class="progressbar"><i style="width:'+Math.round(doneN/req.length*100)+'%"></i></div>'+
     "本阶段步骤："+st.steps.join(" → ")+"<br>"+
     (miss.length?("还差："+miss.join("；")):"本阶段证据已齐。")+

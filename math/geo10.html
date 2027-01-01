@@ -91,7 +91,7 @@
 <div class="topbar">
   <button class="btn small" data-act="back-dir" id="backBtn">← 返回目录</button>
   <span class="crumb" id="crumb" title="几何探究">几何探究 · <b>一条弦能有多短？同一长度能画几条？</b></span>
-  <span class="sub" id="buildTag">构建 geo10-20261231-r8</span><span class="spacer"></span>
+  <span class="sub" id="buildTag">构建 geo10-20270101-r9</span><span class="spacer"></span>
   <button class="btn small hidden" data-act="toggle-test" id="testBtn">测试模式</button>
   <button class="btn small" data-act="toggle-notes" id="notesBtn">实验手记</button>
   <button class="btn small" data-act="export" id="exportBtn">导出记录</button>
@@ -130,7 +130,9 @@ const $=s=>document.querySelector(s);
    不要求过 P 时圆内长 8 的弦可任意旋转位置，有无穷多条，两问分开判。
    仿真 A 独立构造（R=5、OP=4、P 斜上方）：过 P 长 8 时 d=3<OP 两条；
    长 6 时 d=4=OP 一条；长 5 时 d²=75/4、d=√75/2≈4.33>OP 零条；
-   P 移到 O 后长 10 每方向都是直径，无穷多条。
+   P 移到 O 后长 10 每方向都是直径，无穷多条；此时 O、P 重合，OP 无方向，
+   θ 数值不变、改称相对原 OP 方向（α=50°）的转角，图中保留原方向虚线作参考，
+   移回 OP＞0 后同一 θ 仍是与 OP 的夹角，弦方向与弦长公式都不换算。
    D+7 圆心角 100°：大弧上 50°，小弧上 130°。
    贯通：L(d)=2√(25−d²)（d∈[0,3]）随 d 增大而减小；方程 L=9 解出
    d²=19/4 是二次方程，d 只有一个正值却对应两条弦（d 不记方向）；
@@ -327,7 +329,7 @@ function fmtCrit(v,digits,crit){ /* 显示精度：四舍五入后与临界/精�
   return (crit||[]).some(c=>Math.abs(v-c)>1e-9&&t===Number(c).toFixed(digits))?"≈"+t:t; }
 /*CORE-END*/
 
-const BUILD="geo10-20261231-r8";
+const BUILD="geo10-20270101-r9";
 const SANDBOX=/[?&]archive=sandbox(&|$)/.test(location.search);
 const KEY=SANDBOX?"geo10-v1-sandbox":"geo10-v1";
 const LOGKEY=SANDBOX?"geo10-test-log-v1-sandbox":"geo10-test-log-v1";
@@ -625,8 +627,9 @@ function numInput(id,val,label){
   return '<div class="inrow"><span>'+label+'</span><input class="slot-num" id="'+id+
     '" inputmode="decimal" value="'+esc(val)+'">'+
     '<button class="btn small" data-act="sign" data-target="'+id+'">±</button></div>'; }
-function slider(path,min,max,step,val,label){
-  return "<h3>"+label+'</h3><input type="range" data-slider="'+path+'" min="'+min+
+function slider(path,min,max,step,val,label,labelId){
+  return "<h3"+(labelId?' id="'+labelId+'"':"")+">"+label+
+    '</h3><input type="range" data-slider="'+path+'" min="'+min+
     '" max="'+max+'" step="'+step+'" value="'+val+'">'; }
 function chipGroup(stage,key,label,opts){
   const sel=S[stage].sel?S[stage].sel[key]:null;
@@ -680,6 +683,15 @@ function chordSvg(info,opts){
     s+=line(ext2,ext1,"stroke:var(--bad);stroke-width:0.06",true,0.8);
     if(info.valid==="tangent") s+=pt(info.H,"","var(--bad)",false); }
   if(opts.opLine&&info.p>0) s+=line([0,0],info.P,"stroke:var(--predict);stroke-width:0.045",true);
+  else if(opts.refDir&&info.p===0){ /* P=O 时 OP 无方向：虚线只标原 OP 方向，作转角参考 */
+    const a=info.alpha*Math.PI/180, u=[Math.cos(a),Math.sin(a)], n=[-u[1],u[0]];
+    const e1=V.mul(u,-5.6), e2=V.mul(u,5.6),
+      lab=V.add(V.mul(u,5.35),V.mul(n,0.35));
+    s+='<line data-ref="orig-op" x1="'+e1[0]+'" y1="'+(-e1[1])+'" x2="'+e2[0]+
+      '" y2="'+(-e2[1])+'" style="stroke:var(--predict);stroke-width:0.05"'+
+      ' stroke-dasharray="0.22 0.16" stroke-linecap="round"/>';
+    s+='<text data-ref-label="orig-op" x="'+lab[0]+'" y="'+(-lab[1])+
+      '" font-size="0.42" text-anchor="middle" style="fill:var(--muted)">原 OP 方向</text>'; }
   (opts.saved||[]).forEach(f=>{ const si=chordInfo(f.p,f.theta,f.alpha);
     if(si.valid==="two") s+=line(si.A,si.B,"stroke:var(--target);stroke-width:0.09",false,0.85); });
   (opts.evidence||[]).forEach(e=>{
@@ -757,7 +769,7 @@ function svgHtml(id){
     const sim=S.simA, saved=sim.step===0?sim.frames8:sim.step===1?sim.frames6:
       sim.step===3?sim.framesC:[];
     return open+chordSvg(chordInfo(sim.step===3?sim.op:4,sim.theta,50),
-      {drag:true,opLine:sim.step!==3||sim.op>0,saved:saved})+"</svg>"; }
+      {drag:true,opLine:true,refDir:sim.step===3&&sim.op===0,saved:saved})+"</svg>"; }
   let s=open;
   if(id==="s1") s+=chordSvg(chordInfo(3,S.s1.theta,0),
     {drag:!!S.s1.guess,opLine:true,showH:(S.hints.s1||0)>=3});
@@ -845,12 +857,34 @@ function simAChips(key,label,opts){
   opts.forEach(([v,t])=>{ h+='<button class="chip'+(sel===v?" sel":"")+
     '" data-act="sim-chip" data-key="'+key+'" data-val="'+v+'">'+t+"</button>"; });
   return h+"</div>"; }
+/* 仿真 A 第四步 OP=0：O、P 重合不能定义 OP 这条参考直线。
+   θ 数值与弦方向都不变，只改称相对原 OP 方向的转角（虚线标原方向）；
+   移回 OP＞0 同一 θ 又是与 OP 的夹角，全程不换算、已存帧不失效。 */
+function simACenter(){ return S.simA.step===3&&S.simA.op===0; }
+function simAThetaLabel(){ return simACenter()?
+  "旋转过 P 的直线：相对原 OP 方向的转角 θ（度；P 与 O 重合，OP 无方向）":
+  "旋转过 P 的直线：与 OP 的夹角 θ（度）"; }
+function simAThetaInputLabel(){ return simACenter()?
+  "或输入相对原 OP 方向的转角 θ =":"或输入角度 θ ="; }
+function simAReadoutText(){
+  const sim=S.simA, info=chordInfo(sim.step===3?sim.op:4,sim.theta,50);
+  return "当前过 P 的直线"+(simACenter()?"相对原 OP 方向的转角":"与 OP 的夹角")+
+    " θ = "+fmtCrit(normTheta(sim.theta),1,[0,90,180])+
+    "°，圆内弦段长 = "+(info.valid==="two"?fmtLen(info.L):"无弦段")+"。"+
+    (simACenter()?"P 与 O 重合，OP 无方向；图中虚线是原 OP 方向，只作转角参考。":"")+
+    "紫色是已保存的弦，蓝色是当前弦；拖动端点、滑杆、角度输入都可以。"; }
+function simALiveLabels(){ /* 拖 OP/θ 滑杆时标签与读数就地同步，不等松手刷面板 */
+  const lab=document.getElementById("simAThetaLabel");
+  if(lab) lab.textContent=simAThetaLabel();
+  const inp=document.getElementById("simAThetaInputLabel");
+  if(inp) inp.textContent=simAThetaInputLabel();
+  const ro=document.getElementById("simAReadout");
+  if(ro) ro.textContent=simAReadoutText(); }
 function simAPanelHtml(simDone){
   /* 独立构造序列：空图只给圆 O 与斜上方 P，隐藏 H、M、辅助圆；
      学生自己旋转/输入角度/反射放置弦，判分只看几何结果与理由，不看路径。 */
   const sim=S.simA, step=sim.step;
   const targets=[8,6,5,10];
-  const info=chordInfo(step===3?sim.op:4,sim.theta,50);
   let h='<div class="task"><p><b>仿真出口 A · 独立构造序列（异数）</b>：圆 O 半径为 5，'+
     '内点 P 在斜上方，OP = 4。图中只给圆、O、P，没有垂足与辅助圆——下一笔画在哪里，由你决定。</p>'+
     "<p>共四步：过 P 作长 8 的弦 → 长 6 → 长 5 → 把 P 移到 O 作长 10。只交数字不算过，每步都要亲手放置或用推导说明。</p></div>";
@@ -858,21 +892,20 @@ function simAPanelHtml(simDone){
     (step<3?("过 P 作长 "+targets[step]+" 的弦"):"把 P 移到 O，过 P 作长 10 的弦")+
     (sim.done?"　✓ 序列已完成":"")+"</div>";
   if(step===3) h+=slider("simA.op",0,4,1,sim.op,"移动 P：OP 的长度（移到 0 即 P 与 O 重合）");
-  h+=slider("simA.theta",0,179,1,sim.theta,"旋转过 P 的直线：与 OP 的夹角 θ（度）");
-  h+='<div class="inrow"><span>或输入角度 θ =</span>'+
+  h+=slider("simA.theta",0,179,1,sim.theta,simAThetaLabel(),"simAThetaLabel");
+  h+='<div class="inrow"><span id="simAThetaInputLabel">'+simAThetaInputLabel()+'</span>'+
      '<input class="slot-num" id="simAtheta" inputmode="decimal" value="'+
      esc(sim.theta)+'"><button class="btn" data-act="sim-angle">转到这个角度</button>'+
      '<button class="btn small" data-act="sim-nudge" data-val="-1">−1°</button>'+
      '<button class="btn small" data-act="sim-nudge" data-val="1">+1°</button></div>';
-  h+='<div class="readout">当前过 P 的直线 θ = '+fmtCrit(normTheta(sim.theta),1,[0,90,180])+
-     "°，圆内弦段长 = "+(info.valid==="two"?fmtLen(info.L):"无弦段")+
-     "。紫色是已保存的弦，蓝色是当前弦；拖动端点、滑杆、角度输入都可以。</div>";
+  h+='<div class="readout" id="simAReadout">'+simAReadoutText()+"</div>";
   const saved=step===0?sim.frames8:step===1?sim.frames6:step===3?sim.framesC:[];
   h+='<div class="inrow"><button class="btn" data-act="sim-frame">保存当前弦</button>'+
      (step<2?'<button class="btn" data-act="sim-reflect">把已保存弦关于 OP 反射并保存</button>':"")+
      (saved.length?'<button class="btn danger" data-act="sim-clear">清空已保存弦</button>':"")+
      "<span>已保存 "+saved.length+" 条</span></div>";
-  if(saved.length) h+='<div class="readout">已保存：'+saved.map(f=>
+  if(saved.length) h+='<div class="readout">已保存'+
+    (step===3?"（P 与 O 重合时保存，θ 为相对原 OP 方向的转角）":"")+"："+saved.map(f=>
     "θ="+fmtCrit(f.theta,1,[0,90,180])+"°、长 "+fmtLen(f.L)).join("；")+"</div>";
   if(step===0){
     h+=numInput("simAd2",sim.d2,"过 P 的长 8 弦，弦心距的平方 d² =（可填分数）");
@@ -1184,7 +1217,8 @@ function bindSliders(){
       setPath(path,Number(sl.value));
       /* 滑杆全是探索游标（角度/OP/C位置/d）：只观察不撤已交作品与完成勾，
          与实验六拆游标/作品同一契约；改结论或清必需证据才重验。 */
-      save(); renderGraphOnly(); });
+      save(); renderGraphOnly();
+      if(path.indexOf("simA.")===0) simALiveLabels(); });
     sl.addEventListener("change",()=>{ save(); render(true); }); }); }
 function svgPoint(evt){
   const svg=$("#cv"); if(!svg) return [0,0];
@@ -1239,7 +1273,8 @@ function bindDrag(){
       S[cfg.stage].phi=phi;
     }else{ /* 探索游标与提交作品分离：拖游标不撤完成勾 */
       S.s6.d=Math.max(0,Math.min(3,Math.round(p[0]*100)/100)); }
-    save(); renderGraphOnly(); });
+    save(); renderGraphOnly();
+    if(cfg.stage==="simA") simALiveLabels(); });
   const end=()=>{ if(dragState){ dragState=null; save(); render(true); } };
   svg.addEventListener("pointerup",end);
   svg.addEventListener("pointercancel",end); }
@@ -1678,7 +1713,8 @@ document.addEventListener("click",e=>{
       render(true); return; }
     list.push({theta:theta,L:info.L,p:step===3?0:4,alpha:50});
     sim.theta=theta;
-    setFb("good","已保存一条长约 "+target+" 的弦（θ="+fmtCrit(theta,1,[0,90,180])+"°，长 "+
+    setFb("good","已保存一条长约 "+target+" 的弦（"+
+      (step===3?"相对原 OP 方向的转角 θ=":"θ=")+fmtCrit(theta,1,[0,90,180])+"°，长 "+
       fmtLen(info.L)+"）。已保存 "+list.length+" 条。");
     save(); render(true); return; }
   if(act==="submit-sim"){ const k=b.dataset.sim;

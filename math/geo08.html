@@ -89,7 +89,7 @@
 <div class="topbar">
   <button class="btn small" data-act="back-dir" id="backBtn">← 返回目录</button>
   <span class="crumb" id="crumb" title="几何探究">几何探究 · <b>只见四个中点，能倒推出原图是什么吗？</b></span>
-  <span class="sub" id="buildTag">构建 geo08-20270101-r10</span><span class="spacer"></span>
+  <span class="sub" id="buildTag">构建 geo08-20270101-r11</span><span class="spacer"></span>
   <button class="btn small hidden" data-act="toggle-test" id="testBtn">测试模式</button>
   <button class="btn small" data-act="toggle-notes" id="notesBtn">实验手记</button>
   <button class="btn small" data-act="export" id="exportBtn">导出记录</button>
@@ -265,15 +265,28 @@ function pinnedQuad(mids,A){ /* 钉住四中点，由 A 依次倒推 B、C、D *
   const B=V.sub(V.mul(mids.E,2),A), C=V.sub(V.mul(mids.F,2),B),
         D=V.sub(V.mul(mids.G,2),C);
   return {A:A,B:B,C:C,D:D}; }
-function effectiveCount(frames){ /* 非全等形状种数：按原图四边（排序）去重，与已存帧数分列 */
-  const seen={}; let n=0;
+function quadCongruent(p,q){ /* 无标号四边形全等：循环换起点与反向绕行共八种对应，
+     逐一比较四条边与两条对角线；镜像、换起点、反向都算同一形状，
+     位置不同不等于形状不同。容差与旧计数 toFixed(6) 同量级。 */
+  if(!p||!q) return false;
+  const P=[p.A,p.B,p.C,p.D], Q=[q.A,q.B,q.C,q.D];
+  const valid=pts=>pts.every(pt=>Array.isArray(pt)&&pt.length>=2&&
+    isFinite(pt[0])&&isFinite(pt[1]));
+  if(!valid(P)||!valid(Q)) return false;
+  const sig=pts=>[V.dist(pts[0],pts[1]),V.dist(pts[1],pts[2]),
+    V.dist(pts[2],pts[3]),V.dist(pts[3],pts[0]),
+    V.dist(pts[0],pts[2]),V.dist(pts[1],pts[3])];
+  const a=sig(P);
+  const orders=[Q,[Q[0],Q[3],Q[2],Q[1]]];
+  for(const ord of orders) for(let shift=0;shift<4;shift++){
+    const rot=ord.slice(shift).concat(ord.slice(0,shift)), b=sig(rot);
+    if(a.every((x,i)=>Math.abs(x-b[i])<=1e-6)) return true; }
+  return false; }
+function effectiveCount(frames){ /* 非全等形状种数：与已存帧数分列，镜像帧只算一种 */
+  const reps=[];
   (frames||[]).forEach(f=>{ if(!f||!f.pts) return;
-    const info=quadInfo(f.pts);
-    const key=info.outerSides.slice().sort((x,y)=>x-y)
-      .map(x=>x.toFixed(6)).join(",")+"|"+info.diagMidDist.toFixed(6)+
-      "|"+info.outerAngles[0].toFixed(4);
-    if(!seen[key]){ seen[key]=true; n++; } });
-  return n; }
+    if(!reps.some(r=>quadCongruent(r,f.pts))) reps.push(f.pts); });
+  return reps.length; }
 function trapAreaY(top,bottom,h){ /* 平分面积截线高度；两底相等时任意高度 */
   const L=trapEvents(top,bottom).area;
   if(Math.abs(bottom-top)<1e-12) return h/2;
@@ -301,10 +314,8 @@ function judgeMultiFrames(frames){ /* 同一内图正方形、形状不同的两
   for(let i=0;i<good.length;i++) for(let j=i+1;j<good.length;j++){
     const a=good[i],b=good[j];
     if(Math.abs(a.innerSides[0]-b.innerSides[0])>1e-6) continue;
-    const sa=a.outerSides.slice().sort((x,y)=>x-y),
-          sb=b.outerSides.slice().sort((x,y)=>x-y);
-    const diff=Math.max.apply(null,sa.map((x,k)=>Math.abs(x-sb[k])));
-    if(diff>0.2&&(!a.bisect||!b.bisect)) return true; }
+    /* 与固定中点计数共用同一全等规则：镜像/换标号不算形状不同 */
+    if(!quadCongruent(a.pts,b.pts)&&(!a.bisect||!b.bisect)) return true; }
   return false; }
 function trapInfo(top,bottom,h,y){
   const L=bottom+(top-bottom)*(y/h);
@@ -464,7 +475,7 @@ function fmtPctCrit(frac){ /* 面积占比：四舍五入成 50% 却未真平分
   return (t==="50.0"&&Math.abs(frac-0.5)>1e-9?"≈":"")+t+"%"; }
 /*CORE-END*/
 
-const BUILD="geo08-20270101-r10";
+const BUILD="geo08-20270101-r11";
 const SANDBOX=/[?&]archive=sandbox(&|$)/.test(location.search);
 const KEY=SANDBOX?"geo08-v1-sandbox":"geo08-v1";
 const LOGKEY=SANDBOX?"geo08-test-log-v1-sandbox":"geo08-test-log-v1";
@@ -2276,7 +2287,7 @@ document.addEventListener("click",e=>{
 })();
 window.__geo08={V,angleAt,angleBetween,midpoints,isConvex,classify,exactClassify,quadInfo,paramQuad,
   judgeSquareFrame,judgeCounterFrame,counterBasisOk,d1ProofOk,pinPairPoints,pinPairDist,judgeRectFrame,judgeRhombFrame,judgeBothFrame,cornerInfo,pinnedQuad,
-  effectiveCount,eqDistCount,trapAreaY,conditionJudge,isDiagonalEvidence,
+  quadCongruent,effectiveCount,eqDistCount,trapAreaY,conditionJudge,isDiagonalEvidence,
   quadArea,innerArea,evidenceCoverage,judgeMultiFrames,
   trapInfo,trapEvents,segIntersect,m2Info,QUESTIONS,shuffledOpts,correctPos,
   dateGate,addDaysStr,hintGate,parseNum,sincereSubmit,valueJudge,proofJudge,proofJudgePartial,fmtCrit,fmtPairCrit,fmtSidesCrit,fmtPctCrit,

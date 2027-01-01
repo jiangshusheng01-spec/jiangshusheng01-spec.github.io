@@ -89,7 +89,7 @@
 <div class="topbar">
   <button class="btn small" data-act="back-dir" id="backBtn">← 返回目录</button>
   <span class="crumb" id="crumb" title="几何探究">几何探究 · <b>陌生图一</b></span>
-  <span class="sub" id="buildTag">构建 geom1-20261231-r6</span><span class="spacer"></span>
+  <span class="sub" id="buildTag">构建 geom1-20270101-r7</span><span class="spacer"></span>
   <button class="btn small hidden" data-act="toggle-test" id="testBtn">测试模式</button>
   <button class="btn small" data-act="toggle-notes" id="notesBtn">实验手记</button>
   <button class="btn small" data-act="export" id="exportBtn">导出记录</button>
@@ -119,6 +119,8 @@ const $=s=>document.querySelector(s);
    保留的不变量：直线不与 BC 重合时 BE/CF = BD/CD（与 θ、ax 无关）。
    锚点：dx=1、θ=50° 时 BE=5sin50°≈3.83，CF=3sin50°≈2.30。
    出口 A：BD=5、θ=30°，BE=CF=2.5。出口 B：BD:DC=2:1、BE=6，CF=3。
+   仿真 B：BC=8、BD=6、DC=2，夹角 30° 时 BE=6sin30°=3、CF=2sin30°=1
+   （BE≤BD=6、CF≤DC=2，题面数据必须与当前图同参数）。
    D+1：BD:DC=3:2、CF=4，BE=6。贯通：BE=BD·|sinθ| 是 θ 的正弦函数，
    θ=90° 时最大，最大值就是 BD。 */
 const V={
@@ -249,7 +251,7 @@ const QUESTIONS={
   simAjudge:{pos:2,opts:["BE 比 CF 长","BE 比 CF 短",
     "BE = CF 仍成立","条件不足，无法判断"],correct:2},
   simBjudge:{pos:1,opts:["这时比值规律被推翻",
-    "BE = CF = 0，此时不能用 BE / CF 相除，也不能否定非重合时的比值规律","这时 BE 是 CF 的三倍",
+    "BE = CF = 0，等式 BE = 3·CF 仍成立，但不能由 0 / 0 确定倍数，也不能否定非重合时的比值规律","此时 BE / CF = 3",
     "这时垂足不存在"],correct:1},
   simD1judge:{pos:3,opts:["D 是中点","BE、CF 是垂线段","直线过 D","AB = AC"],correct:3},
   simD7judge:{pos:0,opts:["「D 是 BC 的中点」是关键条件，偏离它结论可失效",
@@ -258,7 +260,7 @@ const QUESTIONS={
   exitAjudge:{pos:2,opts:["BE 比 CF 长","BE 比 CF 短",
     "BE = CF 仍成立","条件不足，无法判断"],correct:2},
   exitBjudge:{pos:1,opts:["这时比值规律被推翻",
-    "BE = CF = 0，不能用来否定比值规律","这时 BE 是 CF 的两倍",
+    "BE = CF = 0，等式 BE = 2·CF 仍成立，但不能由 0 / 0 确定倍数，也不能否定非重合时的比值规律","此时 BE / CF = 2",
     "这时垂足不存在"],correct:1},
   rtd1judge:{pos:3,opts:["D 是中点","BE、CF 是垂线段","直线过 D","AB = AC"],correct:3},
   rtd7judge:{pos:0,opts:["「D 是 BC 的中点」是关键条件，偏离它结论可失效",
@@ -317,7 +319,7 @@ function hintGate(attemptsSinceHint,level,maxLevel){
 
 /*CORE-END*/
 
-const BUILD="geom1-20261231-r6";
+const BUILD="geom1-20270101-r7";
 const SANDBOX=/[?&]archive=sandbox(&|$)/.test(location.search);
 const KEY=SANDBOX?"geom1-v1-sandbox":"geom1-v1";
 const LOGKEY=SANDBOX?"geom1-test-log-v1-sandbox":"geom1-test-log-v1";
@@ -394,14 +396,17 @@ function revFrameOk(){ return (S.s3.frames||[]).some(f=>f.kind==="flat"&&
    非重合帧与重合帧各一；多画真线、帧序任意都认可，重复帧不加数 */
 function simBLinesOk(){ const set=new Set((S.sim.bLines||[]).map(l=>[l.from,l.to].sort().join("")));
   return set.has("BE")&&set.has("CF"); }
+/* 仿真 B 非重合证据帧须是题面那一帧：夹角 30°（方向角 30° 或 150°），
+   该帧 BE=3、CF=1 与题面同参数；任意非重合帧不冒充题面帧 */
+function simB30Frame(x){ return x.dx===2&&(x.ang%180===30||x.ang%180===150)&&
+  Math.abs(x.be-3)<1e-9&&Math.abs(x.cf-1)<1e-9; }
 function simBBuildOk(){ const f=S.sim.bFrames||[];
-  return !!(simBLinesOk()&&
-    f.some(x=>x.dx===2&&x.ang%180!==0&&x.cf>0&&Math.abs(x.be/x.cf-3)<1e-9)&&
+  return !!(simBLinesOk()&&f.some(simB30Frame)&&
     f.some(x=>x.dx===2&&x.ang%180===0&&Math.abs(x.be)<1e-9&&Math.abs(x.cf)<1e-9)); }
 function simBMissing(){ const m=[], f=S.sim.bFrames||[];
   if(S.sim.bDx!==2) m.push("把 D 放到使 BD : DC = 3 : 1 的位置");
   if(!simBLinesOk()) m.push("亲手补两条垂线段（选端点连线）");
-  if(!f.some(x=>x.dx===2&&x.ang%180!==0)) m.push("直线不与 BC 重合时保存一帧");
+  if(!f.some(simB30Frame)) m.push("把直线转到与 BC 夹角 30°（方向角 30° 或 150°）保存一帧，该帧 BE = 3");
   if(!f.some(x=>x.dx===2&&x.ang%180===0)) m.push("把直线转至与 BC 重合再保存一帧");
   return m; }
 function doneOk(id){
@@ -575,8 +580,11 @@ function readoutHtml(id){
   else if(id==="s3"){ if(!S.s3.guess) h="先锁定首猜，再开始探索。";
     else { const ax=S.s3.mode==="iso"?S.s3.ax:0, dx=S.s3.mode==="doff"?S.s3.dx:0;
       const P=geom1Pts(ax,dx,S.s3.ang);
-      h="当前情形："+(S.s3.mode==="iso"?"已删去 AB = AC（A 偏离），D 仍是中点":
-        "D 已偏离中点（BD = "+P.BD.toFixed(1)+"，CD = "+P.CD.toFixed(1)+"），AB = AC 保留")+
+      h="当前情形："+(S.s3.mode==="iso"?
+        (Math.abs(S.s3.ax)<1e-9?"A 偏离量为 0，此时 AB = AC（这条条件尚未删去），D 仍是中点":
+          "已删去 AB = AC（A 偏离），D 仍是中点"):
+        (Math.abs(S.s3.dx)<1e-9?"D 偏离量为 0，此时 D 是 BC 的中点（BD = CD = 4），AB = AC 保留":
+          "D 已偏离中点（BD = "+P.BD.toFixed(1)+"，CD = "+P.CD.toFixed(1)+"），AB = AC 保留"))+
         "。BE = "+P.BE.toFixed(2)+"，CF = "+P.CF.toFixed(2)+"。"; } }
   else if(id==="s4"){ const P=geom1Pts(0,S.s4.dx,S.s4.ang);
     h="BD = "+P.BD.toFixed(1)+"，CD = "+P.CD.toFixed(1)+"（精确），"+angText(S.s4.ang)+
@@ -674,9 +682,9 @@ function panelHtml(id){
       h+='<div class="inrow"><button class="btn primary" data-act="submit-simA">提交仿真 A</button>'+
         simDoneText("simA","仿真 A")+"</div>"; }
     if(id==="exitB"){
-      h+='<div class="task"><p>家长仿真 B（须独立重建）：斜置的 BC 长为 8。先把 D 放到使 BD : DC = 3 : 1 的位置，'+
-        '自己选端点补两条垂线段，再转动过 D 的直线：不与 BC 重合时保存一帧，转至与 BC 重合再保存一帧。'+
-        '非重合那一帧量得 BE = 9，求 CF，并解释重合帧为什么不能相除。只填数值只算「数值已核」，不算通过。</p></div>';
+      h+='<div class="task"><p>家长仿真 B（须独立重建）：斜置的 BC 长为 8。先把 D 放到使 BD : DC = 3 : 1 的位置（BD = 6、DC = 2），'+
+        '自己选端点补两条垂线段，再转动过 D 的直线：转到与 BC 夹角为 30° 时保存一帧（该帧 BE = 3），转至与 BC 重合再保存一帧。'+
+        '求 30° 那一帧的 CF，并解释重合帧为什么不能由 0 / 0 确定倍数。只填数值只算「数值已核」，不算通过。</p></div>';
       h+='<div id="simBSvgWrap">'+simBSvg()+"</div>";
       h+=slider("sim.bDx",-3,3,1,S.sim.bDx,"D 的位置（偏离 BC 中点的量，向 C 为正）");
       h+=slider("sim.bAng",0,175,5,S.sim.bAng,"过 D 的直线与 BC 的方向角（度，0 表示与 BC 重合）");
@@ -1208,15 +1216,17 @@ function handleAct(act,b,stage){
       if(!dup) S.sim.bFrames.push({dx:S.sim.bDx,ang:S.sim.bAng,be:P.BE,cf:P.CF});
       recordAttempt("sim","bframe"+S.sim.bAng);
       setFb(dup?"info":"good",dup?"这一帧已存过，重复帧不增加证据。":
-        S.sim.bAng%180===0?"已保存重合帧：BE = CF = 0。想想此时为什么不能用 BE / CF 相除。":
-        "已保存非重合帧。再把直线转至与 BC 重合保存一帧。"); }
+        S.sim.bAng%180===0?"已保存重合帧：BE = CF = 0。想想此时为什么不能由 0 / 0 确定倍数。":
+        (S.sim.bAng%180===30||S.sim.bAng%180===150)?
+        "已保存夹角 30° 一帧：BE = 3。再把直线转至与 BC 重合保存一帧。":
+        "已保存非重合帧，但还不是题面那一帧：转到与 BC 夹角 30° 再保存一帧。"); }
     save(); render(true); return true; }
   if(act.indexOf("submit-sim")===0){
     if(!S.test){ setFb("info","家长仿真只在测试模式出现。"); render(true); return true; }
     const SIM={ "submit-simA":{k:"simA",val:S.sim.aVal,target:3,label:"BE",q:"simAjudge",
         ok:"仿真 A 通过：BE = 6·sin30° = 3，AB ≠ AC 时 BE = CF 仍成立。"},
-      "submit-simB":{k:"simB",val:S.sim.bVal,target:3,label:"CF",q:"simBjudge",
-        ok:"仿真 B 通过：重建完成，CF = 3；重合时同为 0，此时不能相除，也不能否定非重合时的比值规律。"},
+      "submit-simB":{k:"simB",val:S.sim.bVal,target:1,label:"CF",q:"simBjudge",
+        ok:"仿真 B 通过：重建完成，30° 帧 BE = 6·sin30° = 3、CF = 2·sin30° = 1；重合时同为 0，等式仍成立但不能由 0 / 0 确定倍数。"},
       "submit-simD1":{k:"simD1",val:S.sim.d1Val,target:10,label:"BE",q:"simD1judge",
         ok:"仿真 D+1 通过：第一张图 BE = 10（与 CF = 6 不等）；第二张图 D 恢复为中点后，可删的是 AB = AC。"},
       "submit-simD7":{k:"simD7",val:S.sim.d7Val,target:4,label:"BE − CF",q:"simD7judge",
@@ -1261,7 +1271,7 @@ function handleAct(act,b,stage){
     const nc=numCheck([[S.exitB.val,3,"CF"]]);
     if(nc){ setFb("bad",nc.msg); render(true); return true; }
     if(!qCorrect("exitB","exitBjudge")){
-      setFb("bad","长度对了，判断尚未成立。重合时两段同为 0，说明不了比值，再改选。");
+      setFb("bad","长度对了，判断尚未成立。重合时两段同为 0：等式还成立，但 0 / 0 定不了倍数，再改选。");
       render(true); return true; }
     S.done.exitB=true;
     if(!S.exitDoneDate){ S.exitDoneDate=todayStr();

@@ -89,7 +89,7 @@
 <div class="topbar">
   <button class="btn small" data-act="back-dir" id="backBtn">← 返回目录</button>
   <span class="crumb" id="crumb" title="几何探究">几何探究 · <b>陌生图二</b></span>
-  <span class="sub" id="buildTag">构建 geom2-20261231-r8</span><span class="spacer"></span>
+  <span class="sub" id="buildTag">构建 geom2-20270101-r9</span><span class="spacer"></span>
   <button class="btn small hidden" data-act="toggle-test" id="testBtn">测试模式</button>
   <button class="btn small" data-act="toggle-notes" id="notesBtn">实验手记</button>
   <button class="btn small" data-act="export" id="exportBtn">导出记录</button>
@@ -324,13 +324,211 @@ function parseExprT(str,t){
   if(x==="") return {ok:false};
   x=x.replace(/sqrt/g,"\u0001").replace(/t/g,"("+t+")").replace(/\u0001/g,"sqrt");
   return parseNum(x); }
-function exprJudgeT(str,targetFn){
-  /* 在多个 t 上精确核对：常数冒充公式、近似系数都会在别的 t 上露馅。
-     判分认数学等价，不认预设写法；合法路线各自的中间量也走这里。 */
+/* r9 公式定义域判分（G18 P0）：题设 0<t<1。把学生式子解析成有理式
+   P(t)/Q(t)（系数为精确分数），约分前逐个保留原式每个除数的非零限制：
+   用 Sturm 定理数每个除数多项式在开区间 (0,1) 内的实根（端点根如除数
+   t、1-t 不在区间内，不拦；(t+1) 的根 -1 在区间外，不拦），区间内有根
+   即原式在该 t 无定义，拒绝并指出位置——2*(2t-1)/(t*(2t-1)) 在 t=1/2
+   是 0/0，约分后虽等于 2/t 也不成立。恒等判定用交叉相乘多项式恒零
+   （目标以有理式给出时精确判定，不靠采样点，采样会漏掉 1/3 这类零点）。
+   sqrt 含 t、非整数次幂等无法可靠核验的写法提示改写，不冒充格式错。 */
+function bgcd(a,b){ a=a<0n?-a:a; b=b<0n?-b:b;
+  while(b){ const r=a%b; a=b; b=r; } return a; }
+function frac(n,d){ if(d===undefined)d=1n; if(d<0n){ n=-n; d=-d; }
+  if(n===0n) return [0n,1n]; const g=bgcd(n,d); return [n/g,d/g]; }
+const F0=[0n,1n], F1=[1n,1n];
+function fadd(a,b){ return frac(a[0]*b[1]+b[0]*a[1],a[1]*b[1]); }
+function fsub(a,b){ return frac(a[0]*b[1]-b[0]*a[1],a[1]*b[1]); }
+function fmul(a,b){ return frac(a[0]*b[0],a[1]*b[1]); }
+function fdiv(a,b){ return frac(a[0]*b[1],a[1]*b[0]); }
+function fsign(a){ return a[0]>0n?1:(a[0]<0n?-1:0); }
+function polyTrim(p){ p=p.slice();
+  while(p.length>1&&p[p.length-1][0]===0n)p.pop();
+  return p.length?p:[F0]; }
+function polyIsZero(p){ return p.length===1&&p[0][0]===0n; }
+function polyDeg(p){ return polyIsZero(p)?-1:p.length-1; }
+function polyAdd(a,b,sgn){ const n=Math.max(a.length,b.length), r=[];
+  for(let i=0;i<n;i++){ const x=a[i]||F0, y=b[i]||F0;
+    r.push(sgn<0?fsub(x,y):fadd(x,y)); }
+  return polyTrim(r); }
+function polyMul(a,b){ if(polyIsZero(a)||polyIsZero(b)) return [F0];
+  const r=[]; for(let i=0;i<a.length+b.length-1;i++)r.push(F0);
+  for(let i=0;i<a.length;i++)for(let j=0;j<b.length;j++)
+    r[i+j]=fadd(r[i+j],fmul(a[i],b[j]));
+  return polyTrim(r); }
+function polyScale(a,k){ return polyTrim(a.map(c=>fmul(c,k))); }
+function polyDivMod(a,b){ let r=polyTrim(a); const db=polyDeg(b), q=[];
+  for(let i=0;i<=Math.max(0,polyDeg(a)-db);i++)q.push(F0);
+  while(!polyIsZero(r)&&polyDeg(r)>=db){ const k=polyDeg(r)-db;
+    const c=fdiv(r[r.length-1],b[b.length-1]); q[k]=c;
+    const sub=[]; for(let i=0;i<k;i++)sub.push(F0);
+    for(let i=0;i<b.length;i++)sub.push(fmul(c,b[i]));
+    r=polyAdd(r,sub,-1); }
+  return {q:polyTrim(q),r:r}; }
+function polyDeriv(p){ if(p.length<=1) return [F0]; const r=[];
+  for(let i=1;i<p.length;i++)r.push(fmul(p[i],[BigInt(i),1n]));
+  return polyTrim(r); }
+function polyGcd(a,b){ let x=polyTrim(a), y=polyTrim(b);
+  while(!polyIsZero(y)){ const r=polyDivMod(x,y).r; x=y; y=r; }
+  return x; }
+function polyEvalFrac(p,x){ let acc=F0;
+  for(let i=p.length-1;i>=0;i--)acc=fadd(fmul(acc,x),p[i]);
+  return acc; }
+function polyRootIn01(p0){
+  /* 除数多项式在开区间 (0,1) 内的实根：无根返回 null，有根返回位置。 */
+  let p=polyTrim(p0);
+  if(polyIsZero(p)) return {any:true};
+  if(polyDeg(p)===0) return null;
+  while(p.length>1&&p[0][0]===0n)p=p.slice(1); /* 约去端点根 t=0 的因子 */
+  p=polyTrim(p);
+  while(polyDeg(p)>=1&&fsign(polyEvalFrac(p,F1))===0)
+    p=polyDivMod(p,[[-1n,1n],F1]).q; /* 约去端点根 t=1 的因子 */
+  if(polyDeg(p)<=0) return null;
+  const g=polyGcd(p,polyDeriv(p));
+  const q=polyDeg(g)>=1?polyDivMod(p,g).q:p; /* 无重根部分，根集合不变 */
+  const seq=[q,polyDeriv(q)];
+  while(polyDeg(seq[seq.length-1])>0){
+    const r=polyDivMod(seq[seq.length-2],seq[seq.length-1]).r;
+    if(polyIsZero(r)) break;
+    seq.push(polyScale(r,[-1n,1n])); }
+  function variations(x){ let prev=0, v=0;
+    for(const sp of seq){ const sg=fsign(polyEvalFrac(sp,x));
+      if(!sg) continue; if(prev&&sg!==prev)v++; prev=sg; }
+    return v; }
+  function count(a,b){ return variations(a)-variations(b); }
+  if(count(F0,F1)<=0) return null;
+  let lo=F0, hi=F1;
+  for(let i=0;i<60;i++){ const mid=fdiv(fadd(lo,hi),[2n,1n]);
+    if(fsign(polyEvalFrac(q,mid))===0){ lo=mid; hi=mid; break; }
+    if(count(lo,mid)>0) hi=mid; else lo=mid; }
+  let fracStr=null;
+  for(let d=1;d<=24&&!fracStr;d++)for(let nn=1;nn<d;nn++){
+    if(bgcd(BigInt(nn),BigInt(d))!==1n) continue;
+    if(fsign(polyEvalFrac(q,[BigInt(nn),BigInt(d)]))===0){
+      fracStr=nn+"/"+d; break; } }
+  return {t:(Number(lo[0])/Number(lo[1])+Number(hi[0])/Number(hi[1]))/2,
+    frac:fracStr}; }
+function bigintSqrt(n){ if(n<0n||n>10n**30n) return null;
+  let r=BigInt(Math.floor(Math.sqrt(Number(n))));
+  while((r+1n)*(r+1n)<=n)r++; while(r*r>n)r--;
+  return r*r===n?r:null; }
+function parseRationalT(str){
+  /* 解析成有理式并收集每个除数的分子多项式（除数为零 <=> 其分子为零，
+     前提是更内层除数已逐个核过）。无法可靠核验的写法标 unverifiable。 */
+  let x=String(str).trim().replace(/−/g,"-").replace(/√/g,"sqrt");
+  if(/[0-9.]\s+[0-9.]/.test(x)) return {ok:false,reason:"format"};
+  x=x.replace(/\s+/g,"");
+  if(!x||!/^[0-9.+\-*/()^a-z]+$/.test(x)) return {ok:false,reason:"format"};
+  let i=0, bad=null; const divisors=[];
+  function fail(r){ if(!bad)bad=r; return {n:[F0],d:[F1]}; }
+  function checkSize(v){
+    if(polyDeg(v.n)>16||polyDeg(v.d)>16) bad=bad||"unverifiable";
+    for(const p of [v.n,v.d])for(const c of p)
+      if(c[0]>10n**60n||c[0]<-(10n**60n)||c[1]>10n**60n)
+        bad=bad||"unverifiable";
+    return v; }
+  function constVal(v){ return polyDeg(v.n)<=0&&polyDeg(v.d)<=0?
+    fdiv(v.n[0]||F0,v.d[0]||F1):null; }
+  function expr(){ let v=term();
+    while(!bad&&(x[i]==="+"||x[i]==="-")){ const op=x[i++], w=term();
+      v=checkSize({n:polyAdd(polyMul(v.n,w.d),polyMul(w.n,v.d),op==="+"?1:-1),
+        d:polyMul(v.d,w.d)}); }
+    return v; }
+  function term(){ let v=factor();
+    while(!bad){ const c=x[i];
+      if(c==="*"||c==="/"){ i++; const w=factor();
+        if(c==="/"){ if(polyIsZero(w.n)) return fail("domain-any");
+          divisors.push(w.n);
+          v=checkSize({n:polyMul(v.n,w.d),d:polyMul(v.d,w.n)}); }
+        else v=checkSize({n:polyMul(v.n,w.n),d:polyMul(v.d,w.d)}); }
+      else if(c==="("||c==="t"||c==="s"||(c>="0"&&c<="9")){ const w=factor();
+        v=checkSize({n:polyMul(v.n,w.n),d:polyMul(v.d,w.d)}); }
+      else break; }
+    return v; }
+  function factor(){
+    if(x[i]==="+"||x[i]==="-"){ const op=x[i++], v=factor();
+      return op==="-"?{n:polyScale(v.n,[-1n,1n]),d:v.d}:v; }
+    let v=atom();
+    if(!bad&&x[i]==="^"){ i++; const ev=constVal(factor());
+      if(ev===null||ev[1]!==1n||ev[0]>8n||ev[0]<-8n)
+        return fail("unverifiable");
+      const k=Number(ev[0]);
+      if(k===0){ if(polyDeg(v.n)>0||polyDeg(v.d)>0)
+          return fail("unverifiable");
+        return {n:[F1],d:[F1]}; }
+      let nn=[F1], dd=[F1];
+      for(let j=0;j<Math.abs(k);j++){ nn=polyMul(nn,v.n); dd=polyMul(dd,v.d); }
+      if(k<0){ if(polyIsZero(v.n)) return fail("domain-any");
+        divisors.push(v.n); v={n:dd,d:nn}; }
+      else v={n:nn,d:dd};
+      v=checkSize(v); }
+    return v; }
+  function atom(){
+    if(x.startsWith("sqrt",i)){ i+=4; let v;
+      if(x[i]==="("){ i++; v=expr();
+        if(x[i]!==")") return fail("format"); i++; }
+      else v=atom();
+      const cv=constVal(v);
+      if(cv===null||cv[0]<0n) return fail("unverifiable");
+      const sn=bigintSqrt(cv[0]), sd=bigintSqrt(cv[1]);
+      if(sn===null||sd===null) return fail("unverifiable");
+      return {n:[frac(sn,sd)],d:[F1]}; }
+    if(x[i]==="t"){ i++; return {n:[F0,F1],d:[F1]}; }
+    if(x[i]==="("){ i++; const v=expr();
+      if(x[i]!==")") return fail("format"); i++; return v; }
+    const m=/^(\d+\.?\d*|\.\d+)/.exec(x.slice(i));
+    if(!m) return fail("format");
+    i+=m[0].length;
+    let val;
+    if(m[0].indexOf(".")>=0){ const parts=m[0].split(".");
+      const ip=parts[0]||"0", fp=parts[1]||"";
+      val=frac(BigInt((ip+fp)||"0"),10n**BigInt(fp.length)); }
+    else val=frac(BigInt(m[0]),1n);
+    return {n:[val],d:[F1]}; }
+  const v=expr();
+  if(bad) return {ok:false,reason:bad};
+  if(i!==x.length) return {ok:false,reason:"format"};
+  return {ok:true,n:v.n,d:v.d,divisors:divisors}; }
+/* 目标公式的有理式表示 [分子系数, 分母系数]，系数为 [分子,分母] 升幂 */
+const EXPR_TARGETS={
+  bf:[[[2,1],[1,1]],[[3,1]]],          /* BF/BC=(2+t)/3 */
+  u:[[[2,1]],[[2,1],[1,1]]],           /* BP/BE=2/(2+t) */
+  bp:[[[2,1]],[[0,1],[1,1]]],          /* BP/PE=2/t */
+  ap:[[[0,1],[3,1]],[[2,1],[-2,1]]]};  /* AP/PD=3t/(2-2t) */
+function exprJudgeDetailT(str,targetFn,targetRat){
   const x=String(str||"");
-  if(x.indexOf("t")<0) return false;
-  return [0.2,0.35,0.6,0.8].every(t=>{ const r=parseExprT(x,t), want=targetFn(t);
-    return r.ok&&Math.abs(r.value-want)<=1e-9*Math.max(1,Math.abs(want)); }); }
+  if(x.indexOf("t")<0)
+    return {ok:false,reason:"no-t",msg:"只填常数不算公式，须用 t 写成表达式"};
+  const p=parseRationalT(x);
+  if(!p.ok){
+    if(p.reason==="domain-any")
+      return {ok:false,reason:"domain",
+        msg:"原式除数恒为 0，在 0＜t＜1 内处处无定义"};
+    if(p.reason==="unverifiable")
+      return {ok:false,reason:"unverifiable",
+        msg:"这个写法本页无法可靠核验它在 0＜t＜1 内的定义域与等价性，请改写成 t 的四则运算式（如 2/t、(2+t)/3）再交"};
+    return {ok:false,reason:"format",msg:"公式格式不对，改写法再交"}; }
+  for(const dv of p.divisors){ const r=polyRootIn01(dv);
+    if(r){ if(r.any)
+        return {ok:false,reason:"domain",
+          msg:"原式除数恒为 0，在 0＜t＜1 内处处无定义"};
+      const where=r.frac?("t = "+r.frac):("t ≈ "+r.t.toFixed(3));
+      return {ok:false,reason:"domain",badT:r.t,badTFrac:r.frac,
+        msg:"原式在 "+where+" 处除数为 0、无定义（该 t 在 0＜t＜1 内），约分不能去掉这个限制；这不是格式错误，改掉使除数为零的因子再交"}; } }
+  let ident;
+  if(targetRat){
+    const tn=targetRat[0].map(c=>frac(BigInt(c[0]),BigInt(c[1]))),
+          td=targetRat[1].map(c=>frac(BigInt(c[0]),BigInt(c[1])));
+    ident=polyIsZero(polyAdd(polyMul(p.n,td),polyMul(tn,p.d),-1)); }
+  else ident=[0.13,0.29,0.41,0.53,0.67,0.83].every(t=>{
+    const r=parseExprT(x,t), want=targetFn(t);
+    return r.ok&&Math.abs(r.value-want)<=1e-9*Math.max(1,Math.abs(want)); });
+  if(!ident)
+    return {ok:false,reason:"value",msg:"与目标公式在 0＜t＜1 内不恒等"};
+  return {ok:true,reason:"ok",msg:""}; }
+function exprJudgeT(str,targetFn,targetRat){
+  /* 判分认数学等价与整个区间 0<t<1 内的定义域，不认预设写法。 */
+  return exprJudgeDetailT(str,targetFn,targetRat).ok; }
 function proofJudgePartial(seq,correct,precedence){
   if(!Array.isArray(seq)||seq.length!==correct.length) return false;
   const pos={}; seq.forEach((x,i)=>pos[x]=i);
@@ -353,7 +551,7 @@ function hintGate(attemptsSinceHint,level,maxLevel){
 
 /*CORE-END*/
 
-const BUILD="geom2-20261231-r8";
+const BUILD="geom2-20270101-r9";
 const SANDBOX=/[?&]archive=sandbox(&|$)/.test(location.search);
 const KEY=SANDBOX?"geom2-v1-sandbox":"geom2-v1";
 const LOGKEY=SANDBOX?"geom2-test-log-v1-sandbox":"geom2-test-log-v1";
@@ -361,7 +559,7 @@ const USEDKEY=SANDBOX?"geom2-test-used-v1-sandbox":"geom2-test-used-v1";
 const EXPORT_FILE="geom2-record.json", EXPORT_NAME="__geom2";
 const CORE_EXPORTS={V,intersect,geom2Pts,ratioSolve,apPdOfT,bpPeOfT,routeJudge2,
   proofFrags2,QUESTIONS,shuffledOpts,correctPos,dateGate,addDaysStr,hintGate,
-  parseNum,sincereSubmit,valueJudge,ratioJudge,proofJudgePartial,FRAME_RATIO_TOL,parseExprT,exprJudgeT,
+  parseNum,sincereSubmit,valueJudge,ratioJudge,proofJudgePartial,FRAME_RATIO_TOL,parseExprT,exprJudgeT,exprJudgeDetailT,EXPR_TARGETS,
   s5EvidenceOk,s5Distinct,ratioFormatOk,numFormatOk};
 const STAGES=[
  {id:"s1",name:"一 陌生图二",steps:["锁定首猜","换形状存两帧","填两个比并提交"]},
@@ -381,7 +579,7 @@ function fresh(){ return {cur:"s1",returnTo:null,test:false,notesOpen:false,done
       paramS:"",paramU:"",selfCert:"",selfPending:false},
   s3:{guess:null,guessDraft:{},ans:{},t:0.25,frames:[],r1:"",r2:"",bp1:"",bp2:""},
   s4:{ans:{},t:0.5,ax:-3,frames:[],val:"",pred:"",predLocked:false,verified:false,verifiedAx:null,
-      firstPred:"",firstPredLocked:false,route:"parallel",bfExpr:"",uExpr:"",bpExpr:"",apExpr:"",
+      firstPred:"",firstPredLocked:false,route:null,bfExpr:"",uExpr:"",bpExpr:"",apExpr:"",
       obsVal:"",obsChoice:"",indepT:"",indepBP:""},
   s5:{ans:{},t:0.2,frames:[]},
   exitA:{ans:{},apA:"",apB:"",bpA:"",bpB:""},
@@ -455,9 +653,17 @@ function twoFramesDiff(frames,key,gap){
   return false; }
 function s4FirstOk(){ return valueJudge(S.s4.firstPred,5); }
 function s4MidOk(){ return S.s4.route==="coords"?
-  exprJudgeT(S.s4.uExpr,t=>2/(2+t)):exprJudgeT(S.s4.bfExpr,t=>(2+t)/3); }
-function s4DerivOk(){ return s4MidOk()&&exprJudgeT(S.s4.bpExpr,t=>2/t)&&
-  exprJudgeT(S.s4.apExpr,t=>3*t/(2*(1-t))); }
+  exprJudgeT(S.s4.uExpr,t=>2/(2+t),EXPR_TARGETS.u):
+  S.s4.route==="parallel"?exprJudgeT(S.s4.bfExpr,t=>(2+t)/3,EXPR_TARGETS.bf):false; }
+function s4DerivOk(){ return s4MidOk()&&
+  exprJudgeT(S.s4.bpExpr,t=>2/t,EXPR_TARGETS.bp)&&
+  exprJudgeT(S.s4.apExpr,t=>3*t/(2*(1-t)),EXPR_TARGETS.ap); }
+function s4ExprDetails(){
+  return {mid:S.s4.route==="coords"?
+      exprJudgeDetailT(S.s4.uExpr,t=>2/(2+t),EXPR_TARGETS.u):
+      exprJudgeDetailT(S.s4.bfExpr,t=>(2+t)/3,EXPR_TARGETS.bf),
+    bp:exprJudgeDetailT(S.s4.bpExpr,t=>2/t,EXPR_TARGETS.bp),
+    ap:exprJudgeDetailT(S.s4.apExpr,t=>3*t/(2*(1-t)),EXPR_TARGETS.ap)}; }
 function s4CorrectionOk(){ if(s4FirstOk()) return true;
   /* 首猜错：须指出推翻首猜的观察（验证帧比值近似即可，近似不冒充精确结论），
      并独立预测新目标 AP : PD = 3 : 2（t = 1/2，BP / PE = 4，枚举验算）。
@@ -494,6 +700,10 @@ function doneOk(id){
   return false; }
 /* r6 迁移：旧档已锁定的预测就是首猜，留痕不改；缺推导/修正新证据的完成勾
    由下方统一转待核验，不清整节，延迟到期日不重置。 */
+/* r9 迁移：旧档 route 有值原样保留（已选路线不回退）；缺 route 但已填推导式的
+   旧档按已填中间量推断路线，完成勾与到期日不动。新档 route=null，未选前不展示。 */
+if(!S.s4.route&&(S.s4.bfExpr||S.s4.uExpr))
+  S.s4.route=(S.s4.uExpr&&!S.s4.bfExpr)?"coords":"parallel";
 if(S.s4.predLocked&&!S.s4.firstPredLocked){ S.s4.firstPred=S.s4.pred; S.s4.firstPredLocked=true; }
 STAGES.forEach(st=>{ if(S.done[st.id]&&!doneOk(st.id)){
   S.historyDone[st.id]=true; delete S.done[st.id]; } });
@@ -524,6 +734,7 @@ function missing(id){
     else if(!S.s4.predLocked)m.push(S.s4.firstPredLocked?
       "首猜已留痕，继续换形状验证":"在 BP、PE 读数隐藏时锁定首猜预测（锁定后留痕不能改）");
     else if(!(S.s4.verified&&(S.s4.verifiedAx==null||Math.abs(S.s4.verifiedAx+3)>=1)))m.push("拖动 A 换一个形状，保存验证帧");
+    else if(!S.s4.route)m.push("先选一种构造工具，决定你的下一笔");
     else if(!s4DerivOk())m.push("选一条推导路线，自己推出中间量与两个公式");
     else if(!s4CorrectionOk())m.push("说明哪个观察推翻首猜，并独立预测新目标 AP : PD = 3 : 2");
     if(!S.done.s4)m.push("填验证后的精确 BP / PE 并提交"); }
@@ -579,7 +790,9 @@ function svgHtml(id){
       parLine:S.s2.tool==="parallel"&&ev.through?ev:null}); }
   else if(id==="s3") s+=figSvg(-3,2/3,S.s3.t,{handleE:!!S.s3.guess});
   else if(id==="s4") s+=figSvg(S.s4.ax==null?-3:S.s4.ax,2/3,S.s4.t,
-    {handleE:!S.s4.frames.length,handleA:!!S.s4.predLocked});
+    {handleE:!S.s4.frames.length,handleA:!!S.s4.predLocked,
+     parLine:(S.s4.verified&&S.s4.route==="parallel")?
+       {through:"E",par:"AD"}:null});
   else if(id==="s5") s+=figSvg(-3,2/3,S.s5.t,{handleE:true});
   else if(id==="exitA") s+=figSvg(-2,1/2,1/2,{});
   else if(id==="exitB") s+=figSvg(-2,3/4,1/4,{});
@@ -773,20 +986,24 @@ function panelHtml(id){
       h+='<div class="inrow"><button class="btn" data-act="verify-s4">保存换形状验证帧</button>'+
          '<button class="btn" data-act="redo-s4">重新构造并验证（首猜留痕保留）</button></div>';
       if(S.s4.verified){
-        h+="<h3>自己推导（路线由你选，辅助线画在哪里由你决定）</h3>";
+        h+="<h3>自己推导（先选构造工具，下一笔画在哪里由你决定）</h3>";
         h+='<div class="inrow">'+
-          [["parallel","过 E 作 AD 的平行线"],["coords","自己建系"]].map(([v,t])=>
+          [["parallel","作一条平行线"],["coords","自己建系"]].map(([v,t])=>
           '<button class="btn'+(S.s4.route===v?" sel":"")+'" data-act="s4-route" data-val="'+v+'">'+t+"</button>").join("")+"</div>";
-        if(S.s4.route==="coords"){
-          h+='<div class="readout">建系后记 u = BP / BE。先自己求 u（用 t 表示），再由 u 求 BP / PE。</div>';
-          h+=exprInput("s4u",S.s4.uExpr,"中间量 BP / BE =");
+        if(!S.s4.route){
+          h+='<div class="readout">图上还没有辅助线。先选一种构造工具；选定之后这里再给分步帮助，两个公式都由你自己求。</div>';
         }else{
-          h+='<div class="readout">过 E 作 AD 的平行线交 BC 于 F。先自己求 CF / CD（用 t 表示，想 △CEF 与 △CAD 的对应边），再推出 BF / BC，最后自己求 BP / PE。</div>';
-          h+=exprInput("s4bf",S.s4.bfExpr,"中间量 BF / BC =");
+          if(S.s4.route==="coords"){
+            h+='<div class="readout">建系后记 u = BP / BE。先自己求 u（用 t 表示），再由 u 求 BP / PE。</div>';
+            h+=exprInput("s4u",S.s4.uExpr,"中间量 BP / BE =");
+          }else{
+            h+='<div class="readout">过 E 作 AD 的平行线交 BC 于 F（已画在图上）。先自己求 CF / CD（用 t 表示，想 △CEF 与 △CAD 的对应边），再推出 BF / BC，最后自己求 BP / PE。</div>';
+            h+=exprInput("s4bf",S.s4.bfExpr,"中间量 BF / BC =");
+          }
+          h+=exprInput("s4bpExpr",S.s4.bpExpr,"自己求 BP / PE =");
+          h+=exprInput("s4apExpr",S.s4.apExpr,"自己求 AP / PD =");
+          h+='<div class="readout">表达式用 t 写，如 (1+t)/(2-t) 这种写法；等价写法都认，只填常数不算公式。公式须在 0&lt;t&lt;1 内处处有定义，约分不能去掉除数非零的限制。</div>';
         }
-        h+=exprInput("s4bpExpr",S.s4.bpExpr,"自己求 BP / PE =");
-        h+=exprInput("s4apExpr",S.s4.apExpr,"自己求 AP / PD =");
-        h+='<div class="readout">表达式用 t 写，如 (1+t)/(2-t) 这种写法；等价写法都认，只填常数不算公式。</div>';
         h+=numInput("s4val",S.s4.val,"验证后 BP / PE 的精确值 =");
         if(!s4FirstOk()){
           h+="<h3>修正首猜（首猜 "+esc(S.s4.firstPred)+" 已留痕）</h3>";
@@ -1134,30 +1351,51 @@ function handleAct(act,b,stage){
       "已回到构造阶段：重新构造 AP = PD、隐藏读数锁定首猜、再验证。");
     save(); render(true); return true; }
   if(act==="submit-s4"){
-    const miss=missing("s4").filter(x=>x.indexOf("填验证后")<0&&x.indexOf("选一条推导")<0&&x.indexOf("说明哪个观察")<0);
+    const miss=missing("s4").filter(x=>x.indexOf("填验证后")<0&&x.indexOf("选一条推导")<0&&x.indexOf("先选一种构造")<0&&x.indexOf("说明哪个观察")<0);
     if(miss.length){ setFb("bad","还差："+miss.join("；")+"。"); render(true); return true; }
+    if(!S.s4.route){ setFb("bad","还差：先选一种构造工具（作一条平行线或自己建系），决定你的下一笔，选定后再填中间量与两个公式。");
+      render(true); return true; }
     const midVal=S.s4.route==="coords"?S.s4.uExpr:S.s4.bfExpr;
     const parts=[S.s4.val,midVal,S.s4.bpExpr,S.s4.apExpr];
     if(!s4FirstOk()) parts.push(S.s4.obsVal,S.s4.obsChoice||null,S.s4.indepT,S.s4.indepBP);
     if(!sincereSubmit(parts.map(v=>v===""?null:v))){
       setFb("bad","还差：精确值、中间量、两个公式"+(s4FirstOk()?"":"、修正观察与独立预测新目标")+"都填完，再提交。");
       render(true); return true; }
-    const exprFmt=[midVal,S.s4.bpExpr,S.s4.apExpr].every(x=>String(x).indexOf("t")>=0&&parseExprT(x,0.4).ok);
-    if(!exprFmt){ setFb("bad","公式须用 t 写成表达式，如 (1+t)/(2-t)；只填常数或格式不对不算推导。这不是数学错误，改写法再交。");
+    const det=s4ExprDetails();
+    const fmtBad=[["中间量",det.mid],["BP / PE 公式",det.bp],["AP / PD 公式",det.ap]]
+      .filter(pair=>pair[1].reason==="format"||pair[1].reason==="no-t");
+    if(fmtBad.length){ setFb("bad",fmtBad.map(pair=>pair[0]+"："+pair[1].msg).join("；")+
+      "。公式须用 t 写成表达式，如 (1+t)/(2-t)。这不是数学错误，改写法再交。");
+      render(true); return true; }
+    const unver=[["中间量",det.mid],["BP / PE 公式",det.bp],["AP / PD 公式",det.ap]]
+      .filter(pair=>pair[1].reason==="unverifiable");
+    if(unver.length){ setFb("bad",unver.map(pair=>pair[0]+"："+pair[1].msg).join("；")+"。");
       render(true); return true; }
     const nc=numCheck([[S.s4.val,5,"BP / PE"]]);
     if(nc){ if(nc.kind!=="format") recordAttempt("s4","val"+S.s4.val);
       setFb("bad",nc.msg); render(true); return true; }
     recordAttempt("s4",JSON.stringify([S.s4.val,midVal,S.s4.bpExpr,S.s4.apExpr,S.s4.obsVal,S.s4.indepT,S.s4.indepBP]));
-    const midOk=s4MidOk(), bpOk=exprJudgeT(S.s4.bpExpr,t=>2/t),
-      apOk=exprJudgeT(S.s4.apExpr,t=>3*t/(2*(1-t))), corrOk=s4CorrectionOk();
+    /* 验证值 t=2/5（BP/PE=5、AP/PD=1）与新目标 t=1/2（BP/PE=4、AP/PD=3/2）
+       代回原式核对：原式在这两处无定义或值不对，都不算公式成立。 */
+    function plugOk(expr,pairs){ return pairs.every(pair=>{
+      const r=parseExprT(expr,pair[0]);
+      return r.ok&&Math.abs(r.value-pair[1])<=1e-9*Math.max(1,Math.abs(pair[1])); }); }
+    const midOk=det.mid.ok,
+      bpOk=det.bp.ok&&plugOk(S.s4.bpExpr,[[2/5,5],[1/2,4]]),
+      apOk=det.ap.ok&&plugOk(S.s4.apExpr,[[2/5,1],[1/2,3/2]]),
+      corrOk=s4CorrectionOk();
     if(!(midOk&&bpOk&&apOk&&corrOk)){
       const items=["精确值 ✓",
-        midOk?"中间量 ✓":(S.s4.route==="coords"?
+        midOk?"中间量 ✓":(det.mid.reason==="domain"?
+          "中间量 ✗（"+det.mid.msg+"）":(S.s4.route==="coords"?
           "中间量 BP / BE ✗（回到建系方程，u 随 t 怎样变）":
-          "中间量 BF / BC ✗（先由 △CEF 与 △CAD 的对应边求 CF / CD，再结合 CD 占 BC 的份额推出 BF 占多少）"),
-        bpOk?"BP / PE 公式 ✓（自己推的）":"BP / PE 公式 ✗（由中间量与 △BDP ∽ △BFE 或 u/(1−u) 再推一步）",
-        apOk?"AP / PD 公式 ✓（自己推的）":"AP / PD 公式 ✗（把构造位置与原题 t = 1/3 代入检验你的式子）"];
+          "中间量 BF / BC ✗（先由 △CEF 与 △CAD 的对应边求 CF / CD，再结合 CD 占 BC 的份额推出 BF 占多少）")),
+        bpOk?"BP / PE 公式 ✓（自己推的）":(det.bp.reason==="domain"?
+          "BP / PE 公式 ✗（"+det.bp.msg+"）":
+          "BP / PE 公式 ✗（由中间量与 △BDP ∽ △BFE 或 u/(1−u) 再推一步，并把 t = 2/5、t = 1/2 代回原式检验）"),
+        apOk?"AP / PD 公式 ✓（自己推的）":(det.ap.reason==="domain"?
+          "AP / PD 公式 ✗（"+det.ap.msg+"）":
+          "AP / PD 公式 ✗（把构造位置与原题 t = 1/3 代入检验你的式子）")];
       if(!s4FirstOk()) items.push(corrOk?"修正与独立预测新目标 ✓":
         "修正/独立预测 ✗（首猜 "+S.s4.firstPred+" 已留痕：填推翻它的观察，并独立预测 AP : PD = 3 : 2 时的 t 与 BP / PE；重填已验证的 5 不算）");
       setFb("bad","逐项核对："+items.join("；")+"。只改没过的那一项，再提交。");
@@ -1414,7 +1652,11 @@ function hintText(id,lv){
       return "预测子步：BP、PE 读数隐藏正是要你先承诺。记 t = AE / AC，用你构造的 t 想 BP / PE，不要等读数。";
     if(!S.s4.verified)
       return "验证子步：t 不动、只拖 A 换形状。BP 与 PE 各自会变，看它们的比变不变。";
-    return "推导子步：先求中间量（平行线路线先由相似求 CF / CD、再推 BF / BC；建系路线先求 BP / BE），再自己写两个公式，代入构造位置与原题 t = 1/3 检验。"; }
+    if(!S.s4.route)
+      return "推导子步：先选一种构造工具，决定你的下一笔；选定后再按那条路线一步步推出两个公式。";
+    return S.s4.route==="coords"?
+      "推导子步：先求中间量 BP / BE，再自己写两个公式，代入构造位置与原题 t = 1/3 检验。":
+      "推导子步：先由相似求 CF / CD、再推 BF / BC，再自己写两个公式，代入构造位置与原题 t = 1/3 检验。"; }
   if(id==="s2"&&S.s2.tool&&routeJudge2(S.s2.tool,S.s2.evidence)&&s2ExtraMissing())
     return "当前子步还没齐："+s2ExtraMissing()+"。";
   return HINTS[id][Math.min(lv,HINTS[id].length-1)]; }

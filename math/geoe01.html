@@ -93,7 +93,7 @@
 <div class="topbar">
   <button class="btn small" data-act="back-dir" id="backBtn">← 返回目录</button>
   <span class="crumb" id="crumb" title="几何探究">几何探究 · <b>给了三条信息，为什么可能拼出两张不同的图？</b></span>
-  <span class="sub" id="buildTag">构建 geoe01-20261231-r7</span><span class="spacer"></span>
+  <span class="sub" id="buildTag">构建 geoe01-20270101-r8</span><span class="spacer"></span>
   <button class="btn small hidden" data-act="toggle-test" id="testBtn">测试模式</button>
   <button class="btn small" data-act="toggle-notes" id="notesBtn">实验手记</button>
   <button class="btn small" data-act="export" id="exportBtn">导出记录</button>
@@ -185,6 +185,24 @@ function placeJudge(x1,x2,c,angDeg,a){
   if(Math.abs(d1-d2)>0.3) return {ok:false,reason:"unequal"};
   if(Math.abs(d1-a)>0.3||Math.abs(d2-a)>0.3) return {ok:false,reason:"not-a"};
   return {ok:true,reason:"ok"}; }
+function exitAConstructionJudge(circleDrawn,x1,x2,c,angDeg,a){
+  /* 出口 A 作图证据与计算分离：未作圆、空图、单点、重复位置都不算构造完成；
+     两点须不同、在正射线上、到 B 等距且同为 a（安放容差同 placeJudge）。 */
+  if(!circleDrawn) return {ok:false,reason:"no-circle"};
+  const f1=isFinite(x1), f2=isFinite(x2);
+  if(!f1&&!f2) return {ok:false,reason:"empty"};
+  if(!f1||!f2) return {ok:false,reason:"single"};
+  if(Math.abs(x1-x2)<=0.8) return {ok:false,reason:"repeated"};
+  const pj=placeJudge(x1,x2,c,angDeg,a);
+  return pj.ok?{ok:true,reason:"ok"}:{ok:false,reason:pj.reason}; }
+function s2ExploreJudge(samples,citedS1,s1Frames){
+  /* 第二步领对照图前的独立探索：本步存两组不同解数样本，或引用第一步
+     已存的不同解数帧；只猜分界、只移动滑杆不算探索证据。 */
+  const sc=new Set((samples||[]).map(f=>f.count));
+  if(sc.size>=2) return {ok:true,mode:"samples",counts:[...sc]};
+  const fc=new Set((s1Frames||[]).map(f=>f.count));
+  if(citedS1&&fc.size>=2) return {ok:true,mode:"cite-s1",counts:[...fc]};
+  return {ok:false,mode:null,counts:[...sc]}; }
 function candidateKind(x,tangent){
   if(tangent) return "merge";
   if(Math.abs(x)<=1e-9) return "degenerate";
@@ -313,17 +331,17 @@ function hintGate(attemptsSinceHint,level,maxLevel){
   return {ok:true,level:level+1}; }
 /*CORE-END*/
 
-const BUILD="geoe01-20261231-r7";
+const BUILD="geoe01-20270101-r8";
 const KEYBASE="geoe01-v1", LOGBASE="geoe01-test-log-v1", USEDBASE="geoe01-test-used-v1";
 const EXPORTFILE="geoe01-record.json", EXPORT_NAME="__geoe01";
 const STAGES=[
  {id:"s1",name:"一 拼出两个",steps:["锁定首猜","安放两个 C 并存帧","提交判断"]},
- {id:"s2",name:"二 解数在哪里变",steps:["自由扫值并提交分界猜测","保留三张对照图","逐图点候选并提交"]},
+ {id:"s2",name:"二 解数在哪里变",steps:["独立探索：存两组不同解数样本或引用第一步证据","提交分界猜测，领取对照图（引导）","逐图点候选并提交"]},
  {id:"s3",name:"三 写下理由",steps:["自己选路线并画证据","拼理由链（等价顺序可换）","提交"]},
  {id:"s4",name:"四 去掉锐角",steps:["锁定首猜","同角跨界存帧","提交判断"]},
  {id:"s5",name:"五 多路线核算",steps:["选一条路线","完成路线决定并算位置","连到正弦与二次方程"]},
  {id:"s6",name:"陌生图二",steps:["换边长与角","标分界并提交","对齐半径对照"],optional:true},
- {id:"exitA",name:"出口 A 画全两点",steps:["独立作图","填两个位置并提交"],exit:true},
+ {id:"exitA",name:"出口 A 画全两点",steps:["作圆后独立标出两个 C","填两个位置并提交（计算与作图分别核验）"],exit:true},
  {id:"exitB",name:"出口 B 换边长",steps:["独立标分界","提交分类"],exit:true},
  {id:"rt",name:"延迟复测",steps:["D+1 直角为何唯一","D+7 钝角分界"],exit:true}
 ];
@@ -333,14 +351,17 @@ function fresh(){ return {cur:"s1",test:false,notesOpen:false,done:{},historyDon
   rtDue1:null,rtDue7:null,exitDoneDate:null,
   s1:{guess:null,guessDraft:{},ans:{},a:6,showCircle:false,claim:null,frames:[],c1:"1",c2:"13"},
   s2:{ans:{},a:6,showCircle:false,crit1:"",crit2:"",frames:[],picks:{},view:"ray",
-      keepSel:[],keepChecked:false,guessSubmitted:false,guessCrit1:"",guessCrit2:""},
+      keepSel:[],keepChecked:false,guessSubmitted:false,guessCrit1:"",guessCrit2:"",
+      claim:null,samples:[],citedS1:false,guided:false,exploreMode:null},
   s3:{route:null,evidence:[],proof:[],ans:{}},
   s4:{guess:null,guessDraft:{},ans:{},ang:90,a:6,showCircle:false,claim:null,frames:[]},
   s5:{ans:{},route:null,ac1:"",ac2:"",ah:"",hc:"",coeff:"",hPicked:false,
       sinSel:[],sinCheck:{}},
   s6:{ans:{},a:8,showCircle:false,crit1:"",crit2:"",tried:false,aligned:false,compare:null,frames:[]},
-  exitA:{ans:{},showCircle:false,ac1:"",ac2:"",
-    simShowCircle:false,simAc1:"",simAc2:"",simDone:false},
+  exitA:{ans:{},showCircle:false,ac1:"",ac2:"",placed1:"",placed2:"",
+    circleDrawn:false,calcOk:false,
+    simShowCircle:false,simAc1:"",simAc2:"",simPlaced1:"",simPlaced2:"",
+    simCircleDrawn:false,simCalcOk:false,simDone:false},
   exitB:{ans:{},crit1:"",crit2:"",
     simCrit1:"",simCrit2:"",simAns:null,simDone:false},
   rt:{view:"d1",ans:{},d1leg:"",d7crit:"",d1Done:false,
@@ -350,7 +371,7 @@ const HINTS={
   s1:["已知到 B 的距离，能确定哪些位置？",
       "直线和射线一样吗？数交点时先分清 C 能落在哪里。",
       "只示圆心在 B，不替你作圆：半径由你选的 a 决定。"],
-  s2:["把 a 从小到大慢慢变，解数在哪几处改变？先自由扫值、提交你的分界猜测，之后才发三张对照图逐图点候选。",
+  s2:["把 a 从小到大慢慢变，解数在哪几处改变？先存两组不同解数样本，或引用第一步证据，再提交分界猜测领对照图。",
       "一处与垂线距离有关，另一处与已知边长有关；合并、退化、跑到背面是三种不同的消失。"],
   s3:["你选的路线里，哪个对象决定交点个数，哪个条件决定记不记解？",
       "先画下证据，再拼理由；换路线要先撤销旧证据。"],
@@ -359,7 +380,7 @@ const HINTS={
   s5:["你选的路线里，哪一步必须自己决定：标 H 分解、写系数判根，还是找补角查内角和？",
       "正弦的补角与二次方程的两个根，对应的是同一对位置。"],
   s6:["分界仍由垂线距离与已知边长决定，自己算这两个量。"],
-  exitA:["先作图数清有几个 C，再算它们的位置；只写一个不算画全。"],
+  exitA:["先作圆，自己在射线上标出两个不同的 C，再算它们的位置；计算对不等于作图完成。"],
   exitB:["边长变了，垂线距离跟着变；分界自己重算。"],
   rt:["D+1 看垂足位置；D+7 看相切点落在射线的哪一侧。"]
 };
@@ -390,8 +411,17 @@ function validateMigration(){
   if(S.done.s6&&!(valueJudge(S.s6.crit1,5*Math.sqrt(2))&&
     valueJudge(S.s6.crit2,10)&&ansOk("s6","s6class")&&
     s6FramesJudge(S.s6.frames))) dropDone("s6");
-  if(S.done.exitA&&pairCheck(S.exitA.ac1,S.exitA.ac2,
-      4*Math.sqrt(3)-3,4*Math.sqrt(3)+3,"AC")) dropDone("exitA");
+  if(S.done.exitA&&!(pairCheck(S.exitA.ac1,S.exitA.ac2,
+      4*Math.sqrt(3)-3,4*Math.sqrt(3)+3,"AC")===null&&
+    exitAConstructionJudge(S.exitA.circleDrawn,parseNum(S.exitA.placed1).value,
+      parseNum(S.exitA.placed2).value,8,30,5).ok)) dropDone("exitA");
+  /* 旧档缺作图证据：出口 A 转 ◐ 待核验（不清字段、到期日不动）；仿真旧通过同样撤下 */
+  if(S.exitA.simDone&&!(pairCheck(S.exitA.simAc1,S.exitA.simAc2,
+      5*Math.sqrt(3)-Math.sqrt(11),5*Math.sqrt(3)+Math.sqrt(11),"AC")===null&&
+    exitAConstructionJudge(S.exitA.simCircleDrawn,parseNum(S.exitA.simPlaced1).value,
+      parseNum(S.exitA.simPlaced2).value,10,30,6).ok)) S.exitA.simDone=false;
+  /* 第二步旧档已领对照图：记为引导，不因此撤已完成的其他证据 */
+  if(S.s2.guessSubmitted) S.s2.guided=true;
   if(S.done.exitB&&!(valueJudge(S.exitB.crit1,5)&&
     valueJudge(S.exitB.crit2,10)&&ansOk("exitB","exitBclass"))) dropDone("exitB");
   if(S.done.rt&&!(S.rt.d1Done&&valueJudge(S.rt.d1leg,6)&&
@@ -409,6 +439,8 @@ function missing(id){
       if(!S.done.s1)m.push("提交判断"); } }
   if(id==="s2"&&!S.done.s2){
     if(!S.s2.guessSubmitted){
+      if(!s2ExploreJudge(S.s2.samples,S.s2.citedS1,S.s1.frames).ok)
+        m.push("独立探索：先保存两组不同解数样本，或引用第一步证据");
       if(String(S.s2.crit1).trim()==="")m.push("填较小的分界猜测");
       if(String(S.s2.crit2).trim()==="")m.push("填较大的分界猜测");
       m.push("自由扫值后提交分界猜测（提交后才发三张对照图）");
@@ -441,7 +473,13 @@ function missing(id){
   if(id==="s6"&&!S.done.s6){ m.push("填两个分界");
     if(!s6FramesJudge(S.s6.frames))m.push("自选 a 构造两张同为一解、原因不同的图");
     m.push("提交判断"); }
-  if(id==="exitA"&&!S.done.exitA)m.push("填两个位置并提交");
+  if(id==="exitA"&&!S.done.exitA){
+    if(!exitAConstructionJudge(S.exitA.circleDrawn,parseNum(S.exitA.placed1).value,
+        parseNum(S.exitA.placed2).value,8,30,5).ok)
+      m.push("作图构造：作圆后独立标出两个不同的 C（空图、单点、重复位置不算）");
+    if(String(S.exitA.ac1).trim()===""||String(S.exitA.ac2).trim()==="")
+      m.push("填两个位置 AC");
+    m.push("提交出口 A（计算与作图分别核验）"); }
   if(id==="exitB"&&!S.done.exitB)m.push("填两个分界并提交分类");
   if(id==="rt"&&!S.done.rt)m.push("完成到期复测题");
   return m; }
@@ -467,7 +505,7 @@ function scene(c,ang,a,showCircle,opts){
     s+='<circle cx="'+B[0]+'" cy="'+(-B[1])+'" r="'+(a*SC)+
       '" style="fill:none;stroke:var(--target);stroke-width:0.07;pointer-events:none" stroke-dasharray="0.22 0.16"/>';
     let rayIdx=0;
-    sol.lineRoots.forEach(x=>{
+    (opts.hideRoots?[]:sol.lineRoots).forEach(x=>{
       const P=V.add(A0,V.mul(dir,x*SC));
       const kind=candidateKind(x,sol.kind==="tangent");
       if(x>1e-9){ rayIdx++;
@@ -497,7 +535,7 @@ function scene(c,ang,a,showCircle,opts){
   if(opts.placed) opts.placed.forEach((x,i)=>{
     if(!isFinite(x)) return;
     const P=V.add(A0,V.mul(dir,x*SC));
-    s+=pt(P,"你安放的C"+(i+1),"var(--target)",true,i===0?-1.5:0.35,0.95,true); });
+    s+=pt(P,(opts.placedLabel||"你安放的C")+(i+1),"var(--target)",true,i===0?-1.5:0.35,0.95,true); });
   s+=pt(A0,"A","var(--orig)",false,-0.75,0.85,true)+
      pt(B,"B","var(--orig)",false,0.1,0.9,true);
   { const r=1.15, bis=th/2;
@@ -581,7 +619,9 @@ function svgHtml(id){
     {foot:S.s5.route==="circle",pickH:S.s5.route==="circle"});
   else if(id==="s6") inner=scene(10,45,S.s6.aligned?5*Math.sqrt(2):S.s6.a,
     S.s6.showCircle||S.s6.aligned,{foot:S.s6.aligned,reveal:!!S.done.s6});
-  else if(id==="exitA") inner=scene(8,30,5,S.exitA.showCircle,{reveal:!!S.done.exitA});
+  else if(id==="exitA") inner=scene(8,30,5,S.exitA.showCircle,{hideRoots:true,
+    placedLabel:"你标的C",
+    placed:S.exitA.circleDrawn?[parseNum(S.exitA.placed1).value,parseNum(S.exitA.placed2).value]:null});
   else if(id==="exitB") inner=scene(10,30,7,false);
   else if(id==="rt"){
     const g1=dateGate(S.rtDue1,todayStr()), g7=dateGate(S.rtDue7,todayStr());
@@ -609,7 +649,7 @@ function readoutHtml(id){
   else if(id==="s6") h=S.s6.aligned?
     "AB = 10，∠A = 45°，已将半径对齐 BH：a = 5√2 ≈ 7.071（精确相切，7.07 只是近似）。":
     "AB = 10，∠A = 45°，当前 a = "+S.s6.a.toFixed(2)+"。";
-  else if(id==="exitA") h="AB = 8，∠A = 30°，a = 5。图不按比例读数，位置自己算。";
+  else if(id==="exitA") h="AB = 8，∠A = 30°，a = 5。先作圆再独立标点，系统不自动显示 C1、C2；计算与作图分别核验。";
   else if(id==="exitB") h="AB = 10，∠A = 30°。分界自己重算。";
   else if(id==="rt"){
     if(S.rt.view==="d7"&&dateGate(S.rtDue7,todayStr()).open)
@@ -636,6 +676,33 @@ function s1StatusHtml(){
         "，在安放容差内同为 6，构造成功 ✓（近似安放，精确位置在第五问）"):
       "尚未构造成功——两段读数 "+dists.map(d=>isFinite(d)?"≈"+d.toFixed(2):"—").join(" 与 ")+
         "，须不同、正射线、到 B 等距且同为 6（a 固定为 6 时核验）。")+"</div>"; }
+function exitAConstruction(sim){
+  return sim?exitAConstructionJudge(S.exitA.simCircleDrawn,
+      parseNum(S.exitA.simPlaced1).value,parseNum(S.exitA.simPlaced2).value,10,30,6)
+    :exitAConstructionJudge(S.exitA.circleDrawn,
+      parseNum(S.exitA.placed1).value,parseNum(S.exitA.placed2).value,8,30,5); }
+function exitAStatusHtml(sim){
+  const cj=exitAConstruction(sim), drawn=sim?S.exitA.simCircleDrawn:S.exitA.circleDrawn;
+  const calcOk=sim?S.exitA.simCalcOk:S.exitA.calcOk, a=sim?6:5;
+  const why={ "no-circle":"尚未作圆，作图未开始","empty":"已作圆但空图：还没有标点",
+    "single":"只标了一个点，单点不算画全","repeated":"两个标点重合或太近，重复位置不算两个",
+    "not-ray":"标点须都在正射线上","unequal":"两个标点到 B 的距离不相等",
+    "not-a":"两个标点到 B 的距离须同为 "+a,"format":"标点坐标格式不对"}[cj.reason];
+  return '<div class="readout" id="'+(sim?"simExitAStatus":"exitAStatus")+'">'+
+    "<b>作图构造：</b>"+(cj.ok?"两个位置均已构造 ✓（你标的两个 C 不同、在正射线上、到 B 同为 "+a+"）":
+      why+"，不得标作图完成。")+"<br><b>计算：</b>"+
+    (calcOk?"已核对正确 ✓（改动答案立即撤回当前通过）":"提交时核验，与作图分开判。")+"</div>"; }
+function s2ExploreStatusHtml(){
+  const ej=s2ExploreJudge(S.s2.samples,S.s2.citedS1,S.s1.frames);
+  const sc=[...new Set((S.s2.samples||[]).map(f=>f.count))];
+  const fc=[...new Set((S.s1.frames||[]).map(f=>f.count))];
+  return '<div class="readout" id="s2ExploreStatus"><b>独立探索证据：</b>'+
+    (ej.ok?(ej.mode==="samples"?"已保存两组不同解数样本（"+ej.counts.join("、")+" 解）✓":
+        "已引用第一步证据（"+ej.counts.join("、")+" 解帧）✓"):
+      "尚未成立——已存样本解数 "+(sc.length?sc.join("、"):"无")+
+      "，须存两组不同解数样本，或引用第一步证据"+
+      (fc.length>=2?"（第一步已有 "+fc.join("、")+" 解帧，可引用）":"（第一步证据不足，请在本步存样本）")+"。")+
+    "<br>只猜分界或只移动滑杆不发对照图；领取对照图记为引导材料。</div>"; }
 function claimHtml(stage){
   const st=S[stage];
   return "<h3>你数到几个不同的 C？（先数再存帧）</h3><div class=\"inrow\">"+
@@ -666,18 +733,32 @@ function panelHtml(id){
     h+='<div class="inrow"><button class="btn primary" data-act="submit-s1">提交判断</button></div>'; }
   if(id==="s2"){
     if(!S.s2.guessSubmitted){
-      h+='<div class="task"><p>继续改变 a 自由扫值：解数改变的位置在哪里？先自己扫、自己猜，把两个分界猜测提交上来——提交后才发三张对照图。猜错不扣分，之后可改。</p>'+
+      h+='<div class="task"><p>继续改变 a 自由扫值：解数改变的位置在哪里？先独立探索——保存两组不同解数样本，或引用第一步证据——再提交两个分界猜测，之后才发三张对照图（领图记为引导）。猜错不扣分，之后可改。</p>'+
          "<p>同样只剩一个三角形，另一个是合并了、退化了，还是跑到背面去了？先扫值再判断。</p></div>";
       h+=slider("s2.a",1,12,0.25,S.s2.a,"a = BC 的长");
       h+=circleBtn("s2");
       h+=readoutHtml(id);
+      h+="<h3>独立探索：自己选 a、数清解数，保存两组不同解数样本；或引用第一步证据</h3>";
+      h+=claimHtml("s2");
+      h+='<div class="inrow"><button class="btn" data-act="frame-s2-sample">数对了，保存样本</button>'+
+         "<span>已存样本 "+(S.s2.samples||[]).length+" 组</span></div>";
+      if((S.s2.samples||[]).length) h+='<div class="readout">已存样本：'+
+        S.s2.samples.map(f=>"a="+f.a.toFixed(2)+" 时 "+f.count+" 解").join("、")+"</div>";
+      { const fc=[...new Set((S.s1.frames||[]).map(f=>f.count))];
+        h+='<div class="inrow"><button class="btn'+(S.s2.citedS1?" sel":"")+
+          '" data-act="cite-s1">引用第一步证据'+
+          (fc.length?"（已存 "+fc.join("、")+" 解帧）":"（第一步尚无帧）")+"</button></div>"; }
+      h+=s2ExploreStatusHtml();
       h+=numInput("s2crit1",S.s2.crit1,"较小的分界猜测 a =");
       h+=numInput("s2crit2",S.s2.crit2,"较大的分界猜测 a =");
       h+='<div class="inrow"><button class="btn primary" data-act="submit-s2-guess">提交分界猜测，领取对照图</button></div>';
     }else{
       h+='<div class="task"><p>你的分界猜测已提交：较小的 '+esc(S.s2.guessCrit1||"—")+
          '，较大的 '+esc(S.s2.guessCrit2||"—")+'（下面可改，提交分类时以现填为准）。'+
-         '把 a = 4、8、12 三张对照图并排保留，分别点出每张图里不另记一解的候选去了哪里——图上点或图下按钮等价，点错可再点改选。只填数字不能过。</p></div>';
+         '把 a = 4、8、12 三张对照图并排保留，分别点出每张图里不另记一解的候选去了哪里——图上点或图下按钮等价，点错可再点改选。只填数字不能过。</p>'+
+         '<p>对照图为引导材料（领图已记引导）；独立探索证据：'+
+         (S.s2.exploreMode==="samples"?"本步两组不同解数样本":
+          S.s2.exploreMode==="cite-s1"?"引用第一步证据":"旧档已领图，按引导记录")+'。</p></div>';
       h+=slider("s2.a",1,12,0.25,S.s2.a,"a = BC 的长");
       h+=circleBtn("s2");
       h+='<div class="inrow"><span>视图：</span>'+
@@ -800,8 +881,15 @@ function panelHtml(id){
           Math.abs(a-5*Math.sqrt(2))<1e-6?"5√2":a.toFixed(2)).join("、")||"无")+"</span></div>"; }
     h+='<div class="inrow"><button class="btn primary" data-act="submit-s6">提交判断</button></div>'; }
   if(id==="exitA"){
-    h+='<div class="task"><p>出口 A：AB = 8，∠A = 30°，a = 5。独立画全两个 C，填出两个位置 AC。</p></div>';
+    h+='<div class="task"><p>出口 A：AB = 8，∠A = 30°，a = 5。先以 B 为心作圆，再独立标出两个不同的 C，最后填出两个位置 AC。计算正确与两个位置已构造分别核验，缺一不算完成。</p></div>';
     h+=circleBtn("exitA")+readoutHtml(id);
+    h+=exitAStatusHtml(false);
+    if(S.exitA.circleDrawn){
+      h+="<h3>独立标点：点射线标出两个 C（拖动可调），或填有向坐标对应到图</h3>"+
+        "<p class=\"sub\">系统不自动显示 C1、C2。两个标点要不同、都在正射线上、到 B 的距离同为 5；空图、单点、重复位置不算构造完成。</p>";
+      h+=numInput("exitAplaced1",S.exitA.placed1,"你标的第一个 C 有向坐标 x₁ =");
+      h+=numInput("exitAplaced2",S.exitA.placed2,"你标的第二个 C 有向坐标 x₂ =");
+    }else h+='<div class="readout">尚未作圆：先作圆，作圆后由你独立标点。</div>';
     h+=numInput("exitAac1",S.exitA.ac1,"一个位置 AC =");
     h+=numInput("exitAac2",S.exitA.ac2,"另一个位置 AC =");
     h+='<div class="inrow"><button class="btn primary" data-act="submit-exitA">提交出口 A</button></div>'; }
@@ -839,6 +927,8 @@ const INPUTMAP={s1c1:["s1","c1"],s1c2:["s1","c2"],
   s5ac1:["s5","ac1"],s5ac2:["s5","ac2"],s5ah:["s5","ah"],s5hc:["s5","hc"],
   s5coeff:["s5","coeff"],s6crit1:["s6","crit1"],s6crit2:["s6","crit2"],
   exitAac1:["exitA","ac1"],exitAac2:["exitA","ac2"],
+  exitAplaced1:["exitA","placed1"],exitAplaced2:["exitA","placed2"],
+  simExitAplaced1:["exitA","simPlaced1"],simExitAplaced2:["exitA","simPlaced2"],
   exitBcrit1:["exitB","crit1"],exitBcrit2:["exitB","crit2"],
   rtd1leg:["rt","d1leg"],rtd7crit:["rt","d7crit"],
   simExitAac1:["exitA","simAc1"],simExitAac2:["exitA","simAc2"],
@@ -852,7 +942,26 @@ function sliderLocked(path){
   if(path.indexOf("s1.")===0&&!S.s1.guess) return true;
   if(path.indexOf("s4.")===0&&!S.s4.guess) return true;
   return false; }
+function exitADragTarget(key,sim){
+  const dir=[Math.cos(Math.PI/6),Math.sin(Math.PI/6)];
+  const x=parseNum(S.exitA[key]).value;
+  const inputId=sim?(key==="simPlaced1"?"simExitAplaced1":"simExitAplaced2"):
+    (key==="placed1"?"exitAplaced1":"exitAplaced2");
+  return {stage:"exitA",sim:!!sim,key:key,
+    pt:V.add(A0,V.mul(dir,(isFinite(x)?x:0)*SC)),
+    move:p=>{ const rel=V.sub(p,A0);
+      const nx=Math.max(0,Math.min(15,V.dot(rel,dir)/SC));
+      S.exitA[key]=nx.toFixed(2);
+      const el=document.getElementById(inputId);
+      if(el) el.value=S.exitA[key]; }}; }
 function dragTargets(){
+  if(S.cur==="exitA"){
+    if(S.test) return S.exitA.simShowCircle?
+      ["simPlaced1","simPlaced2"].filter(k=>isFinite(parseNum(S.exitA[k]).value))
+        .map(k=>exitADragTarget(k,true)):[];
+    return S.exitA.showCircle?
+      ["placed1","placed2"].filter(k=>isFinite(parseNum(S.exitA[k]).value))
+        .map(k=>exitADragTarget(k,false)):[]; }
   if(S.cur!=="s1"||!S.s1.guess) return [];
   const dir=[Math.cos(Math.PI/6),Math.sin(Math.PI/6)];
   return ["c1","c2"].map(k=>{ const x=parseNum(S.s1[k]).value;
@@ -863,7 +972,8 @@ function dragTargets(){
         const el=document.getElementById(k==="c1"?"s1c1":"s1c2");
         if(el) el.value=S.s1[k]; }}; }); }
 function abandonStage(id){
-  if(id==="exitA"){ S.exitA.ac1=""; S.exitA.ac2=""; S.exitA.showCircle=false; }
+  if(id==="exitA"){ S.exitA.ac1=""; S.exitA.ac2=""; S.exitA.showCircle=false;
+    S.exitA.placed1=""; S.exitA.placed2=""; S.exitA.circleDrawn=false; S.exitA.calcOk=false; }
   if(id==="exitB"){ S.exitB.ans={}; S.exitB.crit1=""; S.exitB.crit2=""; }
   if(id==="rt"){ S.rt.ans={}; S.rt.d1leg=""; S.rt.d7crit=""; S.rt.d1Done=false; } }
 function formatOk(vals){ return vals.every(v=>parseNum(v).ok); }
@@ -899,6 +1009,7 @@ function handleAction(act,b,stage){
   if(act.indexOf("sim-")===0||act.indexOf("submit-sim-")===0){
     if(!S.test){ setFb("info","异数仿真只在家长测试模式可用。"); render(true); return true; }
     if(act==="sim-toggle-circle"){ S.exitA.simShowCircle=!S.exitA.simShowCircle;
+      if(S.exitA.simShowCircle) S.exitA.simCircleDrawn=true;
       save(); render(true); return true; }
     if(act==="sim-rt-view"){ S.rt.simView=b.dataset.val; save(); render(true); return true; }
     if(act==="sim-opt-exitB"){ S.exitB.simAns=Number(b.dataset.i); S.exitB.simDone=false;
@@ -908,14 +1019,26 @@ function handleAction(act,b,stage){
     if(act==="sim-opt-rtd7"){ S.rt.simD7ans=Number(b.dataset.i); S.rt.simD7Done=false;
       save(); render(true); return true; }
     if(act==="submit-sim-exitA"){
-      const fm=formatFirstMsg([[S.exitA.simAc1,"一个位置 AC"],[S.exitA.simAc2,"另一个位置 AC"]],
+      const fm=formatFirstMsg([[S.exitA.simAc1,"一个位置 AC"],[S.exitA.simAc2,"另一个位置 AC"],
+        [S.exitA.simPlaced1,"你标的第一个 C"],[S.exitA.simPlaced2,"你标的第二个 C"]],
         (S.exitA.simAc1===""||S.exitA.simAc2==="")?["两个位置都填完"]:[]);
-      if(fm){ setFb("bad",fm); render(true); return true; }
+      if(fm){ S.exitA.simDone=false; setFb("bad",fm); render(true); return true; }
       const pc=pairCheck(S.exitA.simAc1,S.exitA.simAc2,
         5*Math.sqrt(3)-Math.sqrt(11),5*Math.sqrt(3)+Math.sqrt(11),"两个位置 AC");
-      if(pc){ setFb("bad",pc.msg); render(true); return true; }
+      const cj=exitAConstruction(true);
+      if(pc){ S.exitA.simDone=false; S.exitA.simCalcOk=false;
+        setFb("bad",(cj.ok?"作图构造已完成，但计算尚未成立：":"计算尚未成立，作图构造也未完成：")+pc.msg);
+        render(true); return true; }
+      S.exitA.simCalcOk=true;
+      if(!cj.ok){ S.exitA.simDone=false;
+        setFb("bad","计算正确，但两个位置尚未构造完成："+
+          ({"no-circle":"尚未作圆","empty":"已作圆但空图、未标点","single":"只标了一个点",
+            "repeated":"两个标点重合或太近","not-ray":"标点须都在正射线上",
+            "unequal":"两个标点到 B 的距离不相等","not-a":"两个标点到 B 的距离须同为 6"}[cj.reason]||"标点未成立")+
+          "。不得标作图完成——作圆后独立标出两个不同的 C，再提交。");
+        save(); render(true); return true; }
       S.exitA.simDone=true;
-      setFb("good","异数仿真出口 A 通过：AC = 5√3−√11 与 5√3+√11（不计正式，正式题面仍遮蔽）。");
+      setFb("good","异数仿真出口 A 通过：计算正确，两个位置均已构造，AC = 5√3−√11 与 5√3+√11（顺序可换，不计正式，正式题面仍遮蔽）。");
       save(); render(true); return true; }
     if(act==="submit-sim-exitB"){
       const miss=[]; if(S.exitB.simCrit1==="")miss.push("较小的分界尚未填写");
@@ -955,12 +1078,34 @@ function handleAction(act,b,stage){
       save(); render(true); return true; }
     return true; }
   if(act==="toggle-circle"){ S[stage].showCircle=!S[stage].showCircle;
+    if(stage==="exitA"&&S.exitA.showCircle) S.exitA.circleDrawn=true;
     recordAttempt(stage,"circle"+S[stage].showCircle); save(); render(true); return true; }
   if(act==="claim"){ S[stage].claim=Number(b.dataset.val); invalidate(stage);
     save(); render(true); return true; }
   if(act==="s2-view"){ if(b.dataset.val==="quad"&&!S.done.s3){
       setFb("info","二次函数视图是深挖：先完成第三问「写下理由」再开。"); render(true); return true; }
     S.s2.view=b.dataset.val; save(); render(true); return true; }
+  if(act==="frame-s2-sample"){
+    if(S.s2.guessSubmitted){ setFb("info","对照图已发出，样本阶段已结束。"); render(true); return true; }
+    if(S.s2.claim==null){ setFb("bad","还差：先数清有几个不同的 C，再保存样本。"); render(true); return true; }
+    const sol=solveSSA(8,30,S.s2.a);
+    recordAttempt("s2","sample"+S.s2.a+","+S.s2.claim);
+    if(S.s2.claim!==sol.count){ setFb("bad",frameFeedback(sol,S.s2.claim,30,S.s2.a)); render(true); return true; }
+    invalidate("s2");
+    S.s2.samples=S.s2.samples||[];
+    S.s2.samples.push({a:S.s2.a,count:sol.count});
+    const ej=s2ExploreJudge(S.s2.samples,S.s2.citedS1,S.s1.frames);
+    setFb("good","样本已保存：a="+S.s2.a.toFixed(2)+" 时 "+sol.count+" 解。"+
+      (ej.ok?"独立探索证据已成立，可提交分界猜测领对照图。":"还差另一组不同解数的样本，或引用第一步证据。"));
+    save(); render(true); return true; }
+  if(act==="cite-s1"){
+    const fc=[...new Set((S.s1.frames||[]).map(f=>f.count))];
+    if(fc.length<2){ setFb("bad","第一步证据不足：已存解数帧只有 "+
+      (fc.length?fc.join("、"):"无")+"，不能引用。请在本步保存两组不同解数样本。");
+      render(true); return true; }
+    S.s2.citedS1=true; recordAttempt("s2","cite-s1");
+    setFb("good","已引用第一步证据（"+fc.join("、")+" 解帧）。独立探索证据成立，可提交分界猜测领对照图。");
+    save(); render(true); return true; }
   if(act==="submit-s2-guess"){
     const miss=[];
     if(String(S.s2.crit1).trim()==="")miss.push("填较小的分界猜测");
@@ -970,10 +1115,15 @@ function handleAction(act,b,stage){
     if(fm){ setFb("bad",fm); render(true); return true; }
     { const om=critOrderMsg(S.s2.crit1,S.s2.crit2);
       if(om){ setFb("bad",om); render(true); return true; } }
+    { const ej=s2ExploreJudge(S.s2.samples,S.s2.citedS1,S.s1.frames);
+      if(!ej.ok){ setFb("bad","还差独立探索证据：先保存两组不同解数样本，或引用第一步证据，再领对照图。只猜分界或只移动滑杆不发图。");
+        render(true); return true; }
+      S.s2.exploreMode=ej.mode; }
     invalidate("s2");
-    S.s2.guessSubmitted=true; S.s2.guessCrit1=S.s2.crit1; S.s2.guessCrit2=S.s2.crit2;
+    S.s2.guessSubmitted=true; S.s2.guided=true;
+    S.s2.guessCrit1=S.s2.crit1; S.s2.guessCrit2=S.s2.crit2;
     recordAttempt("s2","guess"+S.s2.crit1+","+S.s2.crit2);
-    setFb("good","猜测已提交，三张对照图已发。逐图保留并点候选，猜测可改、以提交分类时现填为准。");
+    setFb("good","猜测已提交，三张对照图已发（领图记为引导材料）。逐图保留并点候选，猜测可改、以提交分类时现填为准。");
     save(); render(true); return true; }
   if(act==="keep"){ if(!S.s2.guessSubmitted){
       setFb("bad","还差：先自由扫值并提交分界猜测，对照图发出后再决定保留/剔除。");
@@ -1191,15 +1341,29 @@ function handleAction(act,b,stage){
   if(act==="submit-exitA"){
     if(S.test){ setFb("info","测试模式：正式出口题面已遮蔽，不计正式。"); render(true); return true; }
     if(!sincereSubmit([S.exitA.ac1===""?null:S.exitA.ac1,S.exitA.ac2===""?null:S.exitA.ac2])){
+      dropDone("exitA");
       setFb("bad","还差：两个位置都填完，再提交。只写一个不算画全。"); render(true); return true; }
-    { const ff=fieldFormatErrors([[S.exitA.ac1,"一个位置 AC"],[S.exitA.ac2,"另一个位置 AC"]]);
-      if(ff.length){ setFb("bad","格式错误（不是数学错误）："+ff.join("；")+"。");
+    { const ff=fieldFormatErrors([[S.exitA.ac1,"一个位置 AC"],[S.exitA.ac2,"另一个位置 AC"],
+        [S.exitA.placed1,"你标的第一个 C"],[S.exitA.placed2,"你标的第二个 C"]]);
+      if(ff.length){ dropDone("exitA"); setFb("bad","格式错误（不是数学错误）："+ff.join("；")+"。");
         render(true); return true; } }
-    recordAttempt("exitA",JSON.stringify([S.exitA.ac1,S.exitA.ac2]));
+    recordAttempt("exitA",JSON.stringify([S.exitA.ac1,S.exitA.ac2,
+      S.exitA.placed1,S.exitA.placed2,S.exitA.circleDrawn]));
     const pc=pairCheck(S.exitA.ac1,S.exitA.ac2,4*Math.sqrt(3)-3,4*Math.sqrt(3)+3,"两个位置 AC");
-    if(pc){ setFb("bad",pc.msg); render(true); return true; }
+    const cj=exitAConstruction(false);
+    if(pc){ dropDone("exitA"); S.exitA.calcOk=false;
+      setFb("bad",(cj.ok?"作图构造已完成，但计算尚未成立：":"计算尚未成立，作图构造也未完成：")+pc.msg);
+      render(true); return true; }
+    S.exitA.calcOk=true;
+    if(!cj.ok){ dropDone("exitA");
+      setFb("bad","计算正确，但两个位置尚未构造完成："+
+        ({"no-circle":"尚未作圆","empty":"已作圆但空图、未标点","single":"只标了一个点",
+          "repeated":"两个标点重合或太近","not-ray":"标点须都在正射线上",
+          "unequal":"两个标点到 B 的距离不相等","not-a":"两个标点到 B 的距离须同为 5"}[cj.reason]||"标点未成立")+
+        "。不得标作图完成——作圆后独立标出两个不同的 C，再提交。");
+      save(); render(true); return true; }
     S.done.exitA=true;
-    setFb("good","出口 A 通过：AC = 4√3−3 与 4√3+3，两个 C 都画全了。");
+    setFb("good","出口 A 通过：计算正确，两个位置均已构造，AC = 4√3−3 与 4√3+3（顺序可换），两个 C 都画全了。");
     save(); render(true); return true; }
   if(act==="submit-exitB"){
     if(S.test){ setFb("info","测试模式：正式出口题面已遮蔽，不计正式。"); render(true); return true; }
@@ -1258,7 +1422,7 @@ function handleAction(act,b,stage){
     save(); render(true); return true; }
   return false; }
 const EXPORTS={V,solveSSA,criticals,framesCoverCounts,evidenceJudge,proofFragsFor,
-  placeJudge,candidateKind,s2PicksJudge,keepJudge,s4FramesJudge,routeDecisionJudge,
+  placeJudge,exitAConstructionJudge,s2ExploreJudge,candidateKind,s2PicksJudge,keepJudge,s4FramesJudge,routeDecisionJudge,
   s6Reason,s6FramesJudge};
 
 /* ===== 通用框架（仿 geo12 结构/CSS/存档模式，内容全新） ===== */
@@ -1348,6 +1512,7 @@ function progressHtml(id){
     '<div class="progressbar"><i style="width:'+Math.round(doneN/req.length*100)+'%"></i></div>'+
     "本阶段步骤："+st.steps.join(" → ")+"<br>"+
     (miss.length?("还差："+miss.join("；")):"本阶段证据已齐。")+
+    (id==="s2"&&S.s2.guided?"<br>对照图为引导材料（领图已记引导）。":"")+
     (S.assisted[id]?"<br>本阶段用过提示，已标记求助。":"")+"</div>"; }
 function hintHtml(id){
   const lv=S.hints[id]||0, max=HINTS[id].length;
@@ -1391,13 +1556,20 @@ function simQHtml(qid,ans,act,label){
 function simPanelHtml(id){
   let h='<div class="task"><p><b>异数仿真（家长）：</b>正式题面已遮蔽，下面是换了数字的异题，可完整操作判分；不计正式、不改正式到期日，退出测试恢复正式记录。</p></div>';
   if(id==="exitA"){
-    h+='<div class="task"><p>仿真出口 A：AB = 10，∠A = 30°，a = 6。独立画全两个 C，填出两个位置 AC。</p></div>';
+    h+='<div class="task"><p>仿真出口 A：AB = 10，∠A = 30°，a = 6。先以 B 为心作圆，再独立标出两个不同的 C，最后填出两个位置 AC。计算正确与两个位置已构造分别核验，缺一不算完成。</p></div>';
     h+='<div class="inrow"><button class="btn" data-act="sim-toggle-circle">'+
       (S.exitA.simShowCircle?"收起你作的圆":"以 B 为心、a 为半径作圆（你决定）")+"</button></div>";
-    h+='<div class="readout">AB = 10，∠A = 30°，a = 6。位置自己算，顺序可换。</div>';
+    h+='<div class="readout">AB = 10，∠A = 30°，a = 6。先作圆再独立标点，系统不自动显示 C1、C2；位置自己算，顺序可换。</div>';
+    h+=exitAStatusHtml(true);
+    if(S.exitA.simCircleDrawn){
+      h+="<h3>独立标点：点射线标出两个 C（拖动可调），或填有向坐标对应到图</h3>"+
+        "<p class=\"sub\">系统不自动显示 C1、C2。两个标点要不同、都在正射线上、到 B 的距离同为 6；空图、单点、重复位置不算构造完成。</p>";
+      h+=numInput("simExitAplaced1",S.exitA.simPlaced1,"你标的第一个 C 有向坐标 x₁ =");
+      h+=numInput("simExitAplaced2",S.exitA.simPlaced2,"你标的第二个 C 有向坐标 x₂ =");
+    }else h+='<div class="readout">尚未作圆：先作圆，作圆后由你独立标点。</div>';
     h+=numInput("simExitAac1",S.exitA.simAc1,"一个位置 AC =");
     h+=numInput("simExitAac2",S.exitA.simAc2,"另一个位置 AC =");
-    if(S.exitA.simDone) h+='<div class="readout">异数仿真已通过 ✓（不计正式）</div>';
+    if(S.exitA.simDone) h+='<div class="readout sim-pass" data-sim-pass="exitA">异数仿真已通过 ✓（计算与作图均成立，不计正式）</div>';
     h+='<div class="inrow"><button class="btn primary" data-act="submit-sim-exitA">提交仿真出口 A</button></div>'; }
   if(id==="exitB"){
     h+='<div class="task"><p>仿真出口 B：AB = 12，∠A = 30°。独立标出解数的两个分界并分类。</p></div>';
@@ -1405,7 +1577,7 @@ function simPanelHtml(id){
     h+=numInput("simExitBcrit1",S.exitB.simCrit1,"较小的分界 a =");
     h+=numInput("simExitBcrit2",S.exitB.simCrit2,"较大的分界 a =");
     h+=simQHtml("exitBclass",S.exitB.simAns,"sim-opt-exitB","a 从小到大时，解数怎样变？");
-    if(S.exitB.simDone) h+='<div class="readout">异数仿真已通过 ✓（不计正式）</div>';
+    if(S.exitB.simDone) h+='<div class="readout sim-pass" data-sim-pass="exitB">异数仿真已通过 ✓（不计正式）</div>';
     h+='<div class="inrow"><button class="btn primary" data-act="submit-sim-exitB">提交仿真出口 B</button></div>'; }
   if(id==="rt"){
     h+='<div class="inrow"><button class="btn'+(S.rt.simView==="d1"?" sel":"")+
@@ -1415,15 +1587,17 @@ function simPanelHtml(id){
     h+="<h3>仿真 D+1：已给直角、斜边 BC = 10 和一条直角边 AB = 6。求另一条直角边，并说明为什么唯一。</h3>";
     h+=numInput("simRtd1leg",S.rt.simD1leg,"另一条直角边 AC =");
     h+=simQHtml("rtd1",S.rt.simD1ans,"sim-opt-rtd1","为什么只有一个三角形？");
-    if(S.rt.simD1Done) h+='<div class="readout">仿真 D+1 已通过 ✓（不计正式）</div>';
+    if(S.rt.simD1Done) h+='<div class="readout sim-pass" data-sim-pass="rtd1">仿真 D+1 已通过 ✓（不计正式）</div>';
     h+="<h3>仿真 D+7：∠A = 120°，AB = 10。用圆与射线说明解数的分界。</h3>";
     h+=numInput("simRtd7crit",S.rt.simD7crit,"分界 a =");
     h+=simQHtml("rtd7",S.rt.simD7ans,"sim-opt-rtd7","解数怎样随 a 变？");
-    if(S.rt.simD7Done) h+='<div class="readout">仿真 D+7 已通过 ✓（不计正式）</div>';
+    if(S.rt.simD7Done) h+='<div class="readout sim-pass" data-sim-pass="rtd7">仿真 D+7 已通过 ✓（不计正式）</div>';
     h+='<div class="inrow"><button class="btn primary" data-act="submit-sim-rt">提交仿真复测</button></div>'; }
   return h; }
 function simSvgInner(id){
-  if(id==="exitA") return scene(10,30,6,S.exitA.simShowCircle);
+  if(id==="exitA") return scene(10,30,6,S.exitA.simShowCircle,{hideRoots:true,
+    placedLabel:"你标的C",
+    placed:S.exitA.simCircleDrawn?[parseNum(S.exitA.simPlaced1).value,parseNum(S.exitA.simPlaced2).value]:null});
   if(id==="exitB") return scene(12,30,8,false);
   if(id==="rt") return S.rt.simView==="d7"?scene(10,120,11,true):scene(6,90,10,true);
   return ""; }
@@ -1452,13 +1626,22 @@ function notesHtml(){
   const lines=[];
   STAGES.forEach(st=>lines.push(st.name+"："+(S.done[st.id]?"✓ 已完成":
     (S.historyDone&&S.historyDone[st.id]?"◐ 曾通过，当前待核验":"未完成"))+
-    ((S.hints[st.id]||0)>0?"（提示 "+S.hints[st.id]+" 级）":"")));
+    ((S.hints[st.id]||0)>0?"（提示 "+S.hints[st.id]+" 级）":"")+
+    (st.id==="s2"&&S.s2.guided?"（对照图为引导材料）":"")));
   if(S.rtDue1) lines.push("复测到期：D+1 "+esc(S.rtDue1)+"，D+7 "+esc(S.rtDue7));
   lines.push("测试模式进入次数 testUsed："+testUsedCount());
   lines.push("构建 "+BUILD);
   return lines.join("<br>"); }
+function clearSimPassDom(id){
+  clearSuccessDom();
+  const key=!id?"exitA":id.indexOf("simExitB")===0?"exitB":
+    id.indexOf("simRtd1")===0?"rtd1":id.indexOf("simRtd7")===0?"rtd7":"exitA";
+  document.querySelectorAll('.sim-pass[data-sim-pass="'+key+'"]')
+    .forEach(el=>el.remove()); }
 function resetSimDone(id){
-  if(id.indexOf("simExitA")===0) S.exitA.simDone=false;
+  if(id.indexOf("simExitAac")===0){ S.exitA.simDone=false; S.exitA.simCalcOk=false; }
+  else if(id.indexOf("simExitAplaced")===0) S.exitA.simDone=false;
+  else if(id.indexOf("simExitA")===0) S.exitA.simDone=false;
   else if(id.indexOf("simExitB")===0) S.exitB.simDone=false;
   else if(id.indexOf("simRtd1")===0) S.rt.simD1Done=false;
   else if(id.indexOf("simRtd7")===0) S.rt.simD7Done=false; }
@@ -1502,15 +1685,23 @@ function bindInputs(){
     if(!el) return;
     el.addEventListener("input",()=>{ harvest();
       const st=INPUTMAP[id][0];
-      if(id.indexOf("sim")===0){ resetSimDone(id); save(); return; }
+      if(id.indexOf("sim")===0){ resetSimDone(id); clearSimPassDom(id); save();
+        if(id.indexOf("simExitA")===0){ renderGraphOnly();
+          const ss=document.getElementById("simExitAStatus");
+          if(ss) ss.outerHTML=exitAStatusHtml(true); }
+        return; }
       if(st==="rt"&&id.indexOf("rtd1")===0) S.rt.d1Done=false;
+      if(id.indexOf("exitAac")===0) S.exitA.calcOk=false;
       invalidate(st); clearSuccessDom(); save();
       $("#nav").innerHTML=navHtml();
       const pr=document.querySelector(".progress");
       if(pr) pr.outerHTML=progressHtml(S.cur);
       if(st==="s1"){ renderGraphOnly();
         const ss=document.getElementById("s1Status");
-        if(ss) ss.outerHTML=s1StatusHtml(); } }); }); }
+        if(ss) ss.outerHTML=s1StatusHtml(); }
+      if(st==="exitA"){ renderGraphOnly();
+        const ss=document.getElementById("exitAStatus");
+        if(ss) ss.outerHTML=exitAStatusHtml(false); } }); }); }
 function setPath(path,val){ const p=path.split("."); S[p[0]][p[1]]=val; }
 function bindSliders(){
   document.querySelectorAll("[data-slider]").forEach(sl=>{
@@ -1544,13 +1735,36 @@ function bindDrag(){
     let best=null,bd=1e9;
     dragTargets().forEach(t=>{ const d=V.dist(p,t.pt); if(d<bd){bd=d;best=t;} });
     if(best&&bd<0.9){ dragState=best;
-      try{ svg.setPointerCapture(e.pointerId); }catch(err){} }
+      try{ svg.setPointerCapture(e.pointerId); }catch(err){} return; }
+    /* 出口 A：作圆后点射线独立标点（先标空位，两位满则移动最近一位） */
+    if(S.cur==="exitA"&&(S.test?S.exitA.simShowCircle:S.exitA.showCircle)){
+      const dir=[Math.cos(Math.PI/6),Math.sin(Math.PI/6)], rel=V.sub(p,A0);
+      const x=V.dot(rel,dir)/SC, perp=Math.abs(rel[0]*dir[1]-rel[1]*dir[0]);
+      if(x>0.2&&x<15&&perp<0.9){
+        const keys=S.test?["simPlaced1","simPlaced2"]:["placed1","placed2"];
+        let key=keys.find(k=>!isFinite(parseNum(S.exitA[k]).value));
+        if(!key) key=Math.abs(parseNum(S.exitA[keys[0]]).value-x)<=
+          Math.abs(parseNum(S.exitA[keys[1]]).value-x)?keys[0]:keys[1];
+        const t=exitADragTarget(key,S.test); t.move(p); dragState=t;
+        if(S.test){ S.exitA.simDone=false; clearSimPassDom(); }
+        else invalidate("exitA");
+        save(); renderGraphOnly();
+        const ss=document.getElementById(S.test?"simExitAStatus":"exitAStatus");
+        if(ss) ss.outerHTML=exitAStatusHtml(S.test);
+        const pr=document.querySelector(".progress");
+        if(pr&&!S.test) pr.outerHTML=progressHtml(S.cur);
+        $("#nav").innerHTML=navHtml();
+        try{ svg.setPointerCapture(e.pointerId); }catch(err){} } }
   });
   svg.addEventListener("pointermove",e=>{
     if(!dragState) return;
     dragState.move(svgPoint(e));
-    invalidate(dragState.stage);
-    save(); renderGraphOnly(); });
+    if(dragState.sim){ S.exitA.simDone=false; clearSimPassDom(); }
+    else invalidate(dragState.stage);
+    save(); renderGraphOnly();
+    if(dragState.stage==="exitA"){
+      const ss=document.getElementById(dragState.sim?"simExitAStatus":"exitAStatus");
+      if(ss) ss.outerHTML=exitAStatusHtml(dragState.sim); } });
   const end=()=>{ if(dragState){ dragState=null; save(); render(true); } };
   svg.addEventListener("pointerup",end);
   svg.addEventListener("pointercancel",end); }
@@ -1632,11 +1846,19 @@ document.addEventListener("click",e=>{
       harvest(); const m=INPUTMAP[b.dataset.target];
       if(m&&b.dataset.target.indexOf("sim")!==0){
         if(m[0]==="rt"&&m[1].indexOf("d1")===0) S.rt.d1Done=false;
+        if(b.dataset.target.indexOf("exitAac")===0) S.exitA.calcOk=false;
         invalidate(m[0]); clearSuccessDom(); save();
         $("#nav").innerHTML=navHtml();
         const pr=document.querySelector(".progress");
-        if(pr) pr.outerHTML=progressHtml(S.cur); }
-      else if(b.dataset.target.indexOf("sim")===0){ resetSimDone(b.dataset.target); save(); }
+        if(pr) pr.outerHTML=progressHtml(S.cur);
+        if(m[0]==="exitA"){ renderGraphOnly();
+          const ss=document.getElementById("exitAStatus");
+          if(ss) ss.outerHTML=exitAStatusHtml(false); } }
+      else if(b.dataset.target.indexOf("sim")===0){ resetSimDone(b.dataset.target);
+        clearSimPassDom(b.dataset.target); save();
+        if(b.dataset.target.indexOf("simExitA")===0){ renderGraphOnly();
+          const ss=document.getElementById("simExitAStatus");
+          if(ss) ss.outerHTML=exitAStatusHtml(true); } }
       el.focus({preventScroll:true}); }
     return; }
   if(act==="sym"){ const el=document.getElementById(b.dataset.target);
@@ -1645,11 +1867,19 @@ document.addEventListener("click",e=>{
       el.value=el.value.slice(0,st)+sym+el.value.slice(en);
       harvest(); const m=INPUTMAP[b.dataset.target];
       if(m&&b.dataset.target.indexOf("sim")!==0){ if(m[0]==="rt"&&m[1].indexOf("d1")===0) S.rt.d1Done=false;
+        if(b.dataset.target.indexOf("exitAac")===0) S.exitA.calcOk=false;
         invalidate(m[0]); clearSuccessDom(); save();
         $("#nav").innerHTML=navHtml();
         const pr=document.querySelector(".progress");
-        if(pr) pr.outerHTML=progressHtml(S.cur); }
-      else if(b.dataset.target.indexOf("sim")===0){ resetSimDone(b.dataset.target); save(); }
+        if(pr) pr.outerHTML=progressHtml(S.cur);
+        if(m[0]==="exitA"){ renderGraphOnly();
+          const ss=document.getElementById("exitAStatus");
+          if(ss) ss.outerHTML=exitAStatusHtml(false); } }
+      else if(b.dataset.target.indexOf("sim")===0){ resetSimDone(b.dataset.target);
+        clearSimPassDom(b.dataset.target); save();
+        if(b.dataset.target.indexOf("simExitA")===0){ renderGraphOnly();
+          const ss=document.getElementById("simExitAStatus");
+          if(ss) ss.outerHTML=exitAStatusHtml(true); } }
       el.focus({preventScroll:true});
       try{ el.setSelectionRange(st+sym.length,st+sym.length); }catch(e){} }
     return; }

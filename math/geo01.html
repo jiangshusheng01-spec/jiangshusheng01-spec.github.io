@@ -111,7 +111,7 @@ html,body{overflow-anchor:none}
 </div>
 <script>
 "use strict";
-const BUILD="geo01-20261231-r10";
+const BUILD="geo01-20270101-r11";
 const SANDBOX=/[?&]archive=sandbox(&|$)/.test(location.search);
 const KEY=SANDBOX?"geo01-v1-sandbox":"geo01-v1";
 const LOGKEY=SANDBOX?"geo01-test-log-sandbox":"geo01-test-log";
@@ -171,7 +171,7 @@ try{ const raw=localStorage.getItem(KEY); if(raw){ const p=JSON.parse(raw);
     Object.keys(S.hints).forEach(k=>{ if(S.hints[k]>0&&S.hintBase[k]==null)
       S.hintBase[k]=(S.attempts||{})[k]||0; });
     /* r6：旧版三等分可达范围判据错误，仅撤该题完成证据，历史与到期日保留 */
-    if(p.build&&p.build!=="geo01-20261230-r6"&&p.build!=="geo01-20261230-r7"&&p.build!=="geo01-20261230-r8"&&p.build!=="geo01-20261231-r9"&&p.build!==BUILD&&S.stepsDone["q2:3"]){
+    if(p.build&&p.build!=="geo01-20261230-r6"&&p.build!=="geo01-20261230-r7"&&p.build!=="geo01-20261230-r8"&&p.build!=="geo01-20261231-r9"&&p.build!=="geo01-20261231-r10"&&p.build!==BUILD&&S.stepsDone["q2:3"]){
       delete S.stepsDone["q2:3"]; delete S.done.q2;
       S.q2.reach=""; S.q2.framePick=""; S.q2.frameSide=""; S.q2.reachNum=""; }
     /* r7：旧 framePick 标签值迁移为匿名帧编号+被破坏的一边，证据不撤 */
@@ -371,7 +371,9 @@ const HINTS={
  rt0:["先回想中点能制造什么等长关系，再看新三角形的三边。"],
  rt1:["平行线给出一对内错角，对顶角与已知等长段凑齐全等条件。"],
  rt2:["先找图里有没有被平分的线段，再把 XP、XR 与 XO 放进同一组不等式。"]};
-function firstWrongSlot(vals,slots){ return slots.find(sl=>(vals[sl.key]||"")!==sl.ok)||null; }
+/* ok 可为单值或等价正解数组（如平行四边形正向/反向绕行命名都成立） */
+function slotOk(sl,val){ return Array.isArray(sl.ok)?sl.ok.includes(val||""):(val||"")===sl.ok; }
+function firstWrongSlot(vals,slots){ return slots.find(sl=>!slotOk(sl,vals[sl.key]))||null; }
 function hintText(key,level){
   if(key==="q1"||key==="q4a"){ const scene=key==="q1"?S.main:S.q4.scene;
     const expl=key==="q1"?S.main.expl:S.q4.expl; const r=routeOf(scene);
@@ -381,6 +383,10 @@ function hintText(key,level){
           if(level===1) return "亲手造一张取等图验证严格性：把 A 拖到直线 BC 上，记录此时哪两个量恰好相等，再回来改严格性依据。";
           return "取等图里相等的是两边之和与 2AD；非退化时三边关系取严格不等号。把这一对照写回严格性那一格。"; }
         if(w.key==="s0"){
+          if(r.type==="P"&&expl.s0==="cross"){
+            if(level===0) return "构造已有效，卡点在顶点顺序：沿图上紫色周界走一圈，你选的顺序里哪两条是边、哪两条其实是对角线？";
+            if(level===1) return "只核对命名这一格：相邻顶点之间应是周界的边；若两条「边」在 D 相交，那个顺序就是交叉的。";
+            return "从 A 出发沿紫色周界走，正向或反向把四个顶点依次写下来，再与选项逐个对照。"; }
           if(level===0) return "构造已有效，卡点在依据：等长不能只靠「D 是中点」推出，要指出哪两个三角形全等或哪组对边平行且相等。";
           if(level===1) return "只核对依据这一格：你造的等长关系由哪两个三角形的对应边、或哪组对边平行且相等保证？";
           return "把依据格的每个选项代回图上：哪一个能同时说清等长与中点条件，哪个只是把结论重说一遍？"; }
@@ -420,8 +426,18 @@ function chipGroup(path,cur,opts,disabled){ return '<div class="inrow">'
   +opts.map(o=>chip(path,o[0],o[1],cur===o[0],disabled)).join("")+'</div>'; }
 function fragHTML(prefix,vals,slots){ return slots.map(sl=>'<h3>'+sl.label+'</h3>'
   +chipGroup(prefix+"."+sl.key,vals[sl.key]||"",sl.opts)).join(""); }
-function fragCheck(vals,slots){ return slots.every(sl=>(vals[sl.key]||"")===sl.ok); }
+function fragCheck(vals,slots){ return slots.every(sl=>slotOk(sl,vals[sl.key])); }
 function fragMissing(vals,slots){ return slots.filter(sl=>!(vals[sl.key]||"")).map(sl=>sl.label); }
+/* 解释首错反馈：交叉顺序与只靠中点单独点名，其余只定位一格、不托出整链 */
+function explWrongMsg(route,vals,w){
+  if(w&&w.key==="s0"&&route&&route.type==="P"&&vals.s0==="cross"){ const X=route.point;
+    return "顶点顺序不对：四边形 ABC"+X+" 把对角线 BC 与 "+X+"A 当作边，"
+      +"两者在 D 相交，是交叉四边形，不是平行四边形。"
+      +"沿图上紫色周界按顺序命名（正向或反向绕行都可以）再选。构造本身有效，不要删。"; }
+  if(w&&w.key==="s0"&&vals.s0==="midonly")
+    return "依据不充分：只说「D 是中点」推不出两条边相等。指出哪两个三角形全等、"
+      +"或哪组对边平行且相等，再提交。构造本身有效，不要删。";
+  return "解释里第一个未成立的环节在「"+(w?w.label:"")+"」，只核对这一格，构造本身有效，不要删。"; }
 
 /* ===== 几何模型：自由点 / 精确派生点 / 草图分层，判关系不判操作顺序 ===== */
 const EPS=1e-6;
@@ -507,13 +523,15 @@ function nearMissOf(scene){ const pts=scenePoints(scene);
 function explSlots(route){ if(!route) return [];
   if(route.type==="P"){ const X=route.point;
     return [
-     {key:"s0",label:"你作的两条平行线给出什么四边形",ok:"para",
+     {key:"s0",label:"你作的两条平行线给出什么四边形（按周界顺序命名，正向或反向绕行都可以）",
+      ok:["para","paraRev"],
       opts:[["midonly","D 是中点，所以两条边就相等"],
-            ["meas","量出来相等，所以恒相等"],
-            ["para","AB 与 C"+X+" 平行、AC 与 B"+X+" 平行，四边形 ABC"+X+" 是平行四边形"],
-            ["drag","拖动时一直相等，所以恒相等"]]},
+            ["cross","AB 与 C"+X+" 平行、AC 与 B"+X+" 平行，四边形 ABC"+X+" 是平行四边形"],
+            ["para","AB 与 "+X+"C 平行、B"+X+" 与 AC 平行，四边形 AB"+X+"C 是平行四边形"],
+            ["paraRev","AC 与 "+X+"B 平行、C"+X+" 与 AB 平行，四边形 AC"+X+"B 是平行四边形"]]},
      {key:"s1",label:"平行四边形的对角线给出什么",ok:"bisect",
-      opts:[["fx",X+" 是 BC 的中点"],["bisect","对角线互相平分，D 是 A"+X+" 的中点"],
+      opts:[["fx",X+" 是 BC 的中点"],
+            ["bisect","对角线 A"+X+" 与 BC 互相平分，D 是 A"+X+" 的中点"],
             ["eqdiag","A"+X+"=BC"],["midonly","只靠 D 是 BC 的中点就能推出"]]},
      {key:"s2",label:"点选对应边：平行四边形对边哪两条相等",ok:"eq",
       opts:[["ab","B"+X+"=AB"],["ad","B"+X+"=AD"],["eq","B"+X+"=AC"],["ae","A"+X+"=AC"]]},
@@ -630,6 +648,14 @@ function sceneSVG(scene,trOverride){ const tr=trOverride||transformFor(),view=sc
   s+=segSVG(P("A"),P("D"),"var(--accent)",3);
   scene.segs.forEach(sg=>{ if(P(sg[0])&&P(sg[1]))
     s+=segSVG(P(sg[0]),P(sg[1]),"var(--curve)",3); });
+  /* 双平行路线：紫色粗线只围周界 AB-XC-CA（X 为交点），对角线 BC 与 XA 不作边 */
+  const pr=routeOf(scene);
+  if(pr&&pr.type==="P"&&P(pr.point)){ const X=pr.point;
+    s+='<g data-para="AB'+X+'C">'
+      +segSVG(P("A"),P("B"),"var(--target)",5)
+      +segSVG(P("B"),P(X),"var(--target)",5)
+      +segSVG(P(X),P("C"),"var(--target)",5)
+      +segSVG(P("C"),P("A"),"var(--target)",5)+'</g>'; }
   if(scene.measure){ s+=lenLabel(P("A"),P("B"),"AB="+fmt(dist(pts.A,pts.B)));
     s+=lenLabel(P("A"),P("C"),"AC="+fmt(dist(pts.A,pts.C)));
     s+=lenLabel(P("A"),P("D"),"AD="+fmt(dist(pts.A,pts.D)));
@@ -898,6 +924,9 @@ function routeStatusHTML(scene){ const r=routeOf(scene);
     return '<div class="progress">此时两条辅助直线重合，交点暂时不能唯一确定——'
       +'构造没有被删除，已保留原图。把 A 拉离直线 BC 后交点恢复；'
       +'当前可继续比较长度、记录边界帧。</div>';
+  if(r&&r.type==="P") return '<div class="progress">图上有新点 '+r.point
+    +'，紫色粗线围出的是四边形的周界。沿周界按顺序命名（正向或反向绕行都可以），'
+    +'再点选对应边并给出依据，提交核对；删掉关键对象，结论会随之撤销。</div>';
   if(r) return '<div class="progress">图上有新点 '+r.point
     +'。先点选对应边并给出依据，再提交核对；删掉关键对象，结论会随之撤销。</div>';
   if(nearMissOf(scene)) return '<div class="progress">图上有位置接近的自由点，但它只是草图：'
@@ -1286,7 +1315,16 @@ function simFresh(){ return {vals:{},ans:{},done:{},histDone:{},hintA:false,
     segs:{XP:false,XR:false,PR:false,PQ:false,QR:false,RS:false,SP:false,XO:false}}}; }
 let SIM=simFresh();
 function simReset(){ SIM=simFresh(); }
-function simRevoke(id){ if(SIM.done[id]) delete SIM.done[id]; }
+const SIM_LABEL={exitA:"仿真出口A",exitB:"仿真出口B",rtD1:"仿真 D+1",
+  rtD7:"仿真 D+7",stranger:"仿真陌生图"};
+function simRevoke(id){ if(!SIM.done[id]) return; delete SIM.done[id];
+  /* 改答即清该题旧通过反馈，换成「上次提交」口径；别题的通过反馈与状态不动 */
+  const label=SIM_LABEL[id]||"仿真";
+  if(FB.cls==="good"&&FB.txt.includes(label))
+    fb("info",label+" 已修改：上次提交曾通过，当前待重新核对（历史保留，别题当前状态不受影响）。"); }
+function simPageComplete(kind){ return kind==="q4"
+  ?!!(SIM.done.exitA&&SIM.done.exitB)
+  :!!(SIM.done.rtD1&&SIM.done.rtD7&&SIM.done.stranger); }
 function simPass(id){ SIM.done[id]=true; SIM.histDone[id]=true; }
 function simNum(id,label,disabled){ return '<div class="inrow"><label>'+label
   +' <input class="simnum" type="text" inputmode="decimal" data-sim="'+id
@@ -1364,9 +1402,14 @@ function simPanelHTML(kind){ const name=kind==="rt"?"延迟复测":"出口";
     +'不写正式存档、不改到期日。可在出口与延迟复测仿真之间自由切换；仿真期间手记与导出锁定，退出测试恢复正式记录。</p></div>'
     +'<div class="inrow"><button class="btn small'+(SIM.strict?" sel":"")
     +'" data-act="sim-strict-toggle">'+(SIM.strict
-      ?"严格仿真：开（复用正式门控，明确放弃后才能返回学习）"
+      ?"严格仿真：开（复用正式门控，完成本页或明确放弃后才能返回学习）"
       :"自由调试：开（不复用正式门控）")+'</button>'
-    +'<button class="btn small" data-act="sim-abandon">放弃本次仿真，返回学习</button></div>';
+    +(simPageComplete(kind)
+      ?'<button class="btn primary" data-act="sim-finish">完成并返回学习</button>' : "")
+    +'<button class="btn small" data-act="sim-abandon">放弃本次仿真，返回学习</button></div>'
+    +(simPageComplete(kind)?'<div class="progress">'
+      +(kind==="q4"?"仿真出口 A、B 均已通过":"仿真 D+1、D+7 与陌生图均已通过")
+      +'，可直接返回学习（异数，不计正式）。</div>' : "");
   if(kind==="q4"){
     const routeA=routeOf(SIM.exitA.scene);
     h+='<h3>仿真出口 A：AB=9、AC=4，D 是 BC 的中点，A 在直线 BC 外。'
@@ -1831,11 +1874,17 @@ const ACTIONS={
      "取提示第"+(lvl+1)+"级（"+id+"）"); },
  "sim-strict-toggle":()=>{ if(!S.test) return; SIM.strict=!SIM.strict;
    if(SIM.strict) SIM.abandoned=false;
-   fb("info",SIM.strict?"严格仿真已开：复用正式门控，明确放弃后才能返回学习。"
+   fb("info",SIM.strict?"严格仿真已开：复用正式门控，完成本页或明确放弃后才能返回学习。"
      :"自由调试已开：不复用正式门控（仅调试用，不作验收依据）。"); },
  "sim-abandon":()=>{ if(!S.test) return; SIM.abandoned=true; SIM.canvas=null;
    S.cur="q1"; S.notesOpen=false; resetTools();
    fb("info","已明确放弃本次仿真，返回学习；重新进入出口/复测仿真时严格门控照常。"); },
+ "sim-finish":()=>{ if(!S.test) return;
+   if(!simPageComplete(S.cur)){ fb("bad","本页仿真还没全部通过，不能按完成返回；完成本页，或点「放弃本次仿真，返回学习」。"); return; }
+   const kind=S.cur; SIM.abandoned=true; SIM.canvas=null;
+   S.cur="q1"; S.notesOpen=false; resetTools();
+   fb("good",(kind==="q4"?"仿真出口 A、B 均已通过":"仿真 D+1、D+7 与陌生图均已通过")
+     +"，已完成并返回学习（异数，不计正式，正式存档与到期日未改动）。"); },
  "sim-canvas":arg=>{ if(!S.test) return; SIM.canvas=arg; SIM.pendingSeg=null;
    fb("info","仿真画布已打开（异参数）：亲手落点、连线。"); },
  "sim-tool":arg=>{ if(!S.test) return; const i=arg.indexOf(":");
@@ -1920,7 +1969,7 @@ const ACTIONS={
      if(miss.length){ fail("解释还没拼完，还差："+miss.join("、")+"。"); return; }
      if(!fragCheck(SIM.exitA.expl,slots)){
        const w=firstWrongSlot(SIM.exitA.expl,slots);
-       fail("解释里第一个未成立的环节在「"+(w?w.label:"")+"」，只核对这一格。"); return; }
+       fail(explWrongMsg(route,SIM.exitA.expl,w)); return; }
      simPass("exitA"); logEv("q4","仿真 exitA 通过（异数，不计正式）");
      fb("good","仿真出口A 通过（异数，不计正式）：构造、解释与范围核对一致，正式存档与到期日未改动。"
        +(SIM.hintA?"用过提示，只记辅助完成、不记独立完成。":"")); return; }
@@ -2060,9 +2109,7 @@ const ACTIONS={
    const slots=explSlots(route),miss=fragMissing(q.expl,slots);
    if(miss.length){ fb("bad","解释还没拼完，还差："+miss.join("、")+"。选完再提交。"); return; }
    if(!fragCheck(q.expl,slots)){ const w=firstWrongSlot(q.expl,slots);
-     fb("bad",w&&w.key==="s0"&&q.expl.s0==="midonly"
-       ?"依据不充分：只说「D 是中点」推不出两条边相等。指出哪两个三角形全等、或哪组中点连线，再提交。构造本身有效，不要删。"
-       :"解释里第一个未成立的环节在「"+(w?w.label:"")+"」：只核对这一格，构造本身有效，不要删。");
+     fb("bad",explWrongMsg(route,q.expl,w));
      logEv("q1","提交未过："+(w?w.label:"解释")); return; }
    q.pendingReview=false; q.routeName=route.type+route.point;
    markDone("q1",0); markDone("q1",1); logEv("q1","纠正后通过：构造与依据完整");
@@ -2202,7 +2249,7 @@ const ACTIONS={
    const slots=explSlots(route),miss=fragMissing(q.expl,slots);
    if(miss.length){ fb("bad","解释还没拼完，还差："+miss.join("、")+"。"); return; }
    if(!fragCheck(q.expl,slots)){ const w=firstWrongSlot(q.expl,slots);
-     fb("bad","解释里第一个未成立的环节在「"+(w?w.label:"")+"」，只核对这一格。"); return; }
+     fb("bad",explWrongMsg(route,q.expl,w)); return; }
    markDone("q4",0); q.stage=1;
    const hinted=(S.hints.q4a||0)>0;
    logEv("q4",hinted?"出口A 重建通过（用过提示，不记独立）":"出口A 重建通过");
@@ -2356,8 +2403,9 @@ document.addEventListener("click",ev=>{
   const nav=ev.target.closest&&ev.target.closest("[data-nav]");
   if(nav&&!nav.disabled){
     if(S.test&&SIM.strict&&!SIM.abandoned&&(S.cur==="q4"||S.cur==="rt")
+      &&!simPageComplete(S.cur)
       &&nav.dataset.nav!==S.cur&&nav.dataset.nav!=="q4"&&nav.dataset.nav!=="rt"){
-      fb("bad","严格仿真：导航已锁定。完成本页，或点「放弃本次仿真，返回学习」明确放弃后才能离开。");
+      fb("bad","严格仿真：导航已锁定。完成本页后点「完成并返回学习」，或点「放弃本次仿真，返回学习」明确放弃后才能离开。");
       render(); return; }
     if(exitLocked()&&nav.dataset.nav!==S.cur){
       fb("bad","导航已锁定："+(S.cur==="rt"?"延迟复测":"出口")
@@ -2426,7 +2474,7 @@ if(!parentEntry&&!S.test){ const ci=EXPS.findIndex(e=>e.id===S.cur);
   if(ci>0&&!unlocked(ci)){ const first=EXPS.findIndex((e,i)=>unlocked(i)&&!currentComplete(e.id));
     S.cur=EXPS[first>=0?first:0].id; } }
 window.__geo01={state:()=>S,render,notesHTML,routeOf,scenePoints,svgPoint,movePoint,placeAt,
-  copyJudgeAt,fmt,esc,simParse,BUILD,hintGate,relevantSig,q3Variants,q3Variant,q3TargetOpts,segNameEq,sim:()=>SIM,simPlaceAt,simSegClick,hasParallelPair,q2FrameAnon,testMasked,judgeableNote,d7Lambda,strangeBounds,
+  copyJudgeAt,fmt,esc,simParse,BUILD,hintGate,relevantSig,q3Variants,q3Variant,q3TargetOpts,segNameEq,sim:()=>SIM,simPlaceAt,simSegClick,hasParallelPair,q2FrameAnon,testMasked,judgeableNote,d7Lambda,strangeBounds,simPageComplete,explSlots,fragCheck,
   setCur:id=>{S.cur=id;render();},SANDBOX,KEY,LOGKEY,USEDKEY,testUsedCount,COPY_START};
 render();
 </script>

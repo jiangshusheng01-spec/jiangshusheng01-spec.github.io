@@ -89,7 +89,7 @@
 <div class="topbar">
   <button class="btn small" data-act="back-dir" id="backBtn">← 返回目录</button>
   <span class="crumb" id="crumb" title="几何探究">几何探究 · <b>动一个点，另一个点究竟能走到哪里？</b></span>
-  <span class="sub" id="buildTag">构建 geo14-20261231-r5</span><span class="spacer"></span>
+  <span class="sub" id="buildTag">构建 geo14-20270101-r6</span><span class="spacer"></span>
   <button class="btn small hidden" data-act="toggle-test" id="testBtn">测试模式</button>
   <button class="btn small" data-act="toggle-notes" id="notesBtn">实验手记</button>
   <button class="btn small" data-act="export" id="exportBtn">导出记录</button>
@@ -340,6 +340,48 @@ function exactCandFrameOk(frames){
     Math.abs(oq2(f.t)-25)<=1e-9&&
     (()=>{ const p=parseNum(f.exact);
       return p.ok&&Math.abs(p.value-f.t)<=1e-9; })()); }
+/* 第四关存帧证据等级：先判更精确、再判位置重复（P0-1）。
+   3=精确根帧（t=±1 使 OQ²=10 精确成立，或带精确式的 d=5 根）；
+   2=精确式帧（根式/分数/整数表达式与 t 一致，但不是所求的根，
+     如 99/100、√8.49，不能挡住真正的精确根）；
+   1=滑杆恰好落在整数位置；0=近似观察（纯小数如 2.92、0.99
+     即使经候选框填入也只是近似；旧档缺精确标志须重新核验）。
+   同位置（|Δt|<0.05）新帧等级更高则原位替换近似帧、独立位置
+   数不变；等级相同判重复不加数；等级更低判降级、保留精确帧。 */
+function frameExactLevel(f){
+  if(!f||!isFinite(f.t)) return 0;
+  if(isExactRootFrame(f)) return 3;
+  if(f.exact!=null){ const p=parseNum(f.exact);
+    if(p.ok&&Math.abs(p.value-f.t)<=1e-9){
+      const str=String(f.exact).trim().replace(/\s+/g,"");
+      if(!/^[+-]?(\d+\.\d+|\.\d+)$/.test(str)) return 2; } }
+  return Math.abs(f.t-Math.round(f.t))<=1e-9?1:0; }
+function isExactRootFrame(f){
+  if(!f||!isFinite(f.t)) return false;
+  if(Math.abs(Math.abs(f.t)-1)<=1e-9&&Math.abs(oq2(f.t)-10)<=1e-9) return true;
+  return exactCandFrameOk([f]); }
+function sameDistOk(frames){ const f=frames||[];
+  return f.some(v=>v&&Math.abs(v.t+1)<=1e-9)&&
+    f.some(v=>v&&Math.abs(v.t-1)<=1e-9); }
+function s4FrameStats(frames){
+  const f=(frames||[]).filter(v=>v&&isFinite(v.t)), distinct=[];
+  f.forEach(v=>{ if(!distinct.some(u=>Math.abs(u.t-v.t)<0.05)) distinct.push(v); });
+  const exact=f.filter(v=>frameExactLevel(v)>=1).length;
+  return {total:f.length,approx:f.length-exact,exact:exact,
+    exactRoot:f.filter(isExactRootFrame).length,distinct:distinct.length}; }
+function mergeS4Frame(frames,f){
+  const list=(frames||[]).slice(), nearIdx=[];
+  list.forEach((u,i)=>{ if(u&&isFinite(u.t)&&Math.abs(u.t-f.t)<0.05) nearIdx.push(i); });
+  if(!nearIdx.length){ list.push(f);
+    return {action:"add",frames:list,index:list.length-1}; }
+  const lv=frameExactLevel(f);
+  const blocker=nearIdx.find(i=>frameExactLevel(list[i])>=lv);
+  if(blocker!=null) return {action:frameExactLevel(list[blocker])>lv?
+    "downgrade":"duplicate",frames:list,index:blocker};
+  const first=nearIdx[0], out=[];
+  list.forEach((u,i)=>{ if(i===first) out.push(f);
+    else if(nearIdx.indexOf(i)<0) out.push(u); });
+  return {action:"upgrade",frames:out,index:out.indexOf(f)}; }
 /*CORE-END*/
 const STAGES=[
  {id:"s1",name:"一 先存三帧",steps:["锁定首猜","拖 P 存三帧","写下你的结论"]},
@@ -393,8 +435,6 @@ const INPUTMAP={s1vx1:["s1","vx1"],s1vy1:["s1","vy1"],s1vx2:["s1","vx2"],s1vy2:[
 function tFramesOk(frames){ const f=frames||[];
   return f.length>=3&&f.some(v=>v.t<0)&&f.some(v=>v.t>2)&&
     Math.max.apply(null,f.map(v=>v.t))-Math.min.apply(null,f.map(v=>v.t))>=2.5; }
-function sameDistOk(frames){ const f=frames||[];
-  return f.some(v=>Math.abs(v.t+1)<=0.05)&&f.some(v=>Math.abs(v.t-1)<=0.05); }
 function arcMarksOk(m){ if(!m||!m.a||!m.b||!m.m) return false;
   const near=(p,q)=>Math.hypot(p[0]-q[0],p[1]-q[1])<=0.35;
   const ends=(near(m.a,[2,2])&&near(m.b,[4,4]))||(near(m.a,[4,4])&&near(m.b,[2,2]));
@@ -417,10 +457,10 @@ function missing(id){ const m=[];
     if(!S.s3.frames.some(f=>f.t>3))m.push("把 t 拖到 3 右边保存一帧");
     if(!S.done.s3)m.push("提交判断"); }
   if(id==="s4"){ if(!S.s4.guess)m.push("先锁定首猜");
-    if(!sameDistOk(S.s4.frames))m.push("用测距圆找全 OQ²=10 的合法位置并各存一帧");
+    if(!sameDistOk(S.s4.frames))m.push("用测距圆找全 OQ²=10 的两个精确位置并各存一帧（近似观察不算精确证据）");
     if(!S.s4.seenLeftOpen)m.push("亲手把左端改开，看哪个位置消失");
     if(!S.s4.seenNarrow)m.push("再切到 -1&lt;t&lt;1（目标距离 d=√10），看还剩几个来源");
-    if(!exactCandFrameOk(S.s4.frames))m.push("输入精确候选 t（滑杆近似位置不算），找到 d=5 的位置并存帧");
+    if(!exactCandFrameOk(S.s4.frames))m.push("输入精确候选 t（滑杆近似位置不算），找到 d=5 的精确位置并存帧（已有近似帧时精确值原位替换它）");
     if(!S.done.s4)m.push("填五个 d 的个数并提交"); }
   if(id==="s5"){ if(!S.s5.guess)m.push("先锁定首猜");
     if(!(S.s5.frames.length>=3&&Math.max.apply(null,S.s5.frames.map(f=>f.ang))-Math.min.apply(null,S.s5.frames.map(f=>f.ang))>=90))m.push("拖 P 沿圆保存三个明显不同的位置");
@@ -541,8 +581,8 @@ function readoutHtml(id){ let h="";
     h="现在 t 不受范围限制：t = "+S.s3.t.toFixed(2)+"，Q=("+Q[0].toFixed(2)+","+
       Q[1].toFixed(2)+")，OQ ≈ "+Math.sqrt(oq2(S.s3.t)).toFixed(2)+"。"; }
   else if(id==="s4"&&!S.s4.guess) h="已知原区间 -1≤t&lt;3。先锁定首猜，再开始探索。";
-  else if(id==="s4"){ const exact=S.s4.candExact&&
-      (()=>{ const p=parseNum(S.s4.candExact); return p.ok&&Math.abs(S.s4.t-p.value)<1e-9; })();
+  else if(id==="s4"){ const exact=!!S.s4.candExact&&
+      frameExactLevel({t:S.s4.t,exact:S.s4.candExact})>=2;
     const excl=(S.s4.leftOpen&&S.s4.t<=-1)?"当前 t=-1 是原区间历史点，左端改开的对照下已排除。":
       (S.s4.narrow&&(S.s4.t<=-1||S.s4.t>=1))?"当前点在原区间内，但切窄对照 -1&lt;t&lt;1 下已排除。":"";
     h=(exact?("t = "+esc(S.s4.candExact)+" ≈ "+S.s4.t.toFixed(2)+"（近似显示）")
@@ -572,6 +612,23 @@ function framesHtml(stage,fmt){
   const f=S[stage].frames;
   return f.length?'<div class="readout">总记录 '+f.length+" 帧，有效异位 "+
     distinctFrames(stage).length+" 个："+f.map(fmt).join("、")+"</div>":""; }
+function s4FramesHtml(){
+  const f=S.s4.frames||[], st=s4FrameStats(f);
+  let h='<div class="readout">存帧统计：总记录 '+st.total+" 帧，不同位置 "+
+    st.distinct+" 个，近似观察 "+st.approx+" 帧，精确证据 "+st.exact+
+    " 帧（其中精确根 "+st.exactRoot+" 帧）。";
+  if(!f.length) return h+"尚未存帧。</div>";
+  h+="<br>"+f.map((v,i)=>{
+    const lv=frameExactLevel(v), root=isExactRootFrame(v);
+    const nearRoot=!root&&[-1,1,Math.sqrt(17/2)].some(r=>Math.abs(v.t-r)<0.05);
+    const tag=root?"精确根":(lv>=1?"精确":"近似观察"+(nearRoot?"，未到精确位置":""));
+    const pos=lv>=2?("t="+esc(v.exact)+"≈"+v.t.toFixed(2)):("t="+v.t.toFixed(2));
+    return pos+"（"+tag+"，OQ²="+oq2(v.t).toFixed(4)+
+      ((S.s4.leftOpen&&v.t<=-1)?"，原区间历史点，左端改开后已排除":"")+
+      ((S.s4.narrow&&(v.t<=-1||v.t>=1))?"，切窄对照下已排除":"")+
+      '）<button class="btn small" data-act="delete-frame" data-stage="s4" data-i="'+i+
+      '">删除此帧</button>'; }).join("、")+"</div>";
+  return h; }
 function panelHtml(id){ let h="";
   if(id==="s1"){
     h+='<div class="task"><p>O 为原点，P=(2,t)，-1≤t&lt;3。以 OP 为边逆时针构造正方形 OPQR。Q 能走过的全部位置是什么？</p>'+
@@ -628,14 +685,12 @@ function panelHtml(id){ let h="";
     h+=readoutHtml(id);
     if(S.s4.guess){
       h+=slider("s4.t",-1,2.99,0.01,S.s4.t,"t（P 的纵坐标）");
-      h+='<div class="inrow"><span>按原区间 -1≤t&lt;3 找 d=5：精确候选 t =</span><input class="slot-num" id="s4cand" inputmode="decimal" value="'+esc(S.s4.cand)+'">'+
+      h+='<div class="inrow"><span>按原区间 -1≤t&lt;3，精确候选 t =（根式、分数或整数均可；找 d=5 时填你求出的根）</span><input class="slot-num" id="s4cand" inputmode="decimal" value="'+esc(S.s4.cand)+'">'+
         '<button class="btn small" data-act="sqrt" data-target="s4cand">√</button>'+
         '<button class="btn" data-act="set-cand" data-stage="s4">把 P 移到候选 t</button></div>';
+      h+='<div class="readout">存帧规则：滑杆近似位置只是观察；之后在同一位置存入精确值，会原位替换近似帧、独立位置数不变。精确帧不会被近似位置降级，每一帧都可单独删除重存。</div>';
       h+='<div class="inrow"><button class="btn" data-act="frame" data-stage="s4">保存当前一帧</button><span>已存 '+S.s4.frames.length+" 帧</span></div>";
-      h+=framesHtml("s4",f=>(f.exact?("t="+esc(f.exact)+"≈"+f.t.toFixed(2)):("t="+f.t.toFixed(2)))+
-        "（OQ²="+oq2(f.t).toFixed(2)+
-        ((S.s4.leftOpen&&f.t<=-1)?"，原区间历史点，左端改开后已排除":"")+
-        ((S.s4.narrow&&(f.t<=-1||f.t>=1))?"，切窄对照下已排除":"")+"）");
+      h+=s4FramesHtml();
       h+='<div class="inrow"><button class="btn'+(S.s4.leftOpen?" sel":"")+'" data-act="toggle-left-open" data-stage="s4">'+
         (S.s4.leftOpen?"左端已改开（再点恢复闭）":"亲手把左端改开")+"</button>"+
         '<button class="btn'+(S.s4.narrow?" sel":"")+'" data-act="toggle-narrow" data-stage="s4">'+
@@ -766,17 +821,45 @@ function pageAction(act,b){
       setFb("bad","还差：先锁定首猜，再保存帧。"); render(true); return; }
     const f=stage==="s5"?{ang:S.s5.ang}:{t:S[stage].t};
     if(stage==="s4"&&S.s4.candExact&&
-      (()=>{ const p=parseNum(S.s4.candExact); return p.ok&&Math.abs(S.s4.t-p.value)<1e-9; })()) f.exact=S.s4.cand;
+      frameExactLevel({t:S.s4.t,exact:S.s4.candExact})>=2) f.exact=S.s4.candExact;
+    if(stage==="s4"){
+      /* 先判证据是否更精确，再判位置重复：精确值原位替换近似帧 */
+      const merged=mergeS4Frame(S.s4.frames,f);
+      if(merged.action==="duplicate"||merged.action==="downgrade"){
+        setFb("bad",S.s4.leftOpen&&S.s4.t<=-1?
+          "t=-1 是原区间历史点，左端改开后已排除：对照区间 -1&lt;t&lt;3 下 OQ²=10 只剩 t=1 一个来源。恢复闭端可再看原区间。":
+          merged.action==="downgrade"?
+          "这一位置已有精确帧，近似位置不能替换或降级它：精确证据保留，不重复计数。":
+          frameExactLevel(f)>=1?
+          "这一位置已有精确帧，精确式重复不加数：独立位置数不变。":
+          "这一帧与已存帧位置几乎相同，不算新的独立证据。换一个明显不同的位置再存，或把 P 移到精确位置升级这一帧。");
+        render(true); return; }
+      invalidate("s4");
+      S.s4.frames=merged.frames;
+      recordAttempt("s4","frame"+JSON.stringify(f));
+      setFb("good",(merged.action==="upgrade"?
+        "已用精确值原位替换近似帧：独立位置数不变，证据已升级为精确。":"已保存一帧。")+
+        (missing("s4").length?"还差："+missing("s4").join("；")+"。":"证据已齐，可以提交。"));
+      save(); render(true); return; }
     const dup=S[stage].frames.some(u=>Math.abs((stage==="s5"?u.ang:u.t)-
       (stage==="s5"?f.ang:f.t))<(stage==="s5"?5:0.05));
-    if(dup){ setFb("bad",stage==="s4"&&S.s4.leftOpen&&S.s4.t<=-1?
-        "t=-1 是原区间历史点，左端改开后已排除：对照区间 -1&lt;t&lt;3 下 OQ²=10 只剩 t=1 一个来源。恢复闭端可再看原区间。":
+    if(dup){ setFb("bad",
         "这一帧与已存帧位置几乎相同，不算新的独立证据。换一个明显不同的位置再存。");
       render(true); return; }
     invalidate(stage);
     S[stage].frames.push(f);
     recordAttempt(stage,"frame"+JSON.stringify(f));
     setFb("good","已保存一帧。"+(missing(stage).length?"还差："+missing(stage).join("；")+"。":"证据已齐，可以提交。"));
+    save(); render(true); return; }
+  if(act==="delete-frame"){
+    const idx=Number(b.dataset.i), list=S[stage]&&S[stage].frames;
+    if(!Array.isArray(list)||!(idx>=0&&idx<list.length)){
+      setFb("bad","这一帧已经不在列表里了，刷新列表再看。"); render(true); return; }
+    invalidate(stage);
+    const removed=list.splice(idx,1)[0];
+    recordAttempt(stage,"delete-frame"+JSON.stringify(removed));
+    setFb("info","已删除这一帧，可重新定位再存。"+
+      (missing(stage).length?"还差："+missing(stage).join("；")+"。":"证据已齐，可以提交。"));
     save(); render(true); return; }
   if(act==="submit-s1"){
     const miss=missing("s1").filter(x=>x.indexOf("填轨迹")<0);
@@ -932,9 +1015,10 @@ function migrate(){
 
 const CORE_API={V,rot90,qOf,rOf,oq2,countT,circleQ,evidenceJudge,proofFragsFor,
   QUESTIONS,shuffledOpts,correctPos,dateGate,addDaysStr,hintGate,parseNum,
-  sincereSubmit,valueJudge,countJudge,proofJudgePartial,vbFor,revExprOk,exactCandFrameOk};
+  sincereSubmit,valueJudge,countJudge,proofJudgePartial,vbFor,revExprOk,exactCandFrameOk,
+  frameExactLevel,isExactRootFrame,sameDistOk,s4FrameStats,mergeS4Frame};
 
-const BUILD="geo14-20261231-r5";
+const BUILD="geo14-20270101-r6";
 const SANDBOX=/[?&]archive=sandbox(&|$)/.test(location.search);
 const KEY=SANDBOX?"geo14-v1-sandbox":"geo14-v1";
 const LOGKEY=SANDBOX?"geo14-v1-test-log-sandbox":"geo14-v1-test-log";
@@ -964,7 +1048,8 @@ function sanitizeState(){
     a.ans=obj(a.ans); if("guessDraft" in a) a.guessDraft=obj(a.guessDraft);
     if(a.guess!=null&&typeof a.guess!=="object") a.guess=null;
     a.frames=Array.isArray(a.frames)?a.frames.filter(f=>f&&typeof f==="object"&&
-      (isFinite(f.t)||isFinite(f.ang))):[];
+      (isFinite(f.t)||isFinite(f.ang))).map(f=>{
+        if(f.exact!=null&&typeof f.exact!=="string") delete f.exact; return f; }):[];
     if("evidence" in a) a.evidence=Array.isArray(a.evidence)?
       a.evidence.filter(e=>e&&typeof e.from==="string"&&typeof e.to==="string"&&e.from!==e.to):[];
     if("proof" in a) a.proof=Array.isArray(a.proof)?
@@ -1365,7 +1450,7 @@ document.addEventListener("click",e=>{
     S.s4.t=p.value; S.s4.candExact=S.s4.cand; invalidate("s4");
     recordAttempt("s4","cand"+S.s4.cand);
     setFb("info","P 已移到候选 t="+esc(S.s4.cand)+" ≈ "+S.s4.t.toFixed(2)+
-      "（近似显示），看 OQ 是否达到目标 d=5，再保存这一帧。");
+      "（近似显示），看 OQ² 读数再保存这一帧；若同位置已有近似帧，精确值将原位替换它。");
     save(); render(true); return; }
   if(act==="toggle-left-open"){ S.s4.leftOpen=!S.s4.leftOpen;
     if(S.s4.leftOpen)S.s4.seenLeftOpen=true; invalidate("s4");

@@ -89,7 +89,7 @@
 <div class="topbar">
   <button class="btn small" data-act="back-dir" id="backBtn">← 返回目录</button>
   <span class="crumb" id="crumb" title="几何探究">几何探究 · <b>删掉一条边也能算吗？</b></span>
-  <span class="sub" id="buildTag">构建 geom3-20261231-r7</span><span class="spacer"></span>
+  <span class="sub" id="buildTag">构建 geom3-20270101-r8</span><span class="spacer"></span>
   <button class="btn small hidden" data-act="toggle-test" id="testBtn">测试模式</button>
   <button class="btn small" data-act="toggle-notes" id="notesBtn">实验手记</button>
   <button class="btn small" data-act="export" id="exportBtn">导出记录</button>
@@ -270,7 +270,7 @@ function fresh(){ return {cur:"s1",test:false,notesOpen:false,done:{},historyDon
   s1:{guess:null,guessDraft:{},ans:{},angle:75,frames:[]},
   s2:{ans:{},sel:{},evidence:[],proof:[]},
   s3:{guess:null,guessDraft:{},ans:{},angle:75,cAngle:0,phase:0,frames:[]},
-  s4:{guess:null,guessDraft:{},ans:{},op:3,angle:30,frames:[],predOp:4,predSum:"",predLocked:false,predAngle:null,predVerified:false,formulaRevealed:false},
+  s4:{guess:null,guessDraft:{},ans:{},op:3,angle:30,frames:[],predOp:null,predSum:"",predLocked:false,predAngle:null,predVerified:false,predIndependent:false,seenOps:[3],predAttempts:[],predLegacyPending:false,formulaRevealed:false},
   s5:{ans:{},angle:30,frames:[],maxProd:"",sq:"",route:null,marked:-1,boundLocked:false,candSubmitted:false,marked2:-1,assertedNone:false,triedSubmit:false},
   exitA:{ans:{},ac:"",val:""}, exitB:{ans:{},val:""},
   rt:{view:"d1",ans:{},d1val:"",d7val:"",d1Done:false}}; }
@@ -315,6 +315,64 @@ function s3Check(){
   if(!restored) return "把 C 拖回与 A 对径的位置，保存一帧并算对平方和";
   if(!ansOk("s3","s3need")) return "判断真正需要恢复保留的条件";
   return null; }
+/* r8 预测判定：独立预测只认从未展示过 PA、PC 长度的 OP。
+   已展示包括未保存的滑杆/拖动读数、已保存帧、回放帧；只换方向
+   仍是同一个 OP，不算新目标。选定目标后、锁定前若把 P 移到目标
+   OP，长度读数与 P/PA/PC 图示一并遮蔽，此时不记已展示；锁定后
+   才揭示并记已展示。原有半格 OP 看遍后换四分之一格等新参数，
+   不让学生因探索过头而无题可预测。 */
+function fmtOp(v){ if(v==null||!isFinite(Number(v))) return "未选";
+  return String(Math.round(Number(v)*1000)/1000); }
+function opEq(a,b){ return a!=null&&b!=null&&
+  Math.abs(Number(a)-Number(b))<1e-9; }
+function s4SeenOps(){
+  const seen=new Set();
+  const add=v=>{ const x=Number(v);
+    if(isFinite(x)) seen.add(Math.round(x*1000)/1000); };
+  (Array.isArray(S.s4.seenOps)?S.s4.seenOps:[]).forEach(add);
+  (S.s4.frames||[]).forEach(f=>add(f.op));
+  if(S.s4.predVerified) add(S.s4.predOp);
+  return [...seen].sort((a,b)=>a-b); }
+function noteS4Seen(op){
+  if(op==null||!isFinite(Number(op))) return false;
+  if(!Array.isArray(S.s4.seenOps)) S.s4.seenOps=[];
+  const x=Math.round(Number(op)*1000)/1000;
+  if(S.s4.seenOps.some(v=>opEq(v,x))) return false;
+  S.s4.seenOps.push(x); S.s4.seenOps.sort((a,b)=>a-b); return true; }
+function s4PredMasked(){
+  return !!(S.s4.guess&&!S.s4.predLocked&&!S.s4.predVerified&&
+    S.s4.predOp!=null&&opEq(S.s4.op,S.s4.predOp)); }
+function noteS4Displayed(){
+  if(S.cur!=="s4") return false;
+  let changed=false;
+  (S.s4.frames||[]).forEach(f=>{ if(noteS4Seen(f.op)) changed=true; });
+  if(!s4PredMasked()&&noteS4Seen(S.s4.op)) changed=true;
+  return changed; }
+function s4PredPool(){
+  const seen=s4SeenOps();
+  for(let denom=2;denom<=1024;denom*=2){
+    const ops=[];
+    for(let k=1;k<=Math.floor(4.5*denom);k++){
+      if(denom>2&&k%2===0) continue; /* 只取比上一组更细的新参数 */
+      const op=Math.round(k/denom*1000)/1000;
+      if(opEq(op,3)) continue;
+      if(!seen.some(v=>opEq(v,op))) ops.push(op); }
+    if(ops.length) return {level:Math.log2(denom)-1,denom:denom,ops:ops}; }
+  return {level:9,denom:1024,ops:[]}; }
+function s4PredCandidates(){ return s4PredPool().ops; }
+function s4IndependentVerified(){
+  if(!S.s4.predVerified||!S.s4.predIndependent) return false;
+  return (Array.isArray(S.s4.predAttempts)?S.s4.predAttempts:[]).some(a=>
+    a&&a.independent&&a.result==="verified"&&opEq(a.op,S.s4.predOp)&&
+    valueJudge(a.sum,sumInside(S.s4.predOp))&&Array.isArray(a.seenBefore)&&
+    !a.seenBefore.some(v=>opEq(v,S.s4.predOp))); }
+function s4OpStep(){
+  let step=0.5;
+  const vals=[S.s4.op];
+  if(S.s4.predLocked||S.s4.predVerified) vals.push(S.s4.predOp);
+  while(step>0.001&&vals.some(v=>v!=null&&
+      Math.abs(Number(v)/step-Math.round(Number(v)/step))>1e-9)) step/=2;
+  return step; }
 function s4Evidence(){
   const fr=S.s4.frames||[];
   const op3=fr.filter(f=>Math.abs(f.op-3)<1e-9&&frameSumOk("s4",f));
@@ -324,8 +382,8 @@ function s4Evidence(){
     hasNe:op3.some(f=>Math.abs(pa(f)-pc(f))>=2),
     hasSlant:op3.some(f=>[0,90,180,270].every(a=>angleDiff360(f.angle,a)>=20)),
     angleDiff:framesAngleDiff(op3,60),
-    predVerified:!!S.s4.predVerified,
-    predFrameOk:fr.some(f=>f.pred&&frameSumOk("s4",f)),
+    predVerified:s4IndependentVerified(),
+    predFrameOk:fr.some(f=>f.pred&&opEq(f.op,S.s4.predOp)&&frameSumOk("s4",f)),
     centreOk:fr.some(f=>f.op<=0.5&&frameSumOk("s4",f))};
   ev.sameDone=ev.op3dirs>=3&&ev.hasEq&&ev.hasNe&&ev.hasSlant&&ev.angleDiff;
   ev.predDone=ev.predVerified&&ev.predFrameOk;
@@ -339,7 +397,7 @@ function s4MissingList(){
     if(!ev.hasNe) m.push("同 OP=3 找一个 PA 与 PC 明显不同的位置存帧");
     if(!ev.hasSlant) m.push("同 OP=3 再存一个斜向位置（不在横、竖方向上）");
     if(ev.op3dirs>=2&&!ev.angleDiff) m.push("同 OP 的两帧方向要明显不同（至少相差 60°）"); }
-  if(!ev.predVerified) m.push("换 OP：锁定方向、先写预测平方和，再保存该位置一帧验证（可先做这项，再回头补同 OP 样本，原记录不丢）");
+  if(!ev.predVerified) m.push("换 OP 独立预测：从未展示过长度的 OP 中选一个目标（只换方向、回放已存帧都不算新目标），锁定预测后再揭示并保存一帧验证（可先做这项，再回头补同 OP 样本，原记录不丢）");
   else if(!ev.predFrameOk) m.push("算对预测位置那一帧的平方和");
   if(!ev.centreOk) m.push("圆心帧：把 P 放到圆心附近保存一帧并算对平方和");
   if(ev.compareDone){
@@ -462,7 +520,7 @@ const HINTS={
       "画一条线后问自己：它造出了哪个直角、哪组等长，或哪个中点？造不出来，就换一条再试。"],
   s3:["先原位隐去矩形算一帧；再拖 C 离开与 A 对径的位置，固定 A、C 换 P。",
       "两个位置平方和相同先别下结论，主动找平方和不同的位置；两帧不同反例即成立，第三帧可选。最后把 C 拖回去看什么恢复。"],
-  s4:["清单三项可任选顺序：同 OP=3 三个方向、换 OP 先预测再测、圆心帧；先换半径再回头补样也可以，记录不丢。",
+  s4:["清单三项可任选顺序：同 OP=3 三个方向、换一个未展示过长度的 OP 先预测再测、圆心帧；只换方向或回放已存帧不算新目标。先换半径再回头补样也可以，记录不丢。",
       "三项比较都完成后再写公式：想想平方和只随哪个量变。"],
   s5:["比较你几帧的乘积：乘积大的位置，PA 与 PC 有什么关系？圆的对称性能不能给出另一个同样大的位置？",
       "证明路线两条都认可：一条把乘积看成某个图形的量，另一条把乘积与你已知的平方和联系起来。先选一条，再在理由里找与你的想法一致的说法。"],
@@ -530,8 +588,12 @@ function svgHtml(id){
       {rect:false,segs:true,dragP:!!S.s3.guess});
     else s+=rectSvg(AA,null,polar(5,S.s3.cAngle),null,5,polar(5,S.s3.angle),
       {rect:false,segs:true,dragP:!!S.s3.guess,showO:true}); }
-  else if(id==="s4") s+=rectSvg(AA,null,CC,null,5,polar(S.s4.op,S.s4.angle),
-    {rect:false,segs:true,showO:true,dragP:!!S.s4.guess});
+  else if(id==="s4"){
+    if(s4PredMasked()) s+=rectSvg(AA,null,CC,null,5,null,
+      {rect:false,showO:true})+
+      '<text x="-6.5" y="-5.6" font-size="0.5" style="fill:var(--muted)">预测目标位置已遮蔽：锁定预测后才揭示 P 与 PA、PC</text>';
+    else s+=rectSvg(AA,null,CC,null,5,polar(S.s4.op,S.s4.angle),
+      {rect:false,segs:true,showO:true,dragP:!!S.s4.guess}); }
   else if(id==="s5") s+=rectSvg(AA,null,CC,null,5,polar(5,S.s5.angle),
     {rect:false,segs:true,dragP:true});
   else if(id==="exitA") s+=rectSvg([-6,-2.5],[6,-2.5],[6,2.5],[-6,2.5],6.5,
@@ -558,8 +620,12 @@ function readoutHtml(id){
       lens(polar(5,S.s3.angle),A1,C1,"平方和");
     else h="A 固定在左端，C 在圆上（当前角度 "+S.s3.cAngle+"°），P 在圆上。"+
       lens(polar(5,S.s3.angle),AA,polar(5,S.s3.cAngle),"平方和"); }
-  else if(id==="s4") h="P 在圆内，OP = "+S.s4.op.toFixed(1)+"，方向 "+S.s4.angle+"°。"+
-    lens(polar(S.s4.op,S.s4.angle),AA,CC,"平方和");
+  else if(id==="s4"){
+    if(s4PredMasked()) h="P 在圆内，当前 OP = "+fmtOp(S.s4.op)+
+      "，正是已选预测目标。锁定前 PA、PC 长度与 P 的位置已遮蔽，"+
+      "不能看着读数填预测；先写下预测并锁定，或改选目标、移开后再探索。";
+    else h="P 在圆内，OP = "+fmtOp(S.s4.op)+"，方向 "+S.s4.angle+"°。"+
+      lens(polar(S.s4.op,S.s4.angle),AA,CC,"平方和"); }
   else if(id==="s5") h="乘积任务：P 在圆上，A、C 是直径两端。"+
     lens(polar(5,S.s5.angle),AA,CC,"乘积 PA·PC");
   else if(id==="exitA") h="新矩形两边 5、12，P 在外接圆上、异于四顶点（图不按比例读数）。";
@@ -577,7 +643,8 @@ function captionFor(id){
   if(id==="s2") return "紫色虚线是你画的线，下一笔由你决定。";
   if(id==="s3"&&S.s3.phase===1) return "拖 C 沿圆离开与 A 对径的位置。";
   if(id==="s3"&&S.s3.phase===3) return "拖 C 回到与 A 对径的位置，再保存一帧。";
-  if(id==="s4") return "拖 P 在圆内移动，OP 与方向随之改变；P 与圆心重合时标 P=O。";
+  if(id==="s4"&&s4PredMasked()) return "已选预测目标的位置已遮蔽：锁定预测后才揭示 P 与 PA、PC；改选目标或移开 OP 后可继续探索，但探索过的 OP 不能再作独立预测目标。";
+  if(id==="s4") return "拖 P 在圆内移动，OP 与方向随之改变；P 与圆心重合时标 P=O。展示过长度的 OP 不能再作独立预测目标。";
   return "拖 P 沿圆移动；靠近顶点可以保存，只有与顶点真正重合才不行。"; }
 
 function frameUse(stage,f){
@@ -602,11 +669,14 @@ function framesHtml(stage){
     const g=frameGeom(stage,f), pa=V.dist(g.P,g.A), pc=V.dist(g.P,g.C);
     const field=stage==="s5"?"prod":"sum";
     const label=stage==="s5"?"你算 PA·PC =":"你算 PA²+PC² =";
+    const maskedFrame=stage==="s4"&&S.s4.guess&&!S.s4.predLocked&&
+      !S.s4.predVerified&&S.s4.predOp!=null&&opEq(f.op,S.s4.predOp);
     h+='<div style="border-top:1px solid var(--line2);padding:6px 0">'+
       "<b>帧 "+(i+1)+"</b>　角度 "+f.angle+"°"+
-      (stage==="s4"?"，OP = "+Number(f.op).toFixed(1):"")+
+      (stage==="s4"?"，OP = "+fmtOp(f.op):"")+
       (stage==="s3"&&f.kind!=="orig"?"，C 角度 "+(f.cAngle||0)+"°":"")+
-      "　仪器读数 PA ≈ "+pa.toFixed(2)+"，PC ≈ "+pc.toFixed(2)+
+      (maskedFrame?"　长度已遮蔽：这一帧的 OP 已展示过，不能作独立预测目标，请改选未展示的 OP":
+        "　仪器读数 PA ≈ "+pa.toFixed(2)+"，PC ≈ "+pc.toFixed(2))+
       (f.dup?'　<span style="color:var(--warn);font-weight:700">重复帧（与前面同位置，不算新证据）</span>':"")+
       (frameUse(stage,f).length?'　<span style="color:var(--good)">采用：'+frameUse(stage,f).join("、")+"</span>":"")+
       '<div class="inrow"><label><input type="checkbox" data-act="frame-sel" data-stage="'+stage+
@@ -614,19 +684,20 @@ function framesHtml(stage){
       '<button class="btn small" data-act="frame-replay" data-stage="'+stage+'" data-i="'+i+'">回放这一帧</button>'+
       (stage==="s5"?('<button class="btn small" data-act="s5-mark" data-i="'+i+'">标为候选最大值位置</button>'+
         (S.s5.candSubmitted?'<button class="btn small" data-act="s5-mark2" data-i="'+i+'">标为第二个候选位置</button>':"")):"")+
-      "<span>"+label+'</span><input class="slot-num" data-frame-input="'+stage+":"+i+":"+field+
-      '" inputmode="decimal" value="'+esc(f[field]||"")+'"></div></div>'; });
+      (maskedFrame?"<span>改选预测目标后可编辑这一帧的计算</span>":
+        "<span>"+label+'</span><input class="slot-num" data-frame-input="'+stage+":"+i+":"+field+
+        '" inputmode="decimal" value="'+esc(f[field]||"")+'">')+"</div></div>"; });
   return h+"</div>"; }
 
 function s4ChecklistHtml(){
   const ev=s4Evidence();
   const item=(done,text)=>'<div>'+(done?'✓ ':'○ ')+text+"</div>";
-  return '<div class="readout"><b>本问证据清单（三项同时列出，可任选顺序；先换半径再回头补样，原记录不丢）</b>'+
+  return '<div class="readout" id="s4Checklist"><b>本问证据清单（三项同时列出，可任选顺序；先换半径再回头补样，原记录不丢）</b>'+
     item(ev.sameDone,"① 同 OP=3 三个不同方向（已 "+ev.op3dirs+" / 3"+
       (ev.hasEq?"，含 PA=PC":"，还缺 PA=PC 位置")+
       (ev.hasNe?"，含 PA≠PC":"，还缺 PA≠PC 位置")+
       (ev.hasSlant?"，含斜向":"，还缺斜向位置")+"）")+
-    item(ev.predDone,"② 换 OP 先预测再验证"+(ev.predVerified?(ev.predFrameOk?"（预测已验证）":"（预测已验证，还差算对该帧平方和）"):"（未完成）"))+
+    item(ev.predDone,"② 换 OP 独立预测（目标从未展示过长度）"+(ev.predVerified?(ev.predFrameOk?"（独立预测已验证）":"（独立预测已验证，还差算对该帧平方和）"):"（未完成；已展示的 OP 只换方向或回放都不算）"))+
     item(ev.centreOk,"③ 圆心帧（P 在圆心附近一帧并算对平方和）")+
     item(ev.compareDone,"④ 三项比较完成后，才出现公式与解释")+"</div>"; }
 function panelHtml(id){
@@ -686,29 +757,55 @@ function panelHtml(id){
        "<p>先锁定首猜。证据清单三项同时列在下面，可任选顺序完成；公式要等三项比较都完成才出现。</p></div>";
     h+=s4ChecklistHtml();
     h+=guessHtml("s4",{s4guess:"P 进圆内后，PA²+PC² 会怎样？"});
-    if(S.s4.guess){ h+=slider("s4.op",0,4.5,0.5,S.s4.op,"OP 的长");
+    if(S.s4.guess){ h+=slider("s4.op",0,4.5,s4OpStep(),S.s4.op,"OP 的长");
       h+=slider("s4.angle",0,355,5,S.s4.angle,"P 的方向（角度）"); }
     h+=readoutHtml(id);
     h+='<div class="inrow"><button class="btn" data-act="frame-s4">保存当前一帧</button>'+
        "<span>已存 "+S.s4.frames.length+" 帧</span></div>";
     h+=framesHtml("s4");
     if(S.s4.guess){
-      h+="<h3>换 OP 预测（先预测，再测）</h3>";
-      if(S.s4.predVerified) h+='<div class="readout">预测已验证：方向 '+S.s4.predAngle+
-        "°、OP = "+Number(S.s4.predOp).toFixed(1)+" 时，你预测的平方和 "+esc(S.s4.predSum)+" 与保存帧一致。</div>";
-      else if(S.s4.predLocked) h+='<div class="readout">预测已锁定：方向 '+S.s4.predAngle+
-        "° 不变，把 OP 改到 "+Number(S.s4.predOp).toFixed(1)+
-        "，保存一帧验证你预测的平方和 "+esc(S.s4.predSum)+"。</div>";
-      else { h+=slider("s4.predOp",0.5,4.5,0.5,S.s4.predOp,"要换到的 OP（不要选已测过的 3）");
-        h+='<div class="readout">当前方向 '+S.s4.angle+"° 将被锁定。先写下你预测的平方和，锁定后再改 OP 保存验证。</div>";
-        h+=numInput("s4pred",S.s4.predSum,"我预测平方和 =");
-        h+='<div class="inrow"><button class="btn" data-act="s4-lockpred">锁定预测</button></div>'; } }
+      h+="<h3>换 OP 独立预测（先预测，再测）</h3>";
+      const seenOps=s4SeenOps(), pool=s4PredPool();
+      const attempts=Array.isArray(S.s4.predAttempts)?S.s4.predAttempts:[];
+      if(attempts.length) h+='<div class="readout"><b>预测留档</b>：'+
+        attempts.map(a=>"OP = "+fmtOp(a.op)+"、方向 "+esc(a.angle)+"°、预测 "+
+          esc(a.sum)+"（"+(a.result==="verified"?"独立预测成立":
+            a.result==="failed"?"不成立，已揭示该 OP，可另选新目标重试":
+            a.result==="locked"?"已锁定，待保存验证帧":
+            a.result==="rejected-seen"?"该 OP 已展示过长度，不计独立预测":
+            "旧档缺独立预测证据，待核验，不计独立预测")+"）").join("；")+"</div>";
+      if(s4IndependentVerified()) h+='<div class="readout">独立预测已验证：方向 '+esc(S.s4.predAngle)+
+        "°、OP = "+fmtOp(S.s4.predOp)+" 时，你在揭示前锁定的平方和 "+esc(S.s4.predSum)+" 与保存帧一致。</div>";
+      else if(S.s4.predLocked) h+='<div class="readout">预测已锁定：方向 '+esc(S.s4.predAngle)+
+        "° 不变，把 OP 改到 "+fmtOp(S.s4.predOp)+
+        "，保存一帧验证你预测的平方和 "+esc(S.s4.predSum)+
+        "。锁定后该位置的 P 与 PA、PC 长度才揭示。</div>"+
+        '<div class="inrow"><button class="btn" data-act="s4-goto-pred">把 P 移到锁定位置并揭示</button></div>';
+      else {
+        h+='<div class="readout">已展示过 PA、PC 长度的 OP：'+
+          (seenOps.length?seenOps.map(fmtOp).join("、"):"无")+
+          "。这些 OP 无论未保存、已保存还是回放过，只换方向也不能再作独立预测目标。"+
+          (S.s4.predLegacyPending?"旧存档没有已展示记录，原有半格 OP 一律按已展示处理，预测转待核验；下面换一组新参数重新预测。":"")+
+          (pool.level>0?"原有 OP 已全部展示过，现换一组新参数：下面是更细一格、从未展示过长度的 OP。":"")+
+          "</div>";
+        h+="<h3>选一个从未展示过长度的预测目标 OP</h3><div class=\"inrow\">"+
+          pool.ops.map(op=>'<button class="chip'+(opEq(S.s4.predOp,op)?" sel":"")+
+            '" data-act="s4-pred-target" data-val="'+op+'">OP = '+fmtOp(op)+"</button>").join("")+"</div>";
+        if(S.s4.predOp==null)
+          h+='<div class="readout">先选预测目标。选定后若把 P 移到该 OP，锁定前长度与图示会遮蔽；先写预测、锁定，再揭示验证。</div>';
+        else if(seenOps.some(v=>opEq(v,S.s4.predOp)))
+          h+='<div class="readout">OP = '+fmtOp(S.s4.predOp)+
+            " 已经展示过 PA、PC 长度，不能记为独立预测。只换方向、切走再回来或回放都不能恢复；请改选上面未展示的 OP。</div>";
+        else { h+='<div class="readout">预测目标 OP = '+fmtOp(S.s4.predOp)+
+            "，当前方向 "+S.s4.angle+"° 将被锁定。先写下你预测的平方和，锁定后才揭示该位置的长度并保存验证。</div>";
+          h+=numInput("s4pred",S.s4.predSum,"我预测平方和 =");
+          h+='<div class="inrow"><button class="btn" data-act="s4-lockpred">锁定预测</button></div>'; } } }
     if(s4Evidence().compareDone) S.s4.formulaRevealed=true;
     if(S.s4.formulaRevealed&&s4Evidence().compareDone){
       h+=qHtml("s4","s4formula","比较完成后判断：保留下来的关系是？");
       h+=qHtml("s4","s4why","为什么换方向平方和不变、只与 OP 有关？"); }
-    else if(S.s4.predVerified)
-      h+='<div class="readout">预测已验证，但证据清单还没齐（见上方清单还差什么）。补齐同 OP 样本与圆心帧后，公式才会出现；已存帧与预测记录都保留。</div>';
+    else if(s4IndependentVerified())
+      h+='<div class="readout">独立预测已验证，但证据清单还没齐（见上方清单还差什么）。补齐同 OP 样本与圆心帧后，公式才会出现；已存帧与预测记录都保留。</div>';
     h+='<div class="inrow"><button class="btn primary" data-act="submit-s4">提交判断</button></div>'; }
   if(id==="s5"){
     h+='<div class="task"><p>陌生图二（选做，乘积任务）：P 仍在圆上，A、C 是直径两端。PA·PC 能有多大？在哪里取到？</p>';
@@ -800,8 +897,9 @@ function dragTargets(){
     if(S.s3.phase===1||S.s3.phase===3)
       t.push({kind:"angle",path:"s3.cAngle",center:O0,pt:polar(5,S.s3.cAngle)});
     else t.push({kind:"angle",path:"s3.angle",center:O0,pt:polar(5,S.s3.angle)}); }
-  if(id==="s4"&&S.s4.guess) t.push({kind:"polar",path:"s4.angle",opPath:"s4.op",
-    maxOp:4.5,pt:polar(S.s4.op,S.s4.angle)});
+  if(id==="s4"&&S.s4.guess&&!s4PredMasked())
+    t.push({kind:"polar",path:"s4.angle",opPath:"s4.op",
+      maxOp:4.5,step:s4OpStep(),pt:polar(S.s4.op,S.s4.angle)});
   if(id==="s5") t.push({kind:"angle",path:"s5.angle",center:O0,pt:polar(5,S.s5.angle)});
   return t; }
 function abandonReset(){
@@ -834,10 +932,11 @@ function pageAction(act,b,stage){
       if(stage==="s3"){ S.s3.angle=f.angle;
         if(f.kind==="orig") S.s3.phase=0;
         else { S.s3.cAngle=f.cAngle||0; S.s3.phase=f.kind==="restored"?3:2; } }
-      if(stage==="s4"){ S.s4.op=f.op; S.s4.angle=f.angle; }
+      if(stage==="s4"){ S.s4.op=f.op; S.s4.angle=f.angle; noteS4Seen(f.op); }
       if(stage==="s5") S.s5.angle=f.angle;
       setFb("info","正在回放帧 "+(Number(b.dataset.i)+1)+"（角度 "+f.angle+
-        "°）。回放只看位置，不改变已存帧与你的计算。");
+        "°）。回放只看位置，不改变已存帧与你的计算。"+
+        (stage==="s4"?"这一帧的 OP 已展示过长度，不能再作独立预测目标，只换方向也不算。":""));
       save(); render(true); }
     return true; }
   if(act==="frame-s1"){
@@ -893,41 +992,99 @@ function pageAction(act,b,stage){
     save(); render(true); return true; }
   if(act==="frame-s4"){
     if(!S.s4.guess){ setFb("bad","还差：先锁定首猜，再保存帧。"); render(true); return true; }
+    if(s4PredMasked()){
+      setFb("bad","当前 OP = "+fmtOp(S.s4.op)+" 是已选预测目标，锁定前长度与图示已遮蔽，不能先保存这一帧再填预测。先写下预测并锁定，或改选目标、移开 OP 后再探索；探索过的 OP 不能再作独立预测目标。");
+      render(true); return true; }
     const f={op:S.s4.op,angle:S.s4.angle};
-    let predMsg="";
+    noteS4Seen(f.op);
+    let predMsg="", predKind="";
     if(S.s4.predLocked&&!S.s4.predVerified){
-      if(Math.abs(f.op-S.s4.predOp)<1e-9&&angleDiff360(f.angle,S.s4.predAngle)<=10){
-        if(valueJudge(S.s4.predSum,sumInside(f.op))){
+      if(opEq(f.op,S.s4.predOp)&&angleDiff360(f.angle,S.s4.predAngle)<=10){
+        const attempts=Array.isArray(S.s4.predAttempts)?S.s4.predAttempts:[];
+        const lockedAttempt=[...attempts].reverse().find(a=>a&&a.result==="locked"&&
+          opEq(a.op,S.s4.predOp));
+        const independent=!!(S.s4.predIndependent&&lockedAttempt&&
+          lockedAttempt.independent&&Array.isArray(lockedAttempt.seenBefore)&&
+          !lockedAttempt.seenBefore.some(v=>opEq(v,S.s4.predOp)));
+        if(valueJudge(S.s4.predSum,sumInside(f.op))&&independent){
           f.pred=true; S.s4.predVerified=true; S.s4.predLocked=false;
-          predMsg="预测成立：你先写下的平方和与这一帧一致。";
-        }else{ S.s4.predLocked=false;
-          predMsg="预测与这一帧不一致，预测已解锁：换一个未测过的 OP，重新先预测再测。"; }
-      }else if(Math.abs(f.op-S.s4.predOp)<1e-9)
-        predMsg="这一帧方向与锁定方向不同，不算预测验证帧。把方向转回 "+S.s4.predAngle+"° 再保存。"; }
+          S.s4.predLegacyPending=false;
+          if(lockedAttempt) lockedAttempt.result="verified";
+          predKind="good";
+          predMsg="独立预测成立：目标 OP 在锁定前从未展示过长度，你先写下的平方和与这一帧一致。";
+        }else{
+          if(lockedAttempt) lockedAttempt.result=independent?"failed":"legacy-pending";
+          else attempts.push({op:S.s4.predOp,angle:S.s4.predAngle,
+            sum:S.s4.predSum,independent:false,result:"legacy-pending",
+            seenBefore:s4SeenOps()});
+          S.s4.predAttempts=attempts;
+          S.s4.predLocked=false; S.s4.predVerified=false;
+          S.s4.predIndependent=false; S.s4.predOp=null;
+          S.s4.predSum=""; S.s4.predAngle=null;
+          predKind="bad";
+          predMsg=independent?
+            "预测与这一帧不一致，不成立，已留档。这一帧已揭示该 OP 的长度，它不能再作独立预测目标；请另选一个从未展示过的 OP 重新预测。":
+            "这一帧不能记为独立预测：锁定前缺目标未展示的证据，已留档转待核验。请另选一个从未展示过的 OP 重新预测。"; }
+      }else if(opEq(f.op,S.s4.predOp))
+        predMsg="这一帧方向与锁定方向不同，不算预测验证帧。把方向转回 "+S.s4.predAngle+"° 再保存。预测已锁定，揭示长度不改变已锁定的数值。"; }
     const i=pushFrame("s4",f);
     const tags=frameUse("s4",S.s4.frames[i]);
-    setFb(tags.length||predMsg?"good":"info","已保存帧 "+(i+1)+"（OP="+
-      f.op.toFixed(1)+"，方向 "+f.angle+"°）"+
+    setFb(predKind||(tags.length||predMsg?"good":"info"),"已保存帧 "+(i+1)+"（OP="+
+      fmtOp(f.op)+"，方向 "+f.angle+"°）"+
       (S.s4.frames[i].dup?"，这是重复帧，不算新证据":"")+
       (tags.length?"。采用："+tags.join("、")+"。":
         "。这帧不计入当前任务：OP 不是 3，也不是圆心或已锁定的预测位置；或方向与已有同 OP 帧太接近。")+
       predMsg+"在该帧一行算出平方和。");
     save(); render(true); return true; }
+  if(act==="s4-pred-target"){
+    if(S.s4.predLocked||s4IndependentVerified()){
+      setFb("info","预测已锁定或已验证，不能改选目标。"); render(true); return true; }
+    const op=Number(b.dataset.val);
+    if(!isFinite(op)||s4SeenOps().some(v=>opEq(v,op))){
+      setFb("bad","OP = "+fmtOp(op)+" 已经展示过 PA、PC 长度，不能作独立预测目标。只换方向、切走再回来或回放都不能恢复；请选未展示的 OP。");
+      render(true); return true; }
+    S.s4.predOp=op; S.s4.predSum=""; S.s4.predAngle=null;
+    invalidate("s4"); noteS4Displayed();
+    setFb("info","预测目标已选为 OP = "+fmtOp(op)+"。当前方向 "+S.s4.angle+
+      "° 将被锁定；先写预测并锁定，锁定前把 P 移到该 OP 时长度与图示会遮蔽。");
+    save(); render(true); return true; }
+  if(act==="s4-goto-pred"){
+    if(!S.s4.predLocked){
+      setFb("bad","还差：先选未展示的 OP、写下预测并锁定，再揭示目标位置。");
+      render(true); return true; }
+    S.s4.op=S.s4.predOp; S.s4.angle=S.s4.predAngle;
+    noteS4Seen(S.s4.op); invalidate("s4");
+    setFb("info","已移到锁定位置 OP = "+fmtOp(S.s4.op)+"、方向 "+S.s4.angle+
+      "°，P 与 PA、PC 长度现已揭示。保存一帧验证已锁定的预测。");
+    save(); render(true); return true; }
   if(act==="s4-lockpred"){
+    if(S.s4.predOp==null){
+      setFb("bad","还差：先从未展示过长度的 OP 中选一个预测目标，再写预测并锁定。");
+      render(true); return true; }
+    if(s4SeenOps().some(v=>opEq(v,S.s4.predOp))){
+      if(!Array.isArray(S.s4.predAttempts)) S.s4.predAttempts=[];
+      S.s4.predAttempts.push({op:S.s4.predOp,angle:S.s4.angle,
+        sum:S.s4.predSum,independent:false,result:"rejected-seen",
+        seenBefore:s4SeenOps()});
+      const seenOp=S.s4.predOp;
+      S.s4.predOp=null; S.s4.predSum=""; S.s4.predAngle=null;
+      setFb("bad","OP = "+fmtOp(seenOp)+" 已经展示过 PA、PC 长度（未保存、已保存或回放都算），不能记为独立预测；只换方向也不算新目标。已留档，请另选从未展示过的 OP 重新预测。");
+      save(); render(true); return true; }
     const parts=[S.s4.predSum===""?null:S.s4.predSum];
     if(!sincereSubmit(parts)||!parseNum(S.s4.predSum).ok){
       setFb("bad","还差：先写下你预测的平方和（数字、分数或根式），再锁定。空白不能锁定。");
       render(true); return true; }
-    if(Math.abs(S.s4.predOp-3)<1e-9){
-      setFb("bad","OP=3 已经测过了。换一个 OP 再预测。"); render(true); return true; }
-    if(S.s4.frames.some(f=>Math.abs(f.op-S.s4.predOp)<1e-9&&
-        angleDiff360(f.angle,S.s4.angle)<=10)){
-      setFb("bad","这个 OP 与方向已经测过了，预测要在测量之前。换一个未测过的 OP 或方向。");
-      render(true); return true; }
     S.s4.predLocked=true; S.s4.predAngle=S.s4.angle;
+    S.s4.predIndependent=true; S.s4.predVerified=false;
+    if(!Array.isArray(S.s4.predAttempts)) S.s4.predAttempts=[];
+    S.s4.predAttempts.push({op:S.s4.predOp,angle:S.s4.predAngle,
+      sum:S.s4.predSum,independent:true,result:"locked",
+      seenBefore:s4SeenOps()});
     recordAttempt("s4","pred"+S.s4.predOp+","+S.s4.predAngle);
-    setFb("info","预测已锁定：方向 "+S.s4.predAngle+"° 不变，把 OP 改到 "+
-      Number(S.s4.predOp).toFixed(1)+" 保存一帧验证。");
+    if(opEq(S.s4.op,S.s4.predOp)) noteS4Seen(S.s4.op);
+    setFb("info","独立预测已锁定：目标 OP = "+fmtOp(S.s4.predOp)+
+      " 在锁定前从未展示过长度，方向 "+S.s4.predAngle+
+      "° 不变。现在揭示该位置，保存一帧验证你预测的平方和 "+esc(S.s4.predSum)+"。");
     save(); render(true); return true; }
   if(act==="frame-s5"){
     const P=polar(5,S.s5.angle);
@@ -1137,17 +1294,25 @@ function pageAction(act,b,stage){
   return false; }
 
 
-const BUILD="geom3-20261231-r7";
+const BUILD="geom3-20270101-r8";
 const SANDBOX=/[?&]archive=sandbox(&|$)/.test(location.search);
 const KEY=SANDBOX?"geom3-v1-sandbox":"geom3-v1";
 const LOGKEY=SANDBOX?"geom3-test-log-v1-sandbox":"geom3-test-log-v1";
 const USEDKEY=SANDBOX?"geom3-test-used-v1-sandbox":"geom3-test-used-v1";
 let S=fresh(), snapshot=null, feedback=null,
   parentRevealed=/[?&]parent=1(&|$)/.test(location.search);
+let loadedHasS4Seen=false;
+let loadedS4Touched=false;
 try{ const raw=localStorage.getItem(KEY);
   if(raw){ const p=JSON.parse(raw); if(p&&p.s1){ const f=fresh(); S=Object.assign(f,p);
     STAGE_KEYS.forEach(k=>{ S[k]=Object.assign(fresh()[k],p[k]||{}); });
-    S.done=p.done||{}; S.hints=p.hints||{}; S.historyDone=p.historyDone||{}; } } }catch(e){}
+    S.done=p.done||{}; S.hints=p.hints||{}; S.historyDone=p.historyDone||{};
+    loadedHasS4Seen=!!(p.s4&&Array.isArray(p.s4.seenOps));
+    const q=p.s4||{};
+    loadedS4Touched=!!(q.guess||(q.frames&&q.frames.length)||q.predLocked||
+      q.predVerified||(q.predSum!=null&&q.predSum!=="")||
+      (q.op!=null&&!opEq(q.op,3))||(q.angle!=null&&Number(q.angle)!==30)||
+      (p.done&&p.done.s4)); } } }catch(e){}
 function dropDone(id){ if(S.done[id]){ S.historyDone=S.historyDone||{};
   S.historyDone[id]=true; delete S.done[id]; } }
 function invalidate(id){ dropDone(id);
@@ -1157,6 +1322,41 @@ function clearFeedbackDom(){
 function ansOk(stage,qid){ const ans=(S[stage].ans||{})[qid];
   return ans!=null&&shuffledOpts(qid)[ans]&&
     shuffledOpts(qid)[ans].orig===QUESTIONS[qid].correct; }
+/* r8 旧档迁移：旧版没有已展示 OP 记录，无法证明预测目标在锁定前
+   未展示过长度。已进入 s4 的旧档把原有半格 OP 一律按已展示处理，
+   已锁定/已验证预测留档转待核验，改用更细一格新参数重测；未进入
+   s4 的旧档只记初始 OP=3。存档键不变，不清帧、不重置到期日。 */
+(function migrateS4Prediction(){
+  if(!Array.isArray(S.s4.seenOps)) S.s4.seenOps=[];
+  if(!Array.isArray(S.s4.predAttempts)) S.s4.predAttempts=[];
+  if(S.s4.predOp!=null&&!isFinite(Number(S.s4.predOp))) S.s4.predOp=null;
+  noteS4Seen(3); noteS4Seen(S.s4.op);
+  (S.s4.frames||[]).forEach(f=>noteS4Seen(f.op));
+  if(!loadedHasS4Seen&&loadedS4Touched){
+    for(let k=0;k<=9;k++) noteS4Seen(k/2);
+    S.s4.predLegacyPending=true; }
+  const lockedEvidence=S.s4.predLocked&&S.s4.predIndependent&&
+    S.s4.predAttempts.some(a=>a&&a.independent&&a.result==="locked"&&
+      opEq(a.op,S.s4.predOp)&&Array.isArray(a.seenBefore)&&
+      !a.seenBefore.some(v=>opEq(v,S.s4.predOp)));
+  if((S.s4.predVerified&&!s4IndependentVerified())||
+      (S.s4.predLocked&&!lockedEvidence)){
+    if(S.s4.predOp!=null) noteS4Seen(S.s4.predOp);
+    S.s4.predAttempts.push({op:S.s4.predOp,angle:S.s4.predAngle,
+      sum:S.s4.predSum,independent:false,result:"legacy-pending",
+      seenBefore:s4SeenOps()});
+    S.s4.predVerified=false; S.s4.predLocked=false;
+    S.s4.predIndependent=false; S.s4.predOp=null;
+    S.s4.predSum=""; S.s4.predAngle=null; S.s4.predLegacyPending=true;
+    (S.s4.frames||[]).forEach(f=>{ f.pred=false; }); }
+  else if(!loadedHasS4Seen){
+    if(loadedS4Touched&&S.s4.predSum)
+      S.s4.predAttempts.push({op:S.s4.predOp,angle:S.s4.angle,
+        sum:S.s4.predSum,independent:false,result:"legacy-pending",
+        seenBefore:s4SeenOps()});
+    S.s4.predOp=null; S.s4.predSum=""; S.s4.predAngle=null;
+    S.s4.predIndependent=false; }
+})();
 /* 旧档迁移：近似值完成勾转待核验（historyDone），不清整节、不重置到期日。 */
 if(S.rt&&S.rt.d1Done&&!(valueJudge(S.rt.d1val,225)&&ansOk("rt","rtd1"))){
   S.rt.d1Done=false; S.historyDone=S.historyDone||{}; S.historyDone.rt=true; }
@@ -1291,6 +1491,7 @@ function harvest(){ Object.keys(INPUTMAP).forEach(id=>{ const el=document.getEle
     const f=S[parts[0]].frames[Number(parts[1])];
     if(f) f[parts[2]]=el.value; }); }
 function renderGraphOnly(){
+  if(noteS4Displayed()) save();
   $("#main").innerHTML=svgHtml(S.cur);
   $("#caption").textContent=captionFor(S.cur);
   const r=$("#readout"); if(r) r.outerHTML=readoutHtml(S.cur);
@@ -1360,6 +1561,7 @@ function panelShell(id,body){
   return h; }
 function render(keepScroll){
   harvest();
+  if(noteS4Displayed()) save();
   const y=window.scrollY;
   ["notesBtn","exportBtn","resetBtn","backBtn"].forEach(id=>{
     const el=document.getElementById(id);
@@ -1384,6 +1586,8 @@ function bindInputs(){
     $("#nav").innerHTML=navHtml();
     const pr=document.querySelector(".progress");
     if(pr) pr.outerHTML=progressHtml(S.cur);
+    const cl=document.getElementById("s4Checklist");
+    if(cl&&S.cur==="s4") cl.outerHTML=s4ChecklistHtml();
     if(S.cur==="s4"&&s4Evidence().compareDone&&
         !document.querySelector('[data-q="s4formula"]')){
       S.s4.formulaRevealed=true; save(); render(true); } };
@@ -1399,8 +1603,9 @@ function bindSliders(){
       if(sliderLocked(sl.dataset.slider)){ render(true); return; }
       setPath(sl.dataset.slider,Number(sl.value));
       invalidate(sl.dataset.slider.split(".")[0]);
+      noteS4Displayed();
       save(); renderGraphOnly(); clearFeedbackDom(); });
-    sl.addEventListener("change",()=>{ save(); render(true); }); }); }
+    sl.addEventListener("change",()=>{ noteS4Displayed(); save(); render(true); }); }); }
 function svgPoint(evt){
   const svg=$("#cv"); if(!svg) return [0,0];
   const r=svg.getBoundingClientRect(); if(!r.width||!r.height) return [0,0];
@@ -1428,11 +1633,14 @@ function bindDrag(){
       deg=((deg%360)+360)%360;
       setPath(t.path,Math.round(deg/5)*5%360);
     }else if(t.kind==="polar"){
-      const op=Math.max(0,Math.min(t.maxOp,Math.round(V.len(p)*2)/2));
+      const step=t.step||0.5;
+      const op=Math.max(0,Math.min(t.maxOp,
+        Math.round(Math.round(V.len(p)/step)*step*1000)/1000));
       let deg=Math.atan2(p[1],p[0])*180/Math.PI; deg=((deg%360)+360)%360;
       setPath(t.opPath,op); setPath(t.path,Math.round(deg/5)*5%360);
     }
     invalidate(t.path.split(".")[0]);
+    noteS4Displayed();
     save(); renderGraphOnly(); clearFeedbackDom(); });
   const end=()=>{ if(dragState){ dragState=null; save(); render(true); } };
   svg.addEventListener("pointerup",end);
@@ -1547,7 +1755,7 @@ document.addEventListener("click",e=>{
   ["pointerup","pointerleave","pointercancel"].forEach(ev=>el.addEventListener(ev,stop));
 })();
 
-window.__geom3={V,polar,sumSq,sumOnCircle,sumInside,productMax,angleDiff360,framesAngleDiff,nearVertex,exactCoincide,evidenceRoute,proofFragsFor,QUESTIONS,shuffledOpts,correctPos,dateGate,addDaysStr,hintGate,parseNum,sincereSubmit,valueJudge,proofJudgePartial,vbFor,esc,HINTS,s3Check,s5CandidateCheck,s5MissingList,distinctAngleCount,BUILD:BUILD,state:()=>S};
+window.__geom3={V,polar,sumSq,sumOnCircle,sumInside,productMax,angleDiff360,framesAngleDiff,nearVertex,exactCoincide,evidenceRoute,proofFragsFor,QUESTIONS,shuffledOpts,correctPos,dateGate,addDaysStr,hintGate,parseNum,sincereSubmit,valueJudge,proofJudgePartial,vbFor,esc,HINTS,s3Check,s5CandidateCheck,s5MissingList,distinctAngleCount,fmtOp,opEq,s4SeenOps,s4PredPool,s4PredCandidates,s4PredMasked,s4IndependentVerified,s4Evidence,BUILD:BUILD,state:()=>S};
 render(false);
 </script>
 </body>

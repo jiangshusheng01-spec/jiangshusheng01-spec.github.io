@@ -89,7 +89,7 @@
 <div class="topbar">
   <button class="btn small" data-act="back-dir" id="backBtn">← 返回目录</button>
   <span class="crumb" id="crumb" title="几何探究">几何探究 · <b>三个目的地，碰头位置应该选在哪里？</b></span>
-  <span class="sub" id="buildTag">构建 geoe02-20261231-r6</span><span class="spacer"></span>
+  <span class="sub" id="buildTag">构建 geoe02-20270101-r7</span><span class="spacer"></span>
   <button class="btn small hidden" data-act="toggle-test" id="testBtn">测试模式</button>
   <button class="btn small" data-act="toggle-notes" id="notesBtn">实验手记</button>
   <button class="btn small" data-act="export" id="exportBtn">导出记录</button>
@@ -145,6 +145,18 @@ function equilSum(side){ return side*Math.sqrt(3); }
 function isoOptimum(h){
   const t=1/Math.sqrt(3);
   return h>t?{kind:"interior",py:t}:{kind:"vertex",py:h}; }
+function isoCandidate(halfBase,h){
+  /* B=(−halfBase,0)、C=(halfBase,0)、A=(0,h)：内部候选由对称性在 x=0 上，
+     ∠BPC=120° 定死其高度 crit=halfBase/√3，不随 h 移动。
+     h>crit 候选在三角形内部；h=crit 候选与 A 重合；h<crit 候选在 A 上方、
+     越出三角形，此时最优点退到 A。halfBase=2 时 crit=2/√3。 */
+  const crit=halfBase/Math.sqrt(3);
+  return {crit:crit,py:crit,
+    relation:h>crit+1e-12?"inside":(Math.abs(h-crit)<=1e-12?"coincide":"outside")}; }
+function exitBRecordsJudge(classifyOk,explainOk){
+  /* 会分类与能解释分别记录：一项成立不代替另一项。 */
+  return {classify:!!classifyOk,explain:!!explainOk,
+    complete:!!(classifyOk&&explainOk)}; }
 function framesDistinct(frames){
   if(!frames||frames.length<3) return false;
   for(let i=0;i<frames.length;i++)for(let j=i+1;j<frames.length;j++)
@@ -249,7 +261,15 @@ const QUESTIONS={
   simRtLoc:{pos:1,opts:["最优点在内部，三夹角 120°","最优点就是该顶点，此时不计算零向量夹角",
     "没有最优点","最优点在对边中点"],correct:1},
   simRtRebut:{pos:2,opts:["最优点永远在内部","最大角 140° 时内部点仍最优",
-    "最大角 140° 的顶点就是最优点，内部说法被反驳","把 P 拖到约 120° 就能反驳"],correct:2}
+    "最大角 140° 的顶点就是最优点，内部说法被反驳","把 P 拖到约 120° 就能反驳"],correct:2},
+  exitBwhy:{pos:1,opts:["内部候选随 A 一起移动，h 多小它都在内部",
+    "内部候选固定在 (0, 1/√3) 不随 h 移动：h = 1/√3 时它与 A 重合，h 更小时它跑到 A 上方、越出三角形，所以最优点退到 A",
+    "h 更小时内部候选仍在三角形内，只是离 A 更近",
+    "临界值只是约定，h 小于临界时内部点与 A 一样好"],correct:1},
+  simBwhy:{pos:2,opts:["内部候选随 A 一起移动，h 多小它都在内部",
+    "h 更小时内部候选仍在三角形内，只是离 A 更近",
+    "内部候选固定在 (0, 2/√3) 不随 h 移动：h = 2/√3 时它与 A 重合，h 更小时它跑到 A 上方、越出三角形，所以最优点退到 A",
+    "临界值 2/√3 只是约定，h 小于它时内部点与 A 一样好"],correct:2}
 };
 function shuffledOpts(qid){ const q=QUESTIONS[qid];
   const others=q.opts.map((t,i)=>i).filter(i=>i!==q.correct);
@@ -316,7 +336,7 @@ function hintGate(attemptsSinceHint,level,maxLevel){
   return {ok:true,level:level+1}; }
 /*CORE-END*/
 
-const BUILD="geoe02-20261231-r6";
+const BUILD="geoe02-20270101-r7";
 const KEYBASE="geoe02-v1", LOGBASE="geoe02-test-log-v1", USEDBASE="geoe02-test-used-v1";
 const EXPORTFILE="geoe02-record.json", EXPORT_NAME="__geoe02";
 const STAGES=[
@@ -327,7 +347,7 @@ const STAGES=[
  {id:"s5",name:"五 多路线核算",steps:["选一条路线","写下路线证据","算出最小和"]},
  {id:"s6",name:"陌生图二",steps:["标出固定最优点","拖 A 穿越它","填临界高度"],optional:true},
  {id:"exitA",name:"出口 A 等边三角形",steps:["独立判断位置","填最小和并提交"],exit:true},
- {id:"exitB",name:"出口 B 两种高度",steps:["独立判断两种情形","提交"],exit:true},
+ {id:"exitB",name:"出口 B 两种高度",steps:["独立判断两种情形（会分类）","解释临界值（能解释）"],exit:true},
  {id:"rt",name:"延迟复测",steps:["D+1 恰好临界","D+7 反驳永远内部"],exit:true}
 ];
 const GUESS_QS={s1:["s1guess"],s3:["s3guess"],s4:["s4guess"]};
@@ -345,9 +365,9 @@ function fresh(){ return {cur:"s1",test:false,notesOpen:false,done:{},historyDon
     lineX:2,lineFrames:[]},
   s5:{ans:{},route:null,val:"",px:"",py:"",mid:"",dir5:null},
   s6:{ans:{},h:1,crit:"",marker:0.3,half:false,claim:null,frames:[]},
-  simA:{ans:{},val:""},simB:{ans:{},py1:"",py2:""},simRt:{ans:{},sum:""},simDone:{},
+  simA:{ans:{},val:""},simB:{ans:{},py1:"",py2:"",classifyOk:false,explainOk:false},simRt:{ans:{},sum:""},simDone:{},
   exitA:{ans:{},val:""},
-  exitB:{ans:{},py1:"",py2:""},
+  exitB:{ans:{},py1:"",py2:"",classifyOk:false,explainOk:false},
   rt:{view:"d1",ans:{},d1sum:"",d1Done:false}}; }
 const HINTS={
   s1:["先把 P 放到你认为最好的位置，再往四周挪，比较三段和。",
@@ -363,7 +383,7 @@ const HINTS={
       "120° 是结论的一部分，证明仍要回到折线或投影。"],
   s6:["画出半顶角：临界出现在半顶角跨过某个值时，固定最优点的位置自己算。"],
   exitA:["先定位置再算和；中心到顶点的距离自己算。"],
-  exitB:["两种高度分别与临界值比较，再定 P 的位置。"],
+  exitB:["两种高度分别与临界值比较，再定 P 的位置。内部候选固定不动，h 跨过临界值时看它与 A 谁在上方。"],
   rt:["D+1 恰好临界时最优点退到哪里？D+7 用顶点候选反驳。"]
 };
 /* 各阶段证据判定（迁移与提交共用同一口径） */
@@ -418,8 +438,18 @@ function validateMigration(){
     ansOk("s6","s6class"))) dropDone("s6");
   if(S.done.exitA&&!(valueJudge(S.exitA.val,equilSum(6))&&
     ansOk("exitA","exitAloc"))) dropDone("exitA");
-  if(S.done.exitB&&!(valueJudge(S.exitB.py1,1/Math.sqrt(3))&&
-    valueJudge(S.exitB.py2,0.5)&&ansOk("exitB","exitBcase"))) dropDone("exitB");
+  /* r7 会分类/能解释分别记录：旧档分类可回填，解释无旧证据不代填，
+     缺解释时出口 B 转 ◐ 待核验，到期日不动。 */
+  S.exitB.classifyOk=!!(valueJudge(S.exitB.py1,1/Math.sqrt(3))&&
+    valueJudge(S.exitB.py2,0.5)&&ansOk("exitB","exitBcase"));
+  S.exitB.explainOk=ansOk("exitB","exitBwhy");
+  if(S.done.exitB&&!exitBRecordsJudge(S.exitB.classifyOk,
+      S.exitB.explainOk).complete) dropDone("exitB");
+  if(S.simB){ S.simB.classifyOk=!!(valueJudge(S.simB.py1,2/Math.sqrt(3))&&
+      valueJudge(S.simB.py2,1)&&ansOk("simB","simBcase"));
+    S.simB.explainOk=ansOk("simB","simBwhy");
+    if(S.simDone&&S.simDone.exitB&&!exitBRecordsJudge(S.simB.classifyOk,
+        S.simB.explainOk).complete) S.simDone.exitB=false; }
   if(S.done.rt&&!(S.rt.d1Done&&valueJudge(S.rt.d1sum,4/Math.sqrt(3))&&
     ansOk("rt","rtd1")&&ansOk("rt","rtd7"))) dropDone("rt");
 }
@@ -464,7 +494,8 @@ function missing(id){
       m.push("拖 A 穿越标记，判断并再记录一帧");
     if(!S.done.s6)m.push("填临界高度并提交"); }
   if(id==="exitA"&&!S.done.exitA)m.push("判断位置、填最小和并提交");
-  if(id==="exitB"&&!S.done.exitB)m.push("填两种情形的 P 位置并提交");
+  if(id==="exitB"&&!S.done.exitB){ m.push("会分类：填两种情形的 P 位置并判断");
+    if(S.exitB.ans.exitBwhy==null)m.push("能解释：临界值 1/√3 时内部候选与 A 怎样、更小时怎样"); }
   if(id==="rt"&&!S.done.rt)m.push("完成到期复测题");
   return m; }
 function submitRow(act,label,id){
@@ -597,6 +628,13 @@ function readoutHtml(id){
       h="B = (−1, 0)，C = (1, 0)，A = (0, 1/√3)，最大角恰好 120°。";
     else h="到期部分才显示题面与读数。"; }
   return '<div class="readout" id="readout">'+h+"</div>"; }
+function exitBStatusHtml(sim){
+  const st=sim?S.simB:S.exitB, crit=sim?"2/√3":"1/√3";
+  return '<div class="readout" id="'+(sim?"simExitBStatus":"exitBStatus")+'">'+
+    "<b>① 会分类：</b>"+(st.classifyOk?"两种情形已核对正确 ✓":"提交时核验，只记分类。")+
+    "<br><b>② 能解释：</b>"+(st.explainOk?"已成立 ✓（临界值 "+crit+
+      "：内部候选与 A 重合；更小时候选越出三角形）":
+      "提交时核验：内部候选何时与 A 重合、何时越出，与分类分开记。")+"</div>"; }
 function panelHtml(id){
   let h="";
   if(id==="s1"){
@@ -764,11 +802,13 @@ function panelHtml(id){
     h+=numInput("exitAval",S.exitA.val,"最小和 =");
     h+=submitRow("submit-exitA","提交出口 A","exitA"); }
   if(id==="exitB"){
-    h+='<div class="task"><p>出口 B：B = (−1, 0)，C = (1, 0)，A = (0, h)。h = 1 与 h = 1/2 两种情形，独立填出最优点 P 的纵坐标。</p></div>';
+    h+='<div class="task"><p>出口 B：B = (−1, 0)，C = (1, 0)，A = (0, h)。h = 1 与 h = 1/2 两种情形，独立填出最优点 P 的纵坐标；再解释临界值 1/√3 的来历：内部候选何时与 A 重合、何时越出三角形。会分类与能解释分别记录。</p></div>';
     h+=readoutHtml(id);
+    h+=exitBStatusHtml(false);
     h+=numInput("exitBpy1",S.exitB.py1,"h = 1 时 P 的纵坐标 =");
     h+=numInput("exitBpy2",S.exitB.py2,"h = 1/2 时 P 的纵坐标 =");
-    h+=qHtml("exitB","exitBcase","两种情形分别怎样？");
+    h+=qHtml("exitB","exitBcase","两种情形分别怎样？（会分类）");
+    h+=qHtml("exitB","exitBwhy","为什么临界值是 1/√3？内部候选与 A 的关系怎样随 h 变？（能解释）");
     h+=submitRow("submit-exitB","提交出口 B","exitB"); }
   if(id==="rt"){
     const g1=dateGate(S.rtDue1,todayStr()), g7=dateGate(S.rtDue7,todayStr());
@@ -800,10 +840,12 @@ function simPanelHtml(id){
     h+='<div class="inrow"><button class="btn primary" data-act="submit-simA">提交仿真出口 A</button>'+
        (S.simDone.exitA?"<span>仿真已通过 ✓（不计正式）</span>":"")+"</div>"; }
   else if(id==="exitB"){
-    h+='<div class="task"><p>仿真出口 B：B = (−2, 0)，C = (2, 0)，A = (0, h)。h = 2 与 h = 1 两种情形，独立填出最优点 P 的纵坐标。</p></div>';
+    h+='<div class="task"><p>仿真出口 B：B = (−2, 0)，C = (2, 0)，A = (0, h)。h = 2 与 h = 1 两种情形，独立填出最优点 P 的纵坐标；再解释临界值 2/√3：内部候选何时与 A 重合、何时越出三角形。会分类与能解释分别记录。</p></div>';
+    h+=exitBStatusHtml(true);
     h+=numInput("simBpy1",S.simB.py1,"h = 2 时 P 的纵坐标 =");
     h+=numInput("simBpy2",S.simB.py2,"h = 1 时 P 的纵坐标 =");
-    h+=qHtml("simB","simBcase","两种情形分别怎样？");
+    h+=qHtml("simB","simBcase","两种情形分别怎样？（会分类）");
+    h+=qHtml("simB","simBwhy","为什么临界值是 2/√3？内部候选与 A 的关系怎样随 h 变？（能解释）");
     h+='<div class="inrow"><button class="btn primary" data-act="submit-simB">提交仿真出口 B</button>'+
        (S.simDone.exitB?"<span>仿真已通过 ✓（不计正式）</span>":"")+"</div>"; }
   else{
@@ -863,7 +905,8 @@ function dragTargets(){
   return t; }
 function abandonStage(id){
   if(id==="exitA"){ S.exitA.ans={}; S.exitA.val=""; }
-  if(id==="exitB"){ S.exitB.ans={}; S.exitB.py1=""; S.exitB.py2=""; }
+  if(id==="exitB"){ S.exitB.ans={}; S.exitB.py1=""; S.exitB.py2="";
+    S.exitB.classifyOk=false; S.exitB.explainOk=false; }
   if(id==="rt"){ S.rt.ans={}; S.rt.d1sum=""; } }
 function handleAction(act,b,stage){
   if(act==="center"||act==="dir"){
@@ -1145,19 +1188,25 @@ function handleAction(act,b,stage){
   if(act==="submit-exitB"){
     if(S.test){ setFb("info","测试模式：正式出口题面已遮蔽，请做仿真题，不计正式。"); render(true); return true; }
     if(!sincereSubmit([S.exitB.py1===""?null:S.exitB.py1,
-        S.exitB.py2===""?null:S.exitB.py2,S.exitB.ans.exitBcase])){
-      setFb("bad","还差：两种情形填完、判断选完，再提交。"); render(true); return true; }
+        S.exitB.py2===""?null:S.exitB.py2,S.exitB.ans.exitBcase,
+        S.exitB.ans.exitBwhy])){
+      setFb("bad","还差：两种情形填完、分类与临界解释都选完，再提交。"); render(true); return true; }
     const nc=numCheck([[S.exitB.py1,1/Math.sqrt(3),"h = 1 时 P 的纵坐标"],
       [S.exitB.py2,0.5,"h = 1/2 时 P 的纵坐标"]]);
-    if(nc){ if(nc.kind!=="format") recordAttempt("exitB",JSON.stringify([S.exitB.py1,S.exitB.py2]));
-      setFb("bad",nc.msg); render(true); return true; }
-    recordAttempt("exitB",JSON.stringify([S.exitB.py1,S.exitB.py2]));
-    if(!qCorrect("exitB","exitBcase")){
-      setFb("bad","数值对了，情形判断尚未成立。再改选。"); render(true); return true; }
+    if(nc&&nc.kind!=="format") recordAttempt("exitB",JSON.stringify([S.exitB.py1,S.exitB.py2]));
+    S.exitB.classifyOk=!nc&&qCorrect("exitB","exitBcase");
+    S.exitB.explainOk=qCorrect("exitB","exitBwhy");
+    const rec=exitBRecordsJudge(S.exitB.classifyOk,S.exitB.explainOk);
+    if(!rec.complete){
+      setFb("bad","分别记录：会分类 "+(rec.classify?"✓":"尚未成立")+
+        "，能解释 "+(rec.explain?"✓":"尚未成立")+"。"+
+        (nc?nc.msg:"")+(rec.classify?"":"两种情形的 P 位置与分类再核对。")+
+        (rec.explain?"":"想内部候选固定在哪里、h 跨过 1/√3 时它与 A 谁在上方。"));
+      save(); render(true); return true; }
     S.done.exitB=true;
     if(!S.exitDoneDate){ S.exitDoneDate=todayStr();
       S.rtDue1=addDaysStr(S.exitDoneDate,1); S.rtDue7=addDaysStr(S.exitDoneDate,7); }
-    setFb("good","出口 B 通过：h = 1 时 P = (0, 1/√3)，h = 1/2 时 P = A。复测已排定：D+1 "+
+    setFb("good","出口 B 通过（会分类 ✓、能解释 ✓）：h = 1 时 P = (0, 1/√3)，h = 1/2 时 P = A；内部候选固定在 (0, 1/√3)，h = 1/√3 时与 A 重合、更小时越出三角形。复测已排定：D+1 "+
       S.rtDue1+"，D+7 "+S.rtDue7+"，未到期不能提前提交。");
     save(); render(true); return true; }
   if(act==="submit-rt"){
@@ -1202,15 +1251,21 @@ function handleAction(act,b,stage){
       setFb("good","仿真出口 A 通过：中心最优，最小和 4√3。（不计正式）"); }
     else if(act==="submit-simB"){
       if(!sincereSubmit([S.simB.py1===""?null:S.simB.py1,
-          S.simB.py2===""?null:S.simB.py2,S.simB.ans.simBcase])){
-        setFb("bad","还差：仿真两种情形填完、判断选完，再提交。"); render(true); return true; }
+          S.simB.py2===""?null:S.simB.py2,S.simB.ans.simBcase,
+          S.simB.ans.simBwhy])){
+        setFb("bad","还差：仿真两种情形填完、分类与临界解释都选完，再提交。"); render(true); return true; }
       const nc=numCheck([[S.simB.py1,2/Math.sqrt(3),"仿真 h = 2 时 P 的纵坐标"],
         [S.simB.py2,1,"仿真 h = 1 时 P 的纵坐标"]]);
-      if(nc){ setFb("bad",nc.msg); render(true); return true; }
-      if(!qCorrect("simB","simBcase")){
-        setFb("bad","仿真数值对了，情形判断尚未成立。再改选。"); render(true); return true; }
+      S.simB.classifyOk=!nc&&qCorrect("simB","simBcase");
+      S.simB.explainOk=qCorrect("simB","simBwhy");
+      const rec=exitBRecordsJudge(S.simB.classifyOk,S.simB.explainOk);
+      if(!rec.complete){ S.simDone.exitB=false;
+        setFb("bad","仿真分别记录：会分类 "+(rec.classify?"✓":"尚未成立")+
+          "，能解释 "+(rec.explain?"✓":"尚未成立")+"。"+(nc?nc.msg:"")+
+          (rec.explain?"":"想内部候选固定在哪里、h 跨过 2/√3 时它与 A 谁在上方。"));
+        render(true); return true; }
       S.simDone.exitB=true;
-      setFb("good","仿真出口 B 通过：h = 2 时 P = (0, 2/√3)，h = 1 时 P = A。（不计正式）"); }
+      setFb("good","仿真出口 B 通过（会分类 ✓、能解释 ✓）：h = 2 时 P = (0, 2/√3)，h = 1 时 P = A；内部候选固定在 (0, 2/√3)，h = 2/√3 时与 A 重合、更小时越出三角形。（不计正式）"); }
     else{
       if(!sincereSubmit([S.simRt.sum===""?null:S.simRt.sum,
           S.simRt.ans.simRtLoc,S.simRt.ans.simRtRebut])){
@@ -1225,7 +1280,7 @@ function handleAction(act,b,stage){
     render(true); return true; }
   return false; }
 const EXPORTS={V,angleAt,triAngles,maxAngle,sumDist,rotatePt,optimumKind,equilSum,
-  isoOptimum,framesDistinct,rotationSetup,evidenceJudge,proofFragsFor,cross2,
+  isoOptimum,isoCandidate,exitBRecordsJudge,framesDistinct,rotationSetup,evidenceJudge,proofFragsFor,cross2,
   rotationDeg,rotationAway,orderOpts,vertexSums,minVertex,candidateJudge,
   bracketOf,exactFramesOk,TRI1,TRI2,equilTri,equilCenter};
 
@@ -1239,6 +1294,8 @@ let S=fresh(), snapshot=null, feedback=null,
 try{ const raw=localStorage.getItem(KEY);
   if(raw){ const p=JSON.parse(raw); if(p&&p.s1){ const f=fresh(); S=Object.assign(f,p);
     STAGES.forEach(st=>{ S[st.id]=Object.assign(fresh()[st.id],p[st.id]||{}); });
+    ["simA","simB","simRt"].forEach(k=>{ S[k]=Object.assign(fresh()[k],p[k]||{}); });
+    S.simDone=p.simDone||{};
     S.done=p.done||{}; S.hints=p.hints||{}; S.historyDone=p.historyDone||{}; } } }catch(e){}
 function dropDone(id){ if(S.done[id]){ S.historyDone=S.historyDone||{};
   S.historyDone[id]=true; delete S.done[id]; } }
@@ -1371,6 +1428,8 @@ function notesHtml(){
   STAGES.forEach(st=>lines.push(st.name+"："+(S.done[st.id]?"✓ 已完成":
     (S.historyDone&&S.historyDone[st.id]?"◐ 曾通过，当前待核验":"未完成"))+
     ((S.hints[st.id]||0)>0?"（提示 "+S.hints[st.id]+" 级）":"")));
+  lines.push("出口 B 分别记录：会分类 "+(S.exitB.classifyOk?"✓":"○")+
+    "、能解释临界值 "+(S.exitB.explainOk?"✓":"○"));
   if(S.rtDue1) lines.push("复测到期：D+1 "+S.rtDue1+"，D+7 "+S.rtDue7);
   lines.push("测试模式进入次数 testUsed："+testUsedCount());
   lines.push("构建 "+BUILD);
@@ -1380,6 +1439,8 @@ function refreshAfterSoftKey(targetId){
   const fb=document.getElementById("mainFb"); if(fb) fb.remove();
   const m=INPUTMAP[targetId];
   if(m){ if(m[0]==="rt"&&targetId.indexOf("rtd1")===0) S.rt.d1Done=false;
+    if(targetId.indexOf("exitBpy")===0) S.exitB.classifyOk=false;
+    if(targetId.indexOf("simBpy")===0){ S.simB.classifyOk=false; S.simDone.exitB=false; }
     invalidate(m[0]); save(); }
   $("#nav").innerHTML=navHtml();
   const pr=document.querySelector(".progress");
@@ -1422,6 +1483,8 @@ function bindInputs(){
     el.addEventListener("input",()=>{ harvest();
       const st=INPUTMAP[id][0];
       if(st==="rt"&&id.indexOf("rtd1")===0) S.rt.d1Done=false;
+      if(id.indexOf("exitBpy")===0) S.exitB.classifyOk=false;
+      if(id.indexOf("simBpy")===0){ S.simB.classifyOk=false; S.simDone.exitB=false; }
       if(st==="s3") S.s3.critLocked=S.s3.critLocked; /* 猜测改动不撤已锁猜测，提交时以新证据核 */
       invalidate(st); feedback=null;
       const fb=document.getElementById("mainFb"); if(fb) fb.remove();
@@ -1541,6 +1604,10 @@ document.addEventListener("click",e=>{
     return; }
   if(act==="opt"){ if(S[stage].ans[b.dataset.q]!==Number(b.dataset.i)){
       S[stage].ans[b.dataset.q]=Number(b.dataset.i); invalidate(stage);
+      if(stage==="exitB"&&b.dataset.q==="exitBcase") S.exitB.classifyOk=false;
+      if(stage==="exitB"&&b.dataset.q==="exitBwhy") S.exitB.explainOk=false;
+      if(stage==="simB"&&b.dataset.q==="simBcase"){ S.simB.classifyOk=false; S.simDone.exitB=false; }
+      if(stage==="simB"&&b.dataset.q==="simBwhy"){ S.simB.explainOk=false; S.simDone.exitB=false; }
       if(stage==="rt"&&b.dataset.q==="rtd1") S.rt.d1Done=false; }
     save(); render(true); return; }
   if(act==="guess-opt"){ S[stage].guessDraft=S[stage].guessDraft||{};

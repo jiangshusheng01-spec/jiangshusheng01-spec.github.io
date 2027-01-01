@@ -89,7 +89,7 @@
 <div class="topbar">
   <button class="btn small" data-act="back-dir" id="backBtn">← 返回目录</button>
   <span class="crumb" id="crumb" title="几何探究">几何探究 · <b>最短路线为什么可能只走到边界？</b></span>
-  <span class="sub" id="buildTag">构建 geo13-20261231-r5</span><span class="spacer"></span>
+  <span class="sub" id="buildTag">构建 geo13-20270101-r6</span><span class="spacer"></span>
   <button class="btn small hidden" data-act="toggle-test" id="testBtn">测试模式</button>
   <button class="btn small" data-act="toggle-notes" id="notesBtn">实验手记</button>
   <button class="btn small" data-act="export" id="exportBtn">导出记录</button>
@@ -164,9 +164,20 @@ function evidenceJudge(route,evidence){
     double:"A'B'",exitDirect:"AB"}[route];
   /* 探索线可保留：判分认指定的最终证据线是否在已画线中，不因多画探索线否定 */
   return !!req&&set.indexOf(req)>=0; }
-function fmtCoord(v){ let t=Number(v).toFixed(5);
+function fmtCoord(v){ let t=Number(v).toFixed(10);
   t=t.replace(/0+$/,"").replace(/\.$/,".00");
   if(/\.\d$/.test(t)) t+="0"; return t; }
+function fmtGap(g){ if(!(g>0)) return "0.00";
+  if(g<5e-11) return g.toExponential(2).replace(/\.?0+e/,"e");
+  return fmtCoord(g); }
+/* 开端 x<2 的统一显示：画布标签、读数、逼近帧记录与存帧反馈共用此函数，
+   保证四处一致。1.99/1.999/1.999999 必须可区分且看得出小于 2，
+   绝不四舍五入写成 2.00；近到十位小数仍会进位时改写 2−距2差。 */
+function fmtOpenEndX(v){ const x=Number(v);
+  if(!(x<2)) return fmtCoord(x);
+  const gap=2-x, base=fmtCoord(x);
+  if(parseFloat(base)>=2) return "2−"+fmtGap(gap)+"（距2差 "+fmtGap(gap)+"）";
+  return base+"（距2差 "+fmtGap(gap)+"）"; }
 function fmtApprox(v,digits){ return "≈"+Number(v).toFixed(digits==null?4:digits); }
 function proofFragsFor(route,evidence){
   const img=route==="reflB"?"B'":"A'", other=route==="reflB"?"B":"A",
@@ -432,13 +443,17 @@ function svgHtml(id){
        pt([x,0],"P","var(--target)",id==="s1"&&!!S.s1.guess); }
   else if(id==="s2"){
     s+=line([0,0],[2,0],"stroke:var(--target);stroke-width:0.22");
-    s+=pt([0,0],"0","var(--target)",false)+pt([2,0],S.s2.openEnd?"2（空心）":"2","var(--target)",false,S.s2.openEnd);
+    /* 端点标签放轴下，P 的坐标标签放轴上，逼近时两标签不重叠 */
+    s+=pt([0,0],"0","var(--target)",false)+pt([2,0],"","var(--target)",false,S.s2.openEnd)+
+      '<text x="2.26" y="0.62" font-size="0.5" font-weight="700" style="fill:var(--ink)">'+
+      (S.s2.openEnd?"2（空心）":"2")+"</text>";
     if(S.s2.x!=null&&!(S.s2.openEnd&&S.s2.x>=2)){
       s+=line(A13,[S.s2.x,0],"stroke:var(--orig);stroke-width:0.09");
       s+=line(B13,[S.s2.x,0],"stroke:var(--curve);stroke-width:0.09"); }
     s+=pt(A13,"A","var(--orig)",false)+pt(B13,"B","var(--curve)",false)+
        (S.s2.x!=null&&!(S.s2.openEnd&&S.s2.x>=2)?
-         pt([S.s2.x,0],"P","var(--target)",!!S.s2.guess):""); }
+         pt([S.s2.x,0],S.s2.openEnd&&2-S.s2.x<=0.011?
+           "P x="+fmtOpenEndX(S.s2.x):"P","var(--target)",!!S.s2.guess):""); }
   else if(id==="s4"){
     s+=line([0,0],[S.s4.c,0],"stroke:var(--target);stroke-width:0.22");
     s+=pt([0,0],"0","var(--target)",false)+pt([S.s4.c,0],"c","var(--target)",true);
@@ -498,7 +513,7 @@ function readoutHtml(id){ let h="";
     if(S.s2.x==null||(S.s2.openEnd&&S.s2.x>=2))
       h="可行段 0≤x<2（右端空心）：x=2 只是空心极限标记，取不到。当前无可行点，请重新选一个 x<2 的位置。";
     else if(S.s2.openEnd)
-      h="可行段 0≤x<2（右端空心，x=2 取不到）。当前 x = "+fmtCoord(S.s2.x)+
+      h="可行段 0≤x<2（右端空心，x=2 取不到）。当前 x = "+fmtOpenEndX(S.s2.x)+
         "，PA+PB "+fmtApprox(distSum(S.s2.x,A13,B13),6)+"，仍大于下确界（下确界本身取不到）。";
     else h="可行段 0≤x≤2（右端实心）。当前 x = "+fmtCoord(S.s2.x)+
         "，PA+PB "+fmtApprox(distSum(S.s2.x,A13,B13),6)+"。"; }
@@ -549,7 +564,10 @@ function panelHtml(id){ let h="";
     h+='<div class="task"><p>把可走的路段限制为 0≤x≤2（闭段），再判断最优位置；然后把右端去掉，改成 0≤x&lt;2，重新判断。</p>'+
        "<p>先锁定首猜，再在可行段内拖 P 保存相距明显的两帧。</p></div>";
     h+=guessHtml("s2",{s2guess:"闭段 0≤x≤2 上，最优位置在哪里？"});
-    if(S.s2.guess){ h+=slider("s2.x",0,2,0.01,S.s2.x,"P 的横坐标 x（精细步进）");
+    if(S.s2.guess){ /* 候选值细于 0.01 时滑杆改细步进，否则浏览器会把
+         1.999/1.999999 的滑杆值吸附成 2，与画布/记录不一致 */
+      const s2fine=S.s2.x!=null&&Math.abs(S.s2.x*100-Math.round(S.s2.x*100))>1e-9;
+      h+=slider("s2.x",0,2,s2fine?0.000001:0.01,S.s2.x,"P 的横坐标 x（精细步进）");
       h+=candHtml("s2","或输入候选 x ="); }
     h+='<div class="inrow"><button class="btn" data-act="toggle-open" data-stage="s2">'+
       (S.s2.openEnd?"右端现在是空心（点此改回实心）":"亲手把右端点改成空心")+"</button></div>";
@@ -557,7 +575,7 @@ function panelHtml(id){ let h="";
     h+='<div class="inrow"><button class="btn" data-act="frame" data-stage="s2">保存当前一帧</button><span>已存 '+S.s2.frames.length+" 帧</span></div>";
     h+=framesHtml("s2",f=>"x="+fmtCoord(f.x)+"（闭段 0≤x≤2），PA+PB"+fmtApprox(distSum(f.x,A13,B13),6));
     if((S.s2.approach||[]).length) h+='<div class="readout">逼近帧（空心端左侧）：'+
-      S.s2.approach.map(f=>"x="+fmtCoord(f.x)+"（开段 0≤x<2），PA+PB"+fmtApprox(distSum(f.x,A13,B13),6)+"，仍大于下确界").join("、")+"</div>";
+      S.s2.approach.map(f=>"x="+fmtOpenEndX(f.x)+"（开段 0≤x<2），PA+PB"+fmtApprox(distSum(f.x,A13,B13),6)+"，仍大于下确界").join("、")+"</div>";
     h+="<h3>比较证明先自己决定作哪条线</h3>";
     h+='<div class="inrow">'+[["extend","延长 A'P2 交 P1B 于 R"],["direct","直接连 P1P2"],["perp","作 P2 到 P1B 的垂线"]].map(o=>
       '<button class="btn'+(S.s2.lineChoice===o[0]?" sel":"")+'" data-act="s2line" data-stage="s2" data-val="'+o[0]+'">'+o[1]+"</button>").join("")+"</div>";
@@ -708,7 +726,7 @@ function pageAction(act,b){
         render(true); return; }
       invalidate(stage); ap.push(f);
       recordAttempt(stage,"approach"+f.x);
-      setFb("good","已保存逼近帧 x="+fmtCoord(f.x)+"（开段 0≤x<2），PA+PB"+fmtApprox(distSum(f.x,A13,B13),6)+
+      setFb("good","已保存逼近帧 x="+fmtOpenEndX(f.x)+"（开段 0≤x<2），PA+PB"+fmtApprox(distSum(f.x,A13,B13),6)+
         "，仍大于下确界。"+(s2ApproachOk()?"逼近证据已齐。":"再取一个更靠近 2 的 x。"));
       save(); render(true); return; }
     const dup=(S[stage].frames||[]).some(g=>stage==="s6"?
@@ -838,9 +856,9 @@ function pageAction(act,b){
 }
 const CORE_API={V,distSum,reflectX,crossX,optX,segOpt,bridgeOpt,bridgeTotal,doubleOpt,
   evidenceJudge,proofFragsFor,QUESTIONS,shuffledOpts,correctPos,dateGate,addDaysStr,
-  hintGate,parseNum,sincereSubmit,valueJudge,proofJudgePartial,vbFor,fmtCoord,fmtApprox};
+  hintGate,parseNum,sincereSubmit,valueJudge,proofJudgePartial,vbFor,fmtCoord,fmtGap,fmtOpenEndX,fmtApprox};
 
-const BUILD="geo13-20261231-r5";
+const BUILD="geo13-20270101-r6";
 const SANDBOX=/[?&]archive=sandbox(&|$)/.test(location.search);
 const KEY=SANDBOX?"geo13-v1-sandbox":"geo13-v1";
 const LOGKEY=SANDBOX?"geo13-v1-test-log-sandbox":"geo13-v1-test-log";
@@ -1285,7 +1303,9 @@ document.addEventListener("click",e=>{
     clearFb(); invalidate(stage);
     if(stage==="s4") S.s4.c=pv.value; else S[stage].x=pv.value;
     recordAttempt(stage,"cand"+pv.value);
-    setFb("info","画布已按你输入的候选值移动（不自动吸附到任何特殊位置）。看读数，再决定存不存帧。");
+    setFb("info","画布已按你输入的候选值移动："+lim[2]+" = "+
+      (stage==="s2"&&S.s2.openEnd?fmtOpenEndX(pv.value):fmtCoord(pv.value))+
+      "（不自动吸附到任何特殊位置）。看读数，再决定存不存帧。");
     save(); render(true); return; }
   if(act==="sqrtkey"){ const el=document.getElementById(b.dataset.target);
     if(el){ el.value=el.value+"√"; harvest(); clearFb();

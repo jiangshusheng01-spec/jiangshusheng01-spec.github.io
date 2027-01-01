@@ -89,7 +89,7 @@
 <body>
 <div class="topbar">
   <span class="crumb" id="crumb" title="几何探究">几何探究 · <b>一条弦与两个缺点</b></span>
-  <span class="sub" id="buildTag">构建 geom4-20261231-r7</span><span class="spacer"></span>
+  <span class="sub" id="buildTag">构建 geom4-20270101-r8</span><span class="spacer"></span>
   <button class="btn small" data-act="back-dir" id="backBtn">← 返回目录</button>
   <button class="btn small hidden" data-act="toggle-test" id="testBtn">测试模式</button>
   <button class="btn small" data-act="toggle-notes" id="notesBtn">实验手记</button>
@@ -155,6 +155,25 @@ function countSolutions(d,Q,openB){
     if(V.dist(p,B_PT)<1e-7) return !!openB;
     return true; }).length; }
 function boundsFor(q){ return [Math.abs(q-5),q+5]; }
+function circleRelation(q,d){
+  /* 圆 O 半径 5 与圆 Q 半径 d、圆心距 q 的位置关系：
+     q>5+d 两圆外离（相离）；q=5+d 或 q=|5-d| 相切；
+     |5-d|<q<5+d 相交两点；q<|5-d| 一圆在另一圆内（内含），与相离不同。 */
+  const eps=1e-9;
+  if(q>5+d+eps) return "separate";
+  if(Math.abs(q-(5+d))<=eps||Math.abs(q-Math.abs(5-d))<=eps) return "tangent";
+  if(q<Math.abs(5-d)-eps) return "contained";
+  return "intersect"; }
+function threeCaseJudge(q,dSep){
+  /* Q 在射线 OB 上、OQ=q>5：下端 d=q-5 两圆相切于 B；
+     B 被删时 0 个，B 恢复合法时 1 个；d=dSep<q-5 时两圆相离、0 个。
+     三种 0/1 原因不同，不能互相代替。 */
+  const dTan=q-5;
+  return {dTan:dTan,
+    deleted:countSolutions(dTan,[q,0],false),
+    restored:countSolutions(dTan,[q,0],true),
+    separate:countSolutions(dSep,[q,0],false),
+    relation:circleRelation(q,dSep)}; }
 function specialD2(q){ return 25+q*q; }
 function xForD(d){ return (89-d*d)/16; }
 /* 自由扫值不做静默磁吸：9.43 仍是 9.43（两个合法点），
@@ -214,7 +233,24 @@ const QUESTIONS={
   rtd1:{pos:3,opts:["两端各 1 个","中间 1 个","范围外 2 个","两端 0 个、中间 2 个"],correct:3},
   rtd7:{pos:1,opts:["没有特殊 d","中间有一个 d 使交点恰为 A、B","两端为 0 个","中间每个 d 都是 1 个"],correct:1},
   deep1:{pos:2,opts:["不可能，两个交点总是同时合法","可能：一个交点恰是被排除的 A 或 B，另一个仍合法","可能：两个交点同时消失","只有 d 等于最小值时可能"],correct:1},
-  deep2:{pos:0,opts:["不能，删去两个点必少两个可取距离","只能 Q 垂直 AB 时能","能：选既不沿 OB、也不垂直 AB 的方向","只能 Q 沿 OB 时能"],correct:2}
+  deep2:{pos:0,opts:["不能，删去两个点必少两个可取距离","只能 Q 垂直 AB 时能","能：选既不沿 OB、也不垂直 AB 的方向","只能 Q 沿 OB 时能"],correct:2},
+  caseDeleted:{pos:2,opts:["1 个，两圆相切必记一解","2 个，相切点算两个",
+    "0 个：两圆相切于 B，但 B 被删去，唯一候选不合法",
+    "0 个：两圆相离，没有交点"],correct:2},
+  caseRestored:{pos:0,opts:["1 个：相切点 B 恢复合法，相切只计一次",
+    "0 个：B 仍被删去","2 个：相切点恢复后算两个",
+    "0 个：两圆相离，没有交点"],correct:0},
+  caseSeparate:{pos:3,opts:["0 个：相切点被删去","1 个：两圆相切",
+    "2 个：两圆交于两点",
+    "0 个：圆心距大于两半径之和，两圆相离（外离），根本没有交点"],correct:3},
+  simAjudge:{pos:1,opts:["两端各 1 个","两端唯一候选被排除，为 0 个",
+    "中间只有 1 个","范围外也有解"],correct:1},
+  simBjudge:{pos:3,opts:["中间每个 d 都为 0 个","两端为 0 个","没有特殊 d",
+    "中间有一个 d 的交点恰为 A、B，为 0 个"],correct:3},
+  simRtd1:{pos:2,opts:["两端各 1 个","中间 1 个",
+    "两端 0 个、中间 2 个","范围外 2 个"],correct:2},
+  simRtd7:{pos:0,opts:["中间有一个 d 使交点恰为 A、B","没有特殊 d",
+    "两端为 0 个","中间每个 d 都是 1 个"],correct:0}
 };
 function shuffledOpts(qid){ const q=QUESTIONS[qid];
   const others=q.opts.map((t,i)=>i).filter(i=>i!==q.correct);
@@ -301,7 +337,7 @@ const STAGES=[
  {id:"s3",name:"三 只开放 B",steps:["锁定首猜","取样核对","填个数并提交"]},
  {id:"s4",name:"四 Q 转一个方向",steps:["锁定首猜","自己扫 d 取样","填分类并提交"]},
  {id:"s5",name:"陌生图二",steps:["换 OQ 取样","填分界与特殊值"],optional:true},
- {id:"exitA",name:"出口 A 换一个 Q",steps:["独立填分类"],exit:true},
+ {id:"exitA",name:"出口 A 换一个 Q",steps:["独立填分类","相切删/恢复/相离三情形"],exit:true},
  {id:"exitB",name:"出口 B Q 在另一方向",steps:["独立填分类"],exit:true},
  {id:"rt",name:"延迟复测",steps:["D+1 射线方向","D+7 垂直方向"],exit:true}
 ];
@@ -325,8 +361,15 @@ function fresh(){ return {cur:"s1",test:false,notesOpen:false,done:{},historyDon
       low:"",high:"",cLow:"",cMid:"",cHigh:"",special2:"",cSpecial:""},
   s5:{ans:{},d:6,dText:"6",angle:60,showQ:false,frames:[],low:"",high:"",special2:"",
       marks:[],markMode:null,noHit:false,aligned:false,specialVerified:false,measure:null},
-  exitA:{ans:{},low:"",high:"",cLow:"",cMid:"",cHigh:""},
+  exitA:{ans:{},low:"",high:"",cLow:"",cMid:"",cHigh:"",
+      classifyOk:false,caseOk:false},
   exitB:{ans:{},low:"",high:"",cLow:"",cMid:"",cHigh:"",special2:"",cSpecial:""},
+  simA:{ans:{},low:"",high:"",cLow:"",cMid:"",cHigh:"",
+      classifyOk:false,caseOk:false},
+  simB:{ans:{},low:"",high:"",cLow:"",cMid:"",cHigh:"",special2:"",cSpecial:""},
+  simRt:{view:"d1",ans:{},d1low:"",d1high:"",d1cLow:"",d1cMid:"",
+      d7low:"",d7high:"",d7cLow:"",d7special2:"",d7cSpecial:""},
+  simDone:{},
   rt:{view:"d1",ans:{},d1Done:false,
       d1low:"",d1high:"",d1cLow:"",d1cMid:"",
       d7low:"",d7high:"",d7cLow:"",d7special2:"",d7cSpecial:""}}; }
@@ -388,7 +431,9 @@ function validateDone(id){
   if(id==="s5") return !!(s5FramesOk()&&
     valueJudge(S.s5.low,1)&&valueJudge(S.s5.high,11)&&
     valueJudge(S.s5.special2,61)&&ansOk("s5","s5judge"));
-  if(id==="exitA") return classOk(S.exitA,5,15,0,2,0)&&ansOk("exitA","exitAjudge");
+  if(id==="exitA") return classOk(S.exitA,5,15,0,2,0)&&ansOk("exitA","exitAjudge")&&
+    ansOk("exitA","caseDeleted")&&ansOk("exitA","caseRestored")&&
+    ansOk("exitA","caseSeparate");
   if(id==="exitB") return classOk(S.exitB,5,15,1,2,1)&&
     valueJudge(S.exitB.special2,125)&&valueJudge(S.exitB.cSpecial,0)&&
     ansOk("exitB","exitBjudge");
@@ -412,7 +457,7 @@ const HINTS={
       "算一算 Q 到 A、到 B 的距离平方；也可以主动求助，用精确对齐工具。"],
   s5:["两端看 OQ 与半径，中间的特殊值看 Q 到 A 的距离。",
       "特殊位置交点落在 A、B 上：连 OA、OQ 看直角三角形，用勾股定理算 QA 的平方。"],
-  exitA:["两端是 OQ 与半径的差与和，端点候选合法吗？"],
+  exitA:["两端是 OQ 与半径的差与和，端点候选合法吗？三情形分开想：相切点被删、恢复合法、两圆根本不交。"],
   exitB:["除了两端，中间还有一个 d 要单独查。"],
   rt:["D+1 看两端候选是否被排除；D+7 还要查中间的特殊 d。"]
 };
@@ -433,7 +478,8 @@ function missing(id){
     else if(!S.done.s4)m.push("追问中间：自己找能推翻「中间都两点」的 d（量距后精确输入，或主动求助后用对齐工具），标记候选、提交特殊值的平方与个数"); }
   if(id==="s5"){ if(framesDistinctD(markedFrames("s5"))<3)m.push("保存至少三个不同 d 的取样（一端、中间普通值、特殊位置各一帧，量距精确输入或对齐工具都可以），每帧在原图标记候选");
     if(!S.done.s5)m.push("填分界与特殊值并提交"); }
-  if(id==="exitA"&&!S.done.exitA)m.push("独立填分类并提交");
+  if(id==="exitA"&&!S.done.exitA){ m.push("独立填分类");
+    m.push("三情形：相切点删去、恢复、两圆相离各判断一次"); }
   if(id==="exitB"&&!S.done.exitB)m.push("独立填分类并提交");
   if(id==="rt"&&!S.done.rt)m.push("完成到期复测题");
   return m; }
@@ -445,7 +491,7 @@ function vbFor(id){
   if(id==="s4"||id==="s5") return [-10,-9.8,20,16];
   if(id==="exitA") return [-11,-6.5,22,13]; /* Q=(10,0) 与标签同屏，不裁右界 */
   if(id==="exitB") return [-10,-11,20,16.5];
-  if(id==="rt") return [-10,-9.5,20,16];
+  if(id==="rt") return S.test?[-12.5,-9.5,25,16]:[-10,-9.5,20,16];
   return [-9.5,-6.5,19,13]; }
 function sceneSvg(Q,d,angle,opts){
   opts=opts||{};
@@ -486,8 +532,14 @@ function svgHtml(id){
   const stg=STAGES.find(s=>s.id===id), vb=vbFor(id);
   const open='<svg id="cv" viewBox="'+vb.join(" ")+
     '" preserveAspectRatio="xMidYMid meet" role="img" aria-label="几何图形">';
-  if(S.test&&stg&&stg.exit) return open+
-    '<text x="-7.5" y="-4" font-size="0.55" style="fill:var(--muted)">测试模式：正式出口 / 延迟题面已遮蔽</text></svg>';
+  if(S.test&&stg&&stg.exit){
+    let sim="";
+    if(id==="exitA") sim=sceneSvg([9,0],null,null,{});
+    else if(id==="exitB") sim=sceneSvg([0,9],null,null,{});
+    else sim=S.simRt.view==="d7"?sceneSvg([0,11],null,null,{}):
+      sceneSvg([11,0],null,null,{});
+    return open+sim+
+    '<text x="-7.5" y="6.1" font-size="0.55" style="fill:var(--muted)">异数仿真 · 正式题面已遮蔽 · 不计正式</text></svg>'; }
   let s=open;
   if(id==="s1") s+=sceneSvg([8,0],S.s1.d,S.s1.angle,
     {showQ:S.s1.showQ&&!!S.s1.guess,dragR:!!S.s1.guess,marks:S.s1.marks});
@@ -548,8 +600,12 @@ function readoutHtml(id){
       "你选的 "+dDisplay("s4")+"，"+rq([0,8],S.s4.angle)+"。候选个数自己数、自己标记。"; }
   else if(id==="s5") h="Q 在过 O 且垂直 AB 的直线上、OQ = 6，A、B 空心。"+
     "你选的 "+dDisplay("s5")+"，"+rq([0,6],S.s5.angle)+"。";
-  else if(id==="exitA") h="圆半径 5，AB 是直径，Q 在射线 OB 上、OQ = 10，P 在圆上且异于 A、B。";
-  else if(id==="exitB") h="圆半径 5，Q 在过 O 且垂直 AB 的直线上、OQ = 10，P 异于 A、B。";
+  else if(id==="exitA") h=S.test?
+    "仿真：圆半径 5，AB 是直径，Q 在射线 OB 上、OQ = 9，P 在圆上且异于 A、B。正式题面已遮蔽。":
+    "圆半径 5，AB 是直径，Q 在射线 OB 上、OQ = 10，P 在圆上且异于 A、B。";
+  else if(id==="exitB") h=S.test?
+    "仿真：圆半径 5，Q 在过 O 且垂直 AB 的直线上、OQ = 9，P 异于 A、B。正式题面已遮蔽。":
+    "圆半径 5，Q 在过 O 且垂直 AB 的直线上、OQ = 10，P 异于 A、B。";
   else if(id==="rt"){
     if(S.rt.view==="d7"&&dateGate(S.rtDue7,todayStr()).open)
       h="圆半径 5，Q 在过 O 且垂直 AB 的直线上、OQ = 7，P 异于 A、B。";
@@ -559,7 +615,7 @@ function readoutHtml(id){
   return '<div class="readout" id="readout">'+h+"</div>"; }
 function captionFor(id){
   const stg=STAGES.find(s=>s.id===id);
-  if(S.test&&stg&&stg.exit) return "测试模式：正式题面已遮蔽。";
+  if(S.test&&stg&&stg.exit) return "测试模式：正式题面已遮蔽；图上是异数仿真，不计正式。A、B 空心表示 P 不能取。";
   return "A、B 空心表示 P 不能取；R 是自由测量点，不是候选 P；紫色虚线是你决定画出的轨迹。标记：合法候选 ✓、被排除候选 ✕。"; }
 function classInputs(prefix,st,fields){
   const labels={low:"分界下端 =",high:"分界上端 =",cOut:"分界外个数 =",
@@ -682,6 +738,60 @@ function deepHtml(){
     h+='<div class="inrow"><button class="btn primary" data-act="deep-check">提交加深判断</button></div>';
     if(S.s4.deepDone) h+='<div class="readout">加深判断已成立 ✓</div>'; }
   return h; }
+function threeCaseHtml(stage,q,dSep){
+  const dTan=q-5;
+  let h="<h3>三情形分别判断（原因不同，不能互相代替）</h3>";
+  h+=qHtml(stage,"caseDeleted","情形一 · 相切点删去：d = "+dTan+
+    " 时两圆相切，P 异于 A、B，合法 P 有几个？为什么？");
+  h+=qHtml(stage,"caseRestored","情形二 · 相切点恢复：d = "+dTan+
+    " 不变，若改条件开放 B（A 仍删去），合法 P 有几个？为什么？");
+  h+=qHtml(stage,"caseSeparate","情形三 · 两圆相离：d = "+dSep+
+    " 时合法 P 有几个？为什么？");
+  return h; }
+function exitAStatusHtml(sim){
+  const st=sim?S.simA:S.exitA;
+  return '<div class="readout" id="'+(sim?"simExitAStatus":"exitAStatus")+'">'+
+    "<b>① 分类：</b>"+(st.classifyOk?"已核对正确 ✓":"提交时核验，只记分类。")+
+    "<br><b>② 三情形（相切删/恢复/相离）：</b>"+
+    (st.caseOk?"已成立 ✓":"提交时核验，与分类分开记。")+"</div>"; }
+function simPanelHtml(id){
+  let h='<div class="task"><p><b>异数仿真（家长）：</b>正式题面已遮蔽，下面是换了数字的异题，可完整操作判分；不计正式、不改正式到期日，退出测试恢复正式记录。</p></div>';
+  if(id==="exitA"){
+    h+='<div class="task"><p>仿真出口 A：圆半径 5，Q 在射线 OB 上、OQ = 9，P 在圆上且异于 A、B。独立填出分类，再分别判断相切点删去、恢复、两圆相离三情形。</p></div>';
+    h+=readoutHtml(id)+exitAStatusHtml(true);
+    h+=classInputs("simA",S.simA,["low","high","cLow","cMid","cHigh"]);
+    h+=qHtml("simA","simAjudge","两端个数为什么这样？");
+    h+=threeCaseHtml("simA",9,2);
+    if(S.simDone.exitA) h+='<div class="readout sim-pass" data-sim-pass="exitA">异数仿真已通过 ✓（分类与三情形均成立，不计正式）</div>';
+    h+='<div class="inrow"><button class="btn primary" data-act="submit-simA">提交仿真出口 A</button></div>'; }
+  else if(id==="exitB"){
+    h+='<div class="task"><p>仿真出口 B：圆半径 5，Q 在过 O 且垂直 AB 的直线上、OQ = 9，P 异于 A、B。独立填出完整分类。</p></div>';
+    h+=readoutHtml(id);
+    h+=classInputs("simB",S.simB,["low","high","cLow","cMid","cHigh","special2","cSpecial"]);
+    h+=qHtml("simB","simBjudge","中间要单独查什么？");
+    if(S.simDone.exitB) h+='<div class="readout sim-pass" data-sim-pass="exitB">异数仿真已通过 ✓（不计正式）</div>';
+    h+='<div class="inrow"><button class="btn primary" data-act="submit-simB">提交仿真出口 B</button></div>'; }
+  else{
+    h+='<div class="inrow"><button class="btn'+(S.simRt.view==="d1"?" sel":"")+
+       '" data-act="sim-rt-view" data-val="d1">仿真 D+1 图</button>'+
+       '<button class="btn'+(S.simRt.view==="d7"?" sel":"")+
+       '" data-act="sim-rt-view" data-val="d7">仿真 D+7 图</button></div>';
+    h+="<h3>仿真 D+1：Q 在射线 OB 上、OQ = 11，P 异于 A、B。填分界与个数。</h3>";
+    h+=numInput("simRtd1low",S.simRt.d1low,"分界下端 =");
+    h+=numInput("simRtd1high",S.simRt.d1high,"分界上端 =");
+    h+=numInput("simRtd1cLow",S.simRt.d1cLow,"d 等于下端时个数 =");
+    h+=numInput("simRtd1cMid",S.simRt.d1cMid,"d 在两分界之间个数 =");
+    h+=qHtml("simRt","simRtd1","分类是？");
+    h+="<h3>仿真 D+7：Q 在过 O 且垂直 AB 的直线上、OQ = 11，P 异于 A、B。填完整分类。</h3>";
+    h+=numInput("simRtd7low",S.simRt.d7low,"分界下端 =");
+    h+=numInput("simRtd7high",S.simRt.d7high,"分界上端 =");
+    h+=numInput("simRtd7cLow",S.simRt.d7cLow,"d 等于下端时个数 =");
+    h+=numInput("simRtd7special2",S.simRt.d7special2,"中间特殊 d 的平方 d² =");
+    h+=numInput("simRtd7cSpecial",S.simRt.d7cSpecial,"d 等于特殊值时个数 =");
+    h+=qHtml("simRt","simRtd7","中间要单独查什么？");
+    if(S.simDone.rt) h+='<div class="readout sim-pass" data-sim-pass="rt">异数仿真复测已通过 ✓（不计正式，正式到期日不变）</div>';
+    h+='<div class="inrow"><button class="btn primary" data-act="submit-simRt">提交仿真复测</button></div>'; }
+  return h; }
 function panelHtml(id){
   let h="";
   if(id==="s1"){
@@ -766,10 +876,11 @@ function panelHtml(id){
     h+='<div class="inrow"><button class="btn" data-act="verify-special" data-stage="s5">验证平方值</button>'+
        '<button class="btn primary" data-act="submit-s5">提交判断</button></div>'; }
   if(id==="exitA"){
-    h+='<div class="task"><p>出口 A：圆半径 5，Q 在射线 OB 上、OQ = 10，P 在圆上且异于 A、B。独立填出分类。</p></div>';
-    h+=readoutHtml(id);
+    h+='<div class="task"><p>出口 A：圆半径 5，Q 在射线 OB 上、OQ = 10，P 在圆上且异于 A、B。独立填出分类，再分别判断相切点删去、恢复、两圆相离三情形。分类与三情形分别记录。</p></div>';
+    h+=readoutHtml(id)+exitAStatusHtml(false);
     h+=classInputs("exitA",S.exitA,["low","high","cLow","cMid","cHigh"]);
     h+=qHtml("exitA","exitAjudge","两端个数为什么这样？");
+    h+=threeCaseHtml("exitA",10,2);
     h+='<div class="inrow"><button class="btn primary" data-act="submit-exitA">提交出口 A</button></div>'; }
   if(id==="exitB"){
     h+='<div class="task"><p>出口 B：圆半径 5，Q 在过 O 且垂直 AB 的直线上、OQ = 10，P 异于 A、B。独立填出完整分类。</p></div>';
@@ -807,13 +918,13 @@ function panelHtml(id){
     h+='<div class="inrow"><button class="btn primary" data-act="submit-rt">提交复测</button></div>'; }
   return panelShell(id,h); }
 const INPUTMAP={};
-["s1","s3","s4","s5","exitA","exitB"].forEach(st=>{
+["s1","s3","s4","s5","exitA","exitB","simA","simB"].forEach(st=>{
   ["low","high","cOut","cLow","cMid","cHigh","special2","cSpecial"].forEach(f=>{
     INPUTMAP[st+f]=[st,f]; }); });
 INPUTMAP.s2x=["s2","x"];
 ["s1","s2","s3","s4","s5"].forEach(st=>{ INPUTMAP[st+"dText"]=[st,"dText"]; });
 ["d1low","d1high","d1cLow","d1cMid","d7low","d7high","d7cLow","d7special2","d7cSpecial"]
-  .forEach(f=>{ INPUTMAP["rt"+f]=["rt",f]; });
+  .forEach(f=>{ INPUTMAP["rt"+f]=["rt",f]; INPUTMAP["simRt"+f]=["simRt",f]; });
 function sliderLocked(path){
   if(path.indexOf("s1.")===0&&!S.s1.guess) return true;
   if(path.indexOf("s3.")===0&&!S.s3.guess) return true;
@@ -880,6 +991,69 @@ function saveFrame(stage,d){
 function classCheck(fields){
   return numCheck(fields.map(f=>[f[0],f[1],f[2]])); }
 function pageAction(act,b,stage){
+  if(act==="sim-rt-view"){
+    if(!S.test){ setFb("info","异数仿真只在家长测试模式可用。"); render(true); return true; }
+    S.simRt.view=b.dataset.val; save(); render(true); return true; }
+  if(act==="submit-simA"||act==="submit-simB"||act==="submit-simRt"){
+    if(!S.test){ setFb("info","异数仿真只在家长测试模式可用。"); render(true); return true; }
+    if(act==="submit-simA"){
+      const fields=[["low",4,"分界下端"],["high",14,"分界上端"],["cLow",0,"下端个数"],
+        ["cMid",2,"中间个数"],["cHigh",0,"上端个数"]];
+      if(!sincereSubmit(fields.map(f=>S.simA[f[0]]===""?null:S.simA[f[0]])
+          .concat([S.simA.ans.simAjudge,S.simA.ans.caseDeleted,
+            S.simA.ans.caseRestored,S.simA.ans.caseSeparate]))){
+        setFb("bad","还差：分类每一格填完、两端判断与三情形都选完，再提交。");
+        render(true); return true; }
+      const nc=classCheck(fields.map(f=>[S.simA[f[0]],f[1],f[2]]));
+      S.simA.classifyOk=!nc&&qCorrect("simA","simAjudge");
+      S.simA.caseOk=qCorrect("simA","caseDeleted")&&
+        qCorrect("simA","caseRestored")&&qCorrect("simA","caseSeparate");
+      if(!(S.simA.classifyOk&&S.simA.caseOk)){ S.simDone.exitA=false;
+        setFb("bad","分别记录：分类 "+(S.simA.classifyOk?"✓":"尚未成立")+
+          "，三情形 "+(S.simA.caseOk?"✓":"尚未成立")+"。"+(nc?nc.msg:"")+
+          (S.simA.caseOk?"":"相切点删去、恢复、两圆相离逐个核对原因。"));
+        save(); render(true); return true; }
+      S.simDone.exitA=true;
+      setFb("good","异数仿真出口 A 通过：4 < d < 14 时 2 个；d = 4 相切于 B 被删为 0 个、开放 B 恢复为 1 个，d = 2 两圆相离为 0 个。（不计正式）");
+      save(); render(true); return true; }
+    if(act==="submit-simB"){
+      const fields=[["low",4,"分界下端"],["high",14,"分界上端"],["cLow",1,"下端个数"],
+        ["cMid",2,"中间一般个数"],["cHigh",1,"上端个数"],
+        ["special2",106,"中间特殊 d²"],["cSpecial",0,"特殊值个数"]];
+      if(!sincereSubmit(fields.map(f=>S.simB[f[0]]===""?null:S.simB[f[0]])
+          .concat([S.simB.ans.simBjudge]))){
+        setFb("bad","还差：分类每一格填完、判断选完，再提交。"); render(true); return true; }
+      const nc=classCheck(fields.map(f=>[S.simB[f[0]],f[1],f[2]]));
+      if(nc){ S.simDone.exitB=false; setFb("bad",nc.msg+"两端与中间逐段核对候选是否合法。");
+        render(true); return true; }
+      if(!qCorrect("simB","simBjudge")){ S.simDone.exitB=false;
+        setFb("bad","数值对了，判断尚未成立。再想想候选点是否被排除。");
+        render(true); return true; }
+      S.simDone.exitB=true;
+      setFb("good","异数仿真出口 B 通过：d = 4、14 各 1 个，d = √106 时交点恰为 A、B 为 0 个，其余中间各 2 个。（不计正式）");
+      save(); render(true); return true; }
+    const f1=[["d1low",6,"仿真 D+1 分界下端"],["d1high",16,"仿真 D+1 分界上端"],
+      ["d1cLow",0,"仿真 D+1 下端个数"],["d1cMid",2,"仿真 D+1 中间个数"]];
+    const f7=[["d7low",6,"仿真 D+7 分界下端"],["d7high",16,"仿真 D+7 分界上端"],
+      ["d7cLow",1,"仿真 D+7 下端个数"],["d7special2",146,"仿真 D+7 中间特殊 d²"],
+      ["d7cSpecial",0,"仿真 D+7 特殊值个数"]];
+    if(!sincereSubmit(f1.concat(f7).map(f=>S.simRt[f[0]]===""?null:S.simRt[f[0]])
+        .concat([S.simRt.ans.simRtd1,S.simRt.ans.simRtd7]))){
+      setFb("bad","还差：仿真复测分类填完、两个判断选完，再提交。");
+      render(true); return true; }
+    let nc=classCheck(f1.map(f=>[S.simRt[f[0]],f[1],f[2]]));
+    if(nc){ S.simDone.rt=false; setFb("bad",nc.msg); render(true); return true; }
+    if(!qCorrect("simRt","simRtd1")){ S.simDone.rt=false;
+      setFb("bad","仿真 D+1 尚未成立。两端候选是否被排除，再改选。");
+      render(true); return true; }
+    nc=classCheck(f7.map(f=>[S.simRt[f[0]],f[1],f[2]]));
+    if(nc){ S.simDone.rt=false; setFb("bad",nc.msg); render(true); return true; }
+    if(!qCorrect("simRt","simRtd7")){ S.simDone.rt=false;
+      setFb("bad","仿真 D+7 尚未成立。中间要单独查什么，再改选。");
+      render(true); return true; }
+    S.simDone.rt=true;
+    setFb("good","异数仿真复测通过：射线方向两端 6、16 且端点 0 个；垂直方向端点各 1 个，d = √146 时交点恰为 A、B 为 0 个。（不计正式，正式到期日不变）");
+    save(); render(true); return true; }
   if(act==="toggle-q"){ const st=S[stage];
     if(GUESS_QS[stage]&&!st.guess){
       setFb("bad","还差：先锁定首猜，再画轨迹。"); render(true); return true; }
@@ -1149,20 +1323,31 @@ function pageAction(act,b,stage){
        ["cMid",2,"中间一般个数"],["cHigh",1,"上端个数"],
        ["special2",125,"中间特殊 d²"],["cSpecial",0,"特殊值个数"]];
     const qid=st==="exitA"?"exitAjudge":"exitBjudge";
+    const extraQ=st==="exitA"?["caseDeleted","caseRestored","caseSeparate"]:[];
     if(!sincereSubmit(fields.map(f=>S[st][f[0]]===""?null:S[st][f[0]])
-        .concat([S[st].ans[qid]]))){
-      setFb("bad","还差：分类每一格填完、判断选完，再提交。"); render(true); return true; }
+        .concat([S[st].ans[qid]],extraQ.map(q=>S[st].ans[q])))){
+      setFb("bad",st==="exitA"?"还差：分类每一格填完、两端判断与三情形都选完，再提交。":
+        "还差：分类每一格填完、判断选完，再提交。"); render(true); return true; }
     recordAttempt(st,JSON.stringify(fields.map(f=>S[st][f[0]])));
     const nc=classCheck(fields.map(f=>[S[st][f[0]],f[1],f[2]]));
-    if(nc){ setFb("bad",nc.msg+"两端与中间逐段核对候选是否合法。");
-      render(true); return true; }
-    if(!qCorrect(st,qid)){
-      setFb("bad","数值对了，判断尚未成立。再想想候选点是否被排除。");
-      render(true); return true; }
+    if(st==="exitA"){
+      S.exitA.classifyOk=!nc&&qCorrect(st,qid);
+      S.exitA.caseOk=extraQ.every(q=>qCorrect(st,q));
+      if(!(S.exitA.classifyOk&&S.exitA.caseOk)){
+        setFb("bad","分别记录：分类 "+(S.exitA.classifyOk?"✓":"尚未成立")+
+          "，三情形 "+(S.exitA.caseOk?"✓":"尚未成立")+"。"+(nc?nc.msg:"")+
+          (S.exitA.caseOk?"":"相切点删去、恢复、两圆相离逐个核对原因。"));
+        save(); render(true); return true; } }
+    else{
+      if(nc){ setFb("bad",nc.msg+"两端与中间逐段核对候选是否合法。");
+        render(true); return true; }
+      if(!qCorrect(st,qid)){
+        setFb("bad","数值对了，判断尚未成立。再想想候选点是否被排除。");
+        render(true); return true; } }
     S.done[st]=true; saveAnswerSnapshot(st);
     if(st==="exitB") scheduleRt();
     setFb("good",st==="exitA"?
-      "出口 A 通过：5 < d < 15 时 2 个，两端唯一候选被排除为 0 个。":
+      "出口 A 通过（分类 ✓、三情形 ✓）：5 < d < 15 时 2 个；d = 5 相切于 B 被删为 0 个、开放 B 恢复为 1 个，d = 2 两圆相离为 0 个。":
       "出口 B 通过：d = 5、15 各 1 个，d = √125 时交点恰为 A、B 为 0 个，其余中间各 2 个。复测已排定：D+1 "+
       S.rtDue1+"，D+7 "+S.rtDue7+"，未到期不能提前提交。");
     save(); render(true); return true; }
@@ -1202,7 +1387,7 @@ function pageAction(act,b,stage){
   return false; }
 
 
-const BUILD="geom4-20261231-r7";
+const BUILD="geom4-20270101-r8";
 const SANDBOX=/[?&]archive=sandbox(&|$)/.test(location.search);
 const KEY=SANDBOX?"geom4-v1-sandbox":"geom4-v1";
 const LOGKEY=SANDBOX?"geom4-test-log-v1-sandbox":"geom4-test-log-v1";
@@ -1212,6 +1397,8 @@ let S=fresh(), snapshot=null, feedback=null,
 try{ const raw=localStorage.getItem(KEY);
   if(raw){ const p=JSON.parse(raw); if(p&&p.s1){ const f=fresh(); S=Object.assign(f,p);
     STAGE_KEYS.forEach(k=>{ S[k]=Object.assign(fresh()[k],p[k]||{}); });
+    ["simA","simB","simRt"].forEach(k=>{ S[k]=Object.assign(fresh()[k],p[k]||{}); });
+    S.simDone=p.simDone||{};
     S.done=p.done||{}; S.hints=p.hints||{}; S.historyDone=p.historyDone||{}; } } }catch(e){}
 function answerSnapshot(id){ const st=S[id]||{}, snap={};
   ["route","proof","low","high","cOut","cLow","cMid","cHigh","special2","cSpecial",
@@ -1250,6 +1437,17 @@ if(S.s4.phase1Done&&(S.done.s4||S.historyDone.s4||S.s4.specialVerified||
   if(g&&!GUESS_QS[k].every(q=>shuffledOpts(q)[g[q]])) S[k].guess=null; });
 if(S.s4.deepDone&&!deepEvidenceOk().complete){ S.s4.deepDone=false; S.s4.deepPending=true; }
 if(S.s4.deepDone) S.s4.deepPending=false;
+/* r8 出口 A 分类/三情形分别记录：旧档分类可回填，三情形无旧证据不代填，
+   缺三情形时完成勾转 ◐ 待核验（validateDone 同源），到期日不动。 */
+S.exitA.classifyOk=!!(classOk(S.exitA,5,15,0,2,0)&&ansOk("exitA","exitAjudge"));
+S.exitA.caseOk=!!(ansOk("exitA","caseDeleted")&&ansOk("exitA","caseRestored")&&
+  ansOk("exitA","caseSeparate"));
+if(S.simA){ S.simA.classifyOk=!!(classOk(S.simA,4,14,0,2,0)&&
+    ansOk("simA","simAjudge"));
+  S.simA.caseOk=!!(ansOk("simA","caseDeleted")&&ansOk("simA","caseRestored")&&
+    ansOk("simA","caseSeparate"));
+  if(S.simDone&&S.simDone.exitA&&!(S.simA.classifyOk&&S.simA.caseOk))
+    S.simDone.exitA=false; }
 STAGES.forEach(st=>{ if(S.done[st.id]&&!validateDone(st.id)) dropDone(st.id); });
 (function(){ const firstReq=STAGES.find(st=>!st.optional&&!S.done[st.id]);
   const curIdx=STAGES.findIndex(st=>st.id===S.cur);
@@ -1372,6 +1570,8 @@ function notesHtml(){
   STAGES.forEach(st=>{ const ha=(S.historyAnswers||{})[st.id];
     if(ha&&Object.keys(ha).length&&!S.done[st.id])
       lines.push(st.name+"旧解答（历史，当前待核验）："+esc(JSON.stringify(ha))); });
+  lines.push("出口 A 分别记录：分类 "+(S.exitA.classifyOk?"✓":"○")+
+    "、三情形（相切删/恢复/相离）"+(S.exitA.caseOk?"✓":"○"));
   if(S.rtDue1) lines.push("复测到期：D+1 "+S.rtDue1+"，D+7 "+S.rtDue7);
   lines.push("测试模式进入次数 testUsed："+testUsedCount());
   lines.push("构建 "+BUILD);
@@ -1397,8 +1597,7 @@ function panelShell(id,body){
   h+=progressHtml(id);
   const stg=STAGES.find(s=>s.id===id);
   if(S.test&&stg&&stg.exit){
-    h+='<div class="task"><p><b>测试模式：独立命名空间。</b>正式出口与延迟复测的题面已遮蔽，'+
-       '不能预看、不能练题，也不计正式成绩；测试作答只记入测试日志，与正式档隔离，退出后恢复正式记录。</p></div>';
+    h+=simPanelHtml(id);
     if(feedback) h+='<div class="feedback show '+feedback.kind+'" id="mainFb">'+feedback.text+"</div>";
     return h; }
   h+=body;
@@ -1432,6 +1631,10 @@ function bindInputs(){
     el.addEventListener("input",()=>{ harvest(); clearFb();
       const st=INPUTMAP[id][0];
       if(st==="rt"&&INPUTMAP[id][1].indexOf("d1")===0) S.rt.d1Done=false;
+      if(st==="exitA") S.exitA.classifyOk=false;
+      if(st==="simA"){ S.simA.classifyOk=false; S.simDone.exitA=false; }
+      if(st==="simB") S.simDone.exitB=false;
+      if(st==="simRt") S.simDone.rt=false;
       invalidate(st); save();
       $("#nav").innerHTML=navHtml();
       const pr=document.querySelector(".progress");
@@ -1592,7 +1795,11 @@ document.addEventListener("click",e=>{
     if(el){ const v=el.value.trim();
       el.value=v.startsWith("-")||v.startsWith("−")?v.slice(1):("-"+v);
       harvest(); clearFb(); const m=INPUTMAP[b.dataset.target];
-      if(m){ invalidate(m[0]); save();
+      if(m){ if(m[0]==="exitA") S.exitA.classifyOk=false;
+        if(m[0]==="simA"){ S.simA.classifyOk=false; S.simDone.exitA=false; }
+        if(m[0]==="simB") S.simDone.exitB=false;
+        if(m[0]==="simRt") S.simDone.rt=false;
+        invalidate(m[0]); save();
         const pr=document.querySelector(".progress");
         if(pr) pr.outerHTML=progressHtml(S.cur);
         $("#nav").innerHTML=navHtml(); }
@@ -1602,6 +1809,13 @@ document.addEventListener("click",e=>{
       S[stage].ans[b.dataset.q]=Number(b.dataset.i);
       if(b.dataset.q.indexOf("deep")===0){ S.s4.deepDone=false; }
       else invalidate(stage);
+      if(stage==="exitA"){ if(b.dataset.q==="exitAjudge") S.exitA.classifyOk=false;
+        else S.exitA.caseOk=false; }
+      if(stage==="simA"){ S.simDone.exitA=false;
+        if(b.dataset.q==="simAjudge") S.simA.classifyOk=false;
+        else S.simA.caseOk=false; }
+      if(stage==="simB") S.simDone.exitB=false;
+      if(stage==="simRt") S.simDone.rt=false;
       if(stage==="rt"&&b.dataset.q==="rtd1") S.rt.d1Done=false; }
     save(); render(true); return; }
   if(act==="guess-opt"){ S[stage].guessDraft=S[stage].guessDraft||{};
@@ -1634,7 +1848,7 @@ document.addEventListener("click",e=>{
   ["pointerup","pointerleave","pointercancel"].forEach(ev=>el.addEventListener(ev,stop));
 })();
 
-window.__geom4={V,polar,circleIntersections,countSolutions,boundsFor,specialD2,xForD,effD,framesDistinctD,proofFragsFor,QUESTIONS,shuffledOpts,correctPos,dateGate,addDaysStr,hintGate,parseNum,sincereSubmit,valueJudge,proofJudgePartial,vbFor,coverageZones,marksEvidenceOk,candidateExcluded,markedFrames,s1FramesOk,s3FramesOk,s4Phase1FramesOk,s4FramesOk,s5FramesOk,hasSpecialFrame,deepEvidenceOk,currentScene,BUILD:BUILD,state:()=>S};
+window.__geom4={V,polar,circleIntersections,countSolutions,boundsFor,circleRelation,threeCaseJudge,specialD2,xForD,effD,framesDistinctD,proofFragsFor,QUESTIONS,shuffledOpts,correctPos,dateGate,addDaysStr,hintGate,parseNum,sincereSubmit,valueJudge,proofJudgePartial,vbFor,coverageZones,marksEvidenceOk,candidateExcluded,markedFrames,s1FramesOk,s3FramesOk,s4Phase1FramesOk,s4FramesOk,s5FramesOk,hasSpecialFrame,deepEvidenceOk,currentScene,BUILD:BUILD,state:()=>S};
 render(false);
 </script>
 </body>
